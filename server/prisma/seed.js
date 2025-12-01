@@ -1,0 +1,64 @@
+const { PrismaClient } = require('@prisma/client');
+const bcrypt = require('bcrypt');
+
+const prisma = new PrismaClient();
+
+async function main() {
+    // Create Admin User
+    const adminPassword = process.env.ADMIN_PASSWORD || 'admin123'; // Fallback for dev only
+    const passwordHash = await bcrypt.hash(adminPassword, 10);
+    const admin = await prisma.user.upsert({
+        where: { username: 'admin' },
+        update: {},
+        create: {
+            username: 'admin',
+            email: 'admin@example.com',
+            password_hash: passwordHash,
+            role: 'admin'
+        }
+    });
+    console.log({ admin });
+
+    // Create Products
+    const productsData = [
+        { name: 'Nandini HM', category: 'Nandini', type: 'HM', unit: 'Liters' },
+        { name: 'Nandini RED', category: 'Nandini', type: 'RED', unit: 'Liters' },
+        { name: 'Jersey M', category: 'Jersey', type: 'M', unit: 'Liters' },
+        { name: 'Ghee 500', category: 'Ghee', type: '500', unit: 'Grams' }
+    ];
+
+    for (const p of productsData) {
+        const product = await prisma.product.create({
+            data: p
+        });
+        console.log(`Created product: ${product.name}`);
+
+        // Create Initial Rate
+        let purchasePrice = 0;
+        let sellingPrice = 0;
+
+        if (p.name === 'Nandini HM') { purchasePrice = 36.1; sellingPrice = 37; }
+        if (p.name === 'Nandini RED') { purchasePrice = 41.1; sellingPrice = 42; }
+        if (p.name === 'Jersey M') { purchasePrice = 38; sellingPrice = 39; }
+        if (p.name === 'Ghee 500') { purchasePrice = 235; sellingPrice = 240; }
+
+        await prisma.rateSheet.create({
+            data: {
+                product_id: product.id,
+                purchase_price: purchasePrice,
+                selling_price: sellingPrice,
+                effective_date: new Date(),
+                is_current: true
+            }
+        });
+    }
+}
+
+main()
+    .catch((e) => {
+        console.error(e);
+        process.exit(1);
+    })
+    .finally(async () => {
+        await prisma.$disconnect();
+    });

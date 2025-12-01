@@ -1,0 +1,209 @@
+const { PrismaClient } = require('@prisma/client');
+const prisma = new PrismaClient();
+
+const getDailyInventory = async (req, res) => {
+    try {
+        const { date } = req.params;
+        const targetDate = new Date(date);
+        const userId = req.userId;
+
+        const inventory = await prisma.dailyInventory.findMany({
+            where: {
+                date: targetDate,
+                created_by: userId
+            },
+            include: { product: true }
+        });
+
+        // We also need to fetch rates to calculate Total Cost
+        const rates = await prisma.rateSheet.findMany({
+            where: { is_current: true }
+        });
+
+        const inventoryWithCalculations = inventory.map(item => {
+            const rate = rates.find(r => r.product_id === item.product_id);
+            const purchasePrice = rate ? parseFloat(rate.purchase_price) : 0;
+
+            const totalStock = parseFloat(item.stock_5am) + parseFloat(item.stock_12pm) + parseFloat(item.stock_3pm) - parseFloat(item.route_return);
+            const remaining = totalStock - parseFloat(item.night_stock);
+            const totalCost = remaining * purchasePrice;
+
+            return {
+                ...item,
+                total_stock: totalStock,
+                remaining: remaining,
+                total_cost: totalCost,
+                purchase_price: purchasePrice
+            };
+        });
+
+        res.status(200).json(inventoryWithCalculations);
+    } catch (error) {
+        res.status(500).json({ message: error.message });
+    }
+};
+
+const upsertInventory = async (req, res) => {
+    try {
+        const { date, items } = req.body;
+        const userId = req.userId;
+        const userRole = req.user.role;
+        const inventoryDate = new Date(date);
+
+        // Check if inventory is locked (only for non-admins)
+        if (userRole !== 'admin') {
+            const lock = await prisma.inventoryLock.findUnique({
+                where: { date: inventoryDate }
+            });
+
+            // Check if manually locked
+            if (lock?.is_locked) {
+                return res.status(403).json({
+                    message: 'This inventory sheet has been locked by admin and cannot be edited.'
+                });
+            }
+
+            // Check if past 11:59 PM deadline
+            const now = new Date();
+            const endOfDay = new Date(inventoryDate);
+            endOfDay.setHours(23, 59, 59, 999);
+
+            if (now > endOfDay) {
+                return res.status(403).json({
+                    message: 'This inventory sheet is past the 11:59 PM deadline and cannot be edited.'
+                });
+            }
+        }
+
+        const results = [];
+
+        for (const item of items) {
+            const totalStock = parseFloat(item.stock_5am || 0) +
+                parseFloat(item.stock_12pm || 0) +
+                parseFloat(item.stock_3pm || 0) -
+                parseFloat(item.route_return || 0);
+
+            const remaining = totalStock - parseFloat(item.night_stock || 0);
+
+            const entry = await prisma.dailyInventory.upsert({
+                where: {
+                    product_id_date_created_by: {
+                        product_id: parseInt(item.product_id),
+                        date: new Date(date),
+                        created_by: userId
+                    }
+                },
+                update: {
+                    stock_5am: item.stock_5am || 0,
+                    stock_12pm: item.stock_12pm || 0,
+                    stock_3pm: item.stock_3pm || 0,
+                    route_return: item.route_return || 0,
+                    night_stock: item.night_stock || 0,
+                    total_stock: totalStock,
+                    remaining: remaining,
+                    updated_at: new Date()
+                },
+                create: {
+                    product_id: parseInt(item.product_id),
+                    date: new Date(date),
+                    stock_5am: item.stock_5am || 0,
+                    stock_12pm: item.stock_12pm || 0,
+                    stock_3pm: item.stock_3pm || 0,
+                    route_return: item.route_return || 0,
+                    night_stock: item.night_stock || 0,
+                    total_stock: totalStock,
+                    remaining: remaining,
+                    created_by: userId
+                }
+            });
+
+            results.push(entry);
+        }
+
+        res.status(200).json(results);
+    } catch (error) {
+        console.error(error);
+        res.status(500).json({ message: error.message });
+    }
+};
+
+const getAggregatedInventory = async (req, res) => {
+    try {
+        const { date } = req.params;
+        const targetDate = new Date(date);
+
+        // Fetch all active products
+        const products = await prisma.product.findMany({
+            where: { is_active: true }
+        });
+
+        // Aggregate inventory data
+        const aggregated = await prisma.dailyInventory.groupBy({
+            by: ['product_id'],
+            where: { date: targetDate },
+            _sum: {
+                stock_5am: true,
+                stock_12pm: true,
+                stock_3pm: true,
+                route_return: true,
+                night_stock: true,
+                total_stock: true,
+                remaining: true
+            }
+        });
+
+        // Fetch rates for cost calculation
+        const rates = await prisma.rateSheet.findMany({
+            where: { is_current: true }
+        });
+
+        // Combine data
+        const result = products.map(product => {
+            const agg = aggregated.find(a => a.product_id === product.id);
+            const rate = rates.find(r => r.product_id === product.id);
+            const purchasePrice = rate ? parseFloat(rate.purchase_price) : 0;
+
+            const stock5am = agg?._sum?.stock_5am ? parseFloat(agg._sum.stock_5am) : 0;
+            const stock12pm = agg?._sum?.stock_12pm ? parseFloat(agg._sum.stock_12pm) : 0;
+            const stock3pm = agg?._sum?.stock_3pm ? parseFloat(agg._sum.stock_3pm) : 0;
+            const routeReturn = agg?._sum?.route_return ? parseFloat(agg._sum.route_return) : 0;
+            const nightStock = agg?._sum?.night_stock ? parseFloat(agg._sum.night_stock) : 0;
+
+            const totalStock = stock5am + stock12pm + stock3pm - routeReturn;
+            const remaining = totalStock - nightStock;
+            const totalCost = remaining * purchasePrice;
+
+            return {
+                id: product.id,
+                product_id: product.id,  // Add this for InventoryForm compatibility
+                name: product.name,
+                unit: product.unit,
+                stock_5am: stock5am,
+                stock_12pm: stock12pm,
+                stock_3pm: stock3pm,
+                route_return: routeReturn,
+                night_stock: nightStock,
+                total_stock: totalStock,
+                remaining: remaining,
+                total_cost: totalCost,
+                purchase_price: purchasePrice,
+                product: {  // Add nested product for compatibility
+                    id: product.id,
+                    name: product.name,
+                    unit: product.unit
+                }
+            };
+        });
+
+        res.status(200).json(result);
+    } catch (error) {
+        console.error(error);
+        res.status(500).json({ message: error.message });
+    }
+};
+
+module.exports = {
+    getDailyInventory,
+    upsertInventory,
+    getAggregatedInventory
+};

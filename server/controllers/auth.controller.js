@@ -1,0 +1,89 @@
+const { PrismaClient } = require('@prisma/client');
+const jwt = require('jsonwebtoken');
+const bcrypt = require('bcrypt');
+
+const prisma = new PrismaClient();
+
+const register = async (req, res) => {
+    try {
+        const { username, email, password } = req.body;
+
+        if (!username || !password) {
+            return res.status(400).send({ message: "Username and password are required" });
+        }
+
+        if (password.length < 6) {
+            return res.status(400).send({ message: "Password must be at least 6 characters long" });
+        }
+
+        const existingUser = await prisma.user.findUnique({
+            where: { username }
+        });
+
+        if (existingUser) {
+            return res.status(400).send({ message: "Username already exists" });
+        }
+
+        const passwordHash = await bcrypt.hash(password, 10);
+
+        const user = await prisma.user.create({
+            data: {
+                username,
+                email,
+                password_hash: passwordHash,
+                role: 'user' // Default role
+            }
+        });
+
+        res.status(201).send({ message: "User registered successfully" });
+    } catch (error) {
+        console.error(error);
+        res.status(500).send({ message: "Internal server error" });
+    }
+};
+
+const login = async (req, res) => {
+    try {
+        const { username, password } = req.body;
+
+        const user = await prisma.user.findUnique({
+            where: { username }
+        });
+
+        if (!user) {
+            return res.status(404).send({ message: "User not found" });
+        }
+
+        if (!user.is_active) {
+            return res.status(401).send({ message: "Account is inactive" });
+        }
+
+        const passwordIsValid = await bcrypt.compare(password, user.password_hash);
+
+        if (!passwordIsValid) {
+            return res.status(401).send({ message: "Invalid password" });
+        }
+
+        const token = jwt.sign(
+            { id: user.id, role: user.role },
+            process.env.JWT_SECRET,
+            { expiresIn: 86400 } // 24 hours
+        );
+
+        res.status(200).send({
+            id: user.id,
+            username: user.username,
+            email: user.email,
+            roles: user.role,
+            accessToken: token
+        });
+    } catch (error) {
+        console.error(error);
+        res.status(500).send({ message: "Internal server error" });
+    }
+};
+
+module.exports = {
+    register,
+    login
+};

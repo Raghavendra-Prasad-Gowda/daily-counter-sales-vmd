@@ -1,0 +1,75 @@
+const express = require('express');
+const helmet = require('helmet');
+const rateLimit = require('express-rate-limit');
+const cors = require('cors');
+const dotenv = require('dotenv');
+
+dotenv.config();
+
+const app = express();
+const PORT = process.env.PORT || 5001;
+
+// Security Headers
+app.use(helmet());
+
+// CORS Configuration
+const corsOptions = {
+    origin: process.env.CLIENT_URL || 'http://localhost:5173',
+    credentials: true,
+    optionsSuccessStatus: 200
+};
+app.use(cors(corsOptions));
+
+// Rate Limiting
+const limiter = rateLimit({
+    windowMs: 15 * 60 * 1000, // 15 minutes
+    max: 1000, // Limit each IP to 1000 requests per windowMs
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: 'Too many requests from this IP, please try again after 15 minutes'
+});
+app.use('/api', limiter);
+
+// Stricter limit for auth routes
+const authLimiter = rateLimit({
+    windowMs: 60 * 60 * 1000, // 1 hour
+    max: 10, // Limit each IP to 10 login attempts per hour
+    message: 'Too many login attempts, please try again after an hour'
+});
+app.use('/api/auth/login', authLimiter);
+
+app.use(express.json());
+
+const authRoutes = require('./routes/auth.routes');
+const productRoutes = require('./routes/products.routes');
+const rateRoutes = require('./routes/rates.routes');
+const inventoryRoutes = require('./routes/inventory.routes');
+const inventoryLockRoutes = require('./routes/inventory-lock.routes');
+const reportRoutes = require('./routes/reports.routes');
+const categoryRoutes = require('./routes/categories.routes');
+
+app.use('/api/auth', authRoutes);
+app.use('/api/products', productRoutes);
+app.use('/api/rates', rateRoutes);
+app.use('/api/inventory', inventoryRoutes);
+app.use('/api/inventory/lock', inventoryLockRoutes);
+app.use('/api/reports', reportRoutes);
+app.use('/api/categories', categoryRoutes);
+app.use('/api/users', require('./routes/users.routes'));
+
+app.get('/', (req, res) => {
+    res.send('Dairy Sales Counter API is running');
+});
+
+// Global Error Handler
+app.use((err, req, res, next) => {
+    console.error(err.stack);
+    res.status(err.status || 500).json({
+        message: err.message || 'Internal Server Error',
+        ...(process.env.NODE_ENV === 'development' && { stack: err.stack })
+    });
+});
+
+app.listen(PORT, () => {
+    console.log(`Server is running on port ${PORT}`);
+});

@@ -1,0 +1,27 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --dairy-blue: #4A90E2;
+    --dairy-blue-dark: #2C5282;
+    --dairy-cream: #F5F1E8;
+    --dairy-bg: #FEFDFB;
+    --dairy-white: #FFFFFF;
+  }
+
+  body {
+    @apply bg-[#FEFDFB] text-gray-900;
+  }
+}
+
+@layer utilities {
+  .dairy-gradient {
+    background: linear-gradient(135deg, #4A90E2 0%, #2C5282 100%);
+  }
+
+  .dairy-card {
+    @apply bg-white border border-gray-100 rounded-xl shadow-sm;
+  }
+}

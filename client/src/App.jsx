@@ -1,0 +1,85 @@
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { AuthProvider, useAuth } from './context/AuthContext';
+import Layout from './components/Layout';
+import Login from './pages/Login';
+import Dashboard from './pages/Dashboard';
+
+import DailyInventory from './pages/DailyInventory';
+import AggregatedInventory from './pages/AggregatedInventory';
+import Products from './pages/Products';
+import Categories from './pages/Categories';
+import Rates from './pages/Rates';
+
+import Reports from './pages/Reports';
+import Users from './pages/Users';
+
+const ProtectedRoute = ({ children }) => {
+  const { user, loading } = useAuth();
+
+  if (loading) return <div>Loading...</div>;
+  if (!user) return <Navigate to="/login" />;
+
+  return children;
+};
+
+const AdminRoute = ({ children }) => {
+  const { user, loading } = useAuth();
+
+  if (loading) return <div>Loading...</div>;
+  if (!user || user.roles !== 'admin') return <Navigate to="/" />;
+
+  return children;
+};
+
+function App() {
+  return (
+    <BrowserRouter>
+      <AuthProvider>
+        <Routes>
+          <Route path="/login" element={<Login />} />
+
+          <Route path="/" element={
+            <ProtectedRoute>
+              <Layout />
+            </ProtectedRoute>
+          }>
+            <Route index element={<Dashboard />} />
+            <Route path="inventory" element={<DailyInventory />} />
+            <Route path="aggregated" element={
+              <AdminRoute>
+                <AggregatedInventory />
+              </AdminRoute>
+            } />
+            <Route path="products" element={
+              <AdminRoute>
+                <Products />
+              </AdminRoute>
+            } />
+            <Route path="categories" element={
+              <AdminRoute>
+                <Categories />
+              </AdminRoute>
+            } />
+            <Route path="rates" element={
+              <AdminRoute>
+                <Rates />
+              </AdminRoute>
+            } />
+            <Route path="users" element={
+              <AdminRoute>
+                <Users />
+              </AdminRoute>
+            } />
+            <Route path="reports" element={
+              <AdminRoute>
+                <Reports />
+              </AdminRoute>
+            } />
+          </Route>
+        </Routes>
+      </AuthProvider>
+    </BrowserRouter>
+  );
+}
+
+export default App;
