@@ -5,7 +5,7 @@ const prisma = new PrismaClient();
 
 async function main() {
     // Create Admin User
-    const adminPassword = process.env.ADMIN_PASSWORD || 'admin123'; // Fallback for dev only
+    const adminPassword = process.env.ADMIN_PASSWORD; // Fallback for dev only
     const passwordHash = await bcrypt.hash(adminPassword, 10);
     const admin = await prisma.user.upsert({
         where: { username: 'admin' },
@@ -28,8 +28,22 @@ async function main() {
     ];
 
     for (const p of productsData) {
+        // Find or create category
+        const category = await prisma.category.upsert({
+            where: { name: p.category },
+            update: {},
+            create: { name: p.category }
+        });
+
         const product = await prisma.product.create({
-            data: p
+            data: {
+                name: p.name,
+                type: p.type,
+                unit: p.unit,
+                category: {
+                    connect: { id: category.id }
+                }
+            }
         });
         console.log(`Created product: ${product.name}`);
 
