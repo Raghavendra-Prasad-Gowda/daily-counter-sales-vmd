@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import api from '../api/axios';
-import { Edit2, Save, X } from 'lucide-react';
+import { Edit2, Save, X, Plus } from 'lucide-react';
 
 const Rates = () => {
     const [rates, setRates] = useState([]);

@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import api from '../api/axios';
-import { UserPlus, Trash2, Shield, User } from 'lucide-react';
+import { UserPlus, Trash2, Plus } from 'lucide-react';
 
 const Users = () => {
     const [users, setUsers] = useState([]);

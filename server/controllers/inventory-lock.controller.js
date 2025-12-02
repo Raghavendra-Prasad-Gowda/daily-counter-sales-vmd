@@ -10,18 +10,19 @@ const getLockStatus = async (req, res) => {
             where: { date: lockDate }
         });
 
-        // Check if date is past (after 11:59 PM)
-        const now = new Date();
-        const endOfDay = new Date(lockDate);
-        endOfDay.setHours(23, 59, 59, 999);
-        const isPastDeadline = now > endOfDay;
+        // Check if date is past (after 11:59 PM) - DISABLED as per user request
+        // const now = new Date();
+        // const endOfDay = new Date(lockDate);
+        // endOfDay.setHours(23, 59, 59, 999);
+        // const isPastDeadline = now > endOfDay;
+        const isPastDeadline = false;
 
         res.status(200).json({
             is_locked: lock?.is_locked || false,
             locked_by: lock?.locked_by,
             locked_at: lock?.locked_at,
             is_past_deadline: isPastDeadline,
-            can_edit: req.user.roles === 'admin' || (!lock?.is_locked && !isPastDeadline)
+            can_edit: req.user.roles === 'admin' || !lock?.is_locked
         });
     } catch (error) {
         res.status(500).json({ message: error.message });

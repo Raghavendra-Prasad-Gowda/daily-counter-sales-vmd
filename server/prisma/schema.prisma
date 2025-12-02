@@ -1,29 +1,25 @@
-// This is your Prisma schema file,
-// learn more about it in the docs: https://pris.ly/d/prisma-schema
-
 generator client {
   provider = "prisma-client-js"
 }
 
 datasource db {
-  provider = "postgresql"
+  provider  = "postgresql"
   url       = env("DATABASE_URL")
   directUrl = env("DIRECT_URL")
 }
 
 model User {
-  id            Int       @id @default(autoincrement())
-  username      String    @unique
-  password_hash String
-  email         String?
-  role          String    @default("user") // "admin", "user", "guest"
-  is_active     Boolean   @default(true)
-  created_at    DateTime  @default(now())
-  updated_at    DateTime  @updatedAt
-  
+  id                Int              @id @default(autoincrement())
+  username          String           @unique
+  password_hash     String
+  email             String?
+  role              String           @default("user")
+  is_active         Boolean          @default(true)
+  created_at        DateTime         @default(now())
+  updated_at        DateTime         @updatedAt
+  audit_logs        AuditLog[]
   inventory_entries DailyInventory[]
   inventory_locks   InventoryLock[]
-  audit_logs        AuditLog[]
 
   @@map("users")
 }
@@ -35,99 +31,84 @@ model Category {
   is_active   Boolean   @default(true)
   created_at  DateTime  @default(now())
   updated_at  DateTime  @updatedAt
-
   products    Product[]
 
   @@map("categories")
 }
 
 model Product {
-  id          Int       @id @default(autoincrement())
+  id          Int              @id @default(autoincrement())
   name        String
+  type        String?
+  unit        String?
+  is_active   Boolean          @default(true)
+  created_at  DateTime         @default(now())
+  updated_at  DateTime         @updatedAt
   category_id Int?
-  type        String?   // "HM", "TM", etc.
-  unit        String?   // "Liters", "Grams", etc.
-  is_active   Boolean   @default(true)
-  created_at  DateTime  @default(now())
-  updated_at  DateTime  @updatedAt
-
-  category    Category? @relation(fields: [category_id], references: [id])
-  rates       RateSheet[]
   inventory   DailyInventory[]
+  category    Category?        @relation(fields: [category_id], references: [id])
+  rates       RateSheet[]
 
   @@map("products")
 }
 
 model RateSheet {
-  id              Int       @id @default(autoincrement())
-  product_id      Int
-  purchase_price  Decimal   @db.Decimal(10, 2)
-  selling_price   Decimal   @db.Decimal(10, 2)
-  // profit is calculated at runtime or via DB generated column if supported, 
-  // but Prisma doesn't fully support generated columns in schema yet for all DBs easily.
-  // We will calculate it in the application or use raw SQL for migration if needed.
-  effective_date  DateTime
-  is_current      Boolean   @default(true)
-  created_at      DateTime  @default(now())
-
-  product         Product   @relation(fields: [product_id], references: [id])
+  id             Int      @id @default(autoincrement())
+  product_id     Int
+  purchase_price Decimal  @db.Decimal(10, 2)
+  selling_price  Decimal  @db.Decimal(10, 2)
+  effective_date DateTime
+  is_current     Boolean  @default(true)
+  created_at     DateTime @default(now())
+  product        Product  @relation(fields: [product_id], references: [id])
 
   @@map("rate_sheet")
 }
 
 model DailyInventory {
-  id            Int       @id @default(autoincrement())
-  product_id    Int
-  date          DateTime  @db.Date
-  stock_5am     Decimal   @default(0) @db.Decimal(10, 2)
-  stock_12pm    Decimal   @default(0) @db.Decimal(10, 2)
-  stock_3pm     Decimal   @default(0) @db.Decimal(10, 2)
-  route_return  Decimal   @default(0) @db.Decimal(10, 2)
-  night_stock   Decimal   @default(0) @db.Decimal(10, 2)
-  
-  // Calculated fields (total_stock, remaining) will be handled in application logic 
-  // or we can add them as fields if we want to persist the calculation.
-  // Requirement says "auto-calculates", usually good to persist for reporting speed, 
-  // or calculate on the fly. Let's persist for simplicity in querying.
-  total_stock   Decimal   @default(0) @db.Decimal(10, 2)
-  remaining     Decimal   @default(0) @db.Decimal(10, 2)
-  
-  created_at    DateTime  @default(now())
-  updated_at    DateTime  @updatedAt
-  created_by    Int       @default(1) // Default to admin (id 1) for migration
-
-  product       Product   @relation(fields: [product_id], references: [id])
-  user          User      @relation(fields: [created_by], references: [id])
+  id           Int      @id @default(autoincrement())
+  product_id   Int
+  date         DateTime @db.Date
+  stock_5am    Decimal  @default(0) @db.Decimal(10, 2)
+  stock_12pm   Decimal  @default(0) @db.Decimal(10, 2)
+  stock_3pm    Decimal  @default(0) @db.Decimal(10, 2)
+  route_return Decimal  @default(0) @db.Decimal(10, 2)
+  night_stock  Decimal  @default(0) @db.Decimal(10, 2)
+  total_stock  Decimal  @default(0) @db.Decimal(10, 2)
+  remaining    Decimal  @default(0) @db.Decimal(10, 2)
+  created_at   DateTime @default(now())
+  updated_at   DateTime @updatedAt
+  created_by   Int      @default(1)
+  user         User     @relation(fields: [created_by], references: [id])
+  product      Product  @relation(fields: [product_id], references: [id])
 
   @@unique([product_id, date, created_by])
   @@map("daily_inventory")
 }
 
 model InventoryLock {
-  id         Int      @id @default(autoincrement())
-  date       DateTime @unique
-  is_locked  Boolean  @default(false)
+  id         Int       @id @default(autoincrement())
+  date       DateTime  @unique
+  is_locked  Boolean   @default(false)
   locked_by  Int?
   locked_at  DateTime?
-  created_at DateTime @default(now())
-  updated_at DateTime @updatedAt
-
-  locker     User?    @relation(fields: [locked_by], references: [id])
+  created_at DateTime  @default(now())
+  updated_at DateTime  @updatedAt
+  locker     User?     @relation(fields: [locked_by], references: [id])
 
   @@map("inventory_locks")
 }
 
 model AuditLog {
-  id          Int       @id @default(autoincrement())
-  user_id     Int
-  action      String
-  table_name  String
-  record_id   Int?
-  old_values  String?   @db.Text
-  new_values  String?   @db.Text
-  timestamp   DateTime  @default(now())
-
-  user        User      @relation(fields: [user_id], references: [id])
+  id         Int      @id @default(autoincrement())
+  user_id    Int
+  action     String
+  table_name String
+  record_id  Int?
+  old_values String?
+  new_values String?
+  timestamp  DateTime @default(now())
+  user       User     @relation(fields: [user_id], references: [id])
 
   @@map("audit_log")
 }
