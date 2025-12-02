@@ -114,7 +114,7 @@ const InventoryForm = ({ date, isAggregated = false, lockStatus, onSave }) => {
                 night_stock: inventory[product.id]?.night_stock || ''
             }));
 
-            await api.post('/api/inventory/upsert', {
+            await api.post('/api/inventory/daily', {
                 date,
                 items
             });
