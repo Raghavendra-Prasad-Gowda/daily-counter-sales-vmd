@@ -47,7 +47,7 @@ const upsertInventory = async (req, res) => {
     try {
         const { date, items } = req.body;
         const userId = req.userId;
-        const userRole = req.user.role;
+        const userRole = req.userRole;
         const inventoryDate = new Date(date);
 
         // Check if inventory is locked (only for non-admins)

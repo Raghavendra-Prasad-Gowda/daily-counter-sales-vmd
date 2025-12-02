@@ -7,6 +7,10 @@ const dotenv = require('dotenv');
 dotenv.config();
 
 const app = express();
+// Trust proxy is required when running behind a proxy like Render/Heroku/Nginx
+// to correctly identify the client's IP address for rate limiting.
+app.set('trust proxy', 1);
+
 const PORT = process.env.PORT || 5001;
 
 // Security Headers
