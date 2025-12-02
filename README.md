@@ -57,9 +57,9 @@ npm install
 Create a `.env` file in the `server` directory with the following variables:
 ```env
 PORT=5001
-DATABASE_URL="postgresql://user:password@localhost:5432/daily_sales_counter?schema=public"
-DIRECT_URL="postgresql://user:password@localhost:5432/daily_sales_counter?schema=public"
-JWT_SECRET="your_super_secret_key"
+DATABASE_URL="postgresql://YOUR_DB_USER:YOUR_DB_PASSWORD@localhost:5432/daily_sales_counter?schema=public"
+DIRECT_URL="postgresql://YOUR_DB_USER:YOUR_DB_PASSWORD@localhost:5432/daily_sales_counter?schema=public"
+JWT_SECRET="YOUR_GENERATED_JWT_SECRET"
 CLIENT_URL="http://localhost:5173,https://your-deployed-frontend.vercel.app"
 ```
 
@@ -72,7 +72,6 @@ Seed the database with initial data (Admin user, default products):
 ```bash
 node prisma/seed.js
 ```
-*Default Admin Credentials: `admin` / `admin123`*
 
 Start the server:
 ```bash
