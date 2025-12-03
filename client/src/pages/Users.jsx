@@ -1,16 +1,25 @@
 import { useState, useEffect } from 'react';
 import api from '../api/axios';
-import { UserPlus, Trash2, Plus } from 'lucide-react';
+import { UserPlus, Trash2, Plus, Pencil, Key, X } from 'lucide-react';
 
 const Users = () => {
     const [users, setUsers] = useState([]);
     const [loading, setLoading] = useState(true);
     const [isModalOpen, setIsModalOpen] = useState(false);
+    const [isResetModalOpen, setIsResetModalOpen] = useState(false);
+    const [editingUser, setEditingUser] = useState(null);
+
     const [formData, setFormData] = useState({
         username: '',
         email: '',
         password: '',
-        role: 'user'
+        role: 'user',
+        is_active: true
+    });
+
+    const [resetPasswordData, setResetPasswordData] = useState({
+        userId: null,
+        password: ''
     });
 
     const fetchUsers = async () => {
@@ -28,17 +37,66 @@ const Users = () => {
         fetchUsers();
     }, []);
 
+    const handleOpenCreateModal = () => {
+        setEditingUser(null);
+        setFormData({ username: '', email: '', password: '', role: 'user', is_active: true });
+        setIsModalOpen(true);
+    };
+
+    const handleOpenEditModal = (user) => {
+        setEditingUser(user);
+        setFormData({
+            username: user.username,
+            email: user.email || '',
+            password: '', // Password not needed for edit unless we want to allow changing it here too, but we have a separate reset
+            role: user.role,
+            is_active: user.is_active
+        });
+        setIsModalOpen(true);
+    };
+
+    const handleOpenResetModal = (user) => {
+        setResetPasswordData({ userId: user.id, password: '' });
+        setIsResetModalOpen(true);
+    };
+
     const handleSubmit = async (e) => {
         e.preventDefault();
         try {
-            await api.post('/api/auth/register', formData);
+            if (editingUser) {
+                await api.put(`/api/users/${editingUser.id}`, {
+                    username: formData.username,
+                    email: formData.email,
+                    role: formData.role,
+                    is_active: formData.is_active
+                });
+                alert('User updated successfully');
+            } else {
+                await api.post('/api/auth/register', formData);
+                alert('User created successfully');
+            }
             setIsModalOpen(false);
-            setFormData({ username: '', email: '', password: '', role: 'user' });
+            setEditingUser(null);
+            setFormData({ username: '', email: '', password: '', role: 'user', is_active: true });
             fetchUsers();
-            alert('User created successfully');
         } catch (error) {
             console.error(error);
-            alert(error.response?.data?.message || 'Failed to create user');
+            alert(error.response?.data?.message || 'Operation failed');
+        }
+    };
+
+    const handleResetPasswordSubmit = async (e) => {
+        e.preventDefault();
+        try {
+            await api.post(`/api/users/${resetPasswordData.userId}/reset-password`, {
+                password: resetPasswordData.password
+            });
+            setIsResetModalOpen(false);
+            setResetPasswordData({ userId: null, password: '' });
+            alert('Password reset successfully');
+        } catch (error) {
+            console.error(error);
+            alert(error.response?.data?.message || 'Failed to reset password');
         }
     };
 
@@ -59,7 +117,7 @@ const Users = () => {
             <div className="flex justify-between items-center">
                 <h2 className="text-2xl font-bold text-gray-900">User Management</h2>
                 <button
-                    onClick={() => setIsModalOpen(true)}
+                    onClick={handleOpenCreateModal}
                     className="flex items-center px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
                 >
                     <Plus className="w-5 h-5 mr-2" />
@@ -74,6 +132,7 @@ const Users = () => {
                             <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Username</th>
                             <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Email</th>
                             <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Role</th>
+                            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
                             <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Created At</th>
                             <th className="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th>
                         </tr>
@@ -89,17 +148,40 @@ const Users = () => {
                                         {user.role}
                                     </span>
                                 </td>
+                                <td className="px-6 py-4 whitespace-nowrap">
+                                    <span className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${user.is_active ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'
+                                        }`}>
+                                        {user.is_active ? 'Active' : 'Inactive'}
+                                    </span>
+                                </td>
                                 <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
                                     {new Date(user.created_at).toLocaleDateString()}
                                 </td>
                                 <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
-                                    <button
-                                        onClick={() => handleDelete(user.id)}
-                                        className="text-red-600 hover:text-red-900"
-                                        disabled={user.username === 'admin'} // Prevent deleting default admin
-                                    >
-                                        <Trash2 className="w-4 h-4" />
-                                    </button>
+                                    <div className="flex justify-end space-x-2">
+                                        <button
+                                            onClick={() => handleOpenEditModal(user)}
+                                            className="text-blue-600 hover:text-blue-900"
+                                            title="Edit User"
+                                        >
+                                            <Pencil className="w-4 h-4" />
+                                        </button>
+                                        <button
+                                            onClick={() => handleOpenResetModal(user)}
+                                            className="text-yellow-600 hover:text-yellow-900"
+                                            title="Reset Password"
+                                        >
+                                            <Key className="w-4 h-4" />
+                                        </button>
+                                        <button
+                                            onClick={() => handleDelete(user.id)}
+                                            className="text-red-600 hover:text-red-900"
+                                            disabled={user.username === 'admin'} // Prevent deleting default admin
+                                            title="Delete User"
+                                        >
+                                            <Trash2 className="w-4 h-4" />
+                                        </button>
+                                    </div>
                                 </td>
                             </tr>
                         ))}
@@ -107,12 +189,19 @@ const Users = () => {
                 </table>
             </div>
 
+            {/* Create/Edit User Modal */}
             {isModalOpen && (
                 <div className="fixed inset-0 bg-gray-500 bg-opacity-75 flex items-center justify-center z-50">
-                    <div className="bg-white rounded-lg p-8 max-w-md w-full">
+                    <div className="bg-white rounded-lg p-8 max-w-md w-full relative">
+                        <button
+                            onClick={() => setIsModalOpen(false)}
+                            className="absolute top-4 right-4 text-gray-400 hover:text-gray-600"
+                        >
+                            <X className="w-6 h-6" />
+                        </button>
                         <div className="flex items-center mb-6">
                             <UserPlus className="w-6 h-6 text-blue-600 mr-2" />
-                            <h3 className="text-lg font-bold">Add New User</h3>
+                            <h3 className="text-lg font-bold">{editingUser ? 'Edit User' : 'Add New User'}</h3>
                         </div>
                         <form onSubmit={handleSubmit} className="space-y-4">
                             <div>
@@ -134,16 +223,19 @@ const Users = () => {
                                     className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2"
                                 />
                             </div>
-                            <div>
-                                <label className="block text-sm font-medium text-gray-700">Password</label>
-                                <input
-                                    type="password"
-                                    value={formData.password}
-                                    onChange={e => setFormData({ ...formData, password: e.target.value })}
-                                    className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2"
-                                    required
-                                />
-                            </div>
+                            {!editingUser && (
+                                <div>
+                                    <label className="block text-sm font-medium text-gray-700">Password</label>
+                                    <input
+                                        type="password"
+                                        value={formData.password}
+                                        onChange={e => setFormData({ ...formData, password: e.target.value })}
+                                        className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2"
+                                        required
+                                        minLength={6}
+                                    />
+                                </div>
+                            )}
                             <div>
                                 <label className="block text-sm font-medium text-gray-700">Role</label>
                                 <select
@@ -155,6 +247,20 @@ const Users = () => {
                                     <option value="admin">Admin</option>
                                 </select>
                             </div>
+                            {editingUser && (
+                                <div className="flex items-center">
+                                    <input
+                                        type="checkbox"
+                                        id="is_active"
+                                        checked={formData.is_active}
+                                        onChange={e => setFormData({ ...formData, is_active: e.target.checked })}
+                                        className="h-4 w-4 text-blue-600 focus:ring-blue-500 border-gray-300 rounded"
+                                    />
+                                    <label htmlFor="is_active" className="ml-2 block text-sm text-gray-900">
+                                        Active Account
+                                    </label>
+                                </div>
+                            )}
                             <div className="flex justify-end space-x-3 mt-6">
                                 <button
                                     type="button"
@@ -167,7 +273,54 @@ const Users = () => {
                                     type="submit"
                                     className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700"
                                 >
-                                    Create User
+                                    {editingUser ? 'Update User' : 'Create User'}
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            )}
+
+            {/* Reset Password Modal */}
+            {isResetModalOpen && (
+                <div className="fixed inset-0 bg-gray-500 bg-opacity-75 flex items-center justify-center z-50">
+                    <div className="bg-white rounded-lg p-8 max-w-md w-full relative">
+                        <button
+                            onClick={() => setIsResetModalOpen(false)}
+                            className="absolute top-4 right-4 text-gray-400 hover:text-gray-600"
+                        >
+                            <X className="w-6 h-6" />
+                        </button>
+                        <div className="flex items-center mb-6">
+                            <Key className="w-6 h-6 text-yellow-600 mr-2" />
+                            <h3 className="text-lg font-bold">Reset Password</h3>
+                        </div>
+                        <form onSubmit={handleResetPasswordSubmit} className="space-y-4">
+                            <div>
+                                <label className="block text-sm font-medium text-gray-700">New Password</label>
+                                <input
+                                    type="password"
+                                    value={resetPasswordData.password}
+                                    onChange={e => setResetPasswordData({ ...resetPasswordData, password: e.target.value })}
+                                    className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2"
+                                    required
+                                    minLength={6}
+                                    placeholder="Enter new password"
+                                />
+                            </div>
+                            <div className="flex justify-end space-x-3 mt-6">
+                                <button
+                                    type="button"
+                                    onClick={() => setIsResetModalOpen(false)}
+                                    className="px-4 py-2 border border-gray-300 rounded-md text-gray-700 hover:bg-gray-50"
+                                >
+                                    Cancel
+                                </button>
+                                <button
+                                    type="submit"
+                                    className="px-4 py-2 bg-yellow-600 text-white rounded-md hover:bg-yellow-700"
+                                >
+                                    Reset Password
                                 </button>
                             </div>
                         </form>
