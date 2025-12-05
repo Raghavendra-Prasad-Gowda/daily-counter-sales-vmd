@@ -6,9 +6,44 @@ const getLockStatus = async (req, res) => {
         const { date } = req.params;
         const lockDate = new Date(date);
 
-        const lock = await prisma.inventoryLock.findUnique({
+        // Get current time in India timezone
+        const now = new Date();
+        const indiaTimeString = now.toLocaleString('en-US', { timeZone: 'Asia/Kolkata' });
+        const indiaTime = new Date(indiaTimeString);
+        const indiaHour = indiaTime.getHours();
+
+        // Get today's date in India timezone
+        const indiaTodayString = now.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+        const indiaToday = new Date(indiaTodayString);
+
+        // Check if the requested date is before today
+        const requestedDate = new Date(date);
+        const isBeforeToday = requestedDate < indiaToday;
+
+        // Auto-lock logic: If it's past 1 AM India time and the date is yesterday or earlier
+        const shouldAutoLock = indiaHour >= 1 && isBeforeToday;
+
+        let lock = await prisma.inventoryLock.findUnique({
             where: { date: lockDate }
         });
+
+        // Auto-lock if conditions are met and not already locked
+        if (shouldAutoLock && (!lock || !lock.is_locked)) {
+            lock = await prisma.inventoryLock.upsert({
+                where: { date: lockDate },
+                update: {
+                    is_locked: true,
+                    locked_by: null, // System auto-lock
+                    locked_at: new Date()
+                },
+                create: {
+                    date: lockDate,
+                    is_locked: true,
+                    locked_by: null, // System auto-lock
+                    locked_at: new Date()
+                }
+            });
+        }
 
         // Check if date is past (after 11:59 PM) - DISABLED as per user request
         // const now = new Date();
@@ -22,7 +57,7 @@ const getLockStatus = async (req, res) => {
             locked_by: lock?.locked_by,
             locked_at: lock?.locked_at,
             is_past_deadline: isPastDeadline,
-            can_edit: req.user.roles === 'admin' || !lock?.is_locked
+            can_edit: !lock?.is_locked // Strict locking: nobody can edit if locked
         });
     } catch (error) {
         res.status(500).json({ message: error.message });

@@ -4,9 +4,18 @@ import api from '../api/axios';
 import InventoryForm from '../components/InventoryForm';
 import { Calendar, Lock, Unlock } from 'lucide-react';
 
+// Helper function to get current date in India/Chennai timezone
+const getIndiaDate = () => {
+    const now = new Date();
+    // Get the date string in India timezone
+    const indiaDateString = now.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+    return indiaDateString; // Returns YYYY-MM-DD format
+};
+
 const DailyInventory = () => {
     const { user } = useAuth();
-    const [selectedDate, setSelectedDate] = useState(new Date().toISOString().split('T')[0]);
+    const [selectedDate, setSelectedDate] = useState(getIndiaDate());
+    const [maxDate, setMaxDate] = useState(getIndiaDate());
     const [lockStatus, setLockStatus] = useState(null);
     const [loading, setLoading] = useState(false);
 
@@ -54,12 +63,13 @@ const DailyInventory = () => {
                         <input
                             type="date"
                             value={selectedDate}
+                            max={maxDate}
                             onChange={(e) => setSelectedDate(e.target.value)}
                             className="outline-none text-gray-700 font-medium"
                         />
                     </div>
 
-                    {user?.role === 'admin' && lockStatus && (
+                    {user?.roles === 'admin' && lockStatus && (
                         <button
                             onClick={handleToggleLock}
                             disabled={loading}
@@ -85,7 +95,7 @@ const DailyInventory = () => {
                         <Lock className="w-4 h-4" />
                         <span className="font-medium">This inventory sheet is locked</span>
                     </div>
-                ) : lockStatus.is_past_deadline && user?.role !== 'admin' ? (
+                ) : lockStatus.is_past_deadline && user?.roles !== 'admin' ? (
                     <div className="bg-yellow-50 border border-yellow-200 text-yellow-700 px-4 py-2 rounded-lg">
                         <span className="font-medium">This inventory sheet is past the 11:59 PM deadline and is read-only</span>
                     </div>

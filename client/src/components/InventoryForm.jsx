@@ -131,10 +131,10 @@ const InventoryForm = ({ date, isAggregated = false, lockStatus, onSave }) => {
     if (loading) return <div>Loading inventory data...</div>;
 
     // Determine if form should be disabled
-    // Admin can always edit unless aggregated view
-    // Others cannot edit if locked or past deadline
-    const isAdmin = user?.role === 'admin';
-    const isDisabled = isAggregated || (!isAdmin && (lockStatus?.is_locked || lockStatus?.is_past_deadline));
+    // If locked, NO ONE can edit (including admin)
+    // If past deadline, only admin can edit (unless locked)
+    const isAdmin = user?.roles === 'admin';
+    const isDisabled = isAggregated || lockStatus?.is_locked || (!isAdmin && lockStatus?.is_past_deadline);
 
     // Group products by category
     const groupedProducts = products.reduce((acc, product) => {
@@ -225,10 +225,10 @@ const InventoryForm = ({ date, isAggregated = false, lockStatus, onSave }) => {
                                                     step="0.01"
                                                     value={data.night_stock}
                                                     onChange={(e) => handleInputChange(product.id, 'night_stock', e.target.value)}
-                                                    disabled={isAggregated}
+                                                    disabled={isDisabled}
                                                     className={clsx(
                                                         "w-20 px-2 py-1 border border-gray-300 rounded focus:ring-1 focus:ring-blue-500 outline-none text-right",
-                                                        isAggregated && "bg-gray-100 text-gray-500"
+                                                        isDisabled && "bg-gray-100 text-gray-500"
                                                     )}
                                                 />
                                             </td>

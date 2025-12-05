@@ -6,7 +6,7 @@ const prisma = new PrismaClient();
 
 const register = async (req, res) => {
     try {
-        const { username, email, password } = req.body;
+        const { username, email, password, role } = req.body;
 
         if (!username || !password) {
             return res.status(400).send({ message: "Username and password are required" });
@@ -14,6 +14,11 @@ const register = async (req, res) => {
 
         if (password.length < 6) {
             return res.status(400).send({ message: "Password must be at least 6 characters long" });
+        }
+
+        // Only super admins can create admin users
+        if (role === 'admin' && !req.isSuperAdmin) {
+            return res.status(403).send({ message: "Only super admins can create admin users" });
         }
 
         const existingUser = await prisma.user.findUnique({
@@ -31,7 +36,7 @@ const register = async (req, res) => {
                 username,
                 email,
                 password_hash: passwordHash,
-                role: 'user' // Default role
+                role: role || 'user' // Use provided role or default to 'user'
             }
         });
 
@@ -65,7 +70,7 @@ const login = async (req, res) => {
         }
 
         const token = jwt.sign(
-            { id: user.id, role: user.role },
+            { id: user.id, role: user.role, isSuperAdmin: user.is_super_admin },
             process.env.JWT_SECRET,
             { expiresIn: 86400 } // 24 hours
         );
@@ -75,6 +80,7 @@ const login = async (req, res) => {
             username: user.username,
             email: user.email,
             roles: user.role,
+            isSuperAdmin: user.is_super_admin,
             accessToken: token
         });
     } catch (error) {
