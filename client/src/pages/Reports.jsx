@@ -3,8 +3,17 @@ import api from '../api/axios';
 import { Calendar, Download, FileText } from 'lucide-react';
 import clsx from 'clsx';
 
+// Helper function to get current date in India/Chennai timezone
+const getIndiaDate = () => {
+    const now = new Date();
+    // Get the date string in India timezone
+    const indiaDateString = now.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+    return indiaDateString; // Returns YYYY-MM-DD format
+};
+
 const Reports = () => {
-    const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
+    const [date, setDate] = useState(getIndiaDate());
+    const [maxDate] = useState(getIndiaDate());
     const [reportData, setReportData] = useState(null);
     const [loading, setLoading] = useState(false);
 
@@ -43,6 +52,7 @@ const Reports = () => {
                         <input
                             type="date"
                             value={date}
+                            max={maxDate}
                             onChange={(e) => setDate(e.target.value)}
                             className="outline-none text-gray-700 font-medium"
                         />

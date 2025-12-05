@@ -1,8 +1,10 @@
 import { useState, useEffect } from 'react';
 import api from '../api/axios';
-import { UserPlus, Trash2, Plus, Pencil, Key, X } from 'lucide-react';
+import { UserPlus, Trash2, Plus, Pencil, Key, X, Shield } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
 
 const Users = () => {
+    const { user: currentUser } = useAuth();
     const [users, setUsers] = useState([]);
     const [loading, setLoading] = useState(true);
     const [isModalOpen, setIsModalOpen] = useState(false);
@@ -72,7 +74,12 @@ const Users = () => {
                 });
                 alert('User updated successfully');
             } else {
-                await api.post('/api/auth/register', formData);
+                await api.post('/api/auth/register', {
+                    username: formData.username,
+                    email: formData.email,
+                    password: formData.password,
+                    role: formData.role
+                });
                 alert('User created successfully');
             }
             setIsModalOpen(false);
@@ -143,10 +150,19 @@ const Users = () => {
                                 <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">{user.username}</td>
                                 <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{user.email}</td>
                                 <td className="px-6 py-4 whitespace-nowrap">
-                                    <span className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${user.role === 'admin' ? 'bg-purple-100 text-purple-800' : 'bg-green-100 text-green-800'
-                                        }`}>
-                                        {user.role}
-                                    </span>
+                                    <div className="flex items-center gap-2">
+                                        <span className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${user.role === 'admin'
+                                                ? 'bg-purple-100 text-purple-800'
+                                                : user.role === 'salesperson'
+                                                    ? 'bg-blue-100 text-blue-800'
+                                                    : 'bg-green-100 text-green-800'
+                                            }`}>
+                                            {user.role === 'salesperson' ? 'Salesperson' : user.role === 'user' ? 'Store Manager' : 'Admin'}
+                                        </span>
+                                        {user.is_super_admin && (
+                                            <Shield className="w-4 h-4 text-yellow-500" title="Super Admin" />
+                                        )}
+                                    </div>
                                 </td>
                                 <td className="px-6 py-4 whitespace-nowrap">
                                     <span className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${user.is_active ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'
@@ -244,8 +260,16 @@ const Users = () => {
                                     className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2"
                                 >
                                     <option value="user">Store Manager (User)</option>
-                                    <option value="admin">Admin</option>
+                                    <option value="salesperson">Salesperson</option>
+                                    {currentUser?.isSuperAdmin && (
+                                        <option value="admin">Admin</option>
+                                    )}
                                 </select>
+                                {!currentUser?.isSuperAdmin && (
+                                    <p className="mt-1 text-xs text-gray-500">
+                                        Only super admins can create admin users
+                                    </p>
+                                )}
                             </div>
                             {editingUser && (
                                 <div className="flex items-center">

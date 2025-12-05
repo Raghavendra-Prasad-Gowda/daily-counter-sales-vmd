@@ -13,6 +13,7 @@ const verifyToken = (req, res, next) => {
         }
         req.userId = decoded.id;
         req.userRole = decoded.role;
+        req.isSuperAdmin = decoded.isSuperAdmin || false;
         next();
     });
 };
@@ -24,7 +25,15 @@ const isAdmin = (req, res, next) => {
     next();
 };
 
+const isSuperAdmin = (req, res, next) => {
+    if (req.userRole !== 'admin' || !req.isSuperAdmin) {
+        return res.status(403).send({ message: 'Require Super Admin Role!' });
+    }
+    next();
+};
+
 module.exports = {
     verifyToken,
-    isAdmin
+    isAdmin,
+    isSuperAdmin
 };

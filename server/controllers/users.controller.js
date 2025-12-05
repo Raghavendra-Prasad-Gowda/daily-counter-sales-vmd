@@ -11,6 +11,7 @@ const getAllUsers = async (req, res) => {
                 username: true,
                 email: true,
                 role: true,
+                is_super_admin: true,
                 is_active: true,
                 created_at: true
             },
@@ -27,6 +28,11 @@ const updateUser = async (req, res) => {
     try {
         const { id } = req.params;
         const { username, email, role, is_active } = req.body;
+
+        // Only super admins can promote users to admin role
+        if (role === 'admin' && !req.isSuperAdmin) {
+            return res.status(403).send({ message: "Only super admins can create or promote admin users" });
+        }
 
         // Check if username already exists (if changing username)
         if (username) {

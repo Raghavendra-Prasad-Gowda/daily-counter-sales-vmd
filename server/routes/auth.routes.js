@@ -1,9 +1,10 @@
 const express = require('express');
 const controller = require('../controllers/auth.controller');
+const { verifyToken, isAdmin } = require('../middleware/auth.middleware');
 
 const router = express.Router();
 
-router.post('/register', controller.register);
+router.post('/register', [verifyToken, isAdmin], controller.register);
 router.post('/login', controller.login);
 
 module.exports = router;

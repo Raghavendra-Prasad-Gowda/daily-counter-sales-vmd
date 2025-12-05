@@ -81,6 +81,15 @@ app.use((err, req, res, next) => {
     });
 });
 
-app.listen(PORT, () => {
+app.listen(PORT, async () => {
     console.log(`Server is running on port ${PORT}`);
+
+    // Seed super admin on startup
+    try {
+        const { seedSuperAdmin } = require('./scripts/seed-super-admin');
+        await seedSuperAdmin();
+    } catch (error) {
+        console.error('⚠️  Warning: Failed to seed super admin:', error.message);
+        console.log('   Server will continue running, but super admin may not be available');
+    }
 });
