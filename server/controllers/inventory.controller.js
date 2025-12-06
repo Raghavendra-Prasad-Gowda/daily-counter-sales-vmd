@@ -1,5 +1,6 @@
 const { PrismaClient } = require('@prisma/client');
 const prisma = new PrismaClient();
+const logger = require('../config/logger');
 
 const getDailyInventory = async (req, res) => {
     try {
@@ -39,6 +40,7 @@ const getDailyInventory = async (req, res) => {
 
         res.status(200).json(inventoryWithCalculations);
     } catch (error) {
+        logger.error('Error in getDailyInventory:', error);
         res.status(500).json({ message: error.message });
     }
 };
@@ -122,7 +124,7 @@ const upsertInventory = async (req, res) => {
 
         res.status(200).json(results);
     } catch (error) {
-        console.error(error);
+        logger.error('Error in upsertInventory:', error);
         res.status(500).json({ message: error.message });
     }
 };
@@ -197,7 +199,7 @@ const getAggregatedInventory = async (req, res) => {
 
         res.status(200).json(result);
     } catch (error) {
-        console.error(error);
+        logger.error('Error in getAggregatedInventory:', error);
         res.status(500).json({ message: error.message });
     }
 };

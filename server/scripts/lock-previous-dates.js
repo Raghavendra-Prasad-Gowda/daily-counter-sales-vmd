@@ -1,9 +1,10 @@
 const { PrismaClient } = require('@prisma/client');
+const logger = require('../config/logger');
 const prisma = new PrismaClient();
 
 async function lockPreviousDates() {
     try {
-        console.log('Starting to lock previous dates...');
+        logger.info('Starting to lock previous dates...');
 
         // Get current time in India timezone
         const now = new Date();
@@ -11,19 +12,19 @@ async function lockPreviousDates() {
         const indiaTime = new Date(indiaTimeString);
         const indiaHour = indiaTime.getHours();
 
-        console.log(`Current India time: ${indiaTimeString}`);
-        console.log(`Current India hour: ${indiaHour}`);
+        logger.debug(`Current India time: ${indiaTimeString}`);
+        logger.debug(`Current India hour: ${indiaHour}`);
 
         // Get today's date in India timezone
         const indiaTodayString = now.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
         const indiaToday = new Date(indiaTodayString);
 
-        console.log(`Today's date in India: ${indiaTodayString}`);
+        logger.debug(`Today's date in India: ${indiaTodayString}`);
 
         // Check if it's past 1 AM
         if (indiaHour < 1) {
-            console.log('It is before 1 AM India time. Auto-lock will not apply yet.');
-            console.log('Only dates before yesterday will be locked.');
+            logger.info('It is before 1 AM India time. Auto-lock will not apply yet.');
+            logger.info('Only dates before yesterday will be locked.');
         }
 
         // Get all inventory entries to find dates that need locking
@@ -34,7 +35,7 @@ async function lockPreviousDates() {
             distinct: ['date']
         });
 
-        console.log(`Found ${inventoryDates.length} unique dates with inventory entries`);
+        logger.info(`Found ${inventoryDates.length} unique dates with inventory entries`);
 
         let lockedCount = 0;
         let alreadyLockedCount = 0;
@@ -52,7 +53,7 @@ async function lockPreviousDates() {
                 });
 
                 if (existingLock && existingLock.is_locked) {
-                    console.log(`Date ${entry.date.toISOString().split('T')[0]} is already locked`);
+                    logger.debug(`Date ${entry.date.toISOString().split('T')[0]} is already locked`);
                     alreadyLockedCount++;
                 } else {
                     await prisma.inventoryLock.upsert({
@@ -69,20 +70,20 @@ async function lockPreviousDates() {
                             locked_at: new Date()
                         }
                     });
-                    console.log(`Locked date: ${entry.date.toISOString().split('T')[0]}`);
+                    logger.info(`Locked date: ${entry.date.toISOString().split('T')[0]}`);
                     lockedCount++;
                 }
             }
         }
 
-        console.log('\n=== Summary ===');
-        console.log(`Total dates processed: ${inventoryDates.length}`);
-        console.log(`Newly locked: ${lockedCount}`);
-        console.log(`Already locked: ${alreadyLockedCount}`);
-        console.log(`Unlocked (today or future): ${inventoryDates.length - lockedCount - alreadyLockedCount}`);
+        logger.info('\n=== Summary ===');
+        logger.info(`Total dates processed: ${inventoryDates.length}`);
+        logger.info(`Newly locked: ${lockedCount}`);
+        logger.info(`Already locked: ${alreadyLockedCount}`);
+        logger.info(`Unlocked (today or future): ${inventoryDates.length - lockedCount - alreadyLockedCount}`);
 
     } catch (error) {
-        console.error('Error locking previous dates:', error);
+        logger.error('Error locking previous dates:', error);
         process.exit(1);
     } finally {
         await prisma.$disconnect();

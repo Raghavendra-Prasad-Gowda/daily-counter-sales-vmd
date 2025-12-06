@@ -1,6 +1,7 @@
 const { PrismaClient } = require('@prisma/client');
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcrypt');
+const logger = require('../config/logger');
 
 const prisma = new PrismaClient();
 
@@ -42,7 +43,7 @@ const register = async (req, res) => {
 
         res.status(201).send({ message: "User registered successfully" });
     } catch (error) {
-        console.error(error);
+        logger.error('Error in register:', error);
         res.status(500).send({ message: "Internal server error" });
     }
 };
@@ -84,7 +85,7 @@ const login = async (req, res) => {
             accessToken: token
         });
     } catch (error) {
-        console.error(error);
+        logger.error('Error in login:', error);
         res.status(500).send({ message: "Internal server error" });
     }
 };

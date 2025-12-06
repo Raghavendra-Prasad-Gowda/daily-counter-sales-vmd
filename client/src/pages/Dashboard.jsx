@@ -2,10 +2,16 @@ import { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import api from '../api/axios';
 import { DollarSign, Package, TrendingUp, AlertTriangle } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, Navigate } from 'react-router-dom';
 
 const Dashboard = () => {
     const { user } = useAuth();
+
+    // Redirect salesperson to inventory as they shouldn't see dashboard stats
+    if (user?.roles === 'salesperson') {
+        return <Navigate to="/inventory" replace />;
+    }
+
     const [stats, setStats] = useState({
         todayTotal: 0,
         productsCount: 0,

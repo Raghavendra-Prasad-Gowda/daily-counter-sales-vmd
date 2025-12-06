@@ -28,7 +28,7 @@ const Layout = () => {
     };
 
     const navItems = [
-        { path: '/', label: 'Dashboard', icon: LayoutDashboard, roles: ['admin', 'user', 'salesperson'] },
+        { path: '/', label: 'Dashboard', icon: LayoutDashboard, roles: ['admin', 'user'] },
         { path: '/inventory', label: 'Daily Counter Sales', icon: ClipboardList, roles: ['admin', 'user', 'salesperson'] },
         { path: '/aggregated', label: 'Aggregated Sales', icon: BarChart3, roles: ['admin'] },
         { path: '/products', label: 'Products', icon: Package, roles: ['admin'] },
