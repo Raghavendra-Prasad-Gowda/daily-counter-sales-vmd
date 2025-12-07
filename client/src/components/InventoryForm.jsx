@@ -95,8 +95,8 @@ const InventoryForm = ({ date, isAggregated = false, lockStatus, onSave }) => {
         const remaining = totalStock - nightStock;
 
         const rate = rates[productId];
-        const purchasePrice = rate ? parseFloat(rate.purchase_price) : 0;
-        const totalCost = remaining * purchasePrice;
+        const sellingPrice = rate ? parseFloat(rate.selling_price) : 0;
+        const totalCost = remaining * sellingPrice;
 
         return { totalStock, remaining, totalCost };
     };
@@ -169,7 +169,7 @@ const InventoryForm = ({ date, isAggregated = false, lockStatus, onSave }) => {
                             {!isSalesperson && <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider bg-blue-50">Total</th>}
                             <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Night Stock</th>
                             <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider bg-green-50">Remaining</th>
-                            {!isSalesperson && <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider bg-yellow-50">Cost (₹)</th>}
+                            {!isSalesperson && <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider bg-yellow-50">Sales (₹)</th>}
                         </tr>
                     </thead>
                     <tbody className="bg-white divide-y divide-gray-200">

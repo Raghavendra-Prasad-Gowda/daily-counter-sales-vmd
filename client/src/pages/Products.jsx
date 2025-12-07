@@ -17,7 +17,7 @@ const Products = () => {
 
     const fetchProducts = async () => {
         try {
-            const res = await api.get('/api/products?active=all');
+            const res = await api.get('/api/products');
             setProducts(res.data);
         } catch (error) {
             console.error(error);
@@ -178,12 +178,17 @@ const Products = () => {
                             </div>
                             <div>
                                 <label className="block text-sm font-medium text-gray-700">Unit</label>
-                                <input
-                                    type="text"
+                                <select
                                     value={formData.unit}
                                     onChange={e => setFormData({ ...formData, unit: e.target.value })}
                                     className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2"
-                                />
+                                >
+                                    <option value="Liters">Liters</option>
+                                    <option value="Grams">Grams</option>
+                                    <option value="Kilograms">Kilograms</option>
+                                    <option value="Pieces">Pieces</option>
+                                    <option value="Packets">Packets</option>
+                                </select>
                             </div>
                             {editingProduct && (
                                 <div className="flex items-center">

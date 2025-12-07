@@ -1,5 +1,6 @@
 const { PrismaClient } = require('@prisma/client');
 const bcrypt = require('bcrypt');
+const logger = require('../config/logger');
 const prisma = new PrismaClient();
 
 /**
@@ -10,19 +11,19 @@ const prisma = new PrismaClient();
 async function seedSuperAdmin() {
     try {
         // Get super admin credentials from environment variables
-        const SUPER_ADMIN_USERNAME = process.env.SUPER_ADMIN_USERNAME || 'raghavendraprasadr';
+        const SUPER_ADMIN_USERNAME = process.env.SUPER_ADMIN_USERNAME;
         const SUPER_ADMIN_PASSWORD = process.env.SUPER_ADMIN_PASSWORD;
-        const SUPER_ADMIN_EMAIL = process.env.SUPER_ADMIN_EMAIL || 'raghavendraprasadr@example.com';
+        const SUPER_ADMIN_EMAIL = process.env.SUPER_ADMIN_EMAIL;
 
         if (!SUPER_ADMIN_PASSWORD) {
-            console.error('❌ ERROR: SUPER_ADMIN_PASSWORD environment variable is not set!');
-            console.log('   Please set SUPER_ADMIN_PASSWORD in your .env file');
-            console.log('   Example: SUPER_ADMIN_PASSWORD=your_secure_password');
+            logger.error('❌ ERROR: SUPER_ADMIN_PASSWORD environment variable is not set!');
+            logger.info('   Please set SUPER_ADMIN_PASSWORD in your .env file');
+            logger.info('   Example: SUPER_ADMIN_PASSWORD=your_secure_password');
             process.exit(1);
         }
 
-        console.log('🔐 Seeding Super Admin...');
-        console.log(`   Username: ${SUPER_ADMIN_USERNAME}`);
+        logger.info('🔐 Seeding Super Admin...');
+        logger.info('   Username: [HIDDEN]');
 
         // Check if user already exists
         const existingUser = await prisma.user.findUnique({
@@ -43,8 +44,8 @@ async function seedSuperAdmin() {
                     is_active: true
                 }
             });
-            console.log('✅ Super admin user updated successfully');
-            console.log('   Password has been updated to match environment variable');
+            logger.info('✅ Super admin user updated successfully');
+            logger.info('   Password has been updated to match environment variable');
         } else {
             // Create new super admin user
             await prisma.user.create({
@@ -57,7 +58,7 @@ async function seedSuperAdmin() {
                     is_active: true
                 }
             });
-            console.log('✅ Super admin user created successfully');
+            logger.info('✅ Super admin user created successfully');
         }
 
         // Verify the super admin exists
@@ -65,22 +66,22 @@ async function seedSuperAdmin() {
             where: { username: SUPER_ADMIN_USERNAME },
             select: {
                 id: true,
-                username: true,
-                email: true,
+                // username: true, // Hidden for logs
+                // email: true,    // Hidden for logs
                 role: true,
                 is_super_admin: true,
                 is_active: true
             }
         });
 
-        console.log('\n👑 Super Admin Details:');
+        logger.info('\n👑 Super Admin Details:');
         console.table([superAdmin]);
 
-        console.log('\n🎉 Super admin seeding completed successfully!');
-        console.log(`   You can now login with username: ${SUPER_ADMIN_USERNAME}`);
+        logger.info('\n🎉 Super admin seeding completed successfully!');
+        logger.info('   You can now login with the configured super admin credentials.');
 
     } catch (error) {
-        console.error('❌ Error seeding super admin:', error);
+        logger.error('❌ Error seeding super admin:', error);
         process.exit(1);
     } finally {
         await prisma.$disconnect();

@@ -111,10 +111,12 @@ const Users = () => {
         if (window.confirm('Are you sure you want to delete this user?')) {
             try {
                 await api.delete(`/api/users/${id}`);
+                alert('User deleted successfully');
                 fetchUsers();
             } catch (error) {
                 console.error(error);
-                alert('Failed to delete user');
+                const errorMessage = error.response?.data?.message || 'Failed to delete user';
+                alert(errorMessage);
             }
         }
     };
@@ -152,10 +154,10 @@ const Users = () => {
                                 <td className="px-6 py-4 whitespace-nowrap">
                                     <div className="flex items-center gap-2">
                                         <span className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${user.role === 'admin'
-                                                ? 'bg-purple-100 text-purple-800'
-                                                : user.role === 'salesperson'
-                                                    ? 'bg-blue-100 text-blue-800'
-                                                    : 'bg-green-100 text-green-800'
+                                            ? 'bg-purple-100 text-purple-800'
+                                            : user.role === 'salesperson'
+                                                ? 'bg-blue-100 text-blue-800'
+                                                : 'bg-green-100 text-green-800'
                                             }`}>
                                             {user.role === 'salesperson' ? 'Salesperson' : user.role === 'user' ? 'Store Manager' : 'Admin'}
                                         </span>
@@ -191,9 +193,12 @@ const Users = () => {
                                         </button>
                                         <button
                                             onClick={() => handleDelete(user.id)}
-                                            className="text-red-600 hover:text-red-900"
-                                            disabled={user.username === 'admin'} // Prevent deleting default admin
-                                            title="Delete User"
+                                            className={`${user.is_super_admin
+                                                ? 'text-gray-400 cursor-not-allowed'
+                                                : 'text-red-600 hover:text-red-900'
+                                                }`}
+                                            disabled={user.is_super_admin}
+                                            title={user.is_super_admin ? "Cannot delete super admin users" : "Delete User"}
                                         >
                                             <Trash2 className="w-4 h-4" />
                                         </button>

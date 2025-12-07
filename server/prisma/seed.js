@@ -1,5 +1,6 @@
 const { PrismaClient } = require('@prisma/client');
 const bcrypt = require('bcrypt');
+const logger = require('../config/logger');
 
 const prisma = new PrismaClient();
 
@@ -17,7 +18,7 @@ async function main() {
             role: 'admin'
         }
     });
-    console.log({ admin });
+    logger.info('Created admin user (password hash hidden)');
 
     // Create Products
     const productsData = [
@@ -45,7 +46,7 @@ async function main() {
                 }
             }
         });
-        console.log(`Created product: ${product.name}`);
+        logger.info(`Created product: ${product.name}`);
 
         // Create Initial Rate
         let purchasePrice = 0;
@@ -70,7 +71,7 @@ async function main() {
 
 main()
     .catch((e) => {
-        console.error(e);
+        logger.error(e);
         process.exit(1);
     })
     .finally(async () => {

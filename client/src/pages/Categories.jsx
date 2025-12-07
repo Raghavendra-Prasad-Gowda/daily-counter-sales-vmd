@@ -11,7 +11,7 @@ const Categories = () => {
 
     const fetchCategories = async () => {
         try {
-            const res = await api.get('/api/categories');
+            const res = await api.get('/api/categories?active=true');
             setCategories(res.data);
         } catch (error) {
             console.error(error);

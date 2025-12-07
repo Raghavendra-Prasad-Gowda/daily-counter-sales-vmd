@@ -80,8 +80,22 @@ const updateRate = async (req, res) => {
     }
 };
 
+const deleteRate = async (req, res) => {
+    try {
+        const { id } = req.params;
+        const rate = await prisma.rateSheet.update({
+            where: { id: parseInt(id) },
+            data: { is_current: false }
+        });
+        res.status(200).json({ message: 'Rate removed from current sheet' });
+    } catch (error) {
+        res.status(500).json({ message: error.message });
+    }
+};
+
 module.exports = {
     getRates,
     createRate,
-    updateRate
+    updateRate,
+    deleteRate
 };

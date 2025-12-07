@@ -6,6 +6,8 @@ const dotenv = require('dotenv');
 
 dotenv.config();
 
+const logger = require('./config/logger');
+
 const app = express();
 // Trust proxy is required when running behind a proxy like Render/Heroku/Nginx
 // to correctly identify the client's IP address for rate limiting.
@@ -74,7 +76,7 @@ app.get('/', (req, res) => {
 
 // Global Error Handler
 app.use((err, req, res, next) => {
-    console.error(err.stack);
+    logger.error(err.stack);
     res.status(err.status || 500).json({
         message: err.message || 'Internal Server Error',
         ...(process.env.NODE_ENV === 'development' && { stack: err.stack })
@@ -82,14 +84,14 @@ app.use((err, req, res, next) => {
 });
 
 app.listen(PORT, async () => {
-    console.log(`Server is running on port ${PORT}`);
+    logger.info(`Server is running on port ${PORT}`);
 
     // Seed super admin on startup
     try {
         const { seedSuperAdmin } = require('./scripts/seed-super-admin');
         await seedSuperAdmin();
     } catch (error) {
-        console.error('⚠️  Warning: Failed to seed super admin:', error.message);
-        console.log('   Server will continue running, but super admin may not be available');
+        logger.warn('⚠️  Warning: Failed to seed super admin:', error.message);
+        logger.info('   Server will continue running, but super admin may not be available');
     }
 });
