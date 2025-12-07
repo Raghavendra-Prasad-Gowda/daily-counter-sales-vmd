@@ -23,18 +23,18 @@ const getDailyInventory = async (req, res) => {
 
         const inventoryWithCalculations = inventory.map(item => {
             const rate = rates.find(r => r.product_id === item.product_id);
-            const purchasePrice = rate ? parseFloat(rate.purchase_price) : 0;
+            const sellingPrice = rate ? parseFloat(rate.selling_price) : 0;
 
             const totalStock = parseFloat(item.stock_5am) + parseFloat(item.stock_12pm) + parseFloat(item.stock_3pm) - parseFloat(item.route_return);
             const remaining = totalStock - parseFloat(item.night_stock);
-            const totalCost = remaining * purchasePrice;
+            const totalCost = remaining * sellingPrice;
 
             return {
                 ...item,
                 total_stock: totalStock,
                 remaining: remaining,
                 total_cost: totalCost,
-                purchase_price: purchasePrice
+                selling_price: sellingPrice
             };
         });
 
@@ -163,7 +163,7 @@ const getAggregatedInventory = async (req, res) => {
         const result = products.map(product => {
             const agg = aggregated.find(a => a.product_id === product.id);
             const rate = rates.find(r => r.product_id === product.id);
-            const purchasePrice = rate ? parseFloat(rate.purchase_price) : 0;
+            const sellingPrice = rate ? parseFloat(rate.selling_price) : 0;
 
             const stock5am = agg?._sum?.stock_5am ? parseFloat(agg._sum.stock_5am) : 0;
             const stock12pm = agg?._sum?.stock_12pm ? parseFloat(agg._sum.stock_12pm) : 0;
@@ -173,7 +173,7 @@ const getAggregatedInventory = async (req, res) => {
 
             const totalStock = stock5am + stock12pm + stock3pm - routeReturn;
             const remaining = totalStock - nightStock;
-            const totalCost = remaining * purchasePrice;
+            const totalCost = remaining * sellingPrice;
 
             return {
                 id: product.id,
@@ -188,7 +188,7 @@ const getAggregatedInventory = async (req, res) => {
                 total_stock: totalStock,
                 remaining: remaining,
                 total_cost: totalCost,
-                purchase_price: purchasePrice,
+                selling_price: sellingPrice,
                 product: {  // Add nested product for compatibility
                     id: product.id,
                     name: product.name,

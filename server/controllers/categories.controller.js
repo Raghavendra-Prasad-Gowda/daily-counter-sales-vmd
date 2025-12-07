@@ -3,7 +3,15 @@ const prisma = new PrismaClient();
 
 const getCategories = async (req, res) => {
     try {
+        const { active } = req.query;
+        const where = {};
+
+        if (active === 'true') {
+            where.is_active = true;
+        }
+
         const categories = await prisma.category.findMany({
+            where,
             orderBy: { name: 'asc' },
             include: {
                 _count: {

@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import api from '../api/axios';
-import { Edit2, Save, X, Plus } from 'lucide-react';
+import { Edit2, Save, X, Plus, Trash2 } from 'lucide-react';
 
 const Rates = () => {
     const [rates, setRates] = useState([]);
@@ -38,7 +38,7 @@ const Rates = () => {
         e.preventDefault();
         try {
             if (editingRate) {
-                await api.put(`/ api / rates / ${editingRate.id} `, formData);
+                await api.put(`/api/rates/${editingRate.id}`, formData);
             } else {
                 await api.post('/api/rates', formData);
             }
@@ -67,6 +67,18 @@ const Rates = () => {
             is_current: rate.is_current
         });
         setIsModalOpen(true);
+    };
+
+    const handleDelete = async (id) => {
+        if (window.confirm('Are you sure you want to remove this rate?')) {
+            try {
+                await api.delete(`/api/rates/${id}`);
+                fetchData();
+            } catch (error) {
+                console.error(error);
+                alert('Failed to delete rate');
+            }
+        }
     };
 
     return (
@@ -114,6 +126,9 @@ const Rates = () => {
                                 <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
                                     <button onClick={() => handleEdit(rate)} className="text-blue-600 hover:text-blue-900">
                                         <Edit2 className="w-4 h-4" />
+                                    </button>
+                                    <button onClick={() => handleDelete(rate.id)} className="text-red-600 hover:text-red-900 ml-4">
+                                        <Trash2 className="w-4 h-4" />
                                     </button>
                                 </td>
                             </tr>

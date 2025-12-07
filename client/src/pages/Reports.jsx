@@ -20,7 +20,7 @@ const Reports = () => {
     const fetchReport = async () => {
         setLoading(true);
         try {
-            const res = await api.get(`/ api / reports / daily / ${date} `);
+            const res = await api.get(`/api/reports/daily/${date}`);
             setReportData(res.data);
         } catch (error) {
             console.error(error);
@@ -96,7 +96,7 @@ const Reports = () => {
                                     <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Night Stock</th>
                                     <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Remaining</th>
                                     <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Rate</th>
-                                    <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Total Cost</th>
+                                    <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Total Sales</th>
                                 </tr>
                             </thead>
                             <tbody className="bg-white divide-y divide-gray-200">
@@ -118,10 +118,10 @@ const Reports = () => {
                                             {item.remaining.toFixed(2)}
                                         </td>
                                         <td className="px-4 py-2 whitespace-nowrap text-sm text-gray-500 text-right">
-                                            ₹{item.purchase_price}
+                                            ₹{item.selling_price}
                                         </td>
                                         <td className="px-4 py-2 whitespace-nowrap text-sm font-bold text-gray-900 text-right">
-                                            {item.total_cost.toLocaleString('en-IN', { style: 'currency', currency: 'INR' })}
+                                            {item.total_sales.toLocaleString('en-IN', { style: 'currency', currency: 'INR' })}
                                         </td>
                                     </tr>
                                 ))}
