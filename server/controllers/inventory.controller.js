@@ -25,9 +25,10 @@ const getDailyInventory = async (req, res) => {
                     lte: targetDate
                 }
             },
-            orderBy: {
-                effective_date: 'desc'
-            }
+            orderBy: [
+                { effective_date: 'desc' },
+                { id: 'desc' }  // Secondary sort: most recently created if same date
+            ]
         });
 
         // Group rates by product_id and take the most recent one for each product
@@ -170,9 +171,10 @@ const getAggregatedInventory = async (req, res) => {
                     lte: targetDate
                 }
             },
-            orderBy: {
-                effective_date: 'desc'
-            }
+            orderBy: [
+                { effective_date: 'desc' },
+                { id: 'desc' }  // Secondary sort: most recently created if same date
+            ]
         });
 
         // Group rates by product_id and take the most recent one for each product

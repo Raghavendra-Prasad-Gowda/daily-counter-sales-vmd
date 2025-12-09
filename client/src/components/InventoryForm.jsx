@@ -27,7 +27,7 @@ const InventoryForm = ({ date, isAggregated = false, lockStatus, onSave, onTotal
 
                 const [productsRes, ratesRes, inventoryRes] = await Promise.all([
                     api.get('/api/products?active=true'),
-                    api.get('/api/rates'),
+                    api.get(`/api/rates?date=${date}`),
                     api.get(inventoryUrl)
                 ]);
 

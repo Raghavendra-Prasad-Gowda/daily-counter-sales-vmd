@@ -226,9 +226,13 @@ const Rates = () => {
                                     type="date"
                                     value={formData.effective_date}
                                     onChange={e => setFormData({ ...formData, effective_date: e.target.value })}
+                                    min={user?.isSuperAdmin ? undefined : new Date().toISOString().split('T')[0]}
                                     className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2"
                                     required
                                 />
+                                {!user?.isSuperAdmin && (
+                                    <p className="mt-1 text-xs text-gray-500">Only super admins can set past dates</p>
+                                )}
                             </div>
                             <div className="flex justify-end space-x-3 mt-6">
                                 <button
