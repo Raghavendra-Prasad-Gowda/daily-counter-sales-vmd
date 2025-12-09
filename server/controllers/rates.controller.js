@@ -65,6 +65,19 @@ const getRates = async (req, res) => {
 const createRate = async (req, res) => {
     try {
         const { product_id, purchase_price, selling_price, effective_date } = req.body;
+        const isSuperAdmin = req.isSuperAdmin;
+
+        // Validate effective date - only super admin can backdate
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        const effectiveDate = new Date(effective_date);
+        effectiveDate.setHours(0, 0, 0, 0);
+
+        if (effectiveDate < today && !isSuperAdmin) {
+            return res.status(403).json({
+                message: "Only super administrators can set effective dates in the past"
+            });
+        }
 
         // Deactivate current rate for this product
         await prisma.rateSheet.updateMany({
@@ -92,6 +105,7 @@ const updateRate = async (req, res) => {
     try {
         const { id } = req.params;
         const { purchase_price, selling_price, effective_date, is_current } = req.body;
+        const isSuperAdmin = req.isSuperAdmin;
 
         // Get the existing rate to check if effective_date is changing
         const existingRate = await prisma.rateSheet.findUnique({
@@ -107,6 +121,18 @@ const updateRate = async (req, res) => {
         const isEffectiveDateChanging = newEffectiveDate.getTime() !== existingRate.effective_date.getTime();
 
         if (isEffectiveDateChanging) {
+            // Validate effective date - only super admin can backdate
+            const today = new Date();
+            today.setHours(0, 0, 0, 0);
+            const effectiveDate = new Date(newEffectiveDate);
+            effectiveDate.setHours(0, 0, 0, 0);
+
+            if (effectiveDate < today && !isSuperAdmin) {
+                return res.status(403).json({
+                    message: "Only super administrators can set effective dates in the past"
+                });
+            }
+
             // Deactivate current rate for this product
             await prisma.rateSheet.updateMany({
                 where: { product_id: existingRate.product_id, is_current: true },
