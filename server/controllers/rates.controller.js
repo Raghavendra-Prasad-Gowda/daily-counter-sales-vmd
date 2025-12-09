@@ -22,10 +22,21 @@ const getRates = async (req, res) => {
         });
 
         // Calculate profit on the fly
-        const ratesWithProfit = rates.map(rate => ({
-            ...rate,
-            profit: parseFloat(rate.selling_price) - parseFloat(rate.purchase_price)
-        }));
+        const ratesWithProfit = rates.map(rate => {
+            const profit = parseFloat(rate.selling_price) - parseFloat(rate.purchase_price);
+
+            // For admins, return all fields
+            if (req.userRole === 'admin' || req.isSuperAdmin) {
+                return {
+                    ...rate,
+                    profit
+                };
+            }
+
+            // For non-admins, exclude sensitive info
+            const { purchase_price, ...safeRate } = rate;
+            return safeRate;
+        });
 
         res.status(200).json(ratesWithProfit);
     } catch (error) {

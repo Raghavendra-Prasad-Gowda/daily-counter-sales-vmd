@@ -7,7 +7,7 @@ const prisma = new PrismaClient();
 
 const register = async (req, res) => {
     try {
-        const { username, email, password, role } = req.body;
+        const { username, mobile, password, role } = req.body;
 
         if (!username || !password) {
             return res.status(400).send({ message: "Username and password are required" });
@@ -35,7 +35,7 @@ const register = async (req, res) => {
         const user = await prisma.user.create({
             data: {
                 username,
-                email,
+                mobile,
                 password_hash: passwordHash,
                 role: role || 'user' // Use provided role or default to 'user'
             }
@@ -56,8 +56,9 @@ const login = async (req, res) => {
             where: { username }
         });
 
+        // Generic error message for security - don't reveal if username exists
         if (!user) {
-            return res.status(404).send({ message: "User not found" });
+            return res.status(401).send({ message: "Invalid username or password" });
         }
 
         if (!user.is_active) {
@@ -66,8 +67,9 @@ const login = async (req, res) => {
 
         const passwordIsValid = await bcrypt.compare(password, user.password_hash);
 
+        // Generic error message for security - don't reveal if password is wrong
         if (!passwordIsValid) {
-            return res.status(401).send({ message: "Invalid password" });
+            return res.status(401).send({ message: "Invalid username or password" });
         }
 
         const token = jwt.sign(
@@ -79,7 +81,7 @@ const login = async (req, res) => {
         res.status(200).send({
             id: user.id,
             username: user.username,
-            email: user.email,
+            mobile: user.mobile,
             roles: user.role,
             isSuperAdmin: user.is_super_admin,
             accessToken: token

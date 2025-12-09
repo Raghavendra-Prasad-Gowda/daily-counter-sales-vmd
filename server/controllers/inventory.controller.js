@@ -1,6 +1,7 @@
 const { PrismaClient } = require('@prisma/client');
 const prisma = new PrismaClient();
 const logger = require('../config/logger');
+const { calculateInventoryStats } = require('../utils/calculations');
 
 const getDailyInventory = async (req, res) => {
     try {
@@ -25,15 +26,12 @@ const getDailyInventory = async (req, res) => {
             const rate = rates.find(r => r.product_id === item.product_id);
             const sellingPrice = rate ? parseFloat(rate.selling_price) : 0;
 
-            const totalStock = parseFloat(item.stock_5am) + parseFloat(item.stock_12pm) + parseFloat(item.stock_3pm) - parseFloat(item.route_return);
-            const remaining = totalStock - parseFloat(item.night_stock);
-            const totalCost = remaining * sellingPrice;
-
+            const stats = calculateInventoryStats(item, sellingPrice);
             return {
                 ...item,
-                total_stock: totalStock,
-                remaining: remaining,
-                total_cost: totalCost,
+                total_stock: stats.totalStock,
+                remaining: stats.remaining,
+                total_cost: stats.totalSales,
                 selling_price: sellingPrice
             };
         });
@@ -65,27 +63,22 @@ const upsertInventory = async (req, res) => {
                 });
             }
 
-            // Check if past 11:59 PM deadline
-            const now = new Date();
-            const endOfDay = new Date(inventoryDate);
-            endOfDay.setHours(23, 59, 59, 999);
+            // Check if past 11:59 PM deadline - DISABLED as per user request to allow admin unlocking
+            // const now = new Date();
+            // const endOfDay = new Date(inventoryDate);
+            // endOfDay.setHours(23, 59, 59, 999);
 
-            if (now > endOfDay) {
-                return res.status(403).json({
-                    message: 'This inventory sheet is past the 11:59 PM deadline and cannot be edited.'
-                });
-            }
+            // if (now > endOfDay) {
+            //     return res.status(403).json({
+            //         message: 'This inventory sheet is past the 11:59 PM deadline and cannot be edited.'
+            //     });
+            // }
         }
 
         const results = [];
 
         for (const item of items) {
-            const totalStock = parseFloat(item.stock_5am || 0) +
-                parseFloat(item.stock_12pm || 0) +
-                parseFloat(item.stock_3pm || 0) -
-                parseFloat(item.route_return || 0);
-
-            const remaining = totalStock - parseFloat(item.night_stock || 0);
+            const stats = calculateInventoryStats(item);
 
             const entry = await prisma.dailyInventory.upsert({
                 where: {
@@ -101,8 +94,8 @@ const upsertInventory = async (req, res) => {
                     stock_3pm: item.stock_3pm || 0,
                     route_return: item.route_return || 0,
                     night_stock: item.night_stock || 0,
-                    total_stock: totalStock,
-                    remaining: remaining,
+                    total_stock: stats.totalStock,
+                    remaining: stats.remaining,
                     updated_at: new Date()
                 },
                 create: {
@@ -113,8 +106,8 @@ const upsertInventory = async (req, res) => {
                     stock_3pm: item.stock_3pm || 0,
                     route_return: item.route_return || 0,
                     night_stock: item.night_stock || 0,
-                    total_stock: totalStock,
-                    remaining: remaining,
+                    total_stock: stats.totalStock,
+                    remaining: stats.remaining,
                     created_by: userId
                 }
             });
@@ -171,9 +164,15 @@ const getAggregatedInventory = async (req, res) => {
             const routeReturn = agg?._sum?.route_return ? parseFloat(agg._sum.route_return) : 0;
             const nightStock = agg?._sum?.night_stock ? parseFloat(agg._sum.night_stock) : 0;
 
-            const totalStock = stock5am + stock12pm + stock3pm - routeReturn;
-            const remaining = totalStock - nightStock;
-            const totalCost = remaining * sellingPrice;
+            const aggItem = {
+                stock_5am: stock5am,
+                stock_12pm: stock12pm,
+                stock_3pm: stock3pm,
+                route_return: routeReturn,
+                night_stock: nightStock
+            };
+
+            const stats = calculateInventoryStats(aggItem, sellingPrice, parseFloat(rate?.purchase_price || 0));
 
             return {
                 id: product.id,
@@ -185,9 +184,11 @@ const getAggregatedInventory = async (req, res) => {
                 stock_3pm: stock3pm,
                 route_return: routeReturn,
                 night_stock: nightStock,
-                total_stock: totalStock,
-                remaining: remaining,
-                total_cost: totalCost,
+                night_stock: nightStock,
+                total_stock: stats.totalStock,
+                remaining: stats.remaining,
+                total_cost: stats.totalSales,
+                total_profit: stats.totalProfit,
                 selling_price: sellingPrice,
                 product: {  // Add nested product for compatibility
                     id: product.id,

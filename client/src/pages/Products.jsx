@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react';
 import api from '../api/axios';
-import { Plus, Edit2, Trash2, Archive } from 'lucide-react';
+import { Plus, Edit2, Archive } from 'lucide-react';
+import Notification from '../components/Notification';
+import ConfirmationModal from '../components/ConfirmationModal';
 
 const Products = () => {
     const [products, setProducts] = useState([]);
@@ -8,6 +10,8 @@ const Products = () => {
     const [loading, setLoading] = useState(true);
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [editingProduct, setEditingProduct] = useState(null);
+    const [notification, setNotification] = useState(null);
+    const [confirmation, setConfirmation] = useState({ isOpen: false });
     const [formData, setFormData] = useState({
         name: '',
         category_id: '',
@@ -51,10 +55,11 @@ const Products = () => {
             setIsModalOpen(false);
             setEditingProduct(null);
             setFormData({ name: '', category_id: '', type: '', unit: 'Liters' });
-            fetchProducts();
+            setNotification({ type: 'success', message: editingProduct ? 'Product updated successfully' : 'Product created successfully' });
+            fetchProducts(); // Refresh products after save
         } catch (error) {
             console.error(error);
-            alert('Failed to save product');
+            setNotification({ type: 'error', message: error.response?.data?.message || 'Failed to save product' });
         }
     };
 
@@ -70,21 +75,33 @@ const Products = () => {
         setIsModalOpen(true);
     };
 
+    const handleDeleteClick = (product) => {
+        setConfirmation({
+            isOpen: true,
+            title: 'Archive Product',
+            message: `Are you sure you want to archive "${product.name}"? This will hide it from daily inventory but keep historical data.`,
+            action: () => handleDelete(product.id),
+            isDanger: true
+        });
+    };
+
     const handleDelete = async (id) => {
-        if (window.confirm('Are you sure you want to delete this product?')) {
-            try {
-                await api.delete(`/api/products/${id}`);
-                fetchProducts();
-            } catch (error) {
-                console.error(error);
-            }
+        try {
+            await api.delete(`/api/products/${id}`);
+            setNotification({ type: 'success', message: 'Product archived successfully' });
+            fetchProducts();
+        } catch (error) {
+            console.error(error);
+            setNotification({ type: 'error', message: 'Failed to delete product' });
         }
     };
 
     return (
         <div className="space-y-6">
-            <div className="flex justify-between items-center">
-                <h2 className="text-2xl font-bold text-gray-900">Product Management</h2>
+            <div className="bg-slate-50/80 backdrop-blur-sm rounded-xl shadow-sm border border-slate-200 p-6 flex justify-between items-center">
+                <h2 className="text-3xl font-extrabold text-slate-800 tracking-tight">
+                    Product Management
+                </h2>
                 <button
                     onClick={() => {
                         setEditingProduct(null);
@@ -100,40 +117,54 @@ const Products = () => {
 
             <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
                 <table className="min-w-full divide-y divide-gray-200">
-                    <thead className="bg-gray-50">
+                    <thead className="bg-blue-50 border-b border-blue-100">
                         <tr>
-                            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Name</th>
-                            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Category</th>
-                            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Type</th>
-                            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Unit</th>
-                            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
-                            <th className="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th>
+                            <th className="px-6 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide">Name</th>
+                            <th className="px-6 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide">Category</th>
+                            <th className="px-6 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide">Type</th>
+                            <th className="px-6 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide">Unit</th>
+                            <th className="px-6 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide">Status</th>
+                            <th className="px-6 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide">Actions</th>
                         </tr>
                     </thead>
                     <tbody className="bg-white divide-y divide-gray-200">
-                        {products.map((product) => (
-                            <tr key={product.id} className="hover:bg-gray-50">
-                                <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">{product.name}</td>
-                                <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{product.category?.name || '-'}</td>
-                                <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{product.type}</td>
-                                <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{product.unit}</td>
-                                <td className="px-6 py-4 whitespace-nowrap">
-                                    <span className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${product.is_active ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'
-                                        }`}>
-                                        {product.is_active ? 'Active' : 'Archived'}
-                                    </span>
-                                </td>
-                                <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
-                                    <button onClick={() => handleEdit(product)} className="text-blue-600 hover:text-blue-900 mr-4">
-                                        <Edit2 className="w-4 h-4" />
-                                    </button>
-                                    {product.is_active && (
-                                        <button onClick={() => handleDelete(product.id)} className="text-red-600 hover:text-red-900">
-                                            <Archive className="w-4 h-4" />
-                                        </button>
-                                    )}
-                                </td>
-                            </tr>
+                        {Object.entries(products.reduce((acc, product) => {
+                            const categoryName = product.category?.name || 'Uncategorized';
+                            if (!acc[categoryName]) acc[categoryName] = [];
+                            acc[categoryName].push(product);
+                            return acc;
+                        }, {})).map(([category, categoryProducts]) => (
+                            <div key={category} style={{ display: 'contents' }}>
+                                <tr className="bg-gray-100 border-l-4 border-blue-500">
+                                    <td colSpan={6} className="px-6 py-2 text-sm font-bold text-gray-800 uppercase tracking-wide">
+                                        {category}
+                                    </td>
+                                </tr>
+                                {categoryProducts.map((product) => (
+                                    <tr key={product.id} className="hover:bg-gray-50">
+                                        <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900 text-center">{product.name}</td>
+                                        <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 text-center">{product.category?.name || '-'}</td>
+                                        <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 text-center">{product.type}</td>
+                                        <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 text-center">{product.unit}</td>
+                                        <td className="px-6 py-4 whitespace-nowrap text-center">
+                                            <span className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${product.is_active ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'
+                                                }`}>
+                                                {product.is_active ? 'Active' : 'Archived'}
+                                            </span>
+                                        </td>
+                                        <td className="px-6 py-4 whitespace-nowrap text-center text-sm font-medium">
+                                            <button onClick={() => handleEdit(product)} className="text-blue-600 hover:text-blue-900 mr-4">
+                                                <Edit2 className="w-4 h-4" />
+                                            </button>
+                                            {product.is_active && (
+                                                <button onClick={() => handleDeleteClick(product)} className="text-red-600 hover:text-red-900">
+                                                    <Archive className="w-4 h-4" />
+                                                </button>
+                                            )}
+                                        </td>
+                                    </tr>
+                                ))}
+                            </div>
                         ))}
                     </tbody>
                 </table>
@@ -220,6 +251,23 @@ const Products = () => {
                     </div>
                 </div>
             )}
+            {notification && (
+                <Notification
+                    type={notification.type}
+                    message={notification.message}
+                    onClose={() => setNotification(null)}
+                />
+            )}
+
+            <ConfirmationModal
+                isOpen={confirmation.isOpen}
+                onClose={() => setConfirmation({ ...confirmation, isOpen: false })}
+                onConfirm={confirmation.action}
+                title={confirmation.title}
+                message={confirmation.message}
+                isDanger={confirmation.isDanger}
+                confirmText="Archive"
+            />
         </div>
     );
 };

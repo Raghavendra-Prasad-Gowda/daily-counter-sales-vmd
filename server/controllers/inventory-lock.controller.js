@@ -27,8 +27,9 @@ const getLockStatus = async (req, res) => {
             where: { date: lockDate }
         });
 
-        // Auto-lock if conditions are met and not already locked
-        if (shouldAutoLock && (!lock || !lock.is_locked)) {
+        // Auto-lock ONLY if no lock record exists (User never touched it)
+        // This handles the "Admin forgot" case while respecting manual unlocks
+        if (shouldAutoLock && !lock) {
             lock = await prisma.inventoryLock.upsert({
                 where: { date: lockDate },
                 update: {

@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react';
 import api from '../api/axios';
 import { Plus, Edit2, Archive } from 'lucide-react';
+import Notification from '../components/Notification';
+import ConfirmationModal from '../components/ConfirmationModal';
 
 const Categories = () => {
     const [categories, setCategories] = useState([]);
@@ -8,6 +10,8 @@ const Categories = () => {
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [editingCategory, setEditingCategory] = useState(null);
     const [formData, setFormData] = useState({ name: '', description: '' });
+    const [notification, setNotification] = useState(null);
+    const [confirmation, setConfirmation] = useState({ isOpen: false });
 
     const fetchCategories = async () => {
         try {
@@ -36,9 +40,10 @@ const Categories = () => {
             setEditingCategory(null);
             setFormData({ name: '', description: '' });
             fetchCategories();
+            setNotification({ type: 'success', message: editingCategory ? 'Category updated successfully' : 'Category created successfully' });
         } catch (error) {
             console.error(error);
-            alert(error.response?.data?.message || 'Failed to save category');
+            setNotification({ type: 'error', message: error.response?.data?.message || 'Failed to save category' });
         }
     };
 
@@ -52,21 +57,33 @@ const Categories = () => {
         setIsModalOpen(true);
     };
 
+    const handleDeleteClick = (category) => {
+        setConfirmation({
+            isOpen: true,
+            title: 'Archive Category',
+            message: `Are you sure you want to archive "${category.name}"? This action cannot be undone immediately.`,
+            action: () => handleDelete(category.id),
+            isDanger: true
+        });
+    };
+
     const handleDelete = async (id) => {
-        if (window.confirm('Are you sure you want to archive this category?')) {
-            try {
-                await api.delete(`/api/categories/${id}`);
-                fetchCategories();
-            } catch (error) {
-                console.error(error);
-            }
+        try {
+            await api.delete(`/api/categories/${id}`);
+            setNotification({ type: 'success', message: 'Category archived successfully' });
+            fetchCategories();
+        } catch (error) {
+            console.error(error);
+            setNotification({ type: 'error', message: 'Failed to archive category' });
         }
     };
 
     return (
         <div className="space-y-6">
-            <div className="flex justify-between items-center">
-                <h2 className="text-2xl font-bold text-gray-900">Category Management</h2>
+            <div className="bg-slate-50/80 backdrop-blur-sm rounded-xl shadow-sm border border-slate-200 p-6 flex justify-between items-center">
+                <h2 className="text-3xl font-extrabold text-slate-800 tracking-tight">
+                    Category Management
+                </h2>
                 <button
                     onClick={() => {
                         setEditingCategory(null);
@@ -82,32 +99,32 @@ const Categories = () => {
 
             <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
                 <table className="min-w-full divide-y divide-gray-200">
-                    <thead className="bg-gray-50">
+                    <thead className="bg-blue-50 border-b border-blue-100">
                         <tr>
-                            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Name</th>
-                            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Description</th>
-                            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Products</th>
-                            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
-                            <th className="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th>
+                            <th className="px-6 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide">Name</th>
+                            <th className="px-6 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide">Description</th>
+                            <th className="px-6 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide">Products</th>
+                            <th className="px-6 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide">Status</th>
+                            <th className="px-6 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide">Actions</th>
                         </tr>
                     </thead>
                     <tbody className="bg-white divide-y divide-gray-200">
                         {categories.map((category) => (
                             <tr key={category.id} className="hover:bg-gray-50">
-                                <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">{category.name}</td>
-                                <td className="px-6 py-4 text-sm text-gray-500">{category.description}</td>
-                                <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{category._count?.products || 0}</td>
-                                <td className="px-6 py-4 whitespace-nowrap">
+                                <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900 text-center">{category.name}</td>
+                                <td className="px-6 py-4 text-sm text-gray-500 text-center">{category.description}</td>
+                                <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 text-center">{category._count?.products || 0}</td>
+                                <td className="px-6 py-4 whitespace-nowrap text-center">
                                     <span className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${category.is_active ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'}`}>
                                         {category.is_active ? 'Active' : 'Archived'}
                                     </span>
                                 </td>
-                                <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
+                                <td className="px-6 py-4 whitespace-nowrap text-center text-sm font-medium">
                                     <button onClick={() => handleEdit(category)} className="text-blue-600 hover:text-blue-900 mr-4">
                                         <Edit2 className="w-4 h-4" />
                                     </button>
                                     {category.is_active && (
-                                        <button onClick={() => handleDelete(category.id)} className="text-red-600 hover:text-red-900">
+                                        <button onClick={() => handleDeleteClick(category)} className="text-red-600 hover:text-red-900">
                                             <Archive className="w-4 h-4" />
                                         </button>
                                     )}
@@ -170,6 +187,23 @@ const Categories = () => {
                             </div>
                         </form>
                     </div>
+                    {notification && (
+                        <Notification
+                            type={notification.type}
+                            message={notification.message}
+                            onClose={() => setNotification(null)}
+                        />
+                    )}
+
+                    <ConfirmationModal
+                        isOpen={confirmation.isOpen}
+                        onClose={() => setConfirmation({ ...confirmation, isOpen: false })}
+                        onConfirm={confirmation.action}
+                        title={confirmation.title}
+                        message={confirmation.message}
+                        isDanger={confirmation.isDanger}
+                        confirmText="Archive"
+                    />
                 </div>
             )}
         </div>

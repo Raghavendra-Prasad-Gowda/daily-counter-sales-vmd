@@ -1,18 +1,20 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import api from '../api/axios';
-import { Save, AlertCircle } from 'lucide-react';
+import { Save, AlertCircle, CheckCircle } from 'lucide-react';
 import clsx from 'clsx';
 
-const InventoryForm = ({ date, isAggregated = false, lockStatus, onSave }) => {
+const InventoryForm = ({ date, isAggregated = false, lockStatus, onSave, onTotalCalculated }) => {
     const { user } = useAuth();
-    const isSalesperson = user?.roles === 'salesperson';
+
     const [products, setProducts] = useState([]);
     const [inventory, setInventory] = useState({});
     const [rates, setRates] = useState({});
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
+    const [showConfirmation, setShowConfirmation] = useState(false);
     const [error, setError] = useState('');
+    const [success, setSuccess] = useState('');
 
     useEffect(() => {
         const fetchData = async () => {
@@ -91,17 +93,24 @@ const InventoryForm = ({ date, isAggregated = false, lockStatus, onSave }) => {
         const routeReturn = parseFloat(data.route_return) || 0;
         const nightStock = parseFloat(data.night_stock) || 0;
 
-        const totalStock = stock5am + stock12pm + stock3pm - routeReturn;
+        const totalStock = stock5am + stock12pm + stock3pm + routeReturn;
         const remaining = totalStock - nightStock;
 
         const rate = rates[productId];
         const sellingPrice = rate ? parseFloat(rate.selling_price) : 0;
+        const purchasePrice = rate ? parseFloat(rate.purchase_price) : 0;
         const totalCost = remaining * sellingPrice;
+        const totalProfit = remaining * (sellingPrice - purchasePrice);
 
-        return { totalStock, remaining, totalCost };
+        return { totalStock, remaining, totalCost, sellingPrice, totalProfit };
     };
 
-    const handleSave = async () => {
+    const handleSave = () => {
+        setShowConfirmation(true);
+    };
+
+    const executeSave = async () => {
+        setShowConfirmation(false);
         setSaving(true);
         setError('');
         try {
@@ -118,23 +127,39 @@ const InventoryForm = ({ date, isAggregated = false, lockStatus, onSave }) => {
                 date,
                 items
             });
-            alert('Inventory saved successfully!');
+            setSuccess('Stock Balance saved successfully!');
+            setTimeout(() => setSuccess(''), 3000);
             if (onSave) onSave();
         } catch (error) {
             console.error(error);
-            setError(error.response?.data?.message || 'Failed to save inventory');
+            setError(error.response?.data?.message || 'Failed to save stock balance');
         } finally {
             setSaving(false);
         }
     };
 
+    useEffect(() => {
+        if (!loading && onTotalCalculated) {
+            let total = 0;
+            let profit = 0;
+            products.forEach(product => {
+                const data = inventory[product.id] || {};
+                const { totalCost, totalProfit } = calculateRow(product.id, data);
+                total += totalCost;
+                profit += totalProfit;
+            });
+            onTotalCalculated({ amount: total, profit });
+        }
+    }, [inventory, products, rates, loading, onTotalCalculated]);
+
     if (loading) return <div>Loading inventory data...</div>;
 
     // Determine if form should be disabled
     // If locked, NO ONE can edit (including admin)
-    // If past deadline, only admin can edit (unless locked)
+    // If locked, NO ONE can edit (including admin)
+    // If past deadline, check is removed as per requirement - Admin unlock should allow editing
     const isAdmin = user?.roles === 'admin';
-    const isDisabled = isAggregated || lockStatus?.is_locked || (!isAdmin && lockStatus?.is_past_deadline);
+    const isDisabled = isAggregated || lockStatus?.is_locked;
 
     // Group products by category
     const groupedProducts = products.reduce((acc, product) => {
@@ -147,6 +172,7 @@ const InventoryForm = ({ date, isAggregated = false, lockStatus, onSave }) => {
     }, {});
 
     let grandTotalAmount = 0;
+    let grandTotalProfit = 0;
 
     return (
         <div className="space-y-4">
@@ -156,20 +182,30 @@ const InventoryForm = ({ date, isAggregated = false, lockStatus, onSave }) => {
                     {error}
                 </div>
             )}
+            {success && (
+                <div className="bg-green-50 text-green-700 p-4 rounded-lg flex items-center">
+                    <CheckCircle className="w-5 h-5 mr-2" />
+                    {success}
+                </div>
+            )}
 
             <div className="overflow-x-auto bg-white rounded-xl shadow-sm border border-gray-200">
-                <table className="min-w-full divide-y divide-gray-200">
-                    <thead className="bg-gray-50">
-                        <tr>
-                            <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider sticky left-0 bg-gray-50 z-10">Product</th>
-                            <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">5 AM</th>
-                            <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">12 PM</th>
-                            <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">3 PM</th>
-                            <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Returns</th>
-                            {!isSalesperson && <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider bg-blue-50">Total</th>}
-                            <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Night Stock</th>
-                            <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider bg-green-50">Remaining</th>
-                            {!isSalesperson && <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider bg-yellow-50">Sales (₹)</th>}
+                <table className="min-w-full divide-y divide-gray-200 text-sm">
+                    <thead>
+                        <tr className="divide-x divide-blue-200">
+                            <th className="px-3 py-3 text-center font-bold text-blue-800 bg-blue-50 w-48 shadow-sm text-sm uppercase tracking-wide sticky left-0 z-20">Product</th>
+                            <th className="px-2 py-3 text-center font-bold text-blue-800 bg-blue-50 text-sm uppercase tracking-wide">5 AM</th>
+                            <th className="px-2 py-3 text-center font-bold text-blue-800 bg-blue-50 text-sm uppercase tracking-wide">12 PM</th>
+                            <th className="px-2 py-3 text-center font-bold text-blue-800 bg-blue-50 text-sm uppercase tracking-wide">3 PM</th>
+                            <th className="px-2 py-3 text-center font-bold text-blue-800 bg-blue-50 text-sm uppercase tracking-wide">Returns</th>
+                            <th className="px-2 py-3 text-center font-bold text-blue-800 bg-blue-50 text-sm uppercase tracking-wide">Total</th>
+                            <th className="px-2 py-3 text-center font-bold text-blue-800 bg-blue-50 text-sm uppercase tracking-wide">Night<br />Stock</th>
+                            <th className="px-2 py-3 text-center font-bold text-blue-800 bg-blue-50 text-sm uppercase tracking-wide">Remaining</th>
+                            <th className="px-2 py-3 text-center font-bold text-blue-800 bg-blue-50 text-sm uppercase tracking-wide">Price<br />(₹)</th>
+                            <th className="px-2 py-3 text-center font-bold text-blue-800 bg-blue-50 w-32 text-sm uppercase tracking-wide">Sales<br />(₹)</th>
+                            {isAggregated && (
+                                <th className="px-2 py-3 text-center font-bold text-blue-800 bg-blue-50 w-32 text-sm uppercase tracking-wide">Profit<br />(₹)</th>
+                            )}
                         </tr>
                     </thead>
                     <tbody className="bg-white divide-y divide-gray-200">
@@ -178,8 +214,8 @@ const InventoryForm = ({ date, isAggregated = false, lockStatus, onSave }) => {
                                 {/* Category Header Row */}
                                 <tr className="bg-gray-100">
                                     <td
-                                        colSpan={isSalesperson ? 7 : 9}
-                                        className="px-4 py-2 text-sm font-bold text-gray-800 uppercase tracking-wide"
+                                        colSpan={isAggregated ? 11 : 10}
+                                        className="px-4 py-2 text-sm font-bold text-gray-800 uppercase tracking-wide sticky left-0 border-l-4 border-blue-500 bg-gray-100"
                                     >
                                         {category}
                                     </td>
@@ -187,17 +223,18 @@ const InventoryForm = ({ date, isAggregated = false, lockStatus, onSave }) => {
                                 {/* Product Rows */}
                                 {categoryProducts.map(product => {
                                     const data = inventory[product.id] || {};
-                                    const { totalStock, remaining, totalCost } = calculateRow(product.id, data);
+                                    const { totalStock, remaining, totalCost, sellingPrice, totalProfit } = calculateRow(product.id, data);
                                     grandTotalAmount += totalCost;
+                                    grandTotalProfit += totalProfit;
 
                                     return (
                                         <tr key={product.id} className="hover:bg-gray-50">
-                                            <td className="px-4 py-2 whitespace-nowrap text-sm font-medium text-gray-900 sticky left-0 bg-white z-10">
-                                                <span className="ml-4">{product.type || product.name}</span>
-                                                <span className="block ml-4 text-xs text-gray-500">{product.unit}</span>
+                                            <td className="px-4 py-2 whitespace-nowrap text-sm font-medium text-gray-900 sticky left-0 bg-white z-10 text-center">
+                                                <span>{product.type || product.name}</span>
+                                                <span className="block text-xs text-gray-500">{product.unit}</span>
                                             </td>
                                             {['stock_5am', 'stock_12pm', 'stock_3pm', 'route_return'].map(field => (
-                                                <td key={field} className="px-4 py-2 whitespace-nowrap">
+                                                <td key={field} className="px-4 py-2 whitespace-nowrap text-center">
                                                     <input
                                                         type="number"
                                                         min="0"
@@ -206,19 +243,17 @@ const InventoryForm = ({ date, isAggregated = false, lockStatus, onSave }) => {
                                                         onChange={(e) => handleInputChange(product.id, field, e.target.value)}
                                                         disabled={isDisabled}
                                                         className={clsx(
-                                                            "w-20 px-2 py-1 border border-gray-300 rounded focus:ring-1 focus:ring-blue-500 outline-none text-right",
-                                                            isDisabled && "bg-gray-100 text-gray-500"
+                                                            "w-20 px-2 py-1.5 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none text-center transition-all shadow-sm",
+                                                            isDisabled && "bg-gray-100 text-gray-500 border-none"
                                                         )}
                                                     />
                                                 </td>
                                             ))}
 
-                                            {!isSalesperson && (
-                                                <td className="px-4 py-2 whitespace-nowrap text-sm font-bold text-blue-600 bg-blue-50 text-right">
-                                                    {totalStock.toFixed(2)}
-                                                </td>
-                                            )}
-                                            <td className="px-4 py-2 whitespace-nowrap">
+                                            <td className="px-4 py-2 whitespace-nowrap text-sm font-bold text-blue-600 bg-blue-50 text-center">
+                                                {totalStock.toFixed(2)}
+                                            </td>
+                                            <td className="px-4 py-2 whitespace-nowrap text-center">
                                                 <input
                                                     type="number"
                                                     min="0"
@@ -227,20 +262,26 @@ const InventoryForm = ({ date, isAggregated = false, lockStatus, onSave }) => {
                                                     onChange={(e) => handleInputChange(product.id, 'night_stock', e.target.value)}
                                                     disabled={isDisabled}
                                                     className={clsx(
-                                                        "w-20 px-2 py-1 border border-gray-300 rounded focus:ring-1 focus:ring-blue-500 outline-none text-right",
+                                                        "w-20 px-2 py-1 border border-gray-300 rounded focus:ring-1 focus:ring-blue-500 outline-none text-center",
                                                         isDisabled && "bg-gray-100 text-gray-500"
                                                     )}
                                                 />
                                             </td>
                                             <td className={clsx(
-                                                "px-4 py-2 whitespace-nowrap text-sm font-bold bg-green-50 text-right",
-                                                remaining < 0 ? "text-red-600" : "text-green-600"
+                                                "px-4 py-2 whitespace-nowrap text-sm font-bold bg-orange-50 text-center",
+                                                remaining < 0 ? "text-red-600" : "text-orange-700"
                                             )}>
                                                 {remaining.toFixed(2)}
                                             </td>
-                                            {!isSalesperson && (
-                                                <td className="px-4 py-2 whitespace-nowrap text-sm font-bold text-gray-900 bg-yellow-50 text-right">
-                                                    {totalCost.toLocaleString('en-IN', { style: 'currency', currency: 'INR' })}
+                                            <td className="px-4 py-2 whitespace-nowrap text-sm font-bold text-gray-700 bg-purple-50 text-center">
+                                                {sellingPrice.toFixed(2)}
+                                            </td>
+                                            <td className="px-4 py-2 whitespace-nowrap text-sm font-bold text-gray-900 bg-yellow-50 text-center">
+                                                {totalCost.toLocaleString('en-IN', { style: 'currency', currency: 'INR' })}
+                                            </td>
+                                            {isAggregated && (
+                                                <td className="px-4 py-2 whitespace-nowrap text-sm font-bold text-green-700 bg-green-50 text-center">
+                                                    {totalProfit.toLocaleString('en-IN', { style: 'currency', currency: 'INR' })}
                                                 </td>
                                             )}
                                         </tr>
@@ -249,16 +290,6 @@ const InventoryForm = ({ date, isAggregated = false, lockStatus, onSave }) => {
                             </React.Fragment>
                         ))}
                     </tbody>
-                    {!isSalesperson && (
-                        <tfoot className="bg-gray-100 font-bold">
-                            <tr>
-                                <td colSpan={8} className="px-4 py-3 text-right text-gray-900">Daily Total Amount:</td>
-                                <td className="px-4 py-3 text-right text-blue-700 text-lg">
-                                    {grandTotalAmount.toLocaleString('en-IN', { style: 'currency', currency: 'INR' })}
-                                </td>
-                            </tr>
-                        </tfoot>
-                    )}
                 </table>
             </div>
 
@@ -266,18 +297,47 @@ const InventoryForm = ({ date, isAggregated = false, lockStatus, onSave }) => {
 
             {
                 !isAggregated && (
-                    <div className="flex justify-end">
+                    <div className="flex justify-center">
                         <button
                             onClick={handleSave}
                             disabled={saving || isDisabled}
                             className="flex items-center px-6 py-3 bg-blue-600 text-white font-semibold rounded-lg shadow-md hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:opacity-50 transition-all"
                         >
                             <Save className="w-5 h-5 mr-2" />
-                            {saving ? 'Saving...' : 'Save Inventory'}
+                            {saving ? 'Saving...' : 'Save Stock Balance'}
                         </button>
                     </div>
                 )
             }
+            {/* Confirmation Modal */}
+            {showConfirmation && (
+                <div className="fixed inset-0 bg-gray-600 bg-opacity-50 overflow-y-auto h-full w-full z-50 flex items-center justify-center">
+                    <div className="relative p-5 border w-96 shadow-lg rounded-md bg-white">
+                        <div className="mt-3 text-center">
+                            <h3 className="text-lg leading-6 font-medium text-gray-900">Confirm Save</h3>
+                            <div className="mt-2 px-7 py-3">
+                                <p className="text-sm text-gray-500">
+                                    Are you sure you want to save the stock balance?
+                                </p>
+                            </div>
+                            <div className="items-center px-4 py-3">
+                                <button
+                                    onClick={executeSave}
+                                    className="px-4 py-2 bg-blue-600 text-white text-base font-medium rounded-md w-full shadow-sm hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-300"
+                                >
+                                    Yes, Save
+                                </button>
+                                <button
+                                    onClick={() => setShowConfirmation(false)}
+                                    className="mt-3 px-4 py-2 bg-gray-100 text-gray-700 text-base font-medium rounded-md w-full shadow-sm hover:bg-gray-200 focus:outline-none focus:ring-2 focus:ring-gray-300"
+                                >
+                                    Cancel
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            )}
         </div >
     );
 };
