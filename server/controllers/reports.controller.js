@@ -28,8 +28,24 @@ const getDailyReport = async (req, res) => {
             }
         });
 
-        const rates = await prisma.rateSheet.findMany({
-            where: { is_current: true }
+        // Fetch rates effective on the target date
+        const allRates = await prisma.rateSheet.findMany({
+            where: {
+                effective_date: {
+                    lte: targetDate
+                }
+            },
+            orderBy: {
+                effective_date: 'desc'
+            }
+        });
+
+        // Group rates by product_id and take the most recent one for each product
+        const ratesMap = {};
+        allRates.forEach(rate => {
+            if (!ratesMap[rate.product_id]) {
+                ratesMap[rate.product_id] = rate;
+            }
         });
 
         // Aggregate inventory by product (sum up entries from multiple salespersons)
@@ -57,7 +73,7 @@ const getDailyReport = async (req, res) => {
         let totalDailyProfit = 0;
 
         const reportData = Object.values(aggregatedInventory).map(item => {
-            const rate = rates.find(r => r.product_id === item.product.id);
+            const rate = ratesMap[item.product.id];
             const sellingPrice = rate ? parseFloat(rate.selling_price) : 0;
             const purchasePrice = rate ? parseFloat(rate.purchase_price) : 0;
 
