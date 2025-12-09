@@ -17,13 +17,29 @@ const getDailyInventory = async (req, res) => {
             include: { product: true }
         });
 
-        // We also need to fetch rates to calculate Total Cost
-        const rates = await prisma.rateSheet.findMany({
-            where: { is_current: true }
+        // Fetch all rates with effective_date <= targetDate, ordered by effective_date DESC
+        // This allows us to find the most recent rate that was effective on or before the target date
+        const allRates = await prisma.rateSheet.findMany({
+            where: {
+                effective_date: {
+                    lte: targetDate
+                }
+            },
+            orderBy: {
+                effective_date: 'desc'
+            }
+        });
+
+        // Group rates by product_id and take the most recent one for each product
+        const ratesMap = {};
+        allRates.forEach(rate => {
+            if (!ratesMap[rate.product_id]) {
+                ratesMap[rate.product_id] = rate;
+            }
         });
 
         const inventoryWithCalculations = inventory.map(item => {
-            const rate = rates.find(r => r.product_id === item.product_id);
+            const rate = ratesMap[item.product_id];
             const sellingPrice = rate ? parseFloat(rate.selling_price) : 0;
 
             const stats = calculateInventoryStats(item, sellingPrice);
@@ -147,56 +163,76 @@ const getAggregatedInventory = async (req, res) => {
             }
         });
 
-        // Fetch rates for cost calculation
-        const rates = await prisma.rateSheet.findMany({
-            where: { is_current: true }
+        // Fetch rates for cost calculation - get rates effective on the target date
+        const allRates = await prisma.rateSheet.findMany({
+            where: {
+                effective_date: {
+                    lte: targetDate
+                }
+            },
+            orderBy: {
+                effective_date: 'desc'
+            }
+        });
+
+        // Group rates by product_id and take the most recent one for each product
+        const ratesMap = {};
+        allRates.forEach(rate => {
+            if (!ratesMap[rate.product_id]) {
+                ratesMap[rate.product_id] = rate;
+            }
         });
 
         // Combine data
-        const result = products.map(product => {
-            const agg = aggregated.find(a => a.product_id === product.id);
-            const rate = rates.find(r => r.product_id === product.id);
-            const sellingPrice = rate ? parseFloat(rate.selling_price) : 0;
+        const result = products
+            .map(product => {
+                const agg = aggregated.find(a => a.product_id === product.id);
+                const rate = ratesMap[product.id];
+                const sellingPrice = rate ? parseFloat(rate.selling_price) : 0;
 
-            const stock5am = agg?._sum?.stock_5am ? parseFloat(agg._sum.stock_5am) : 0;
-            const stock12pm = agg?._sum?.stock_12pm ? parseFloat(agg._sum.stock_12pm) : 0;
-            const stock3pm = agg?._sum?.stock_3pm ? parseFloat(agg._sum.stock_3pm) : 0;
-            const routeReturn = agg?._sum?.route_return ? parseFloat(agg._sum.route_return) : 0;
-            const nightStock = agg?._sum?.night_stock ? parseFloat(agg._sum.night_stock) : 0;
+                const stock5am = agg?._sum?.stock_5am ? parseFloat(agg._sum.stock_5am) : 0;
+                const stock12pm = agg?._sum?.stock_12pm ? parseFloat(agg._sum.stock_12pm) : 0;
+                const stock3pm = agg?._sum?.stock_3pm ? parseFloat(agg._sum.stock_3pm) : 0;
+                const routeReturn = agg?._sum?.route_return ? parseFloat(agg._sum.route_return) : 0;
+                const nightStock = agg?._sum?.night_stock ? parseFloat(agg._sum.night_stock) : 0;
 
-            const aggItem = {
-                stock_5am: stock5am,
-                stock_12pm: stock12pm,
-                stock_3pm: stock3pm,
-                route_return: routeReturn,
-                night_stock: nightStock
-            };
+                const aggItem = {
+                    stock_5am: stock5am,
+                    stock_12pm: stock12pm,
+                    stock_3pm: stock3pm,
+                    route_return: routeReturn,
+                    night_stock: nightStock
+                };
 
-            const stats = calculateInventoryStats(aggItem, sellingPrice, parseFloat(rate?.purchase_price || 0));
+                const stats = calculateInventoryStats(aggItem, sellingPrice, parseFloat(rate?.purchase_price || 0));
 
-            return {
-                id: product.id,
-                product_id: product.id,  // Add this for InventoryForm compatibility
-                name: product.name,
-                unit: product.unit,
-                stock_5am: stock5am,
-                stock_12pm: stock12pm,
-                stock_3pm: stock3pm,
-                route_return: routeReturn,
-                night_stock: nightStock,
-                night_stock: nightStock,
-                total_stock: stats.totalStock,
-                remaining: stats.remaining,
-                total_cost: stats.totalSales,
-                total_profit: stats.totalProfit,
-                selling_price: sellingPrice,
-                product: {  // Add nested product for compatibility
+                return {
                     id: product.id,
+                    product_id: product.id,  // Add this for InventoryForm compatibility
                     name: product.name,
-                    unit: product.unit
-                }
-            };
-        });
+                    unit: product.unit,
+                    stock_5am: stock5am,
+                    stock_12pm: stock12pm,
+                    stock_3pm: stock3pm,
+                    route_return: routeReturn,
+                    night_stock: nightStock,
+                    night_stock: nightStock,
+                    total_stock: stats.totalStock,
+                    remaining: stats.remaining,
+                    total_cost: stats.totalSales,
+                    total_profit: stats.totalProfit,
+                    selling_price: sellingPrice,
+                    product: {  // Add nested product for compatibility
+                        id: product.id,
+                        name: product.name,
+                        unit: product.unit
+                    },
+                    hasRate: !!rate  // Track if rate exists for filtering
+                };
+            })
+            // Filter out products that didn't exist on this date
+            // (no inventory data AND no rate effective on target date)
+            .filter(item => item.hasRate);
 
         res.status(200).json(result);
     } catch (error) {
