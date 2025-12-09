@@ -13,7 +13,6 @@ async function seedSuperAdmin() {
         // Get super admin credentials from environment variables
         const SUPER_ADMIN_USERNAME = process.env.SUPER_ADMIN_USERNAME;
         const SUPER_ADMIN_PASSWORD = process.env.SUPER_ADMIN_PASSWORD;
-        const SUPER_ADMIN_EMAIL = process.env.SUPER_ADMIN_EMAIL;
 
         if (!SUPER_ADMIN_PASSWORD) {
             logger.error('❌ ERROR: SUPER_ADMIN_PASSWORD environment variable is not set!');
@@ -38,7 +37,6 @@ async function seedSuperAdmin() {
                 where: { username: SUPER_ADMIN_USERNAME },
                 data: {
                     password_hash: passwordHash,
-                    email: SUPER_ADMIN_EMAIL,
                     role: 'admin',
                     is_super_admin: true,
                     is_active: true
@@ -52,7 +50,6 @@ async function seedSuperAdmin() {
                 data: {
                     username: SUPER_ADMIN_USERNAME,
                     password_hash: passwordHash,
-                    email: SUPER_ADMIN_EMAIL,
                     role: 'admin',
                     is_super_admin: true,
                     is_active: true

@@ -16,19 +16,27 @@ import {
 import { useState } from 'react';
 import clsx from 'clsx';
 
+import ConfirmationModal from '../components/ConfirmationModal';
+
 const Layout = () => {
     const { user, logout } = useAuth();
     const location = useLocation();
     const navigate = useNavigate();
     const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+    const [isLogoutOpen, setIsLogoutOpen] = useState(false);
 
     const handleLogout = () => {
+        setIsLogoutOpen(true);
+    };
+
+    const confirmLogout = () => {
         logout();
         navigate('/login');
+        setIsLogoutOpen(false);
     };
 
     const navItems = [
-        { path: '/', label: 'Dashboard', icon: LayoutDashboard, roles: ['admin', 'user'] },
+        { path: '/', label: 'Dashboard', icon: LayoutDashboard, roles: ['admin', 'user', 'salesperson'] },
         { path: '/inventory', label: 'Daily Counter Sales', icon: ClipboardList, roles: ['admin', 'user', 'salesperson'] },
         { path: '/aggregated', label: 'Aggregated Sales', icon: BarChart3, roles: ['admin'] },
         { path: '/products', label: 'Products', icon: Package, roles: ['admin'] },
@@ -140,6 +148,16 @@ const Layout = () => {
             <main className="flex-1 overflow-auto md:p-8 p-4 pt-20 md:pt-8">
                 <Outlet />
             </main>
+
+            <ConfirmationModal
+                isOpen={isLogoutOpen}
+                onClose={() => setIsLogoutOpen(false)}
+                onConfirm={confirmLogout}
+                title="Confirm Logout"
+                message="Are you sure you want to log out of the application?"
+                confirmText="Logout"
+                isDanger={true}
+            />
         </div>
     );
 };

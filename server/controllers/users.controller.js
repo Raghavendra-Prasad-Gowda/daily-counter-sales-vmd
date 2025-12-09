@@ -10,7 +10,7 @@ const getAllUsers = async (req, res) => {
             select: {
                 id: true,
                 username: true,
-                email: true,
+                mobile: true,
                 role: true,
                 is_super_admin: true,
                 is_active: true,
@@ -28,7 +28,7 @@ const getAllUsers = async (req, res) => {
 const updateUser = async (req, res) => {
     try {
         const { id } = req.params;
-        const { username, email, role, is_active } = req.body;
+        const { username, mobile, role, is_active } = req.body;
 
         // Only super admins can promote users to admin role
         if (role === 'admin' && !req.isSuperAdmin) {
@@ -52,7 +52,7 @@ const updateUser = async (req, res) => {
             where: { id: parseInt(id) },
             data: {
                 username,
-                email,
+                mobile,
                 role,
                 is_active
             }

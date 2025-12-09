@@ -2,6 +2,8 @@ import { useState, useEffect } from 'react';
 import api from '../api/axios';
 import { UserPlus, Trash2, Plus, Pencil, Key, X, Shield } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import Notification from '../components/Notification';
+import ConfirmationModal from '../components/ConfirmationModal';
 
 const Users = () => {
     const { user: currentUser } = useAuth();
@@ -10,10 +12,12 @@ const Users = () => {
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [isResetModalOpen, setIsResetModalOpen] = useState(false);
     const [editingUser, setEditingUser] = useState(null);
+    const [notification, setNotification] = useState(null);
+    const [confirmation, setConfirmation] = useState({ isOpen: false });
 
     const [formData, setFormData] = useState({
         username: '',
-        email: '',
+        mobile: '',
         password: '',
         role: 'user',
         is_active: true
@@ -30,6 +34,7 @@ const Users = () => {
             setUsers(res.data);
         } catch (error) {
             console.error(error);
+            setNotification({ type: 'error', message: error.response?.data?.message || 'Failed to fetch users' });
         } finally {
             setLoading(false);
         }
@@ -41,7 +46,7 @@ const Users = () => {
 
     const handleOpenCreateModal = () => {
         setEditingUser(null);
-        setFormData({ username: '', email: '', password: '', role: 'user', is_active: true });
+        setFormData({ username: '', mobile: '', password: '', role: 'salesperson', is_active: true });
         setIsModalOpen(true);
     };
 
@@ -49,8 +54,8 @@ const Users = () => {
         setEditingUser(user);
         setFormData({
             username: user.username,
-            email: user.email || '',
-            password: '', // Password not needed for edit unless we want to allow changing it here too, but we have a separate reset
+            mobile: user.mobile || '',
+            password: '',
             role: user.role,
             is_active: user.is_active
         });
@@ -68,27 +73,26 @@ const Users = () => {
             if (editingUser) {
                 await api.put(`/api/users/${editingUser.id}`, {
                     username: formData.username,
-                    email: formData.email,
+                    mobile: formData.mobile,
                     role: formData.role,
                     is_active: formData.is_active
                 });
-                alert('User updated successfully');
             } else {
                 await api.post('/api/auth/register', {
                     username: formData.username,
-                    email: formData.email,
+                    mobile: formData.mobile,
                     password: formData.password,
                     role: formData.role
                 });
-                alert('User created successfully');
             }
             setIsModalOpen(false);
             setEditingUser(null);
-            setFormData({ username: '', email: '', password: '', role: 'user', is_active: true });
+            setFormData({ username: '', mobile: '', password: '', role: 'user', is_active: true });
+            setNotification({ type: 'success', message: editingUser ? 'User updated successfully' : 'User created successfully' });
             fetchUsers();
         } catch (error) {
             console.error(error);
-            alert(error.response?.data?.message || 'Operation failed');
+            setNotification({ type: 'error', message: error.response?.data?.message || 'Operation failed' });
         }
     };
 
@@ -100,31 +104,43 @@ const Users = () => {
             });
             setIsResetModalOpen(false);
             setResetPasswordData({ userId: null, password: '' });
-            alert('Password reset successfully');
+            setNotification({ type: 'success', message: 'Password reset successfully' });
         } catch (error) {
             console.error(error);
-            alert(error.response?.data?.message || 'Failed to reset password');
+            setNotification({ type: 'error', message: error.response?.data?.message || 'Failed to reset password' });
         }
     };
 
+    const handleDeleteClick = (user) => {
+        setConfirmation({
+            isOpen: true,
+            title: 'Delete User',
+            message: `Are you sure you want to delete user "${user.username}"?`,
+            action: () => handleDelete(user.id),
+            isDanger: true
+        });
+    };
+
     const handleDelete = async (id) => {
-        if (window.confirm('Are you sure you want to delete this user?')) {
-            try {
-                await api.delete(`/api/users/${id}`);
-                alert('User deleted successfully');
-                fetchUsers();
-            } catch (error) {
-                console.error(error);
-                const errorMessage = error.response?.data?.message || 'Failed to delete user';
-                alert(errorMessage);
-            }
+        try {
+            await api.delete(`/api/users/${id}`);
+            setNotification({ type: 'success', message: 'User deleted successfully' });
+            fetchUsers();
+        } catch (error) {
+            console.error(error);
+            const errorMessage = error.response?.data?.message || 'Failed to delete user';
+            setNotification({ type: 'error', message: errorMessage });
+        } finally {
+            setConfirmation({ ...confirmation, isOpen: false });
         }
     };
 
     return (
         <div className="space-y-6">
-            <div className="flex justify-between items-center">
-                <h2 className="text-2xl font-bold text-gray-900">User Management</h2>
+            <div className="bg-slate-50/80 backdrop-blur-sm rounded-xl shadow-sm border border-slate-200 p-6 flex justify-between items-center">
+                <h2 className="text-3xl font-extrabold text-slate-800 tracking-tight">
+                    User Management
+                </h2>
                 <button
                     onClick={handleOpenCreateModal}
                     className="flex items-center px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
@@ -136,23 +152,23 @@ const Users = () => {
 
             <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
                 <table className="min-w-full divide-y divide-gray-200">
-                    <thead className="bg-gray-50">
+                    <thead className="bg-blue-50 border-b border-blue-100">
                         <tr>
-                            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Username</th>
-                            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Email</th>
-                            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Role</th>
-                            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
-                            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Created At</th>
-                            <th className="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th>
+                            <th className="px-6 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide">Username</th>
+                            <th className="px-6 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide">Mobile</th>
+                            <th className="px-6 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide">Role</th>
+                            <th className="px-6 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide">Status</th>
+                            <th className="px-6 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide">Created At</th>
+                            <th className="px-6 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide">Actions</th>
                         </tr>
                     </thead>
                     <tbody className="bg-white divide-y divide-gray-200">
                         {users.map((user) => (
                             <tr key={user.id} className="hover:bg-gray-50">
-                                <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">{user.username}</td>
-                                <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{user.email}</td>
-                                <td className="px-6 py-4 whitespace-nowrap">
-                                    <div className="flex items-center gap-2">
+                                <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900 text-center">{user.username}</td>
+                                <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 text-center">{user.mobile}</td>
+                                <td className="px-6 py-4 whitespace-nowrap text-center">
+                                    <div className="flex items-center justify-center gap-2">
                                         <span className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${user.role === 'admin'
                                             ? 'bg-purple-100 text-purple-800'
                                             : user.role === 'salesperson'
@@ -166,17 +182,17 @@ const Users = () => {
                                         )}
                                     </div>
                                 </td>
-                                <td className="px-6 py-4 whitespace-nowrap">
+                                <td className="px-6 py-4 whitespace-nowrap text-center">
                                     <span className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${user.is_active ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'
                                         }`}>
                                         {user.is_active ? 'Active' : 'Inactive'}
                                     </span>
                                 </td>
-                                <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                                <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 text-center">
                                     {new Date(user.created_at).toLocaleDateString()}
                                 </td>
-                                <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
-                                    <div className="flex justify-end space-x-2">
+                                <td className="px-6 py-4 whitespace-nowrap text-center text-sm font-medium">
+                                    <div className="flex justify-center space-x-2">
                                         <button
                                             onClick={() => handleOpenEditModal(user)}
                                             className="text-blue-600 hover:text-blue-900"
@@ -192,7 +208,7 @@ const Users = () => {
                                             <Key className="w-4 h-4" />
                                         </button>
                                         <button
-                                            onClick={() => handleDelete(user.id)}
+                                            onClick={() => handleDeleteClick(user)}
                                             className={`${user.is_super_admin
                                                 ? 'text-gray-400 cursor-not-allowed'
                                                 : 'text-red-600 hover:text-red-900'
@@ -236,11 +252,11 @@ const Users = () => {
                                 />
                             </div>
                             <div>
-                                <label className="block text-sm font-medium text-gray-700">Email</label>
+                                <label className="block text-sm font-medium text-gray-700">Mobile Number</label>
                                 <input
-                                    type="email"
-                                    value={formData.email}
-                                    onChange={e => setFormData({ ...formData, email: e.target.value })}
+                                    type="tel"
+                                    value={formData.mobile}
+                                    onChange={e => setFormData({ ...formData, mobile: e.target.value })}
                                     className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2"
                                 />
                             </div>
@@ -264,9 +280,9 @@ const Users = () => {
                                     onChange={e => setFormData({ ...formData, role: e.target.value })}
                                     className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2"
                                 >
-                                    <option value="user">Store Manager (User)</option>
+                                    {(editingUser) && <option value="user">Store Manager (User)</option>}
                                     <option value="salesperson">Salesperson</option>
-                                    {currentUser?.isSuperAdmin && (
+                                    {(editingUser && currentUser?.isSuperAdmin) && (
                                         <option value="admin">Admin</option>
                                     )}
                                 </select>
@@ -356,6 +372,24 @@ const Users = () => {
                     </div>
                 </div>
             )}
+
+            {notification && (
+                <Notification
+                    type={notification.type}
+                    message={notification.message}
+                    onClose={() => setNotification(null)}
+                />
+            )}
+
+            <ConfirmationModal
+                isOpen={confirmation.isOpen}
+                onClose={() => setConfirmation({ ...confirmation, isOpen: false })}
+                onConfirm={confirmation.action}
+                title={confirmation.title}
+                message={confirmation.message}
+                isDanger={confirmation.isDanger}
+                confirmText="Delete"
+            />
         </div>
     );
 };
