@@ -25,29 +25,31 @@ model User {
 }
 
 model Category {
-  id          Int       @id @default(autoincrement())
-  name        String    @unique
-  description String?
-  is_active   Boolean   @default(true)
-  created_at  DateTime  @default(now())
-  updated_at  DateTime  @updatedAt
-  products    Product[]
+  id            Int       @id @default(autoincrement())
+  name          String    @unique
+  description   String?
+  is_active     Boolean   @default(true)
+  display_order Int       @default(0)
+  created_at    DateTime  @default(now())
+  updated_at    DateTime  @updatedAt
+  products      Product[]
 
   @@map("categories")
 }
 
 model Product {
-  id          Int              @id @default(autoincrement())
-  name        String
-  type        String?
-  unit        String?
-  is_active   Boolean          @default(true)
-  created_at  DateTime         @default(now())
-  updated_at  DateTime         @updatedAt
-  category_id Int?
-  inventory   DailyInventory[]
-  category    Category?        @relation(fields: [category_id], references: [id])
-  rates       RateSheet[]
+  id            Int              @id @default(autoincrement())
+  name          String
+  type          String?
+  unit          String?
+  is_active     Boolean          @default(true)
+  display_order Int              @default(0)
+  created_at    DateTime         @default(now())
+  updated_at    DateTime         @updatedAt
+  category_id   Int?
+  inventory     DailyInventory[]
+  category      Category?        @relation(fields: [category_id], references: [id])
+  rates         RateSheet[]
 
   @@map("products")
 }
@@ -111,4 +113,16 @@ model AuditLog {
   user       User     @relation(fields: [user_id], references: [id])
 
   @@map("audit_log")
+}
+
+model AppSettings {
+  id                      Int      @id @default(autoincrement())
+  setting_key             String   @unique
+  setting_value           String
+  description             String?
+  updated_by              Int?
+  created_at              DateTime @default(now())
+  updated_at              DateTime @updatedAt
+
+  @@map("app_settings")
 }

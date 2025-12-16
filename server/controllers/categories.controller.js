@@ -12,7 +12,7 @@ const getCategories = async (req, res) => {
 
         const categories = await prisma.category.findMany({
             where,
-            orderBy: { name: 'asc' },
+            orderBy: { display_order: 'asc' },
             include: {
                 _count: {
                     select: { products: true }
@@ -28,11 +28,18 @@ const getCategories = async (req, res) => {
 const createCategory = async (req, res) => {
     try {
         const { name, description } = req.body;
+
+        // Get the highest display_order
+        const maxOrder = await prisma.category.aggregate({
+            _max: { display_order: true }
+        });
+
         const category = await prisma.category.create({
             data: {
                 name,
                 description,
-                is_active: true
+                is_active: true,
+                display_order: (maxOrder._max.display_order || 0) + 1
             }
         });
         res.status(201).json(category);
@@ -87,9 +94,38 @@ const deleteCategory = async (req, res) => {
     }
 };
 
+const updateCategoryOrder = async (req, res) => {
+    try {
+        const { categoryOrders } = req.body; // Array of {id, display_order}
+
+
+
+        if (!categoryOrders || !Array.isArray(categoryOrders)) {
+            return res.status(400).json({ message: 'Invalid categoryOrders format' });
+        }
+
+        // Update all categories in a transaction
+        await prisma.$transaction(
+            categoryOrders.map(({ id, display_order }) =>
+                prisma.category.update({
+                    where: { id },
+                    data: { display_order }
+                })
+            )
+        );
+
+
+        res.status(200).json({ message: 'Category order updated successfully' });
+    } catch (error) {
+        console.error('Error updating category order:', error);
+        res.status(500).json({ message: error.message });
+    }
+};
+
 module.exports = {
     getCategories,
     createCategory,
     updateCategory,
-    deleteCategory
+    deleteCategory,
+    updateCategoryOrder
 };

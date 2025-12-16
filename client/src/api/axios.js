@@ -21,4 +21,22 @@ api.interceptors.request.use(
     }
 );
 
+// Add a response interceptor to handle token expiration
+api.interceptors.response.use(
+    (response) => {
+        return response;
+    },
+    (error) => {
+        // Check if error is due to token expiration (401 Unauthorized)
+        if (error.response && error.response.status === 401) {
+            // Clear user data from localStorage
+            localStorage.removeItem('user');
+
+            // Redirect to login page
+            window.location.href = '/login';
+        }
+        return Promise.reject(error);
+    }
+);
+
 export default api;

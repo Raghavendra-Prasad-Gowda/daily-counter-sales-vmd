@@ -13,7 +13,10 @@ const getAllProducts = async (req, res) => {
         const products = await prisma.product.findMany({
             where,
             include: { category: true },
-            orderBy: { name: 'asc' }
+            orderBy: [
+                { category: { display_order: 'asc' } },
+                { display_order: 'asc' }
+            ]
         });
         res.status(200).json(products);
     } catch (error) {
@@ -42,12 +45,19 @@ const createProduct = async (req, res) => {
     try {
         const { name, category_id, type, unit } = req.body;
 
+        // Get the highest display_order for this category
+        const maxOrder = await prisma.product.aggregate({
+            where: { category_id: category_id ? parseInt(category_id) : null },
+            _max: { display_order: true }
+        });
+
         const product = await prisma.product.create({
             data: {
                 name,
                 category_id: category_id ? parseInt(category_id) : null,
                 type,
-                unit
+                unit,
+                display_order: (maxOrder._max.display_order || 0) + 1
             },
             include: { category: true }
         });
@@ -96,10 +106,39 @@ const deleteProduct = async (req, res) => {
     }
 };
 
+const updateProductOrder = async (req, res) => {
+    try {
+        const { productOrders } = req.body; // Array of {id, display_order}
+
+
+
+        if (!productOrders || !Array.isArray(productOrders)) {
+            return res.status(400).json({ message: 'Invalid productOrders format' });
+        }
+
+        // Update all products in a transaction
+        await prisma.$transaction(
+            productOrders.map(({ id, display_order }) =>
+                prisma.product.update({
+                    where: { id },
+                    data: { display_order }
+                })
+            )
+        );
+
+
+        res.status(200).json({ message: 'Product order updated successfully' });
+    } catch (error) {
+        console.error('Error updating product order:', error);
+        res.status(500).json({ message: error.message });
+    }
+};
+
 module.exports = {
     getAllProducts,
     getProductById,
     createProduct,
     updateProduct,
-    deleteProduct
+    deleteProduct,
+    updateProductOrder
 };

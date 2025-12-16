@@ -11,9 +11,17 @@ const verifyToken = (req, res, next) => {
         if (err) {
             return res.status(401).send({ message: 'Unauthorized!' });
         }
+        // Set both old format (for backward compatibility) and new req.user object
         req.userId = decoded.id;
         req.userRole = decoded.role;
         req.isSuperAdmin = decoded.isSuperAdmin || false;
+
+        // New format: req.user object
+        req.user = {
+            id: decoded.id,
+            role: decoded.role,
+            is_super_admin: decoded.isSuperAdmin || false
+        };
         next();
     });
 };

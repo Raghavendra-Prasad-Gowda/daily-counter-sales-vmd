@@ -8,5 +8,6 @@ router.get('/:id', verifyToken, controller.getProductById);
 router.post('/', [verifyToken, isAdmin], controller.createProduct);
 router.put('/:id', [verifyToken, isAdmin], controller.updateProduct);
 router.delete('/:id', [verifyToken, isAdmin], controller.deleteProduct);
+router.patch('/reorder', verifyToken, controller.updateProductOrder);
 
 module.exports = router;

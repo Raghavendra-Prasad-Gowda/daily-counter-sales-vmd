@@ -12,6 +12,7 @@ import Rates from './pages/Rates';
 
 import Reports from './pages/Reports';
 import Users from './pages/Users';
+import Settings from './pages/Settings';
 
 const ProtectedRoute = ({ children }) => {
   const { user, loading } = useAuth();
@@ -75,6 +76,7 @@ function App() {
                 <Reports />
               </AdminRoute>
             } />
+            <Route path="settings" element={<Settings />} />
           </Route>
         </Routes>
       </AuthProvider>

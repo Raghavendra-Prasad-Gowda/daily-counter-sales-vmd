@@ -70,6 +70,7 @@ const DailyInventory = () => {
 
     return (
         <div className="space-y-6">
+            {/* Header */}
             <div className="bg-slate-50/80 backdrop-blur-sm rounded-xl shadow-sm border border-slate-200 p-6 flex flex-col items-center gap-6">
                 <div className="flex flex-col items-center gap-2">
                     <h2 className="text-3xl font-extrabold text-gray-900">
@@ -78,6 +79,7 @@ const DailyInventory = () => {
                 </div>
             </div>
 
+            {/* Date Bar */}
             <div className="bg-slate-50/80 backdrop-blur-sm rounded-xl shadow-sm border border-slate-200 p-6 flex flex-col items-start gap-6">
                 <div className="flex flex-col md:flex-row md:items-center gap-6 w-full md:w-auto">
                     <div className="flex items-center gap-4">
@@ -123,36 +125,23 @@ const DailyInventory = () => {
                 </div>
             </div>
 
-            <div className="bg-gradient-to-b from-white to-blue-50/50 rounded-2xl border border-blue-100 shadow-md p-6 space-y-6">
-                <div>
-                    <div className="flex items-center gap-4 bg-gradient-to-r from-blue-600 to-indigo-600 px-6 py-3 rounded-xl shadow-lg text-white transform transition-all hover:scale-105 duration-300 w-fit">
-                        <div className="p-2 bg-white/20 rounded-lg backdrop-blur-sm">
-                            <IndianRupee className="w-6 h-6 text-white" />
-                        </div>
-                        <div>
-                            <p className="text-xs font-medium text-blue-100 uppercase tracking-widest">Total Sales</p>
-                            <p className="text-2xl font-bold tracking-tight">
-                                {dailyTotal.toLocaleString('en-IN', { style: 'currency', currency: 'INR' }).replace('₹', '')}
-                            </p>
-                        </div>
-                    </div>
+            {/* Lock Status Message */}
+            {lockStatus && lockStatus.is_locked && (
+                <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-2 rounded-lg flex items-center gap-2">
+                    <Lock className="w-4 h-4" />
+                    <span className="font-medium">This inventory sheet is locked</span>
                 </div>
+            )}
 
-                {lockStatus && (
-                    lockStatus.is_locked ? (
-                        <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-2 rounded-lg flex items-center gap-2">
-                            <Lock className="w-4 h-4" />
-                            <span className="font-medium">This inventory sheet is locked</span>
-                        </div>
-                    ) : null
-                )}
-
-
+            {/* Table Container - Separate Box */}
+            <div className="bg-white rounded-2xl border border-gray-200 shadow-md p-6">
                 <InventoryForm
                     date={selectedDate}
                     lockStatus={lockStatus}
                     onSave={fetchLockStatus}
                     onTotalCalculated={(totals) => setDailyTotal(totals.amount)}
+                    renderActionsInBar={true}
+                    dailyTotal={dailyTotal}
                 />
             </div>
 

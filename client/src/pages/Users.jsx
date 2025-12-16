@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import api from '../api/axios';
-import { UserPlus, Trash2, Plus, Pencil, Key, X, Shield } from 'lucide-react';
+import { UserPlus, Trash2, Plus, Pencil, Key, X, Shield, Search, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import Notification from '../components/Notification';
 import ConfirmationModal from '../components/ConfirmationModal';
@@ -14,6 +14,9 @@ const Users = () => {
     const [editingUser, setEditingUser] = useState(null);
     const [notification, setNotification] = useState(null);
     const [confirmation, setConfirmation] = useState({ isOpen: false });
+    const [searchTerm, setSearchTerm] = useState('');
+    const [currentPage, setCurrentPage] = useState(1);
+    const itemsPerPage = 10;
 
     const [formData, setFormData] = useState({
         username: '',
@@ -43,6 +46,11 @@ const Users = () => {
     useEffect(() => {
         fetchUsers();
     }, []);
+
+    // Reset to page 1 when search changes
+    useEffect(() => {
+        setCurrentPage(1);
+    }, [searchTerm]);
 
     const handleOpenCreateModal = () => {
         setEditingUser(null);
@@ -135,6 +143,21 @@ const Users = () => {
         }
     };
 
+    // Filter and paginate users
+    const filteredUsers = users.filter(user => {
+        if (!searchTerm) return true;
+        const search = searchTerm.toLowerCase();
+        return (
+            user.username?.toLowerCase().includes(search) ||
+            user.mobile?.toLowerCase().includes(search)
+        );
+    });
+
+    const totalPages = Math.ceil(filteredUsers.length / itemsPerPage);
+    const startIndex = (currentPage - 1) * itemsPerPage;
+    const endIndex = Math.min(startIndex + itemsPerPage, filteredUsers.length);
+    const paginatedUsers = filteredUsers.slice(startIndex, endIndex);
+
     return (
         <div className="space-y-6">
             <div className="bg-slate-50/80 backdrop-blur-sm rounded-xl shadow-sm border border-slate-200 p-6 flex justify-between items-center">
@@ -150,6 +173,53 @@ const Users = () => {
                 </button>
             </div>
 
+            {/* Search Bar */}
+            <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-4">
+                <div className="relative max-w-md">
+                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                        <Search className="h-5 w-5 text-gray-400" />
+                    </div>
+                    <input
+                        type="text"
+                        placeholder="Search by username or mobile..."
+                        value={searchTerm}
+                        onChange={(e) => setSearchTerm(e.target.value)}
+                        className="block w-full pl-10 pr-3 py-2 border border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500"
+                    />
+                </div>
+            </div>
+
+            {/* Pagination Controls */}
+            {filteredUsers.length > 0 && (
+                <div className="bg-white rounded-lg shadow-sm border border-gray-200 px-6 py-3 flex items-center justify-between">
+                    <div className="text-sm text-gray-700">
+                        Showing <span className="font-medium">{startIndex + 1}</span> to <span className="font-medium">{endIndex}</span> of{' '}
+                        <span className="font-medium">{filteredUsers.length}</span> results
+                    </div>
+                    <div className="flex items-center gap-2">
+                        <button
+                            onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
+                            disabled={currentPage === 1}
+                            className="flex items-center gap-1 px-3 py-1.5 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-md hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
+                        >
+                            <ChevronLeft className="w-4 h-4" />
+                            Previous
+                        </button>
+                        <span className="text-sm text-gray-700">
+                            Page <span className="font-medium">{currentPage}</span> of <span className="font-medium">{totalPages}</span>
+                        </span>
+                        <button
+                            onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
+                            disabled={currentPage === totalPages}
+                            className="flex items-center gap-1 px-3 py-1.5 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-md hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
+                        >
+                            Next
+                            <ChevronRight className="w-4 h-4" />
+                        </button>
+                    </div>
+                </div>
+            )}
+
             <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
                 <table className="min-w-full divide-y divide-gray-200">
                     <thead className="bg-blue-50 border-b border-blue-100">
@@ -163,7 +233,7 @@ const Users = () => {
                         </tr>
                     </thead>
                     <tbody className="bg-white divide-y divide-gray-200">
-                        {users.map((user) => (
+                        {paginatedUsers.map((user) => (
                             <tr key={user.id} className="hover:bg-gray-50">
                                 <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900 text-center">{user.username}</td>
                                 <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 text-center">{user.mobile}</td>
@@ -280,15 +350,22 @@ const Users = () => {
                                     onChange={e => setFormData({ ...formData, role: e.target.value })}
                                     className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2"
                                 >
-                                    {(editingUser) && <option value="user">Store Manager (User)</option>}
+                                    {/* Salesperson option - available to both admin and super admin */}
                                     <option value="salesperson">Salesperson</option>
-                                    {(editingUser && currentUser?.isSuperAdmin) && (
+
+                                    {/* Admin option - only for super admins */}
+                                    {currentUser?.isSuperAdmin && (
                                         <option value="admin">Admin</option>
                                     )}
                                 </select>
                                 {!currentUser?.isSuperAdmin && (
                                     <p className="mt-1 text-xs text-gray-500">
-                                        Only super admins can create admin users
+                                        You can only create salesperson users. Only super admins can create admin users.
+                                    </p>
+                                )}
+                                {currentUser?.isSuperAdmin && (
+                                    <p className="mt-1 text-xs text-blue-600">
+                                        As a super admin, you can create both admin and salesperson users.
                                     </p>
                                 )}
                             </div>

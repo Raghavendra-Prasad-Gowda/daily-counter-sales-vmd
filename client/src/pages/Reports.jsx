@@ -40,6 +40,7 @@ const Reports = () => {
 
     return (
         <div className="space-y-6">
+            {/* Header - Sticky */}
             <div className="bg-slate-50/80 backdrop-blur-sm rounded-xl shadow-sm border border-slate-200 p-6 flex flex-col items-center gap-6 print:hidden">
                 <div className="flex flex-col items-center gap-2">
                     <h2 className="text-3xl font-extrabold text-gray-900">
@@ -48,6 +49,7 @@ const Reports = () => {
                 </div>
             </div>
 
+            {/* Date Selector - Sticky */}
             <div className="bg-slate-50/80 backdrop-blur-sm rounded-xl shadow-sm border border-slate-200 p-6 flex flex-col items-start gap-6 print:hidden">
                 <div className="flex flex-col md:flex-row md:items-center gap-4 w-full md:w-auto">
                     <div className="flex items-center gap-4">
@@ -83,8 +85,9 @@ const Reports = () => {
             {loading ? (
                 <div className="text-center py-12">Loading report...</div>
             ) : reportData && reportData.items.length > 0 ? (
-                <div className="bg-gradient-to-b from-white to-blue-50/50 rounded-2xl shadow-md border border-blue-100 overflow-hidden print:shadow-none print:border-none">
-                    <div className="p-6 border-b border-gray-200 bg-gray-50 print:bg-white">
+                <>
+                    {/* Daily Sales Summary Box - Sticky and Separate */}
+                    <div className="bg-gradient-to-r from-blue-50 to-indigo-50 rounded-xl shadow-md border border-blue-200 p-6 print:static print:bg-white print:shadow-none print:border-gray-200">
                         <div className="flex justify-between items-center">
                             <div>
                                 <h3 className="text-xl font-bold text-gray-900">Daily Sales Summary</h3>
@@ -99,62 +102,65 @@ const Reports = () => {
                         </div>
                     </div>
 
-                    <div className="overflow-x-auto">
-                        <table className="min-w-full divide-y divide-gray-200 border border-gray-300">
-                            <thead className="bg-blue-50 border-b border-blue-100">
-                                <tr>
-                                    <th className="px-4 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide border border-gray-300">Product</th>
-                                    <th className="px-4 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide border border-gray-300">Total Stock</th>
-                                    <th className="px-4 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide border border-gray-300">Night Stock</th>
-                                    <th className="px-4 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide border border-gray-300">Remaining</th>
-                                    <th className="px-4 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide border border-gray-300">Rate</th>
-                                    <th className="px-4 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide border border-gray-300">Total Sales</th>
-                                </tr>
-                            </thead>
-                            <tbody className="bg-white divide-y divide-gray-200">
-                                {Object.entries(reportData.items.reduce((acc, item) => {
-                                    const category = item.category || 'Uncategorized';
-                                    if (!acc[category]) acc[category] = [];
-                                    acc[category].push(item);
-                                    return acc;
-                                }, {})).map(([category, items]) => (
-                                    <div key={category} style={{ display: 'contents' }}>
-                                        <tr className="bg-gray-100 border-l-4 border-blue-500">
-                                            <td colSpan={6} className="px-4 py-2 text-sm font-bold text-gray-800 uppercase tracking-wide border border-gray-300">
-                                                {category}
-                                            </td>
-                                        </tr>
-                                        {items.map((item, index) => (
-                                            <tr key={index} className="hover:bg-gray-50 print:hover:bg-transparent">
-                                                <td className="px-4 py-2 whitespace-nowrap text-sm font-medium text-gray-900 text-center border border-gray-300">
-                                                    {item.productName}
-                                                </td>
-                                                <td className="px-4 py-2 whitespace-nowrap text-sm text-gray-500 text-center border border-gray-300">
-                                                    {item.total_stock.toFixed(2)}
-                                                </td>
-                                                <td className="px-4 py-2 whitespace-nowrap text-sm text-gray-500 text-center border border-gray-300">
-                                                    {item.night_stock}
-                                                </td>
-                                                <td className={clsx(
-                                                    "px-4 py-2 whitespace-nowrap text-sm font-medium text-center border border-gray-300",
-                                                    item.remaining < 0 ? "text-red-600" : "text-green-600"
-                                                )}>
-                                                    {item.remaining.toFixed(2)}
-                                                </td>
-                                                <td className="px-4 py-2 whitespace-nowrap text-sm text-gray-500 text-center border border-gray-300">
-                                                    ₹{item.selling_price}
-                                                </td>
-                                                <td className="px-4 py-2 whitespace-nowrap text-sm font-bold text-gray-900 text-center border border-gray-300">
-                                                    {item.total_sales.toLocaleString('en-IN', { style: 'currency', currency: 'INR' })}
+                    {/* Table - Separate */}
+                    <div className="bg-white rounded-2xl shadow-md border border-gray-200 overflow-hidden print:shadow-none print:border-none">
+                        <div className="overflow-x-auto">
+                            <table className="min-w-full divide-y divide-gray-200 border border-gray-300">
+                                <thead className="bg-blue-50 border-b border-blue-100">
+                                    <tr>
+                                        <th className="px-4 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide border border-gray-300">Product</th>
+                                        <th className="px-4 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide border border-gray-300">Total Stock</th>
+                                        <th className="px-4 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide border border-gray-300">Night Stock</th>
+                                        <th className="px-4 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide border border-gray-300">Remaining</th>
+                                        <th className="px-4 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide border border-gray-300">Rate</th>
+                                        <th className="px-4 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide border border-gray-300">Total Sales</th>
+                                    </tr>
+                                </thead>
+                                <tbody className="bg-white divide-y divide-gray-200">
+                                    {Object.entries(reportData.items.reduce((acc, item) => {
+                                        const category = item.category || 'Uncategorized';
+                                        if (!acc[category]) acc[category] = [];
+                                        acc[category].push(item);
+                                        return acc;
+                                    }, {})).map(([category, items]) => (
+                                        <div key={category} style={{ display: 'contents' }}>
+                                            <tr className="bg-gray-100 border-l-4 border-blue-500">
+                                                <td colSpan={6} className="px-4 py-2 text-sm font-bold text-gray-800 uppercase tracking-wide border border-gray-300">
+                                                    {category}
                                                 </td>
                                             </tr>
-                                        ))}
-                                    </div>
-                                ))}
-                            </tbody>
-                        </table>
+                                            {items.map((item, index) => (
+                                                <tr key={index} className="hover:bg-gray-50 print:hover:bg-transparent">
+                                                    <td className="px-4 py-2 whitespace-nowrap text-sm font-medium text-gray-900 text-center border border-gray-300">
+                                                        {item.productName}
+                                                    </td>
+                                                    <td className="px-4 py-2 whitespace-nowrap text-sm text-gray-500 text-center border border-gray-300">
+                                                        {item.total_stock.toFixed(2)}
+                                                    </td>
+                                                    <td className="px-4 py-2 whitespace-nowrap text-sm text-gray-500 text-center border border-gray-300">
+                                                        {item.night_stock}
+                                                    </td>
+                                                    <td className={clsx(
+                                                        "px-4 py-2 whitespace-nowrap text-sm font-medium text-center border border-gray-300",
+                                                        item.remaining < 0 ? "text-red-600" : "text-green-600"
+                                                    )}>
+                                                        {item.remaining.toFixed(2)}
+                                                    </td>
+                                                    <td className="px-4 py-2 whitespace-nowrap text-sm text-gray-500 text-center border border-gray-300">
+                                                        ₹{item.selling_price}
+                                                    </td>
+                                                    <td className="px-4 py-2 whitespace-nowrap text-sm font-bold text-gray-900 text-center border border-gray-300">
+                                                        {item.total_sales.toLocaleString('en-IN', { style: 'currency', currency: 'INR' })}
+                                                    </td>
+                                                </tr>
+                                            ))}
+                                        </div>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
                     </div>
-                </div>
+                </>
             ) : (
                 <div className="text-center py-12 bg-white rounded-xl border border-gray-200 border-dashed">
                     <FileText className="w-12 h-12 text-gray-300 mx-auto mb-4" />
