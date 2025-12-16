@@ -7,5 +7,6 @@ router.get('/', verifyToken, controller.getCategories);
 router.post('/', verifyToken, isAdmin, controller.createCategory);
 router.put('/:id', verifyToken, isAdmin, controller.updateCategory);
 router.delete('/:id', verifyToken, isAdmin, controller.deleteCategory);
+router.patch('/reorder', verifyToken, controller.updateCategoryOrder);
 
 module.exports = router;

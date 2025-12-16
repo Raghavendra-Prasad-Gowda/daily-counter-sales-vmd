@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import api from '../api/axios';
-import { Plus, Edit2, Trash2, Calendar, Search } from 'lucide-react';
+import { Plus, Edit2, Trash2, Calendar, Search, ChevronLeft, ChevronRight } from 'lucide-react';
 import Notification from '../components/Notification';
 import ConfirmationModal from '../components/ConfirmationModal';
 
@@ -18,6 +18,8 @@ const Rates = () => {
     const [confirmation, setConfirmation] = useState({ isOpen: false });
     const [searchTerm, setSearchTerm] = useState('');
     const [filterDate, setFilterDate] = useState('');
+    const [currentPage, setCurrentPage] = useState(1);
+    const itemsPerPage = 10;
     const [formData, setFormData] = useState({
         product_id: '',
         purchase_price: '',
@@ -43,6 +45,11 @@ const Rates = () => {
     useEffect(() => {
         fetchRates();
     }, []);
+
+    // Reset to page 1 when search changes
+    useEffect(() => {
+        setCurrentPage(1);
+    }, [searchTerm]);
 
     const handleSubmit = async (e) => {
         e.preventDefault();
@@ -101,6 +108,76 @@ const Rates = () => {
         }
     };
 
+    // Filter and paginate rates (category-aware)
+    const filteredRates = rates.filter(rate => {
+        if (!searchTerm) return true;
+        const search = searchTerm.toLowerCase();
+        const product = products.find(p => p.id === rate.product_id);
+        return (
+            product?.name?.toLowerCase().includes(search) ||
+            product?.type?.toLowerCase().includes(search)
+        );
+    });
+
+    // Group rates by category (preserving database sort order)
+    const groupedByCategory = filteredRates.reduce((acc, rate) => {
+        const product = products.find(p => p.id === rate.product_id);
+        const categoryName = product?.category?.name || 'Uncategorized';
+        if (!acc[categoryName]) {
+            acc[categoryName] = {
+                display_order: product?.category?.display_order ?? 999,
+                rates: []
+            };
+        }
+        acc[categoryName].rates.push({ ...rate, product });
+        return acc;
+    }, {});
+
+    // Sort categories by display_order, then sort rates within each category by product display_order
+    const sortedCategoryEntries = Object.entries(groupedByCategory)
+        .sort(([, a], [, b]) => (a.display_order ?? 999) - (b.display_order ?? 999))
+        .map(([name, data]) => {
+            // Sort rates within category by product display_order
+            const sortedRates = data.rates.sort((a, b) =>
+                (a.product?.display_order ?? 999) - (b.product?.display_order ?? 999)
+            );
+            return [name, sortedRates];
+        });
+
+    // Category-aware pagination: keep categories together
+    const categoryEntries = sortedCategoryEntries;
+    const pages = [];
+    let currentPageItems = [];
+    let currentPageRateCount = 0;
+
+    categoryEntries.forEach(([categoryName, categoryRates]) => {
+        const categorySize = categoryRates.length;
+
+        // If adding this category exceeds page size and current page is not empty
+        if (currentPageRateCount + categorySize > itemsPerPage && currentPageRateCount > 0) {
+            // Start new page
+            pages.push(currentPageItems);
+            currentPageItems = [];
+            currentPageRateCount = 0;
+        }
+
+        // Add category to current page
+        currentPageItems.push([categoryName, categoryRates]);
+        currentPageRateCount += categorySize;
+    });
+
+    // Add last page if not empty
+    if (currentPageItems.length > 0) {
+        pages.push(currentPageItems);
+    }
+
+    const totalPages = pages.length || 1;
+    const paginatedCategories = pages[currentPage - 1] || [];
+    const startIndex = pages.slice(0, currentPage - 1).reduce((sum, page) =>
+        sum + page.reduce((acc, [, rts]) => acc + rts.length, 0), 0
+    );
+    const endIndex = startIndex + (paginatedCategories.reduce((acc, [, rts]) => acc + rts.length, 0));
+
     return (
         <div className="space-y-6">
             <div className="bg-slate-50/80 backdrop-blur-sm rounded-xl shadow-sm border border-slate-200 p-6 flex justify-between items-center">
@@ -127,6 +204,53 @@ const Rates = () => {
                 )}
             </div>
 
+            {/* Search/Filter Bar */}
+            <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-4">
+                <div className="relative max-w-md">
+                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                        <Search className="h-5 w-5 text-gray-400" />
+                    </div>
+                    <input
+                        type="text"
+                        placeholder="Search by product name..."
+                        value={searchTerm}
+                        onChange={(e) => setSearchTerm(e.target.value)}
+                        className="block w-full pl-10 pr-3 py-2 border border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500"
+                    />
+                </div>
+            </div>
+
+            {/* Pagination Controls */}
+            {filteredRates.length > 0 && (
+                <div className="bg-white rounded-lg shadow-sm border border-gray-200 px-6 py-3 flex items-center justify-between">
+                    <div className="text-sm text-gray-700">
+                        Showing <span className="font-medium">{startIndex + 1}</span> to <span className="font-medium">{endIndex}</span> of{' '}
+                        <span className="font-medium">{filteredRates.length}</span> results
+                    </div>
+                    <div className="flex items-center gap-2">
+                        <button
+                            onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
+                            disabled={currentPage === 1}
+                            className="flex items-center gap-1 px-3 py-1.5 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-md hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
+                        >
+                            <ChevronLeft className="w-4 h-4" />
+                            Previous
+                        </button>
+                        <span className="text-sm text-gray-700">
+                            Page <span className="font-medium">{currentPage}</span> of <span className="font-medium">{totalPages}</span>
+                        </span>
+                        <button
+                            onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
+                            disabled={currentPage === totalPages}
+                            className="flex items-center gap-1 px-3 py-1.5 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-md hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
+                        >
+                            Next
+                            <ChevronRight className="w-4 h-4" />
+                        </button>
+                    </div>
+                </div>
+            )}
+
             <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
                 <table className="min-w-full divide-y divide-gray-200">
                     <thead className="bg-blue-50 border-b border-blue-100">
@@ -140,13 +264,7 @@ const Rates = () => {
                         </tr>
                     </thead>
                     <tbody className="bg-white divide-y divide-gray-200">
-                        {Object.entries(rates.reduce((acc, rate) => {
-                            const product = products.find(p => p.id === rate.product_id);
-                            const categoryName = product?.category?.name || 'Uncategorized';
-                            if (!acc[categoryName]) acc[categoryName] = [];
-                            acc[categoryName].push(rate);
-                            return acc;
-                        }, {})).map(([category, categoryRates]) => (
+                        {paginatedCategories.map(([category, categoryRates]) => (
                             <div key={category} style={{ display: 'contents' }}>
                                 <tr className="bg-gray-100 border-l-4 border-blue-500">
                                     <td colSpan={isAdmin ? 6 : 3} className="px-6 py-2 text-sm font-bold text-gray-800 uppercase tracking-wide">

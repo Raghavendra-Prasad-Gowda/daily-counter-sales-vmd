@@ -11,7 +11,10 @@ import {
     X,
     Users,
     BarChart3,
-    FolderTree
+    FolderTree,
+    Settings as SettingsIcon,
+    ChevronDown,
+    User as UserIcon
 } from 'lucide-react';
 import { useState } from 'react';
 import clsx from 'clsx';
@@ -24,6 +27,7 @@ const Layout = () => {
     const navigate = useNavigate();
     const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
     const [isLogoutOpen, setIsLogoutOpen] = useState(false);
+    const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
 
     const handleLogout = () => {
         setIsLogoutOpen(true);
@@ -51,8 +55,8 @@ const Layout = () => {
     return (
         <div className="min-h-screen bg-[#FEFDFB] flex">
             {/* Sidebar for Desktop */}
-            <aside className="hidden md:flex flex-col w-64 bg-gradient-to-b from-[#2C5282] to-[#4A90E2] text-white">
-                <div className="p-6 border-b border-white/20">
+            <aside className="hidden md:flex flex-col w-64 bg-gradient-to-b from-[#2C5282] to-[#4A90E2] text-white fixed h-screen overflow-y-auto">
+                <div className="py-4 px-6 border-b border-white/20">
                     <div className="flex items-center space-x-2">
                         <span className="text-3xl">🥛</span>
                         <div>
@@ -60,7 +64,6 @@ const Layout = () => {
                             <p className="text-xs text-blue-100">Sales Counter System</p>
                         </div>
                     </div>
-                    <p className="text-xs text-blue-100 mt-3">Welcome, {user?.username}</p>
                 </div>
 
                 <nav className="flex-1 p-4 space-y-1">
@@ -84,16 +87,6 @@ const Layout = () => {
                         );
                     })}
                 </nav>
-
-                <div className="p-4 border-t border-white/20">
-                    <button
-                        onClick={handleLogout}
-                        className="flex items-center w-full px-4 py-2 text-sm font-medium text-white rounded-lg hover:bg-white/10 transition-colors"
-                    >
-                        <LogOut className="w-5 h-5 mr-3" />
-                        Logout
-                    </button>
-                </div>
             </aside>
 
             {/* Mobile Header */}
@@ -144,10 +137,90 @@ const Layout = () => {
                 </div>
             )}
 
-            {/* Main Content */}
-            <main className="flex-1 overflow-auto md:p-8 p-4 pt-20 md:pt-8">
-                <Outlet />
-            </main>
+            {/* Main Content Area */}
+            <div className="flex-1 flex flex-col md:ml-64">
+                {/* Top Navigation Bar - Desktop Only */}
+                <div className="hidden md:flex items-center justify-between px-8 py-4 bg-gradient-to-r from-[#2C5282] to-[#4A90E2] sticky top-0 z-40 shadow-lg border-b border-white/20">
+                    <div className="flex items-center gap-2">
+                        <div className="h-8 w-1 bg-white/80 rounded-full"></div>
+                        <h2 className="text-lg font-semibold text-white">
+                            {filteredNavItems.find(item => item.path === location.pathname)?.label || 'Dashboard'}
+                        </h2>
+                    </div>
+
+                    {/* Premium User Menu Dropdown */}
+                    <div className="relative">
+                        <button
+                            onClick={() => setIsUserMenuOpen(!isUserMenuOpen)}
+                            className="flex items-center gap-3 px-4 py-2 bg-white/10 hover:bg-white/20 backdrop-blur-sm rounded-lg border border-white/20 transition-all duration-200 group"
+                        >
+                            <div className="w-9 h-9 bg-gradient-to-br from-white/30 to-white/10 rounded-full flex items-center justify-center text-white font-bold text-sm border-2 border-white/40 shadow-lg">
+                                {user?.username?.charAt(0).toUpperCase()}
+                            </div>
+                            <div className="text-left">
+                                <p className="text-sm font-semibold text-white">{user?.username}</p>
+                                <p className="text-xs text-blue-100 capitalize">{user?.roles}</p>
+                            </div>
+                            <ChevronDown className={`w-4 h-4 text-white/80 transition-transform duration-200 ${isUserMenuOpen ? 'rotate-180' : ''}`} />
+                        </button>
+
+                        {/* Dropdown Menu */}
+                        {isUserMenuOpen && (
+                            <>
+                                {/* Backdrop to close menu when clicking outside */}
+                                <div
+                                    className="fixed inset-0 z-40"
+                                    onClick={() => setIsUserMenuOpen(false)}
+                                />
+
+                                {/* Dropdown Content */}
+                                <div className="absolute right-0 mt-2 w-56 bg-white rounded-xl shadow-2xl border border-gray-200 overflow-hidden z-50 animate-in fade-in slide-in-from-top-2 duration-200">
+                                    {/* User Info Header */}
+                                    <div className="px-4 py-3 bg-gradient-to-r from-blue-50 to-indigo-50 border-b border-gray-200">
+                                        <div className="flex items-center gap-3">
+                                            <div className="w-10 h-10 bg-gradient-to-br from-blue-500 to-indigo-600 rounded-full flex items-center justify-center text-white font-bold shadow-md">
+                                                {user?.username?.charAt(0).toUpperCase()}
+                                            </div>
+                                            <div>
+                                                <p className="text-sm font-semibold text-gray-900">{user?.username}</p>
+                                                <p className="text-xs text-gray-600 capitalize">{user?.roles}</p>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    {/* Menu Items */}
+                                    <div className="py-2">
+                                        <Link
+                                            to="/settings"
+                                            onClick={() => setIsUserMenuOpen(false)}
+                                            className="flex items-center gap-3 px-4 py-2.5 text-gray-700 hover:bg-blue-50 transition-colors group"
+                                        >
+                                            <SettingsIcon className="w-5 h-5 text-gray-500 group-hover:text-blue-600 transition-colors" />
+                                            <span className="text-sm font-medium">Settings</span>
+                                        </Link>
+
+                                        <button
+                                            onClick={() => {
+                                                setIsUserMenuOpen(false);
+                                                handleLogout();
+                                            }}
+                                            className="w-full flex items-center gap-3 px-4 py-2.5 text-red-600 hover:bg-red-50 transition-colors group"
+                                        >
+                                            <LogOut className="w-5 h-5 text-red-500 group-hover:text-red-700 transition-colors" />
+                                            <span className="text-sm font-medium">Logout</span>
+                                        </button>
+                                    </div>
+                                </div>
+                            </>
+                        )}
+                    </div>
+                </div>
+
+                {/* Page Content */}
+                <main className="flex-1 overflow-auto md:p-8 p-4 pt-20 md:pt-6">
+                    <Outlet />
+                </main>
+            </div>
 
             <ConfirmationModal
                 isOpen={isLogoutOpen}

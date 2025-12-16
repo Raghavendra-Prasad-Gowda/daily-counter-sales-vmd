@@ -6,7 +6,21 @@ const bcrypt = require('bcrypt');
 
 const getAllUsers = async (req, res) => {
     try {
+        // Build filter criteria based on user role
+        const where = {};
+
+        // If user is NOT a super admin, hide all super admin accounts
+        if (!req.user.is_super_admin) {
+            where.is_super_admin = false;
+        }
+
+        // Exclude the current logged-in user (they can manage their profile in Settings)
+        where.NOT = {
+            id: req.user.id
+        };
+
         const users = await prisma.user.findMany({
+            where,
             select: {
                 id: true,
                 username: true,
@@ -30,9 +44,30 @@ const updateUser = async (req, res) => {
         const { id } = req.params;
         const { username, mobile, role, is_active } = req.body;
 
-        // Only super admins can promote users to admin role
-        if (role === 'admin' && !req.isSuperAdmin) {
-            return res.status(403).send({ message: "Only super admins can create or promote admin users" });
+        // Get the user being updated to check if they're a super admin
+        const userToUpdate = await prisma.user.findUnique({
+            where: { id: parseInt(id) },
+            select: { is_super_admin: true, role: true }
+        });
+
+        if (!userToUpdate) {
+            return res.status(404).send({ message: "User not found" });
+        }
+
+        // Regular admins cannot edit super admin accounts
+        if (userToUpdate.is_super_admin && !req.user.is_super_admin) {
+            return res.status(403).send({ message: "You do not have permission to edit this user" });
+        }
+
+        // Role update permissions:
+        // - Only super admins can set role to 'admin'
+        // - Regular admins can only set role to 'salesperson'
+        if (role === 'admin' && !req.user.is_super_admin) {
+            return res.status(403).send({ message: "Only super admins can promote users to admin role" });
+        }
+
+        if (role && !req.user.is_super_admin && role !== 'salesperson') {
+            return res.status(403).send({ message: "You can only assign salesperson role" });
         }
 
         // Check if username already exists (if changing username)
