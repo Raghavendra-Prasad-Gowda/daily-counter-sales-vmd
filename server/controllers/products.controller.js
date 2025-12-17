@@ -105,10 +105,17 @@ const updateProduct = async (req, res) => {
 const deleteProduct = async (req, res) => {
     try {
         const { id } = req.params;
-        // Soft delete
+
+        // Soft delete the product
         await prisma.product.update({
             where: { id: parseInt(id) },
             data: { is_active: false }
+        });
+
+        // Also mark all rates for this product as not current
+        await prisma.rateSheet.updateMany({
+            where: { product_id: parseInt(id) },
+            data: { is_current: false }
         });
 
         res.status(200).json({ message: 'Product archived successfully' });
