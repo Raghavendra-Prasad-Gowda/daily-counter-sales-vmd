@@ -62,6 +62,17 @@ const createProduct = async (req, res) => {
             include: { category: true }
         });
 
+        // Automatically create a default rate entry with 0 prices
+        await prisma.rateSheet.create({
+            data: {
+                product_id: product.id,
+                purchase_price: '0.00',
+                selling_price: '0.00',
+                effective_date: new Date(),
+                is_current: true
+            }
+        });
+
         res.status(201).json(product);
     } catch (error) {
         res.status(500).json({ message: error.message });

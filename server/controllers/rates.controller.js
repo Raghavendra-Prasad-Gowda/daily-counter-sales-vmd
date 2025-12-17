@@ -14,7 +14,13 @@ const getRates = async (req, res) => {
                         lte: targetDate
                     }
                 },
-                include: { product: true },
+                include: {
+                    product: {
+                        include: {
+                            category: true
+                        }
+                    }
+                },
                 orderBy: [
                     { effective_date: 'desc' },
                     { id: 'desc' }  // Secondary sort: most recently created if same date
@@ -35,7 +41,13 @@ const getRates = async (req, res) => {
         // Default: return current rates
         const rates = await prisma.rateSheet.findMany({
             where: { is_current: true },
-            include: { product: true },
+            include: {
+                product: {
+                    include: {
+                        category: true
+                    }
+                }
+            },
             orderBy: { product: { name: 'asc' } }
         });
 

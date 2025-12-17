@@ -271,25 +271,31 @@ const Rates = () => {
                                         {category}
                                     </td>
                                 </tr>
-                                {categoryRates.map((rate) => (
-                                    <tr key={rate.id} className="hover:bg-gray-50">
-                                        <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900 text-center">{rate.product.name}</td>
-                                        {isAdmin && <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 text-center">₹{rate.purchase_price}</td>}
-                                        <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 text-center">₹{rate.selling_price}</td>
-                                        {isAdmin && <td className="px-6 py-4 whitespace-nowrap text-sm text-green-600 font-medium text-center">₹{rate.profit.toFixed(2)}</td>}
-                                        <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 text-center">{new Date(rate.effective_date).toLocaleDateString()}</td>
-                                        {isAdmin && (
-                                            <td className="px-6 py-4 whitespace-nowrap text-center text-sm font-medium">
-                                                <button onClick={() => handleEdit(rate)} className="text-blue-600 hover:text-blue-900">
-                                                    <Edit2 className="w-4 h-4" />
-                                                </button>
-                                                <button onClick={() => handleDeleteClick(rate)} className="text-red-600 hover:text-red-900 ml-4">
-                                                    <Trash2 className="w-4 h-4" />
-                                                </button>
-                                            </td>
-                                        )}
-                                    </tr>
-                                ))}
+                                {categoryRates.map((rate) => {
+                                    // Safety check: skip if product is missing
+                                    if (!rate.product) {
+                                        return null;
+                                    }
+                                    return (
+                                        <tr key={rate.id} className="hover:bg-gray-50">
+                                            <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900 text-center">{rate.product.name || 'Unknown Product'}</td>
+                                            {isAdmin && <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 text-center">₹{rate.purchase_price}</td>}
+                                            <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 text-center">₹{rate.selling_price}</td>
+                                            {isAdmin && <td className="px-6 py-4 whitespace-nowrap text-sm text-green-600 font-medium text-center">₹{rate.profit?.toFixed(2) || '0.00'}</td>}
+                                            <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 text-center">{new Date(rate.effective_date).toLocaleDateString()}</td>
+                                            {isAdmin && (
+                                                <td className="px-6 py-4 whitespace-nowrap text-center text-sm font-medium">
+                                                    <button onClick={() => handleEdit(rate)} className="text-blue-600 hover:text-blue-900">
+                                                        <Edit2 className="w-4 h-4" />
+                                                    </button>
+                                                    <button onClick={() => handleDeleteClick(rate)} className="text-red-600 hover:text-red-900 ml-4">
+                                                        <Trash2 className="w-4 h-4" />
+                                                    </button>
+                                                </td>
+                                            )}
+                                        </tr>
+                                    );
+                                })}
                             </div>
                         ))}
                     </tbody>
