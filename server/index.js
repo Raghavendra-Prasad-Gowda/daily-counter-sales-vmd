@@ -79,9 +79,12 @@ app.get('/', (req, res) => {
 // Global Error Handler
 app.use((err, req, res, next) => {
     logger.error(err.stack);
+
+    const isDev = process.env.NODE_ENV === 'development';
+
     res.status(err.status || 500).json({
         message: err.message || 'Internal Server Error',
-        ...(process.env.NODE_ENV === 'development' && { stack: err.stack })
+        ...(isDev && { stack: err.stack, details: err })
     });
 });
 

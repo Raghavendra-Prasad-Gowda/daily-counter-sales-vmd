@@ -63,12 +63,15 @@ const createProduct = async (req, res) => {
         });
 
         // Automatically create a default rate entry with 0 prices
+        const now = new Date();
+        now.setHours(0, 0, 0, 0); // Normalize to midnight
+
         await prisma.rateSheet.create({
             data: {
                 product_id: product.id,
                 purchase_price: '0.00',
                 selling_price: '0.00',
-                effective_date: new Date(),
+                effective_date: now,
                 is_current: true
             }
         });
@@ -95,6 +98,14 @@ const updateProduct = async (req, res) => {
             },
             include: { category: true }
         });
+
+        // If product is being deactivated, mark all current rates as not current
+        if (is_active === false) {
+            await prisma.rateSheet.updateMany({
+                where: { product_id: parseInt(id) },
+                data: { is_current: false }
+            });
+        }
 
         res.status(200).json(product);
     } catch (error) {

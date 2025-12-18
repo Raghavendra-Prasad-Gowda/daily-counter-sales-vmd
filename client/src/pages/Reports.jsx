@@ -3,13 +3,7 @@ import api from '../api/axios';
 import { Calendar, Download, FileText } from 'lucide-react';
 import clsx from 'clsx';
 
-// Helper function to get current date in India/Chennai timezone
-const getIndiaDate = () => {
-    const now = new Date();
-    // Get the date string in India timezone
-    const indiaDateString = now.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
-    return indiaDateString; // Returns YYYY-MM-DD format
-};
+import { getIndiaDate } from '../utils/dateUtils';
 
 const Reports = () => {
     const [date, setDate] = useState(getIndiaDate());

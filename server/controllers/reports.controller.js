@@ -28,16 +28,20 @@ const getDailyReport = async (req, res) => {
             }
         });
 
-        // Fetch rates effective on the target date
+        // Fetch rates effective on the target date (end of day)
+        const rateTargetDate = new Date(date);
+        rateTargetDate.setHours(23, 59, 59, 999);
+
         const allRates = await prisma.rateSheet.findMany({
             where: {
                 effective_date: {
-                    lte: targetDate
+                    lte: rateTargetDate
                 }
             },
             orderBy: [
                 { effective_date: 'desc' },
-                { id: 'desc' }  // Secondary sort: most recently created if same date
+                { is_current: 'desc' },
+                { id: 'desc' }
             ]
         });
 

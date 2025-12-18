@@ -4,13 +4,13 @@ import api from '../api/axios';
 import { IndianRupee, Package, TrendingUp, Award, Calendar } from 'lucide-react';
 import { Link, Navigate } from 'react-router-dom';
 
+import { getIndiaDate } from '../utils/dateUtils';
+
 const Dashboard = () => {
     const { user } = useAuth();
     const isAdmin = user?.roles === 'admin' || user?.isSuperAdmin;
 
-
-
-    const [date, setDate] = useState(new Date().toLocaleDateString('en-CA'));
+    const [date, setDate] = useState(getIndiaDate());
     const [stats, setStats] = useState({
         todayTotal: 0,
         dailyProfit: 0,

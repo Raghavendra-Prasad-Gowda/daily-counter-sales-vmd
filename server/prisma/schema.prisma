@@ -64,6 +64,7 @@ model RateSheet {
   created_at     DateTime @default(now())
   product        Product  @relation(fields: [product_id], references: [id])
 
+  @@index([product_id, effective_date])
   @@map("rate_sheet")
 }
 
@@ -85,6 +86,7 @@ model DailyInventory {
   product      Product  @relation(fields: [product_id], references: [id])
 
   @@unique([product_id, date, created_by])
+  @@index([date])
   @@map("daily_inventory")
 }
 
@@ -112,6 +114,8 @@ model AuditLog {
   timestamp  DateTime @default(now())
   user       User     @relation(fields: [user_id], references: [id])
 
+  @@index([user_id])
+  @@index([timestamp])
   @@map("audit_log")
 }
 
