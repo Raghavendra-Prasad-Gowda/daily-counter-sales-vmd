@@ -17,17 +17,21 @@ const getDailyInventory = async (req, res) => {
             include: { product: true }
         });
 
-        // Fetch all rates with effective_date <= targetDate, ordered by effective_date DESC
+        // Fetch all rates with effective_date <= targetDate (end of day), ordered by effective_date DESC
         // This allows us to find the most recent rate that was effective on or before the target date
+        const rateTargetDate = new Date(date);
+        rateTargetDate.setHours(23, 59, 59, 999);
+
         const allRates = await prisma.rateSheet.findMany({
             where: {
                 effective_date: {
-                    lte: targetDate
+                    lte: rateTargetDate
                 }
             },
             orderBy: [
                 { effective_date: 'desc' },
-                { id: 'desc' }  // Secondary sort: most recently created if same date
+                { is_current: 'desc' },
+                { id: 'desc' }
             ]
         });
 
@@ -92,45 +96,43 @@ const upsertInventory = async (req, res) => {
             // }
         }
 
-        const results = [];
-
-        for (const item of items) {
-            const stats = calculateInventoryStats(item);
-
-            const entry = await prisma.dailyInventory.upsert({
-                where: {
-                    product_id_date_created_by: {
+        // Batch upsert in a single transaction
+        const results = await prisma.$transaction(
+            items.map(item => {
+                const stats = calculateInventoryStats(item);
+                return prisma.dailyInventory.upsert({
+                    where: {
+                        product_id_date_created_by: {
+                            product_id: parseInt(item.product_id),
+                            date: new Date(date),
+                            created_by: userId
+                        }
+                    },
+                    update: {
+                        stock_5am: item.stock_5am || 0,
+                        stock_12pm: item.stock_12pm || 0,
+                        stock_3pm: item.stock_3pm || 0,
+                        route_return: item.route_return || 0,
+                        night_stock: item.night_stock || 0,
+                        total_stock: stats.totalStock,
+                        remaining: stats.remaining,
+                        updated_at: new Date()
+                    },
+                    create: {
                         product_id: parseInt(item.product_id),
                         date: new Date(date),
+                        stock_5am: item.stock_5am || 0,
+                        stock_12pm: item.stock_12pm || 0,
+                        stock_3pm: item.stock_3pm || 0,
+                        route_return: item.route_return || 0,
+                        night_stock: item.night_stock || 0,
+                        total_stock: stats.totalStock,
+                        remaining: stats.remaining,
                         created_by: userId
                     }
-                },
-                update: {
-                    stock_5am: item.stock_5am || 0,
-                    stock_12pm: item.stock_12pm || 0,
-                    stock_3pm: item.stock_3pm || 0,
-                    route_return: item.route_return || 0,
-                    night_stock: item.night_stock || 0,
-                    total_stock: stats.totalStock,
-                    remaining: stats.remaining,
-                    updated_at: new Date()
-                },
-                create: {
-                    product_id: parseInt(item.product_id),
-                    date: new Date(date),
-                    stock_5am: item.stock_5am || 0,
-                    stock_12pm: item.stock_12pm || 0,
-                    stock_3pm: item.stock_3pm || 0,
-                    route_return: item.route_return || 0,
-                    night_stock: item.night_stock || 0,
-                    total_stock: stats.totalStock,
-                    remaining: stats.remaining,
-                    created_by: userId
-                }
-            });
-
-            results.push(entry);
-        }
+                });
+            })
+        );
 
         res.status(200).json(results);
     } catch (error) {
@@ -164,16 +166,20 @@ const getAggregatedInventory = async (req, res) => {
             }
         });
 
-        // Fetch rates for cost calculation - get rates effective on the target date
+        // Fetch rates for cost calculation - get rates effective on the target date (end of day)
+        const rateTargetDate = new Date(date);
+        rateTargetDate.setHours(23, 59, 59, 999);
+
         const allRates = await prisma.rateSheet.findMany({
             where: {
                 effective_date: {
-                    lte: targetDate
+                    lte: rateTargetDate
                 }
             },
             orderBy: [
                 { effective_date: 'desc' },
-                { id: 'desc' }  // Secondary sort: most recently created if same date
+                { is_current: 'desc' },
+                { id: 'desc' }
             ]
         });
 

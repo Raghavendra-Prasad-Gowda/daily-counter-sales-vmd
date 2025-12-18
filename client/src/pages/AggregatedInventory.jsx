@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import InventoryForm from '../components/InventoryForm';
 import { Calendar, IndianRupee, TrendingUp } from 'lucide-react';
+import { getIndiaDate } from '../utils/dateUtils';
 
 const AggregatedInventory = () => {
-    const [selectedDate, setSelectedDate] = useState(new Date().toISOString().split('T')[0]);
+    const [selectedDate, setSelectedDate] = useState(getIndiaDate());
     const [totals, setTotals] = useState({ amount: 0, profit: 0 });
 
     return (

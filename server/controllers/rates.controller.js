@@ -7,7 +7,10 @@ const getRates = async (req, res) => {
 
         if (date) {
             // Fetch rates effective on the specified date
+            // Set target date to end of day to include rates created today
             const targetDate = new Date(date);
+            targetDate.setHours(23, 59, 59, 999);
+
             const allRates = await prisma.rateSheet.findMany({
                 where: {
                     effective_date: {
@@ -23,12 +26,31 @@ const getRates = async (req, res) => {
                 },
                 orderBy: [
                     { effective_date: 'desc' },
-                    { id: 'desc' }  // Secondary sort: most recently created if same date
+                    { is_current: 'desc' }, // Prioritize current rates
+                    { id: 'desc' }
                 ]
             });
 
             // Group rates by product_id and take the most recent one for each product
             const ratesMap = {};
+
+            // Sort in memory to handle date normalization efficiently
+            allRates.sort((a, b) => {
+                // Normalize dates to midnight to compare only the calendar date
+                const dateA = new Date(a.effective_date);
+                dateA.setHours(0, 0, 0, 0);
+                const dateB = new Date(b.effective_date);
+                dateB.setHours(0, 0, 0, 0);
+
+                if (dateA.getTime() !== dateB.getTime()) {
+                    return dateB.getTime() - dateA.getTime(); // Descending date
+                }
+                if (a.is_current !== b.is_current) {
+                    return b.is_current ? 1 : -1; // Current rate first
+                }
+                return b.id - a.id; // Descending ID (created later wins on same day)
+            });
+
             allRates.forEach(rate => {
                 if (!ratesMap[rate.product_id]) {
                     ratesMap[rate.product_id] = rate;
@@ -102,7 +124,7 @@ const createRate = async (req, res) => {
                 product_id: parseInt(product_id),
                 purchase_price,
                 selling_price,
-                effective_date: new Date(effective_date),
+                effective_date: effectiveDate, // Use normalized date
                 is_current: true
             }
         });
@@ -157,7 +179,7 @@ const updateRate = async (req, res) => {
                     product_id: existingRate.product_id,
                     purchase_price,
                     selling_price,
-                    effective_date: newEffectiveDate,
+                    effective_date: effectiveDate, // Use normalized date
                     is_current: true
                 }
             });

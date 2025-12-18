@@ -34,7 +34,9 @@ const SortableCategoryHeader = ({
     totalCount,
     categoryTotalAmount,
     categoryTotalProfit,
-    isAggregated
+    isAggregated,
+    enableDragDrop = false,
+    sortableId
 }) => {
     const {
         attributes,
@@ -43,7 +45,7 @@ const SortableCategoryHeader = ({
         transform,
         transition,
         isDragging
-    } = useSortable({ id: category });
+    } = useSortable({ id: sortableId || category, disabled: !enableDragDrop });
 
     const style = {
         transform: CSS.Transform.toString(transform),
@@ -69,13 +71,16 @@ const SortableCategoryHeader = ({
                     <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2">
                             {/* Drag Handle */}
-                            <div
-                                {...attributes}
-                                {...listeners}
-                                className="cursor-grab active:cursor-grabbing p-1 hover:bg-gray-300 rounded"
-                            >
-                                <GripVertical className="w-4 h-4 text-gray-500" />
-                            </div>
+                            {enableDragDrop && (
+                                <div
+                                    {...attributes}
+                                    {...listeners}
+                                    className="cursor-grab active:cursor-grabbing p-1 hover:bg-gray-300 rounded"
+                                    style={{ touchAction: 'none' }}
+                                >
+                                    <GripVertical className="w-4 h-4 text-gray-500" />
+                                </div>
+                            )}
 
                             {/* Collapse/Expand Icon */}
                             <button onClick={onToggle} className="p-1">
@@ -142,7 +147,9 @@ const SortableProductRow = ({
     calculateRow,
     handleInputChange,
     isDisabled,
-    isAggregated
+    isAggregated,
+    enableDragDrop = false, // New prop
+    sortableId // New prop for namespaced ID
 }) => {
     const {
         attributes,
@@ -151,7 +158,7 @@ const SortableProductRow = ({
         transform,
         transition,
         isDragging
-    } = useSortable({ id: product.id });
+    } = useSortable({ id: sortableId || product.id, disabled: !enableDragDrop });
 
     const style = {
         transform: CSS.Transform.toString(transform),
@@ -173,13 +180,16 @@ const SortableProductRow = ({
             <td className="px-4 py-2 whitespace-nowrap text-sm font-medium text-gray-900 sticky left-0 bg-white z-10 text-center">
                 <div className="flex items-center gap-2 justify-center">
                     {/* Drag Handle */}
-                    <div
-                        {...attributes}
-                        {...listeners}
-                        className="cursor-grab active:cursor-grabbing p-1 hover:bg-gray-200 rounded"
-                    >
-                        <GripVertical className="w-3 h-3 text-gray-400" />
-                    </div>
+                    {enableDragDrop && (
+                        <div
+                            {...attributes}
+                            {...listeners}
+                            className="cursor-grab active:cursor-grabbing p-1 hover:bg-gray-200 rounded"
+                            style={{ touchAction: 'none' }}
+                        >
+                            <GripVertical className="w-3 h-3 text-gray-400" />
+                        </div>
+                    )}
                     <div>
                         <span>{product.type || product.name}</span>
                         <span className="block text-xs text-gray-500">{product.unit}</span>

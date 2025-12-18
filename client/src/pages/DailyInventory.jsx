@@ -6,13 +6,7 @@ import { Calendar, Lock, Unlock, IndianRupee } from 'lucide-react';
 import Notification from '../components/Notification';
 import ConfirmationModal from '../components/ConfirmationModal';
 
-// Helper function to get current date in India/Chennai timezone
-const getIndiaDate = () => {
-    const now = new Date();
-    // Get the date string in India timezone
-    const indiaDateString = now.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
-    return indiaDateString; // Returns YYYY-MM-DD format
-};
+import { getIndiaDate } from '../utils/dateUtils';
 
 const DailyInventory = () => {
     const { user } = useAuth();

@@ -90,6 +90,16 @@ const updateUser = async (req, res) => {
                 mobile,
                 role,
                 is_active
+            },
+            select: {
+                id: true,
+                username: true,
+                mobile: true,
+                role: true,
+                is_super_admin: true,
+                is_active: true,
+                created_at: true,
+                updated_at: true
             }
         });
 

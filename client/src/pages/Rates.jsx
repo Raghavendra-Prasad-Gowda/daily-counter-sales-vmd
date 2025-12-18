@@ -6,6 +6,8 @@ import ConfirmationModal from '../components/ConfirmationModal';
 
 import { useAuth } from '../context/AuthContext';
 
+import { getIndiaDate } from '../utils/dateUtils';
+
 const Rates = () => {
     const { user } = useAuth();
     const isAdmin = user?.roles === 'admin' || user?.isSuperAdmin;
@@ -24,7 +26,7 @@ const Rates = () => {
         product_id: '',
         purchase_price: '',
         selling_price: '',
-        effective_date: new Date().toISOString().split('T')[0]
+        effective_date: getIndiaDate()
     });
 
     const fetchRates = async () => {
@@ -65,7 +67,7 @@ const Rates = () => {
                 product_id: '',
                 purchase_price: '',
                 selling_price: '',
-                effective_date: new Date().toISOString().split('T')[0]
+                effective_date: getIndiaDate()
             });
             setNotification({ type: 'success', message: editingRate ? 'Rate updated successfully' : 'Rate added successfully' });
             fetchRates();
@@ -192,7 +194,7 @@ const Rates = () => {
                                 product_id: products[0]?.id || '',
                                 purchase_price: '',
                                 selling_price: '',
-                                effective_date: new Date().toISOString().split('T')[0]
+                                effective_date: getIndiaDate()
                             });
                             setIsModalOpen(true);
                         }}
@@ -350,7 +352,7 @@ const Rates = () => {
                                     type="date"
                                     value={formData.effective_date}
                                     onChange={e => setFormData({ ...formData, effective_date: e.target.value })}
-                                    min={user?.isSuperAdmin ? undefined : new Date().toISOString().split('T')[0]}
+                                    min={user?.isSuperAdmin ? undefined : getIndiaDate()}
                                     className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2"
                                     required
                                 />
