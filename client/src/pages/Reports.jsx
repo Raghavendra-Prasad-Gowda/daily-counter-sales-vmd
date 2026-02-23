@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import api from '../api/axios';
 import { Calendar, Download, FileText } from 'lucide-react';
 import clsx from 'clsx';
@@ -117,7 +117,7 @@ const Reports = () => {
                                         acc[category].push(item);
                                         return acc;
                                     }, {})).map(([category, items]) => (
-                                        <div key={category} style={{ display: 'contents' }}>
+                                        <React.Fragment key={category}>
                                             <tr className="bg-gray-100 border-l-4 border-blue-500">
                                                 <td colSpan={6} className="px-4 py-2 text-sm font-bold text-gray-800 uppercase tracking-wide border border-gray-300">
                                                     {category}
@@ -148,7 +148,7 @@ const Reports = () => {
                                                     </td>
                                                 </tr>
                                             ))}
-                                        </div>
+                                        </React.Fragment>
                                     ))}
                                 </tbody>
                             </table>

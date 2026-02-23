@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import api from '../api/axios';
 import { Plus, Edit2, Trash2, Calendar, Search, ChevronLeft, ChevronRight } from 'lucide-react';
 import Notification from '../components/Notification';
@@ -267,7 +267,7 @@ const Rates = () => {
                     </thead>
                     <tbody className="bg-white divide-y divide-gray-200">
                         {paginatedCategories.map(([category, categoryRates]) => (
-                            <div key={category} style={{ display: 'contents' }}>
+                            <React.Fragment key={category}>
                                 <tr className="bg-gray-100 border-l-4 border-blue-500">
                                     <td colSpan={isAdmin ? 6 : 3} className="px-6 py-2 text-sm font-bold text-gray-800 uppercase tracking-wide">
                                         {category}
@@ -298,7 +298,7 @@ const Rates = () => {
                                         </tr>
                                     );
                                 })}
-                            </div>
+                            </React.Fragment>
                         ))}
                     </tbody>
                 </table>
