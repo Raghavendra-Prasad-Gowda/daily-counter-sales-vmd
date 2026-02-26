@@ -65,7 +65,7 @@ const SortableCategoryHeader = ({
         >
             <td
                 colSpan={isAggregated ? 11 : 10}
-                className="px-4 py-3 text-sm font-bold text-gray-800 uppercase tracking-wide sticky left-0 border-l-4 border-blue-500 bg-gray-100 hover:bg-gray-200"
+                className="px-4 py-3 text-sm font-bold text-gray-800 uppercase tracking-wide sticky left-0 border-l-4 border-blue-500 bg-gray-100 hover:bg-gray-200 border-b border-gray-200"
             >
                 <div className="space-y-2">
                     <div className="flex items-center justify-between">
@@ -177,7 +177,7 @@ const SortableProductRow = ({
                 isDragging && "ring-2 ring-blue-500"
             )}
         >
-            <td className="px-4 py-2 whitespace-nowrap text-sm font-medium text-gray-900 sticky left-0 bg-white z-10 text-center">
+            <td className="px-4 py-2 whitespace-nowrap text-sm font-medium text-gray-900 sticky left-0 bg-white z-[1] text-center border-b border-gray-200">
                 <div className="flex items-center gap-2 justify-center">
                     {/* Drag Handle */}
                     {enableDragDrop && (
@@ -197,7 +197,7 @@ const SortableProductRow = ({
                 </div>
             </td>
             {['stock_5am', 'stock_12pm', 'stock_3pm', 'route_return'].map(field => (
-                <td key={field} className="px-4 py-2 whitespace-nowrap text-center">
+                <td key={field} className="px-4 py-2 whitespace-nowrap text-center border-b border-gray-200">
                     <input
                         type="number"
                         min="0"
@@ -213,10 +213,10 @@ const SortableProductRow = ({
                 </td>
             ))}
 
-            <td className="px-4 py-2 whitespace-nowrap text-sm font-bold text-blue-600 bg-blue-50 text-center">
+            <td className="px-4 py-2 whitespace-nowrap text-sm font-bold text-blue-600 bg-blue-50 text-center border-b border-gray-200">
                 {totalStock.toFixed(2)}
             </td>
-            <td className="px-4 py-2 whitespace-nowrap text-center">
+            <td className="px-4 py-2 whitespace-nowrap text-center border-b border-gray-200">
                 <input
                     type="number"
                     min="0"
@@ -231,15 +231,15 @@ const SortableProductRow = ({
                 />
             </td>
             <td className={clsx(
-                "px-4 py-2 whitespace-nowrap text-sm font-bold bg-orange-50 text-center",
+                "px-4 py-2 whitespace-nowrap text-sm font-bold bg-orange-50 text-center border-b border-gray-200",
                 remaining < 0 ? "text-red-600" : "text-orange-700"
             )}>
                 {remaining.toFixed(2)}
             </td>
-            <td className="px-4 py-2 whitespace-nowrap text-sm font-bold text-gray-700 bg-purple-50 text-center">
+            <td className="px-4 py-2 whitespace-nowrap text-sm font-bold text-gray-700 bg-purple-50 text-center border-b border-gray-200">
                 {sellingPrice.toFixed(2)}
             </td>
-            <td className="px-4 py-2 whitespace-nowrap text-sm font-bold text-gray-900 bg-yellow-50 text-center">
+            <td className="px-4 py-2 whitespace-nowrap text-sm font-bold text-gray-900 bg-yellow-50 text-center border-b border-gray-200">
                 {totalCost.toLocaleString('en-IN', { style: 'currency', currency: 'INR' })}
             </td>
             {isAggregated && (

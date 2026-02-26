@@ -543,26 +543,26 @@ const InventoryForm = ({
                 onDragStart={(event) => setActiveId(event.active.id)}
                 onDragEnd={handleDragEnd}
             >
-                <div className="overflow-x-auto bg-white rounded-xl shadow-sm border border-gray-200">
-                    <table className="min-w-full divide-y divide-gray-200 text-sm">
-                        <thead>
-                            <tr className="divide-x divide-blue-200">
-                                <th className="px-3 py-3 text-center font-bold text-blue-800 bg-blue-50 w-48 shadow-sm text-sm uppercase tracking-wide sticky left-0 z-20">Product</th>
-                                <th className="px-2 py-3 text-center font-bold text-blue-800 bg-blue-50 text-sm uppercase tracking-wide">5 AM</th>
-                                <th className="px-2 py-3 text-center font-bold text-blue-800 bg-blue-50 text-sm uppercase tracking-wide">12 PM</th>
-                                <th className="px-2 py-3 text-center font-bold text-blue-800 bg-blue-50 text-sm uppercase tracking-wide">3 PM</th>
-                                <th className="px-2 py-3 text-center font-bold text-blue-800 bg-blue-50 text-sm uppercase tracking-wide">Returns</th>
-                                <th className="px-2 py-3 text-center font-bold text-blue-800 bg-blue-50 text-sm uppercase tracking-wide">Total</th>
-                                <th className="px-2 py-3 text-center font-bold text-blue-800 bg-blue-50 text-sm uppercase tracking-wide">Night<br />Stock</th>
-                                <th className="px-2 py-3 text-center font-bold text-blue-800 bg-blue-50 text-sm uppercase tracking-wide">Remaining</th>
-                                <th className="px-2 py-3 text-center font-bold text-blue-800 bg-blue-50 text-sm uppercase tracking-wide">Price<br />(₹)</th>
-                                <th className="px-2 py-3 text-center font-bold text-blue-800 bg-blue-50 w-32 text-sm uppercase tracking-wide">Sales<br />(₹)</th>
+                <div className="overflow-x-auto overflow-y-auto max-h-[65vh] bg-white rounded-xl shadow-sm border border-gray-200">
+                    <table className="min-w-full text-sm border-separate border-spacing-0">
+                        <thead className="sticky top-0 z-10">
+                            <tr>
+                                <th className="px-3 py-3 text-center font-bold text-blue-800 bg-blue-50 w-48 text-sm uppercase tracking-wide sticky left-0 z-30 border-b-2 border-r border-blue-200">Product</th>
+                                <th className="px-2 py-3 text-center font-bold text-blue-800 bg-blue-50 text-sm uppercase tracking-wide border-b-2 border-r border-blue-200">5 AM</th>
+                                <th className="px-2 py-3 text-center font-bold text-blue-800 bg-blue-50 text-sm uppercase tracking-wide border-b-2 border-r border-blue-200">12 PM</th>
+                                <th className="px-2 py-3 text-center font-bold text-blue-800 bg-blue-50 text-sm uppercase tracking-wide border-b-2 border-r border-blue-200">3 PM</th>
+                                <th className="px-2 py-3 text-center font-bold text-blue-800 bg-blue-50 text-sm uppercase tracking-wide border-b-2 border-r border-blue-200">Returns</th>
+                                <th className="px-2 py-3 text-center font-bold text-blue-800 bg-blue-50 text-sm uppercase tracking-wide border-b-2 border-r border-blue-200">Total</th>
+                                <th className="px-2 py-3 text-center font-bold text-blue-800 bg-blue-50 text-sm uppercase tracking-wide border-b-2 border-r border-blue-200">Night<br />Stock</th>
+                                <th className="px-2 py-3 text-center font-bold text-blue-800 bg-blue-50 text-sm uppercase tracking-wide border-b-2 border-r border-blue-200">Remaining</th>
+                                <th className="px-2 py-3 text-center font-bold text-blue-800 bg-blue-50 text-sm uppercase tracking-wide border-b-2 border-r border-blue-200">Price<br />(₹)</th>
+                                <th className="px-2 py-3 text-center font-bold text-blue-800 bg-blue-50 w-32 text-sm uppercase tracking-wide border-b-2 border-blue-200">Sales<br />(₹)</th>
                                 {isAggregated && (
-                                    <th className="px-2 py-3 text-center font-bold text-blue-800 bg-blue-50 w-32 text-sm uppercase tracking-wide">Profit<br />(₹)</th>
+                                    <th className="px-2 py-3 text-center font-bold text-blue-800 bg-blue-50 w-32 text-sm uppercase tracking-wide border-b-2 border-l border-blue-200">Profit<br />(₹)</th>
                                 )}
                             </tr>
                         </thead>
-                        <tbody className="bg-white divide-y divide-gray-200">
+                        <tbody className="bg-white">
                             <SortableContext
                                 items={categoryOrder.map(c => `cat-${c}`)}
                                 strategy={verticalListSortingStrategy}
