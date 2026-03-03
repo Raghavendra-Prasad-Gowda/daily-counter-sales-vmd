@@ -177,7 +177,7 @@ const SortableProductRow = ({
                 isDragging && "ring-2 ring-blue-500"
             )}
         >
-            <td className="px-4 py-2 whitespace-nowrap text-sm font-medium text-gray-900 sticky left-0 bg-white z-[1] text-center border-b border-gray-200">
+            <td className="px-2 py-2 whitespace-nowrap text-sm font-medium text-gray-900 sticky left-0 bg-white z-[1] text-center border-b border-gray-200">
                 <div className="flex items-center gap-2 justify-center">
                     {/* Drag Handle */}
                     {enableDragDrop && (
@@ -197,7 +197,7 @@ const SortableProductRow = ({
                 </div>
             </td>
             {['stock_5am', 'stock_12pm', 'stock_3pm', 'route_return'].map(field => (
-                <td key={field} className="px-4 py-2 whitespace-nowrap text-center border-b border-gray-200">
+                <td key={field} className="px-2 py-2 whitespace-nowrap text-center border-b border-gray-200">
                     <input
                         type="number"
                         min="0"
@@ -206,7 +206,7 @@ const SortableProductRow = ({
                         onChange={(e) => handleInputChange(product.id, field, e.target.value)}
                         disabled={isDisabled}
                         className={clsx(
-                            "w-20 px-2 py-1.5 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none text-center transition-all shadow-sm",
+                            "w-16 px-1 py-1.5 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none text-center transition-all shadow-sm text-sm",
                             isDisabled && "bg-gray-100 text-gray-500 border-none"
                         )}
                     />
@@ -216,7 +216,7 @@ const SortableProductRow = ({
             <td className="px-4 py-2 whitespace-nowrap text-sm font-bold text-blue-600 bg-blue-50 text-center border-b border-gray-200">
                 {totalStock.toFixed(2)}
             </td>
-            <td className="px-4 py-2 whitespace-nowrap text-center border-b border-gray-200">
+            <td className="px-2 py-2 whitespace-nowrap text-center border-b border-gray-200">
                 <input
                     type="number"
                     min="0"
@@ -225,7 +225,7 @@ const SortableProductRow = ({
                     onChange={(e) => handleInputChange(product.id, 'night_stock', e.target.value)}
                     disabled={isDisabled}
                     className={clsx(
-                        "w-20 px-2 py-1 border border-gray-300 rounded focus:ring-1 focus:ring-blue-500 outline-none text-center",
+                        "w-16 px-1 py-1 border border-gray-300 rounded focus:ring-1 focus:ring-blue-500 outline-none text-center text-sm",
                         isDisabled && "bg-gray-100 text-gray-500"
                     )}
                 />

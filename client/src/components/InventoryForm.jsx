@@ -425,9 +425,9 @@ const InventoryForm = ({
             {/* Total Sales + Actions Bar (for Daily Sales page) */}
             {renderActionsInBar && (
                 <div className="bg-slate-50/80 backdrop-blur-sm rounded-xl shadow-sm border border-slate-200 p-4 -mx-6 -mt-6 mb-6">
-                    <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
                         {/* Total Sales + Profit */}
-                        <div className="flex gap-4">
+                        <div className="flex flex-wrap gap-3">
                             <div className="flex items-center gap-4 bg-gradient-to-r from-blue-600 to-indigo-600 px-6 py-3 rounded-xl shadow-lg text-white">
                                 <div className="p-2 bg-white/20 rounded-lg backdrop-blur-sm">
                                     <IndianRupee className="w-6 h-6 text-white" />
@@ -457,7 +457,7 @@ const InventoryForm = ({
                         </div>
 
                         {/* Action Buttons */}
-                        <div className="flex gap-2">
+                        <div className="flex flex-wrap gap-2">
                             <button
                                 onClick={expandAll}
                                 className="flex items-center gap-2 px-4 py-2 bg-gray-50 text-gray-700 hover:bg-gray-100 rounded-lg transition-colors text-sm font-medium border border-gray-200"
@@ -543,22 +543,22 @@ const InventoryForm = ({
                 onDragStart={(event) => setActiveId(event.active.id)}
                 onDragEnd={handleDragEnd}
             >
-                <div className="overflow-x-auto overflow-y-auto max-h-[65vh] bg-white rounded-xl shadow-sm border border-gray-200">
+                <div className="overflow-x-auto overflow-y-auto max-h-[70vh] bg-white rounded-xl shadow-sm border border-gray-200">
                     <table className="min-w-full text-sm border-separate border-spacing-0">
                         <thead className="sticky top-0 z-10">
                             <tr>
-                                <th className="px-3 py-3 text-center font-bold text-blue-800 bg-blue-50 w-48 text-sm uppercase tracking-wide sticky left-0 z-30 border-b-2 border-r border-blue-200">Product</th>
-                                <th className="px-2 py-3 text-center font-bold text-blue-800 bg-blue-50 text-sm uppercase tracking-wide border-b-2 border-r border-blue-200">5 AM</th>
-                                <th className="px-2 py-3 text-center font-bold text-blue-800 bg-blue-50 text-sm uppercase tracking-wide border-b-2 border-r border-blue-200">12 PM</th>
-                                <th className="px-2 py-3 text-center font-bold text-blue-800 bg-blue-50 text-sm uppercase tracking-wide border-b-2 border-r border-blue-200">3 PM</th>
-                                <th className="px-2 py-3 text-center font-bold text-blue-800 bg-blue-50 text-sm uppercase tracking-wide border-b-2 border-r border-blue-200">Returns</th>
-                                <th className="px-2 py-3 text-center font-bold text-blue-800 bg-blue-50 text-sm uppercase tracking-wide border-b-2 border-r border-blue-200">Total</th>
-                                <th className="px-2 py-3 text-center font-bold text-blue-800 bg-blue-50 text-sm uppercase tracking-wide border-b-2 border-r border-blue-200">Night<br />Stock</th>
-                                <th className="px-2 py-3 text-center font-bold text-blue-800 bg-blue-50 text-sm uppercase tracking-wide border-b-2 border-r border-blue-200">Remaining</th>
-                                <th className="px-2 py-3 text-center font-bold text-blue-800 bg-blue-50 text-sm uppercase tracking-wide border-b-2 border-r border-blue-200">Price<br />(₹)</th>
-                                <th className="px-2 py-3 text-center font-bold text-blue-800 bg-blue-50 w-32 text-sm uppercase tracking-wide border-b-2 border-blue-200">Sales<br />(₹)</th>
+                                <th className="px-2 py-2 text-center font-bold text-blue-800 bg-blue-50 w-36 text-xs uppercase tracking-wide sticky left-0 z-30 border-b-2 border-r border-blue-200">Product</th>
+                                <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">5 AM</th>
+                                <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">12 PM</th>
+                                <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">3 PM</th>
+                                <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">Returns</th>
+                                <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">Total</th>
+                                <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">Night<br />Stock</th>
+                                <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">Remaining</th>
+                                <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">Price<br />(₹)</th>
+                                <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 w-24 text-xs uppercase tracking-wide border-b-2 border-blue-200">Sales<br />(₹)</th>
                                 {isAggregated && (
-                                    <th className="px-2 py-3 text-center font-bold text-blue-800 bg-blue-50 w-32 text-sm uppercase tracking-wide border-b-2 border-l border-blue-200">Profit<br />(₹)</th>
+                                    <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 w-24 text-xs uppercase tracking-wide border-b-2 border-l border-blue-200">Profit<br />(₹)</th>
                                 )}
                             </tr>
                         </thead>
