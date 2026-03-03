@@ -54,8 +54,8 @@ const Layout = () => {
 
     return (
         <div className="min-h-screen bg-[#FEFDFB] flex">
-            {/* Sidebar for Desktop */}
-            <aside className="hidden md:flex flex-col w-64 bg-gradient-to-b from-[#2C5282] to-[#4A90E2] text-white fixed h-screen overflow-y-auto">
+            {/* Sidebar for Desktop (lg and up = 1024px+) */}
+            <aside className="hidden lg:flex flex-col w-64 bg-gradient-to-b from-[#2C5282] to-[#4A90E2] text-white fixed h-screen overflow-y-auto z-30">
                 <div className="py-4 px-6 border-b border-white/20">
                     <div className="flex items-center space-x-2">
                         <span className="text-3xl">🥛</span>
@@ -89,58 +89,88 @@ const Layout = () => {
                 </nav>
             </aside>
 
-            {/* Mobile Header */}
-            <div className="md:hidden fixed top-0 left-0 right-0 h-16 bg-gradient-to-r from-[#2C5282] to-[#4A90E2] flex items-center justify-between px-4 z-20">
+            {/* Mobile/Tablet Header */}
+            <div className="lg:hidden fixed top-0 left-0 right-0 h-16 bg-gradient-to-r from-[#2C5282] to-[#4A90E2] flex items-center justify-between px-4 z-40">
                 <div className="flex items-center space-x-2 text-white">
                     <span className="text-2xl">🥛</span>
                     <h1 className="text-base font-bold">Vikas Milk Dairy</h1>
                 </div>
-                <button onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)} className="text-white">
-                    {isMobileMenuOpen ? <X /> : <Menu />}
+                <button onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)} className="text-white p-2">
+                    {isMobileMenuOpen ? <X size={24} /> : <Menu size={24} />}
                 </button>
             </div>
 
-            {/* Mobile Menu */}
-            {isMobileMenuOpen && (
-                <div className="md:hidden fixed inset-0 bg-gray-800 bg-opacity-50 z-10" onClick={() => setIsMobileMenuOpen(false)}>
-                    <div className="absolute top-16 left-0 w-64 h-[calc(100vh-4rem)] bg-white shadow-xl p-4" onClick={e => e.stopPropagation()}>
-                        <nav className="space-y-1">
-                            {filteredNavItems.map((item) => {
-                                const Icon = item.icon;
-                                const isActive = location.pathname === item.path;
-                                return (
-                                    <Link
-                                        key={item.path}
-                                        to={item.path}
-                                        onClick={() => setIsMobileMenuOpen(false)}
-                                        className={clsx(
-                                            "flex items-center px-4 py-3 text-sm font-medium rounded-lg transition-colors",
-                                            isActive
-                                                ? "bg-blue-50 text-blue-700"
-                                                : "text-gray-700 hover:bg-gray-100"
-                                        )}
-                                    >
-                                        <Icon className="w-5 h-5 mr-3" />
-                                        {item.label}
-                                    </Link>
-                                );
-                            })}
-                            <button
-                                onClick={handleLogout}
-                                className="flex items-center w-full px-4 py-3 text-sm font-medium text-red-600 rounded-lg hover:bg-red-50 transition-colors mt-4"
-                            >
-                                <LogOut className="w-5 h-5 mr-3" />
-                                Logout
-                            </button>
-                        </nav>
+            {/* Mobile/Tablet Sidebar Overlay */}
+            <div
+                className={clsx(
+                    "lg:hidden fixed inset-0 bg-black/50 z-40 transition-opacity duration-300",
+                    isMobileMenuOpen ? "opacity-100 pointer-events-auto" : "opacity-0 pointer-events-none"
+                )}
+                onClick={() => setIsMobileMenuOpen(false)}
+            />
+
+            {/* Mobile/Tablet Sidebar Drawer */}
+            <div
+                className={clsx(
+                    "lg:hidden fixed top-0 left-0 w-72 h-full bg-gradient-to-b from-[#2C5282] to-[#4A90E2] text-white shadow-2xl z-50 transform transition-transform duration-300 ease-in-out flex flex-col",
+                    isMobileMenuOpen ? "translate-x-0" : "-translate-x-full"
+                )}
+                onClick={e => e.stopPropagation()}
+            >
+                {/* Sidebar Header */}
+                <div className="py-4 px-6 border-b border-white/20 flex items-center justify-between">
+                    <div className="flex items-center space-x-2">
+                        <span className="text-2xl">🥛</span>
+                        <div>
+                            <h1 className="text-base font-bold">Vikas Milk Dairy</h1>
+                            <p className="text-xs text-blue-100">Sales Counter System</p>
+                        </div>
                     </div>
+                    <button onClick={() => setIsMobileMenuOpen(false)} className="text-white p-1">
+                        <X size={22} />
+                    </button>
                 </div>
-            )}
+
+                {/* Sidebar Nav */}
+                <nav className="flex-1 p-4 space-y-1 overflow-y-auto">
+                    {filteredNavItems.map((item) => {
+                        const Icon = item.icon;
+                        const isActive = location.pathname === item.path;
+                        return (
+                            <Link
+                                key={item.path}
+                                to={item.path}
+                                onClick={() => setIsMobileMenuOpen(false)}
+                                className={clsx(
+                                    "flex items-center px-4 py-3 text-sm font-medium rounded-lg transition-colors",
+                                    isActive
+                                        ? "bg-white/20 text-white backdrop-blur-sm"
+                                        : "text-blue-100 hover:bg-white/10"
+                                )}
+                            >
+                                <Icon className="w-5 h-5 mr-3" />
+                                {item.label}
+                            </Link>
+                        );
+                    })}
+                </nav>
+
+                {/* Sidebar Footer */}
+                <div className="p-4 border-t border-white/20">
+                    <button
+                        onClick={handleLogout}
+                        className="flex items-center w-full px-4 py-3 text-sm font-medium text-red-300 rounded-lg hover:bg-white/10 transition-colors"
+                    >
+                        <LogOut className="w-5 h-5 mr-3" />
+                        Logout
+                    </button>
+                </div>
+            </div>
 
             {/* Main Content Area */}
-            <div className="flex-1 flex flex-col md:ml-64">
+            <div className="flex-1 flex flex-col lg:ml-64">
                 {/* Top Navigation Bar - Desktop Only */}
-                <div className="hidden md:flex items-center justify-between px-8 py-4 bg-gradient-to-r from-[#2C5282] to-[#4A90E2] sticky top-0 z-40 shadow-lg border-b border-white/20">
+                <div className="hidden lg:flex items-center justify-between px-8 py-4 bg-gradient-to-r from-[#2C5282] to-[#4A90E2] sticky top-0 z-40 shadow-lg border-b border-white/20">
                     <div className="flex items-center gap-2">
                         <div className="h-8 w-1 bg-white/80 rounded-full"></div>
                         <h2 className="text-lg font-semibold text-white">
@@ -217,7 +247,7 @@ const Layout = () => {
                 </div>
 
                 {/* Page Content */}
-                <main className="flex-1 overflow-auto md:p-8 p-4 pt-20 md:pt-6">
+                <main className="flex-1 overflow-auto lg:p-8 p-4 pt-20 lg:pt-6">
                     <Outlet />
                 </main>
             </div>
