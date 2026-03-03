@@ -3,10 +3,11 @@ import { useAuth } from '../context/AuthContext';
 import api from '../api/axios';
 import {
     User, Lock, Settings as SettingsIcon, Save, Eye, EyeOff,
-    CheckCircle, AlertCircle, Smartphone, Shield, Info, Pencil, X
+    Smartphone, Shield, Info, Pencil, X
 } from 'lucide-react';
 import clsx from 'clsx';
 import InventoryForm from '../components/InventoryForm';
+import Notification from '../components/Notification';
 
 const Settings = () => {
     const { user } = useAuth();
@@ -155,17 +156,11 @@ const Settings = () => {
 
             {/* Notification */}
             {notification && (
-                <div className={clsx(
-                    "p-4 rounded-lg flex items-center gap-2",
-                    notification.type === 'success' ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700'
-                )}>
-                    {notification.type === 'success' ? (
-                        <CheckCircle className="w-5 h-5" />
-                    ) : (
-                        <AlertCircle className="w-5 h-5" />
-                    )}
-                    {notification.message}
-                </div>
+                <Notification
+                    type={notification.type}
+                    message={notification.message}
+                    onClose={() => setNotification(null)}
+                />
             )}
 
             {/* Tabs - Sticky */}

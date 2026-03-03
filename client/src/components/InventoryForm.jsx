@@ -248,11 +248,22 @@ const InventoryForm = ({
                 items
             });
             setSuccess('Stock Balance saved successfully!');
-            setTimeout(() => setSuccess(''), 3000);
+            setTimeout(() => setSuccess(''), 4000);
             if (onSave) onSave();
         } catch (error) {
             console.error(error);
-            setError(error.response?.data?.message || 'Failed to save stock balance');
+            const rawMessage = error.response?.data?.message || '';
+            // Show user-friendly message instead of raw database/server errors
+            const isDbError = rawMessage.toLowerCase().includes('prisma') ||
+                rawMessage.toLowerCase().includes('database') ||
+                rawMessage.toLowerCase().includes('connector') ||
+                rawMessage.toLowerCase().includes('fatal') ||
+                rawMessage.toLowerCase().includes('econnrefused') ||
+                rawMessage.toLowerCase().includes('timeout');
+            setError(isDbError
+                ? 'Unable to save data. The server is experiencing issues. Please try again in a few moments.'
+                : rawMessage || 'Failed to save stock balance'
+            );
         } finally {
             setSaving(false);
         }
@@ -409,18 +420,94 @@ const InventoryForm = ({
 
     return (
         <div className="space-y-4">
+            {/* Error Overlay - Full screen, matching success overlay style */}
             {error && (
-                <div className="bg-red-50 text-red-700 p-4 rounded-lg flex items-center">
-                    <AlertCircle className="w-5 h-5 mr-2" />
-                    {error}
+                <div
+                    className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 backdrop-blur-sm"
+                    onClick={() => setError('')}
+                    style={{ animation: 'fadeIn 0.2s ease-out' }}
+                >
+                    <div
+                        className="bg-white rounded-3xl shadow-2xl p-8 mx-4 max-w-sm w-full text-center"
+                        style={{ animation: 'popIn 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275)' }}
+                        onClick={e => e.stopPropagation()}
+                    >
+                        {/* Error Icon */}
+                        <div
+                            className="mx-auto w-20 h-20 bg-gradient-to-br from-red-400 to-red-600 rounded-full flex items-center justify-center shadow-lg mb-5"
+                            style={{ animation: 'scaleIn 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275) 0.1s both' }}
+                        >
+                            <AlertCircle className="w-10 h-10 text-white" strokeWidth={2.5} />
+                        </div>
+
+                        {/* Error Text */}
+                        <h3 className="text-xl font-bold text-gray-900 mb-2">Something went wrong</h3>
+                        <p className="text-gray-500 text-sm mb-6">{error}</p>
+
+                        {/* Dismiss Button */}
+                        <button
+                            onClick={() => setError('')}
+                            className="px-8 py-2.5 bg-gradient-to-r from-red-500 to-red-600 text-white font-semibold rounded-xl hover:from-red-600 hover:to-red-700 transition-all shadow-md hover:shadow-lg active:scale-95"
+                        >
+                            OK
+                        </button>
+                    </div>
                 </div>
             )}
+
+            {/* Success Overlay - Full screen, impossible to miss */}
             {success && (
-                <div className="bg-green-50 text-green-700 p-4 rounded-lg flex items-center">
-                    <CheckCircle className="w-5 h-5 mr-2" />
-                    {success}
+                <div
+                    className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 backdrop-blur-sm"
+                    onClick={() => setSuccess('')}
+                    style={{ animation: 'fadeIn 0.2s ease-out' }}
+                >
+                    <div
+                        className="bg-white rounded-3xl shadow-2xl p-8 mx-4 max-w-sm w-full text-center"
+                        style={{ animation: 'popIn 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275)' }}
+                        onClick={e => e.stopPropagation()}
+                    >
+                        {/* Animated Checkmark Circle */}
+                        <div className="mx-auto w-20 h-20 bg-gradient-to-br from-green-400 to-emerald-600 rounded-full flex items-center justify-center shadow-lg mb-5"
+                            style={{ animation: 'scaleIn 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275) 0.1s both' }}
+                        >
+                            <CheckCircle className="w-10 h-10 text-white" strokeWidth={2.5} />
+                        </div>
+
+                        {/* Success Text */}
+                        <h3 className="text-xl font-bold text-gray-900 mb-2">Saved Successfully!</h3>
+                        <p className="text-gray-500 text-sm mb-6">{success}</p>
+
+                        {/* Dismiss Button */}
+                        <button
+                            onClick={() => setSuccess('')}
+                            className="px-8 py-2.5 bg-gradient-to-r from-green-500 to-emerald-600 text-white font-semibold rounded-xl hover:from-green-600 hover:to-emerald-700 transition-all shadow-md hover:shadow-lg active:scale-95"
+                        >
+                            OK
+                        </button>
+                    </div>
                 </div>
             )}
+
+            {/* CSS Animations */}
+            <style>{`
+                @keyframes fadeIn {
+                    from { opacity: 0; }
+                    to { opacity: 1; }
+                }
+                @keyframes popIn {
+                    from { opacity: 0; transform: scale(0.8) translateY(20px); }
+                    to { opacity: 1; transform: scale(1) translateY(0); }
+                }
+                @keyframes scaleIn {
+                    from { opacity: 0; transform: scale(0); }
+                    to { opacity: 1; transform: scale(1); }
+                }
+                @keyframes slideDown {
+                    from { opacity: 0; transform: translate(-50%, -100%); }
+                    to { opacity: 1; transform: translate(-50%, 0); }
+                }
+            `}</style>
 
             {/* Total Sales + Actions Bar (for Daily Sales page) */}
             {renderActionsInBar && (
