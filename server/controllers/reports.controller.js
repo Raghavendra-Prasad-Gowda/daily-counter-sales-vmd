@@ -88,7 +88,11 @@ const getDailyReport = async (req, res) => {
 
             const itemData = {
                 productName: item.product.name,
+                productType: item.product.type || '',
                 category: item.product.category?.name || 'Uncategorized',
+                category_display_order: item.product.category?.display_order ?? 999,
+                product_display_order: item.product.display_order ?? 999,
+                unit: item.product.unit || '',
                 stock_5am: item.stock_5am,
                 stock_12pm: item.stock_12pm,
                 stock_3pm: item.stock_3pm,
@@ -106,6 +110,14 @@ const getDailyReport = async (req, res) => {
             }
 
             return itemData;
+        });
+
+        // Sort by category display_order, then product display_order (same as Daily Counter Sales)
+        reportData.sort((a, b) => {
+            if (a.category_display_order !== b.category_display_order) {
+                return a.category_display_order - b.category_display_order;
+            }
+            return a.product_display_order - b.product_display_order;
         });
 
         // Find top selling product
@@ -223,7 +235,11 @@ const getDateRangeReport = async (req, res) => {
 
             const itemData = {
                 productName: item.product.name,
+                productType: item.product.type || '',
                 category: item.product.category?.name || 'Uncategorized',
+                category_display_order: item.product.category?.display_order ?? 999,
+                product_display_order: item.product.display_order ?? 999,
+                unit: item.product.unit || '',
                 stock_5am: item.stock_5am,
                 stock_12pm: item.stock_12pm,
                 stock_3pm: item.stock_3pm,
@@ -241,6 +257,14 @@ const getDateRangeReport = async (req, res) => {
             }
 
             return itemData;
+        });
+
+        // Sort by category display_order, then product display_order (same as Daily Counter Sales)
+        reportData.sort((a, b) => {
+            if (a.category_display_order !== b.category_display_order) {
+                return a.category_display_order - b.category_display_order;
+            }
+            return a.product_display_order - b.product_display_order;
         });
 
         // Find top selling product

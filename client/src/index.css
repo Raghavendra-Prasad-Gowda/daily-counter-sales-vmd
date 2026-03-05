@@ -25,3 +25,76 @@
     @apply bg-white border border-gray-100 rounded-xl shadow-sm;
   }
 }
+
+/* Print styles for Reports */
+@media print {
+
+  /* Force background colors to print */
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+    color-adjust: exact !important;
+  }
+
+  /* Hide sidebar, header, nav, top bar */
+  aside,
+  nav,
+  #top-nav-bar,
+  .print\:hidden,
+  [class*="lg\:hidden"][class*="fixed"] {
+    display: none !important;
+  }
+
+  /* Full width for main content */
+  .lg\:ml-64 {
+    margin-left: 0 !important;
+  }
+
+  /* Remove overflow constraints so table is not clipped */
+  .overflow-x-auto,
+  .overflow-y-auto,
+  .overflow-auto,
+  .overflow-hidden {
+    overflow: visible !important;
+  }
+
+  /* Remove max-height restrictions */
+  [class*="max-h-"] {
+    max-height: none !important;
+  }
+
+  /* Ensure table borders print */
+  table {
+    border-collapse: collapse !important;
+    width: 100% !important;
+  }
+
+  th,
+  td {
+    border: 1px solid #d1d5db !important;
+  }
+
+  /* Prevent rows from being split across pages */
+  tr {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  /* Remove shadows and rounded corners */
+  .shadow-md,
+  .shadow-sm,
+  .shadow-lg {
+    box-shadow: none !important;
+  }
+
+  .rounded-2xl,
+  .rounded-xl {
+    border-radius: 0 !important;
+  }
+
+  /* Page setup */
+  @page {
+    margin: 10mm;
+    size: landscape;
+  }
+}
