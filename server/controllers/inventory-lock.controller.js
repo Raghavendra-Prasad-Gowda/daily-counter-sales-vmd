@@ -86,6 +86,51 @@ const lockInventory = async (req, res) => {
             }
         });
 
+        // Propagate opening stock: night_stock from locked day → opening_stock for next day
+        // We aggregate across all users (counters) for each product
+        const nextDay = new Date(lockDate);
+        nextDay.setDate(nextDay.getDate() + 1);
+
+        // Get aggregated night_stock per product for the locked date
+        const aggregated = await prisma.dailyInventory.groupBy({
+            by: ['product_id'],
+            where: { date: lockDate },
+            _sum: { night_stock: true }
+        });
+
+        if (aggregated.length > 0) {
+            // Upsert opening_stock for next day for each product
+            // We use created_by = 1 (system/default) since opening_stock is a shared value
+            await prisma.$transaction(
+                aggregated.map(row => {
+                    const openingStock = row._sum.night_stock ? parseFloat(row._sum.night_stock) : 0;
+                    return prisma.dailyInventory.upsert({
+                        where: {
+                            product_id_date_created_by: {
+                                product_id: row.product_id,
+                                date: nextDay,
+                                created_by: 1
+                            }
+                        },
+                        update: { opening_stock: openingStock },
+                        create: {
+                            product_id: row.product_id,
+                            date: nextDay,
+                            opening_stock: openingStock,
+                            stock_5am: 0,
+                            stock_12pm: 0,
+                            stock_3pm: 0,
+                            route_return: 0,
+                            night_stock: 0,
+                            total_stock: 0,
+                            remaining: 0,
+                            created_by: 1
+                        }
+                    });
+                })
+            );
+        }
+
         res.status(200).json(lock);
     } catch (error) {
         res.status(500).json({ message: error.message });

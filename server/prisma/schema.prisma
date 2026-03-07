@@ -70,16 +70,17 @@ model RateSheet {
 }
 
 model DailyInventory {
-  id           Int      @id @default(autoincrement())
-  product_id   Int
-  date         DateTime @db.Date
-  stock_5am    Decimal  @default(0) @db.Decimal(10, 2)
-  stock_12pm   Decimal  @default(0) @db.Decimal(10, 2)
-  stock_3pm    Decimal  @default(0) @db.Decimal(10, 2)
-  route_return Decimal  @default(0) @db.Decimal(10, 2)
-  night_stock  Decimal  @default(0) @db.Decimal(10, 2)
-  total_stock  Decimal  @default(0) @db.Decimal(10, 2)
-  remaining    Decimal  @default(0) @db.Decimal(10, 2)
+  id             Int      @id @default(autoincrement())
+  product_id     Int
+  date           DateTime @db.Date
+  opening_stock  Decimal? @db.Decimal(10, 2)
+  stock_5am      Decimal  @default(0) @db.Decimal(10, 2)
+  stock_12pm     Decimal  @default(0) @db.Decimal(10, 2)
+  stock_3pm      Decimal  @default(0) @db.Decimal(10, 2)
+  route_return   Decimal  @default(0) @db.Decimal(10, 2)
+  night_stock    Decimal  @default(0) @db.Decimal(10, 2)
+  total_stock    Decimal  @default(0) @db.Decimal(10, 2)
+  remaining      Decimal  @default(0) @db.Decimal(10, 2)
   created_at   DateTime @default(now())
   updated_at   DateTime @updatedAt
   created_by   Int      @default(1)

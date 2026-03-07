@@ -46,6 +46,7 @@ const InventoryForm = ({
 
     const [products, setProducts] = useState([]);
     const [inventory, setInventory] = useState({});
+    const [openingStocks, setOpeningStocks] = useState({});
     const [rates, setRates] = useState({});
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
@@ -102,6 +103,7 @@ const InventoryForm = ({
 
                 // Initialize inventory state
                 const initialInventory = {};
+                const initialOpeningStocks = {};
                 productsData.forEach(p => {
                     const existing = inventoryData.find(i => i.product_id === p.id);
                     if (existing) {
@@ -112,6 +114,9 @@ const InventoryForm = ({
                             route_return: existing.route_return,
                             night_stock: existing.night_stock
                         };
+                        if (existing.opening_stock !== null && existing.opening_stock !== undefined) {
+                            initialOpeningStocks[p.id] = parseFloat(existing.opening_stock);
+                        }
                     } else {
                         initialInventory[p.id] = {
                             stock_5am: '',
@@ -123,6 +128,7 @@ const InventoryForm = ({
                     }
                 });
                 setInventory(initialInventory);
+                setOpeningStocks(initialOpeningStocks);
             } catch (err) {
                 console.error(err);
                 setError('Failed to load data');
@@ -635,6 +641,7 @@ const InventoryForm = ({
                         <thead className="sticky top-0 z-10">
                             <tr>
                                 <th className="px-2 py-2 text-center font-bold text-blue-800 bg-blue-50 w-36 text-xs uppercase tracking-wide sticky left-0 z-30 border-b-2 border-r border-blue-200">Product</th>
+                                <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">Opening<br />Stock</th>
                                 <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">5 AM</th>
                                 <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">12 PM</th>
                                 <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">3 PM</th>
@@ -726,6 +733,7 @@ const InventoryForm = ({
                                                                 product={product}
                                                                 sortableId={prodSortableId}
                                                                 data={data}
+                                                                openingStock={openingStocks[product.id] ?? null}
                                                                 calculateRow={calculateRow}
                                                                 handleInputChange={handleInputChange}
                                                                 isDisabled={isDisabled}

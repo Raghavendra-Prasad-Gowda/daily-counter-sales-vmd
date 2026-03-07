@@ -43,6 +43,19 @@ const getDailyInventory = async (req, res) => {
             }
         });
 
+        // Fetch opening_stock: aggregate from the 'system' row (created_by=1) for each product
+        const openingStockRows = await prisma.dailyInventory.groupBy({
+            by: ['product_id'],
+            where: { date: targetDate, created_by: 1 },
+            _max: { opening_stock: true }
+        });
+        const openingStockMap = {};
+        openingStockRows.forEach(row => {
+            if (row._max.opening_stock !== null) {
+                openingStockMap[row.product_id] = parseFloat(row._max.opening_stock);
+            }
+        });
+
         const inventoryWithCalculations = inventory.map(item => {
             const rate = ratesMap[item.product_id];
             const sellingPrice = rate ? parseFloat(rate.selling_price) : 0;
@@ -50,6 +63,7 @@ const getDailyInventory = async (req, res) => {
             const stats = calculateInventoryStats(item, sellingPrice);
             return {
                 ...item,
+                opening_stock: openingStockMap[item.product_id] ?? null,
                 total_stock: stats.totalStock,
                 remaining: stats.remaining,
                 total_cost: stats.totalSales,
@@ -166,6 +180,19 @@ const getAggregatedInventory = async (req, res) => {
             }
         });
 
+        // Fetch opening_stock for that date (system-populated row, created_by=1)
+        const openingStockRows = await prisma.dailyInventory.groupBy({
+            by: ['product_id'],
+            where: { date: targetDate, created_by: 1 },
+            _max: { opening_stock: true }
+        });
+        const openingStockMap = {};
+        openingStockRows.forEach(row => {
+            if (row._max.opening_stock !== null) {
+                openingStockMap[row.product_id] = parseFloat(row._max.opening_stock);
+            }
+        });
+
         // Fetch rates for cost calculation - get rates effective on the target date (end of day)
         const rateTargetDate = new Date(date);
         rateTargetDate.setHours(23, 59, 59, 999);
@@ -219,11 +246,11 @@ const getAggregatedInventory = async (req, res) => {
                     product_id: product.id,  // Add this for InventoryForm compatibility
                     name: product.name,
                     unit: product.unit,
+                    opening_stock: openingStockMap[product.id] ?? null,
                     stock_5am: stock5am,
                     stock_12pm: stock12pm,
                     stock_3pm: stock3pm,
                     route_return: routeReturn,
-                    night_stock: nightStock,
                     night_stock: nightStock,
                     total_stock: stats.totalStock,
                     remaining: stats.remaining,
