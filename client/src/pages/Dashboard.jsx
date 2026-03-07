@@ -84,6 +84,7 @@ const Dashboard = () => {
                         <input
                             type="date"
                             value={date}
+                            max={getIndiaDate()}
                             onChange={(e) => setDate(e.target.value)}
                             className="bg-white border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block p-2.5 shadow-sm"
                         />
@@ -102,7 +103,7 @@ const Dashboard = () => {
                     icon={IndianRupee}
                     color="bg-gradient-to-br from-blue-500 to-blue-700"
                     bgClass="bg-blue-50"
-                    link={isAdmin ? "/reports" : "#"}
+                    link={isAdmin ? `/reports?date=${date}` : "#"}
                 />
 
                 {isAdmin && (
@@ -112,7 +113,7 @@ const Dashboard = () => {
                         icon={TrendingUp}
                         color="bg-gradient-to-br from-emerald-500 to-emerald-700"
                         bgClass="bg-emerald-50"
-                        link="/reports"
+                        link={`/reports?date=${date}`}
                     />
                 )}
 
@@ -131,7 +132,7 @@ const Dashboard = () => {
                     icon={Award}
                     color="bg-gradient-to-br from-purple-500 to-purple-700"
                     bgClass="bg-purple-50"
-                    link={isAdmin ? "/reports" : "#"}
+                    link={isAdmin ? `/reports?date=${date}` : "#"}
                 />
             </div>
 
@@ -140,7 +141,7 @@ const Dashboard = () => {
                 <div className="bg-slate-50/80 backdrop-blur-sm rounded-xl shadow-sm border border-slate-200 p-6">
                     <div className="flex items-center justify-between mb-6">
                         <h3 className="text-lg font-bold text-gray-900">Sales Distribution</h3>
-                        <Link to="/reports" className="text-sm text-blue-600 hover:text-blue-700 font-medium">View Full Report</Link>
+                        <Link to={`/reports?date=${date}`} className="text-sm text-blue-600 hover:text-blue-700 font-medium">View Full Report</Link>
                     </div>
 
                     {stats.items.length > 0 ? (

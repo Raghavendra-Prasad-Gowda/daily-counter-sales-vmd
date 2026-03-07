@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import api from '../api/axios';
 import { Calendar, Download, FileText } from 'lucide-react';
 import clsx from 'clsx';
@@ -6,8 +7,11 @@ import clsx from 'clsx';
 import { getIndiaDate } from '../utils/dateUtils';
 
 const Reports = () => {
-    const [fromDate, setFromDate] = useState(getIndiaDate());
-    const [toDate, setToDate] = useState(getIndiaDate());
+    const [searchParams] = useSearchParams();
+    const initialDate = searchParams.get('date') || getIndiaDate();
+
+    const [fromDate, setFromDate] = useState(initialDate);
+    const [toDate, setToDate] = useState(initialDate);
     const [maxDate] = useState(getIndiaDate());
     const [reportData, setReportData] = useState(null);
     const [loading, setLoading] = useState(false);
