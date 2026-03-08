@@ -241,14 +241,25 @@ const InventoryForm = ({
         setSaving(true);
         setError('');
         try {
-            const items = products.map(product => ({
-                product_id: product.id,
-                stock_5am: inventory[product.id]?.stock_5am || '',
-                stock_12pm: inventory[product.id]?.stock_12pm || '',
-                stock_3pm: inventory[product.id]?.stock_3pm || '',
-                route_return: inventory[product.id]?.route_return || '',
-                night_stock: inventory[product.id]?.night_stock || ''
-            }));
+            // Only send products where the user has entered at least one value.
+            // This prevents creating zero-value rows for every product on a fresh date,
+            // which would conflict with the system row (created_by=1) if userId=1.
+            const items = products
+                .map(product => ({
+                    product_id: product.id,
+                    stock_5am: inventory[product.id]?.stock_5am || '',
+                    stock_12pm: inventory[product.id]?.stock_12pm || '',
+                    stock_3pm: inventory[product.id]?.stock_3pm || '',
+                    route_return: inventory[product.id]?.route_return || '',
+                    night_stock: inventory[product.id]?.night_stock || ''
+                }))
+                .filter(item =>
+                    item.stock_5am !== '' ||
+                    item.stock_12pm !== '' ||
+                    item.stock_3pm !== '' ||
+                    item.route_return !== '' ||
+                    item.night_stock !== ''
+                );
 
             await api.post('/api/inventory/daily', {
                 date,
