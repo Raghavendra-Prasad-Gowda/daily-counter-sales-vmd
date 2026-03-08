@@ -213,13 +213,14 @@ const InventoryForm = ({
     };
 
     const calculateRow = (productId, data) => {
+        const openingStock = parseFloat(openingStocks[productId]) || 0;
         const stock5am = parseFloat(data.stock_5am) || 0;
         const stock12pm = parseFloat(data.stock_12pm) || 0;
         const stock3pm = parseFloat(data.stock_3pm) || 0;
         const routeReturn = parseFloat(data.route_return) || 0;
         const nightStock = parseFloat(data.night_stock) || 0;
 
-        const totalStock = stock5am + stock12pm + stock3pm + routeReturn;
+        const totalStock = openingStock + stock5am + stock12pm + stock3pm + routeReturn;
         const remaining = totalStock - nightStock;
 
         const rate = rates[productId];
