@@ -64,7 +64,7 @@ const SortableCategoryHeader = ({
             )}
         >
             <td
-                colSpan={isAggregated ? 11 : 10}
+                colSpan={isAggregated ? 12 : 11}
                 className="px-4 py-3 text-sm font-bold text-gray-800 uppercase tracking-wide sticky left-0 border-l-4 border-blue-500 bg-gray-100 hover:bg-gray-200 border-b border-gray-200"
             >
                 <div className="space-y-2">
@@ -144,6 +144,7 @@ const SortableCategoryHeader = ({
 const SortableProductRow = ({
     product,
     data,
+    openingStock,
     calculateRow,
     handleInputChange,
     isDisabled,
@@ -195,6 +196,13 @@ const SortableProductRow = ({
                         <span className="block text-xs text-gray-500">{product.unit}</span>
                     </div>
                 </div>
+            </td>
+            {/* Opening Stock - read-only, teal-tinted */}
+            <td className="px-4 py-2 whitespace-nowrap text-sm font-bold text-teal-700 bg-teal-50 text-center border-b border-gray-200">
+                {openingStock !== null && openingStock !== undefined
+                    ? openingStock.toFixed(2)
+                    : <span className="text-gray-300 font-normal">—</span>
+                }
             </td>
             {['stock_5am', 'stock_12pm', 'stock_3pm', 'route_return'].map(field => (
                 <td key={field} className="px-2 py-2 whitespace-nowrap text-center border-b border-gray-200">

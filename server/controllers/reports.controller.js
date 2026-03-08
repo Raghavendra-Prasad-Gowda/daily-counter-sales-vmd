@@ -7,9 +7,12 @@ const getDailyReport = async (req, res) => {
         const { date } = req.params;
         const targetDate = new Date(date);
 
-        // Build where clause based on user role
+        // Build where clause based on user role.
+        // Always exclude the system row (created_by = 1) — it only holds opening_stock
+        // and should never be summed as a real stock entry.
         const whereClause = {
-            date: targetDate
+            date: targetDate,
+            created_by: { not: 1 }
         };
 
         if (req.userRole !== 'admin') {
@@ -24,6 +27,20 @@ const getDailyReport = async (req, res) => {
                         category: true
                     }
                 }
+            }
+        });
+
+        // Fetch opening stock for this date from the system row (created_by = 1)
+        // so we can include it in Total Stock calculation for the daily report.
+        const openingStockRows = await prisma.dailyInventory.groupBy({
+            by: ['product_id'],
+            where: { date: targetDate, created_by: 1 },
+            _max: { opening_stock: true }
+        });
+        const openingStockMap = {};
+        openingStockRows.forEach(row => {
+            if (row._max.opening_stock !== null) {
+                openingStockMap[row.product_id] = parseFloat(row._max.opening_stock);
             }
         });
 
@@ -81,7 +98,12 @@ const getDailyReport = async (req, res) => {
             const sellingPrice = rate ? parseFloat(rate.selling_price) : 0;
             const purchasePrice = rate ? parseFloat(rate.purchase_price) : 0;
 
-            const stats = calculateInventoryStats(item, sellingPrice, purchasePrice);
+            // Inject opening_stock so Total Stock = Opening + 5AM + 12PM + 3PM + Returns
+            const stats = calculateInventoryStats(
+                { ...item, opening_stock: openingStockMap[item.product.id] ?? 0 },
+                sellingPrice,
+                purchasePrice
+            );
 
             totalDailyAmount += stats.totalSales;
             totalDailyProfit += stats.totalProfit;
@@ -93,6 +115,7 @@ const getDailyReport = async (req, res) => {
                 category_display_order: item.product.category?.display_order ?? 999,
                 product_display_order: item.product.display_order ?? 999,
                 unit: item.product.unit || '',
+                opening_stock: openingStockMap[item.product.id] ?? null,
                 stock_5am: item.stock_5am,
                 stock_12pm: item.stock_12pm,
                 stock_3pm: item.stock_3pm,
@@ -151,12 +174,15 @@ const getDateRangeReport = async (req, res) => {
         const startDate = new Date(fromDate);
         const endDate = new Date(toDate);
 
-        // Build where clause based on user role
+        // Build where clause based on user role.
+        // Always exclude the system row (created_by = 1) — it only holds opening_stock
+        // and should never be summed as a real stock entry.
         const whereClause = {
             date: {
                 gte: startDate,
                 lte: endDate
-            }
+            },
+            created_by: { not: 1 }
         };
 
         if (req.userRole !== 'admin') {

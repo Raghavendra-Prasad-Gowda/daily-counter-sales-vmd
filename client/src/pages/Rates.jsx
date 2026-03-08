@@ -83,7 +83,7 @@ const Rates = () => {
             product_id: rate.product_id,
             purchase_price: rate.purchase_price,
             selling_price: rate.selling_price,
-            effective_date: new Date(rate.effective_date).toISOString().split('T')[0],
+            effective_date: getIndiaDate(),
             is_current: rate.is_current
         });
         setIsModalOpen(true);

@@ -9,12 +9,26 @@ const getDailyInventory = async (req, res) => {
         const targetDate = new Date(date);
         const userId = req.userId;
 
+        // Fetch ALL active products so we always return a full list
+        // (even on a fresh date where the user has no saved rows yet)
+        const products = await prisma.product.findMany({
+            where: { is_active: true },
+            include: { category: true }
+        });
+
+        // Fetch user's existing inventory rows for this date
         const inventory = await prisma.dailyInventory.findMany({
             where: {
                 date: targetDate,
                 created_by: userId
             },
             include: { product: true }
+        });
+
+        // Build a quick lookup map by product_id
+        const inventoryMap = {};
+        inventory.forEach(item => {
+            inventoryMap[item.product_id] = item;
         });
 
         // Fetch all rates with effective_date <= targetDate (end of day), ordered by effective_date DESC
@@ -43,19 +57,54 @@ const getDailyInventory = async (req, res) => {
             }
         });
 
-        const inventoryWithCalculations = inventory.map(item => {
-            const rate = ratesMap[item.product_id];
-            const sellingPrice = rate ? parseFloat(rate.selling_price) : 0;
-
-            const stats = calculateInventoryStats(item, sellingPrice);
-            return {
-                ...item,
-                total_stock: stats.totalStock,
-                remaining: stats.remaining,
-                total_cost: stats.totalSales,
-                selling_price: sellingPrice
-            };
+        // Fetch opening_stock: aggregate from the 'system' row (created_by=1) for each product
+        const openingStockRows = await prisma.dailyInventory.groupBy({
+            by: ['product_id'],
+            where: { date: targetDate, created_by: 1 },
+            _max: { opening_stock: true }
         });
+        const openingStockMap = {};
+        openingStockRows.forEach(row => {
+            if (row._max.opening_stock !== null) {
+                openingStockMap[row.product_id] = parseFloat(row._max.opening_stock);
+            }
+        });
+
+        // Build result for ALL active products that have a rate on this date.
+        // Merge with the user's saved rows (if any).
+        const inventoryWithCalculations = products
+            .filter(product => !!ratesMap[product.id]) // only products with a rate on this date
+            .map(product => {
+                const existing = inventoryMap[product.id];
+                const rate = ratesMap[product.id];
+                const sellingPrice = rate ? parseFloat(rate.selling_price) : 0;
+                const openingStock = openingStockMap[product.id] ?? null;
+
+                const itemData = existing
+                    ? { ...existing, opening_stock: openingStock }
+                    : {
+                        product_id: product.id,
+                        product: { id: product.id, name: product.name, unit: product.unit, category: product.category },
+                        date: targetDate,
+                        created_by: userId,
+                        stock_5am: 0,
+                        stock_12pm: 0,
+                        stock_3pm: 0,
+                        route_return: 0,
+                        night_stock: 0,
+                        opening_stock: openingStock
+                    };
+
+                const stats = calculateInventoryStats(itemData, sellingPrice);
+                return {
+                    ...itemData,
+                    opening_stock: openingStock,
+                    total_stock: stats.totalStock,
+                    remaining: stats.remaining,
+                    total_cost: stats.totalSales,
+                    selling_price: sellingPrice
+                };
+            });
 
         res.status(200).json(inventoryWithCalculations);
     } catch (error) {
@@ -96,10 +145,24 @@ const upsertInventory = async (req, res) => {
             // }
         }
 
+        // Fetch opening_stock per product for accurate total/remaining calculation
+        const openingStockSaved = await prisma.dailyInventory.groupBy({
+            by: ['product_id'],
+            where: { date: inventoryDate, created_by: 1 },
+            _max: { opening_stock: true }
+        });
+        const openingStockSavedMap = {};
+        openingStockSaved.forEach(row => {
+            if (row._max.opening_stock !== null) {
+                openingStockSavedMap[row.product_id] = parseFloat(row._max.opening_stock);
+            }
+        });
+
         // Batch upsert in a single transaction
         const results = await prisma.$transaction(
             items.map(item => {
-                const stats = calculateInventoryStats(item);
+                const openingStock = openingStockSavedMap[parseInt(item.product_id)] ?? 0;
+                const stats = calculateInventoryStats({ ...item, opening_stock: openingStock });
                 return prisma.dailyInventory.upsert({
                     where: {
                         product_id_date_created_by: {
@@ -151,10 +214,12 @@ const getAggregatedInventory = async (req, res) => {
             where: { is_active: true }
         });
 
-        // Aggregate inventory data
+        // Aggregate inventory data — exclude system row (created_by = 1) so only real
+        // user entries are summed. The system row holds opening_stock and has zeros
+        // for all stock fields, but explicitly excluding it makes this bulletproof.
         const aggregated = await prisma.dailyInventory.groupBy({
             by: ['product_id'],
-            where: { date: targetDate },
+            where: { date: targetDate, created_by: { not: 1 } },
             _sum: {
                 stock_5am: true,
                 stock_12pm: true,
@@ -163,6 +228,19 @@ const getAggregatedInventory = async (req, res) => {
                 night_stock: true,
                 total_stock: true,
                 remaining: true
+            }
+        });
+
+        // Fetch opening_stock for that date (system-populated row, created_by=1)
+        const openingStockRows = await prisma.dailyInventory.groupBy({
+            by: ['product_id'],
+            where: { date: targetDate, created_by: 1 },
+            _max: { opening_stock: true }
+        });
+        const openingStockMap = {};
+        openingStockRows.forEach(row => {
+            if (row._max.opening_stock !== null) {
+                openingStockMap[row.product_id] = parseFloat(row._max.opening_stock);
             }
         });
 
@@ -204,7 +282,10 @@ const getAggregatedInventory = async (req, res) => {
                 const routeReturn = agg?._sum?.route_return ? parseFloat(agg._sum.route_return) : 0;
                 const nightStock = agg?._sum?.night_stock ? parseFloat(agg._sum.night_stock) : 0;
 
+                const openingStock = openingStockMap[product.id] ?? 0;
+
                 const aggItem = {
+                    opening_stock: openingStock,
                     stock_5am: stock5am,
                     stock_12pm: stock12pm,
                     stock_3pm: stock3pm,
@@ -219,11 +300,11 @@ const getAggregatedInventory = async (req, res) => {
                     product_id: product.id,  // Add this for InventoryForm compatibility
                     name: product.name,
                     unit: product.unit,
+                    opening_stock: openingStockMap[product.id] ?? null,
                     stock_5am: stock5am,
                     stock_12pm: stock12pm,
                     stock_3pm: stock3pm,
                     route_return: routeReturn,
-                    night_stock: nightStock,
                     night_stock: nightStock,
                     total_stock: stats.totalStock,
                     remaining: stats.remaining,
