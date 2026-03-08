@@ -87,11 +87,11 @@ const getDailyInventory = async (req, res) => {
                         product: { id: product.id, name: product.name, unit: product.unit, category: product.category },
                         date: targetDate,
                         created_by: userId,
-                        stock_5am: 0,
-                        stock_12pm: 0,
-                        stock_3pm: 0,
-                        route_return: 0,
-                        night_stock: 0,
+                        stock_5am: '',
+                        stock_12pm: '',
+                        stock_3pm: '',
+                        route_return: '',
+                        night_stock: '',
                         opening_stock: openingStock
                     };
 
