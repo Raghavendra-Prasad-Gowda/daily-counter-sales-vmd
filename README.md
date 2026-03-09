@@ -106,8 +106,8 @@ Visit `http://localhost:5173` in your browser.
 ### Backend (Render)
 1.  Connect your GitHub repository to Render.
 2.  Select the `server` directory as the Root Directory.
-3.  Set the Build Command to: `npm install && npm run build` (This runs migrations automatically).
-4.  Set the Start Command to: `npm start`.
+3.  Set the Build Command to: `npm install && npm run build`
+4.  Set the Start Command to: `npm run start:prod` (This ensures migrations run every time the app starts).
 5.  Add Environment Variables (`DATABASE_URL`, `DIRECT_URL`, `JWT_SECRET`, `CLIENT_URL`).
 
 ### Frontend (Vercel)

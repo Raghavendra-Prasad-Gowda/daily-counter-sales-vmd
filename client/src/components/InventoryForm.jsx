@@ -57,6 +57,7 @@ const InventoryForm = ({
     const [success, setSuccess] = useState('');
     const [collapsedCategories, setCollapsedCategories] = useState({});
     const [categoryOrder, setCategoryOrder] = useState([]);
+    const [initialDbRowProductIds, setInitialDbRowProductIds] = useState(new Set());
     const [activeId, setActiveId] = useState(null);
 
     const sensors = useSensors(
@@ -85,6 +86,11 @@ const InventoryForm = ({
                 const productsData = productsRes.data;
                 const ratesData = ratesRes.data;
                 const inventoryData = inventoryRes.data;
+
+                // Track which products already have entries for this user in the DB
+                // This ensures we can "clear" them by sending 0s rather than filtering them out.
+                const existingProductIds = new Set(inventoryData.map(i => i.product_id));
+                setInitialDbRowProductIds(existingProductIds);
 
                 // Sort products initially to match display order
                 productsData.sort((a, b) => {
@@ -258,7 +264,8 @@ const InventoryForm = ({
                     item.stock_12pm !== '' ||
                     item.stock_3pm !== '' ||
                     item.route_return !== '' ||
-                    item.night_stock !== ''
+                    item.night_stock !== '' ||
+                    initialDbRowProductIds.has(item.product_id)
                 );
 
             await api.post('/api/inventory/daily', {

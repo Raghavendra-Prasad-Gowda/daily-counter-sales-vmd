@@ -10,9 +10,9 @@ const api = axios.create({
 // Add a request interceptor to include the token if it exists
 api.interceptors.request.use(
     (config) => {
-        const user = JSON.parse(localStorage.getItem('user'));
-        if (user?.accessToken) {
-            config.headers['Authorization'] = `Bearer ${user.accessToken}`;
+        const token = localStorage.getItem('token');
+        if (token) {
+            config.headers['Authorization'] = `Bearer ${token}`;
         }
         return config;
     },
@@ -29,8 +29,9 @@ api.interceptors.response.use(
     (error) => {
         // Check if error is due to token expiration (401 Unauthorized)
         if (error.response && error.response.status === 401) {
-            // Clear user data from localStorage
+            // Clear all auth data from localStorage
             localStorage.removeItem('user');
+            localStorage.removeItem('token');
 
             // Redirect to login page
             window.location.href = '/login';
