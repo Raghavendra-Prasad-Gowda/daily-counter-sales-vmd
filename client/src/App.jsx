@@ -3,6 +3,7 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import Layout from './components/Layout';
 import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
+import VersionChecker from './VersionChecker';
 
 import DailyInventory from './pages/DailyInventory';
 import AggregatedInventory from './pages/AggregatedInventory';
@@ -36,6 +37,7 @@ function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
+        <VersionChecker />
         <Routes>
           <Route path="/login" element={<Login />} />
 

@@ -6,9 +6,10 @@
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
     "start": "node index.js",
-    "build": "npx prisma generate && npx prisma migrate deploy",
-    "migrate": "npx prisma migrate deploy",
-    "start:prod": "node index.js"
+    "build": "npx prisma generate",
+    "deploy": "npx prisma migrate deploy",
+    "start:prod": "npm run deploy && node index.js",
+    "postinstall": "npx prisma generate"
   },
   "keywords": [],
   "author": "",

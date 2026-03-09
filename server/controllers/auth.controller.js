@@ -82,7 +82,7 @@ const login = async (req, res) => {
         const token = jwt.sign(
             { id: user.id, role: user.role, isSuperAdmin: user.is_super_admin },
             process.env.JWT_SECRET,
-            { expiresIn: 3600 } // 1 hour
+            { expiresIn: 7200 } // 2 hours
         );
 
         res.status(200).send({
