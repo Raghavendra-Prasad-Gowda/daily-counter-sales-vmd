@@ -40,7 +40,8 @@ const InventoryForm = ({
     renderActionsInBar = false, // Render Total Sales + Actions in a separate sticky bar
     dailyTotal = 0, // Daily total amount to display in the bar
     aggregatedProfit = 0, // Aggregated profit to display (only for aggregated view)
-    readOnly = false // Force read-only mode (for layout editing)
+    readOnly = false, // Force read-only mode (for layout editing)
+    onDirtyChange = () => { } // Callback to notify parent of unsaved changes
 }) => {
     const { user } = useAuth();
 
@@ -59,6 +60,7 @@ const InventoryForm = ({
     const [categoryOrder, setCategoryOrder] = useState([]);
     const [initialDbRowProductIds, setInitialDbRowProductIds] = useState(new Set());
     const [activeId, setActiveId] = useState(null);
+    const [isDirty, setIsDirty] = useState(false);
 
     const sensors = useSensors(
         useSensor(PointerSensor, {
@@ -135,6 +137,8 @@ const InventoryForm = ({
                 });
                 setInventory(initialInventory);
                 setOpeningStocks(initialOpeningStocks);
+                setIsDirty(false);
+                onDirtyChange(false);
             } catch (err) {
                 console.error(err);
                 setError('Failed to load data');
@@ -193,6 +197,10 @@ const InventoryForm = ({
                 [field]: value
             }
         }));
+        if (!isDirty) {
+            setIsDirty(true);
+            onDirtyChange(true);
+        }
     };
 
     const toggleCategory = (categoryName) => {
@@ -273,6 +281,8 @@ const InventoryForm = ({
                 items
             });
             setSuccess('Stock Balance saved successfully!');
+            setIsDirty(false);
+            onDirtyChange(false);
             setTimeout(() => setSuccess(''), 4000);
             if (onSave) onSave();
         } catch (error) {
