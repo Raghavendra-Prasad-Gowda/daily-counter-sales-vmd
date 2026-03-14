@@ -1,6 +1,64 @@
-const { PrismaClient } = require('@prisma/client');
-const logger = require('../config/logger');
-const prisma = new PrismaClient();
+/**
+ * Shared helper — propagates opening stock for the day after lockDate.
+ * Aggregates all users' night_stock for lockDate and writes the sum
+ * as the next day's opening_stock in the system row (created_by = 1).
+ */
+async function propagateOpeningStock(lockDate) {
+    const nextDay = new Date(lockDate);
+    nextDay.setDate(nextDay.getDate() + 1);
+
+    // Sum night_stock across ALL users (counters) for the locked date
+    const aggregatedData = await prisma.dailyInventory.groupBy({
+        by: ['product_id'],
+        where: { date: lockDate },
+        _sum: { night_stock: true }
+    });
+
+    const aggregatedMap = {};
+    aggregatedData.forEach(row => {
+        aggregatedMap[row.product_id] = row._sum.night_stock ? parseFloat(row._sum.night_stock) : 0;
+    });
+
+    // Get all active products to ensure we propagate zeroes correctly for products without entries
+    const products = await prisma.product.findMany({
+        where: { is_active: true }
+    });
+
+    // Upsert opening_stock for next day for each active product.
+    // We use created_by = 1 (system/default) since opening_stock is a shared value.
+    await prisma.$transaction(
+        products.map(product => {
+            const openingStock = aggregatedMap[product.id] ?? 0;
+            return prisma.dailyInventory.upsert({
+                where: {
+                    product_id_date_created_by: {
+                        product_id: product.id,
+                        date: nextDay,
+                        created_by: 1
+                    }
+                },
+                update: {
+                    opening_stock: openingStock,
+                    updated_at: new Date()
+                },
+                create: {
+                    product_id: product.id,
+                    date: nextDay,
+                    opening_stock: openingStock,
+                    stock_5am: 0,
+                    stock_12pm: 0,
+                    stock_3pm: 0,
+                    route_return: 0,
+                    night_stock: 0,
+                    total_stock: 0,
+                    remaining: 0,
+                    created_by: 1
+                }
+            });
+        })
+    );
+    logger.info(`Propagated opening stock to ${nextDay.toISOString().split('T')[0]}`);
+}
 
 async function lockPreviousDates() {
     try {
@@ -12,30 +70,17 @@ async function lockPreviousDates() {
         const indiaTime = new Date(indiaTimeString);
         const indiaHour = indiaTime.getHours();
 
-        logger.debug(`Current India time: ${indiaTimeString}`);
-        logger.debug(`Current India hour: ${indiaHour}`);
+        logger.info(`Current India time: ${indiaTimeString}, Hour: ${indiaHour}`);
 
         // Get today's date in India timezone
         const indiaTodayString = now.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
         const indiaToday = new Date(indiaTodayString);
 
-        logger.debug(`Today's date in India: ${indiaTodayString}`);
-
-        // Check if it's past 1 AM
-        if (indiaHour < 1) {
-            logger.info('It is before 1 AM India time. Auto-lock will not apply yet.');
-            logger.info('Only dates before yesterday will be locked.');
-        }
-
         // Get all inventory entries to find dates that need locking
         const inventoryDates = await prisma.dailyInventory.findMany({
-            select: {
-                date: true
-            },
+            select: { date: true },
             distinct: ['date']
         });
-
-        logger.info(`Found ${inventoryDates.length} unique dates with inventory entries`);
 
         let lockedCount = 0;
         let alreadyLockedCount = 0;
@@ -44,7 +89,7 @@ async function lockPreviousDates() {
             const entryDate = new Date(entry.date);
             const isBeforeToday = entryDate < indiaToday;
 
-            // Lock if date is before today (and it's past 1 AM, or if it's before yesterday)
+            // Auto-lock if date is before today and it's past 1 AM
             const shouldLock = isBeforeToday && indiaHour >= 1;
 
             if (shouldLock) {
@@ -53,7 +98,6 @@ async function lockPreviousDates() {
                 });
 
                 if (existingLock && existingLock.is_locked) {
-                    logger.debug(`Date ${entry.date.toISOString().split('T')[0]} is already locked`);
                     alreadyLockedCount++;
                 } else {
                     await prisma.inventoryLock.upsert({
@@ -70,24 +114,28 @@ async function lockPreviousDates() {
                             locked_at: new Date()
                         }
                     });
-                    logger.info(`Locked date: ${entry.date.toISOString().split('T')[0]}`);
+                    
+                    // CRITICAL FIX: Propagate stock to next day
+                    await propagateOpeningStock(entryDate);
+                    
+                    logger.info(`Locked and propagated date: ${entry.date.toISOString().split('T')[0]}`);
                     lockedCount++;
                 }
             }
         }
 
-        logger.info('\n=== Summary ===');
-        logger.info(`Total dates processed: ${inventoryDates.length}`);
-        logger.info(`Newly locked: ${lockedCount}`);
-        logger.info(`Already locked: ${alreadyLockedCount}`);
-        logger.info(`Unlocked (today or future): ${inventoryDates.length - lockedCount - alreadyLockedCount}`);
+        logger.info(`Done. Newly locked: ${lockedCount}, Already locked: ${alreadyLockedCount}`);
 
     } catch (error) {
         logger.error('Error locking previous dates:', error);
-        process.exit(1);
+        // Don't exit process here if called as a function, but fine for standalone script
+        if (require.main === module) process.exit(1);
     } finally {
         await prisma.$disconnect();
     }
 }
 
-lockPreviousDates();
+if (require.main === module) {
+    lockPreviousDates();
+}
+

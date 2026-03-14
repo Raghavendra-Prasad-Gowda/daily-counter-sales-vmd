@@ -17,6 +17,7 @@ const DailyInventory = () => {
     const [dailyTotal, setDailyTotal] = useState(0);
     const [notification, setNotification] = useState(null);
     const [confirmation, setConfirmation] = useState({ isOpen: false });
+    const [isDirty, setIsDirty] = useState(false);
 
     const fetchLockStatus = async () => {
         try {
@@ -32,13 +33,20 @@ const DailyInventory = () => {
     }, [selectedDate]);
 
     const handleToggleLock = () => {
+        const isLocking = !lockStatus?.is_locked;
+        
+        // If locking and there are unsaved changes, warn the user
+        const message = isLocking && isDirty
+            ? "⚠️ YOU HAVE UNSAVED CHANGES! These will be LOST if you lock now without saving first. Are you sure you want to lock and discard your current edits?"
+            : `Are you sure you want to ${isLocking ? 'lock' : 'unlock'} this inventory sheet?`;
+
         setConfirmation({
             isOpen: true,
-            title: lockStatus?.is_locked ? 'Unlock Sheet' : 'Lock Sheet',
-            message: `Are you sure you want to ${lockStatus?.is_locked ? 'unlock' : 'lock'} this inventory sheet?`,
+            title: isLocking ? 'Lock Sheet' : 'Unlock Sheet',
+            message: message,
             action: confirmLockAction,
-            isDanger: lockStatus?.is_locked ? false : true, // Lock is "danger" (restricts edits), Unlock is safe? Or vice versa. Let's say Lock is standard, Unlock is danger? Usually "Locking" prevents edits so maybe green->red. Let's stick to simple logic: Toggle is significant.
-            confirmText: `Yes, ${lockStatus?.is_locked ? 'Unlock' : 'Lock'}`
+            isDanger: isLocking, 
+            confirmText: isLocking ? (isDirty ? 'Yes, Lock & Discard' : 'Yes, Lock') : 'Yes, Unlock'
         });
     };
 
@@ -134,6 +142,7 @@ const DailyInventory = () => {
                     lockStatus={lockStatus}
                     onSave={fetchLockStatus}
                     onTotalCalculated={(totals) => setDailyTotal(totals.amount)}
+                    onDirtyChange={setIsDirty}
                     renderActionsInBar={true}
                     dailyTotal={dailyTotal}
                 />
