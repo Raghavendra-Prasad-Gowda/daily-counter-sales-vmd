@@ -1,3 +1,4 @@
+require('dotenv').config();
 const { PrismaClient } = require('@prisma/client');
 const bcrypt = require('bcrypt');
 const logger = require('../config/logger');
@@ -13,7 +14,7 @@ async function main() {
         update: {},
         create: {
             username: 'admin',
-            email: 'admin@example.com',
+            mobile: '1234567890',
             password_hash: passwordHash,
             role: 'admin'
         }
