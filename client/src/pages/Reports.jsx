@@ -189,9 +189,7 @@ const Reports = () => {
                                 <thead>
                                     <tr>
                                         <th className="px-2 py-2 text-center font-bold text-blue-800 bg-blue-50 w-36 text-xs uppercase tracking-wide border border-gray-300">Product</th>
-                                        {isSingleDay && (
-                                            <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border border-gray-300">Opening<br />Stock</th>
-                                        )}
+                                        <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border border-gray-300">Opening<br />Stock</th>
                                         <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border border-gray-300">5 AM</th>
                                         <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border border-gray-300">12 PM</th>
                                         <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border border-gray-300">3 PM</th>
@@ -223,7 +221,7 @@ const Reports = () => {
                                             <React.Fragment key={categoryGroup.name}>
                                                 {/* Category Header - matching Daily Counter Sales style */}
                                                 <tr>
-                                                    <td colSpan={isSingleDay ? 11 : 10} className="px-3 py-2 bg-slate-100 border border-gray-300 font-bold">
+                                                    <td colSpan={11} className="px-3 py-2 bg-slate-100 border border-gray-300 font-bold">
                                                         <div className="flex items-center justify-between">
                                                             <div className="flex items-center gap-2">
                                                                 <span className="text-sm font-bold text-gray-800 uppercase tracking-wide">
@@ -251,13 +249,11 @@ const Reports = () => {
                                                                 )}
                                                             </div>
                                                         </td>
-                                                        {isSingleDay && (
-                                                            <td className="px-1 py-2 text-center text-sm text-gray-600 bg-amber-50/60 border border-gray-200">
-                                                                {item.opening_stock !== null && item.opening_stock !== undefined
-                                                                    ? parseFloat(item.opening_stock) || '—'
-                                                                    : '—'}
-                                                            </td>
-                                                        )}
+                                                        <td className="px-1 py-2 text-center text-sm text-gray-600 bg-amber-50/60 border border-gray-200">
+                                                            {item.opening_stock !== null && item.opening_stock !== undefined
+                                                                ? parseFloat(item.opening_stock) || '—'
+                                                                : '—'}
+                                                        </td>
                                                         <td className="px-1 py-2 text-center text-sm text-gray-700 border border-gray-200">
                                                             {parseFloat(item.stock_5am) || ''}
                                                         </td>

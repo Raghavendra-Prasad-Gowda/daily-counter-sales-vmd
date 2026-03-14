@@ -294,6 +294,7 @@ const getDateRangeReport = async (req, res) => {
                 category_display_order: item.product.category?.display_order ?? 999,
                 product_display_order: item.product.display_order ?? 999,
                 unit: item.product.unit || '',
+                opening_stock: openingStockMap[item.product.id] ?? null,
                 stock_5am: item.stock_5am,
                 stock_12pm: item.stock_12pm,
                 stock_3pm: item.stock_3pm,
