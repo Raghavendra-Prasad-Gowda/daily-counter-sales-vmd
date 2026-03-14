@@ -167,7 +167,7 @@ const SortableProductRow = ({
         opacity: isDragging ? 0.5 : 1,
     };
 
-    const { totalStock, remaining, totalCost, sellingPrice, totalProfit } = calculateRow(product.id, data);
+    const { totalFlow, soldQty, totalCost, sellingPrice, totalProfit } = calculateRow(product.id, data);
 
     return (
         <tr
@@ -227,7 +227,7 @@ const SortableProductRow = ({
             })}
 
             <td className="px-4 py-2 whitespace-nowrap text-sm font-bold text-blue-600 bg-blue-50 text-center border-b border-gray-200">
-                {totalStock.toFixed(2)}
+                {totalFlow.toFixed(2)}
             </td>
             <td className="px-2 py-2 whitespace-nowrap text-center border-b border-gray-200">
                 <input
@@ -246,9 +246,9 @@ const SortableProductRow = ({
             </td>
             <td className={clsx(
                 "px-4 py-2 whitespace-nowrap text-sm font-bold bg-orange-50 text-center border-b border-gray-200",
-                remaining < 0 ? "text-red-600" : "text-orange-700"
+                soldQty < 0 ? "text-red-600" : "text-orange-700"
             )}>
-                {remaining.toFixed(2)}
+                {soldQty.toFixed(2)}
             </td>
             <td className="px-4 py-2 whitespace-nowrap text-sm font-bold text-gray-700 bg-purple-50 text-center border-b border-gray-200">
                 {sellingPrice.toFixed(2)}

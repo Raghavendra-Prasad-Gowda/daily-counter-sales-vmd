@@ -194,9 +194,9 @@ const Reports = () => {
                                         <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border border-gray-300">12 PM</th>
                                         <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border border-gray-300">3 PM</th>
                                         <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border border-gray-300">Returns</th>
-                                        <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border border-gray-300">Total</th>
+                                        <th className="px-1 py-2 text-center font-bold text-indigo-800 bg-indigo-50 text-xs uppercase tracking-wide border border-gray-300">Total<br />Flow</th>
                                         <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border border-gray-300">Night<br />Stock</th>
-                                        <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border border-gray-300">Remaining</th>
+                                        <th className="px-1 py-2 text-center font-bold text-green-800 bg-green-50 text-xs uppercase tracking-wide border border-gray-300 whitespace-nowrap">Sold<br />Qty</th>
                                         <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border border-gray-300">Price<br />(₹)</th>
                                         <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 w-24 text-xs uppercase tracking-wide border border-gray-300">Sales<br />(₹)</th>
                                     </tr>
@@ -205,11 +205,11 @@ const Reports = () => {
                                     {getGroupedItems().map((categoryGroup) => {
                                         // Filter out zero-value rows
                                         const nonZeroItems = categoryGroup.items.filter(item => {
-                                            const totalStock = parseFloat(item.total_stock) || 0;
+                                            const totalFlow = parseFloat(item.total_flow) || 0;
                                             const nightStock = parseFloat(item.night_stock) || 0;
-                                            const remaining = parseFloat(item.remaining) || 0;
+                                            const soldQty = parseFloat(item.sold_qty) || 0;
                                             const totalSales = parseFloat(item.total_sales) || 0;
-                                            return totalStock !== 0 || nightStock !== 0 || remaining !== 0 || totalSales !== 0;
+                                            return totalFlow !== 0 || nightStock !== 0 || soldQty !== 0 || totalSales !== 0;
                                         });
 
                                         if (nonZeroItems.length === 0) return null;
@@ -224,7 +224,7 @@ const Reports = () => {
                                                     <td colSpan={11} className="px-3 py-2 bg-slate-100 border border-gray-300 font-bold">
                                                         <div className="flex items-center justify-between">
                                                             <div className="flex items-center gap-2">
-                                                                <span className="text-sm font-bold text-gray-800 uppercase tracking-wide">
+                                                                 <span className="text-sm font-bold text-gray-800 uppercase tracking-wide">
                                                                     {categoryGroup.name}
                                                                 </span>
                                                                 <span className="text-xs text-gray-500 font-medium">
@@ -266,20 +266,20 @@ const Reports = () => {
                                                         <td className="px-1 py-2 text-center text-sm text-gray-700 border border-gray-200">
                                                             {parseFloat(item.route_return) || ''}
                                                         </td>
-                                                        <td className="px-1 py-2 text-center text-sm font-medium text-blue-700 bg-blue-50/50 border border-gray-200">
-                                                            {item.total_stock.toFixed(2)}
+                                                        <td className="px-1 py-2 text-center text-sm font-medium text-indigo-700 bg-indigo-50/50 border border-gray-200">
+                                                            {item.total_flow.toFixed(2)}
                                                         </td>
                                                         <td className="px-1 py-2 text-center text-sm text-gray-700 border border-gray-200">
                                                             {parseFloat(item.night_stock) || ''}
                                                         </td>
                                                         <td className={clsx(
-                                                            "px-1 py-2 text-center text-sm font-semibold border border-gray-200",
-                                                            item.remaining < 0 ? "text-red-600 bg-red-50/50" : "text-green-600 bg-green-50/50"
+                                                            "px-1 py-2 text-center text-sm font-bold border border-gray-200",
+                                                            item.sold_qty < 0 ? "text-red-700 bg-red-50" : "text-green-700 bg-green-50"
                                                         )}>
-                                                            {item.remaining.toFixed(2)}
+                                                            {item.sold_qty.toFixed(2)}
                                                         </td>
                                                         <td className="px-1 py-2 text-center text-sm text-gray-600 border border-gray-200">
-                                                            {item.selling_price.toFixed(2)}
+                                                            {item.price.toFixed(2)}
                                                         </td>
                                                         <td className="px-1 py-2 text-center text-sm font-bold text-gray-900 border border-gray-200">
                                                             ₹{item.total_sales.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
