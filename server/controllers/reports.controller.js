@@ -225,10 +225,17 @@ const getDateRangeReport = async (req, res) => {
             }
         });
 
-        // Aggregate inventory across ALL days in the range, grouped by product
+        // Aggregate inventory across days in the range
+        // IMPORTANT: For a range report:
+        // - We sum all additions (5am, 12pm, 3pm, route_return) across the whole range.
+        // - We only take the night_stock from the LAST day of the range.
+        // - We will fetch the opening_stock from the FIRST day of the range.
         const aggregatedInventory = {};
         inventory.forEach(item => {
             const productId = item.product_id;
+            const itemDate = new Date(item.date).toISOString().split('T')[0];
+            const rangeEndDateStr = new Date(toDate).toISOString().split('T')[0];
+
             if (!aggregatedInventory[productId]) {
                 aggregatedInventory[productId] = {
                     product: item.product,
@@ -243,7 +250,24 @@ const getDateRangeReport = async (req, res) => {
             aggregatedInventory[productId].stock_12pm += parseFloat(item.stock_12pm || 0);
             aggregatedInventory[productId].stock_3pm += parseFloat(item.stock_3pm || 0);
             aggregatedInventory[productId].route_return += parseFloat(item.route_return || 0);
-            aggregatedInventory[productId].night_stock += parseFloat(item.night_stock || 0);
+            
+            // Only add night_stock if this entry is on the last day of the range
+            if (itemDate === rangeEndDateStr) {
+                aggregatedInventory[productId].night_stock += parseFloat(item.night_stock || 0);
+            }
+        });
+
+        // Fetch opening stock for the FIRST date from the system row (created_by = 1)
+        const openingStockRows = await prisma.dailyInventory.groupBy({
+            by: ['product_id'],
+            where: { date: startDate, created_by: 1 },
+            _max: { opening_stock: true }
+        });
+        const openingStockMap = {};
+        openingStockRows.forEach(row => {
+            if (row._max.opening_stock !== null) {
+                openingStockMap[row.product_id] = parseFloat(row._max.opening_stock);
+            }
         });
 
         let totalAmount = 0;
@@ -254,7 +278,11 @@ const getDateRangeReport = async (req, res) => {
             const sellingPrice = rate ? parseFloat(rate.selling_price) : 0;
             const purchasePrice = rate ? parseFloat(rate.purchase_price) : 0;
 
-            const stats = calculateInventoryStats(item, sellingPrice, purchasePrice);
+            const stats = calculateInventoryStats(
+                { ...item, opening_stock: openingStockMap[item.product.id] ?? 0 },
+                sellingPrice,
+                purchasePrice
+            );
 
             totalAmount += stats.totalSales;
             totalProfit += stats.totalProfit;
