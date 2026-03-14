@@ -204,22 +204,27 @@ const SortableProductRow = ({
                     : <span className="text-gray-300 font-normal">—</span>
                 }
             </td>
-            {['stock_5am', 'stock_12pm', 'stock_3pm', 'route_return'].map(field => (
-                <td key={field} className="px-2 py-2 whitespace-nowrap text-center border-b border-gray-200">
-                    <input
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        value={data[field]}
-                        onChange={(e) => handleInputChange(product.id, field, e.target.value)}
-                        disabled={isDisabled}
-                        className={clsx(
-                            "w-16 px-1 py-1.5 border border-gray-200 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none text-center transition-all shadow-sm text-sm",
-                            isDisabled && "bg-gray-100 text-gray-500 border-none"
-                        )}
-                    />
-                </td>
-            ))}
+            {['stock_5am', 'stock_12pm', 'stock_3pm', 'route_return'].map(field => {
+                const val = parseFloat(data[field]);
+                const isNegative = !isNaN(val) && val < 0;
+                return (
+                    <td key={field} className="px-2 py-2 whitespace-nowrap text-center border-b border-gray-200">
+                        <input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            value={data[field]}
+                            onChange={(e) => handleInputChange(product.id, field, e.target.value)}
+                            disabled={isDisabled}
+                            className={clsx(
+                                "w-16 px-1 py-1.5 border rounded-lg focus:ring-2 outline-none text-center transition-all shadow-sm text-sm",
+                                isDisabled ? "bg-gray-100 text-gray-500 border-none" : "border-gray-200 focus:ring-blue-500 focus:border-blue-500",
+                                isNegative && "border-red-500 bg-red-50 text-red-600 ring-1 ring-red-500 shadow-[0_0_8px_rgba(239,68,68,0.2)]"
+                            )}
+                        />
+                    </td>
+                );
+            })}
 
             <td className="px-4 py-2 whitespace-nowrap text-sm font-bold text-blue-600 bg-blue-50 text-center border-b border-gray-200">
                 {totalStock.toFixed(2)}
@@ -233,8 +238,9 @@ const SortableProductRow = ({
                     onChange={(e) => handleInputChange(product.id, 'night_stock', e.target.value)}
                     disabled={isDisabled}
                     className={clsx(
-                        "w-16 px-1 py-1 border border-gray-300 rounded focus:ring-1 focus:ring-blue-500 outline-none text-center text-sm",
-                        isDisabled && "bg-gray-100 text-gray-500"
+                        "w-16 px-1 py-1 border rounded focus:ring-1 outline-none text-center text-sm transition-all",
+                        isDisabled ? "bg-gray-100 text-gray-500 border-none" : "border-gray-300 focus:ring-blue-500",
+                        parseFloat(data.night_stock) < 0 && "border-red-500 bg-red-50 text-red-600 ring-1 ring-red-500"
                     )}
                 />
             </td>

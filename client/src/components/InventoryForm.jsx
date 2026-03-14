@@ -276,6 +276,21 @@ const InventoryForm = ({
                     initialDbRowProductIds.has(item.product_id)
                 );
 
+            // Validation: Check for negative values
+            const hasNegative = items.some(item =>
+                parseFloat(item.stock_5am) < 0 ||
+                parseFloat(item.stock_12pm) < 0 ||
+                parseFloat(item.stock_3pm) < 0 ||
+                parseFloat(item.route_return) < 0 ||
+                parseFloat(item.night_stock) < 0
+            );
+
+            if (hasNegative) {
+                setError('Negative values are not allowed. Please correct the red-marked cells before saving.');
+                setSaving(false);
+                return;
+            }
+
             await api.post('/api/inventory/daily', {
                 date,
                 items
@@ -543,6 +558,23 @@ const InventoryForm = ({
                     to { opacity: 1; transform: translate(-50%, 0); }
                 }
             `}</style>
+
+            {/* Negative Value Warning */}
+            {(() => {
+                const hasNegative = products.some(p => {
+                    const d = inventory[p.id] || {};
+                    return parseFloat(d.stock_5am) < 0 || parseFloat(d.stock_12pm) < 0 || parseFloat(d.stock_3pm) < 0 ||
+                        parseFloat(d.route_return) < 0 || parseFloat(d.night_stock) < 0;
+                });
+                return hasNegative ? (
+                    <div className="bg-red-50 border-l-4 border-red-500 p-4 rounded-xl flex items-center gap-3 animate-pulse">
+                        <AlertCircle className="w-5 h-5 text-red-500" />
+                        <span className="text-sm font-semibold text-red-700">
+                            Warning: Negative values detected! Please correct the red-marked cells.
+                        </span>
+                    </div>
+                ) : null;
+            })()}
 
             {/* Total Sales + Actions Bar (for Daily Sales page) */}
             {renderActionsInBar && (
