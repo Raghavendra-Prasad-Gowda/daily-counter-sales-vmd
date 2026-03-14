@@ -247,7 +247,18 @@ const InventoryForm = ({
     };
 
     const handleSave = () => {
-        setShowConfirmation(true);
+        const hasNegative = products.some(p => {
+            const d = inventory[p.id] || {};
+            return parseFloat(d.stock_5am) < 0 || parseFloat(d.stock_12pm) < 0 || parseFloat(d.stock_3pm) < 0 ||
+                parseFloat(d.route_return) < 0 || parseFloat(d.night_stock) < 0;
+        });
+
+        if (hasNegative) {
+            // We use a custom confirmation if there are negatives
+            setShowConfirmation(true);
+        } else {
+            setShowConfirmation(true);
+        }
     };
 
     const executeSave = async () => {
@@ -256,8 +267,6 @@ const InventoryForm = ({
         setError('');
         try {
             // Only send products where the user has entered at least one value.
-            // This prevents creating zero-value rows for every product on a fresh date,
-            // which would conflict with the system row (created_by=1) if userId=1.
             const items = products
                 .map(product => ({
                     product_id: product.id,
@@ -275,21 +284,6 @@ const InventoryForm = ({
                     item.night_stock !== '' ||
                     initialDbRowProductIds.has(item.product_id)
                 );
-
-            // Validation: Check for negative values
-            const hasNegative = items.some(item =>
-                parseFloat(item.stock_5am) < 0 ||
-                parseFloat(item.stock_12pm) < 0 ||
-                parseFloat(item.stock_3pm) < 0 ||
-                parseFloat(item.route_return) < 0 ||
-                parseFloat(item.night_stock) < 0
-            );
-
-            if (hasNegative) {
-                setError('Negative values are not allowed. Please correct the red-marked cells before saving.');
-                setSaving(false);
-                return;
-            }
 
             await api.post('/api/inventory/daily', {
                 date,
@@ -567,10 +561,10 @@ const InventoryForm = ({
                         parseFloat(d.route_return) < 0 || parseFloat(d.night_stock) < 0;
                 });
                 return hasNegative ? (
-                    <div className="bg-red-50 border-l-4 border-red-500 p-4 rounded-xl flex items-center gap-3 animate-pulse">
-                        <AlertCircle className="w-5 h-5 text-red-500" />
-                        <span className="text-sm font-semibold text-red-700">
-                            Warning: Negative values detected! Please correct the red-marked cells.
+                    <div className="bg-orange-50 border-l-4 border-orange-500 p-4 rounded-xl flex items-center gap-3">
+                        <AlertCircle className="w-5 h-5 text-orange-500" />
+                        <span className="text-sm font-semibold text-orange-700">
+                            Info: Negative values detected (marked in red). Please verify they are correct before saving.
                         </span>
                     </div>
                 ) : null;
@@ -814,23 +808,42 @@ const InventoryForm = ({
                 </div>
             </DndContext>
 
-            {/* Confirmation Modal */}
             {showConfirmation && (
                 <div className="fixed inset-0 bg-gray-600 bg-opacity-50 overflow-y-auto h-full w-full z-50 flex items-center justify-center">
                     <div className="relative p-5 border w-96 shadow-lg rounded-md bg-white">
                         <div className="mt-3 text-center">
-                            <h3 className="text-lg leading-6 font-medium text-gray-900">{confirmTitle}</h3>
+                            <h3 className="text-lg leading-6 font-medium text-gray-900">
+                                {products.some(p => {
+                                    const d = inventory[p.id] || {};
+                                    return parseFloat(d.stock_5am) < 0 || parseFloat(d.stock_12pm) < 0 || parseFloat(d.stock_3pm) < 0 ||
+                                        parseFloat(d.route_return) < 0 || parseFloat(d.night_stock) < 0;
+                                }) ? '⚠️ Confirm Negative Values' : confirmTitle}
+                            </h3>
                             <div className="mt-2 px-7 py-3">
                                 <p className="text-sm text-gray-500">
-                                    {confirmMessage}
+                                    {products.some(p => {
+                                        const d = inventory[p.id] || {};
+                                        return parseFloat(d.stock_5am) < 0 || parseFloat(d.stock_12pm) < 0 || parseFloat(d.stock_3pm) < 0 ||
+                                            parseFloat(d.route_return) < 0 || parseFloat(d.night_stock) < 0;
+                                    })
+                                        ? "You have entered some negative values (marked red). Are you sure these are correct and you want to save them?"
+                                        : confirmMessage}
                                 </p>
                             </div>
                             <div className="items-center px-4 py-3">
                                 <button
                                     onClick={executeSave}
-                                    className="px-4 py-2 bg-blue-600 text-white text-base font-medium rounded-md w-full shadow-sm hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-300"
+                                    className={`px-4 py-2 text-white text-base font-medium rounded-md w-full shadow-sm transition-colors ${products.some(p => {
+                                        const d = inventory[p.id] || {};
+                                        return parseFloat(d.stock_5am) < 0 || parseFloat(d.stock_12pm) < 0 || parseFloat(d.stock_3pm) < 0 ||
+                                            parseFloat(d.route_return) < 0 || parseFloat(d.night_stock) < 0;
+                                    }) ? 'bg-orange-600 hover:bg-orange-700' : 'bg-blue-600 hover:bg-blue-700'} focus:outline-none focus:ring-2 focus:ring-blue-300`}
                                 >
-                                    Yes, Save
+                                    {products.some(p => {
+                                        const d = inventory[p.id] || {};
+                                        return parseFloat(d.stock_5am) < 0 || parseFloat(d.stock_12pm) < 0 || parseFloat(d.stock_3pm) < 0 ||
+                                            parseFloat(d.route_return) < 0 || parseFloat(d.night_stock) < 0;
+                                    }) ? 'Yes, Save Anyway' : 'Yes, Save'}
                                 </button>
                                 <button
                                     onClick={() => setShowConfirmation(false)}
