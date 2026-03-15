@@ -234,16 +234,16 @@ const InventoryForm = ({
         const routeReturn = parseFloat(data.route_return) || 0;
         const nightStock = parseFloat(data.night_stock) || 0;
 
-        const totalStock = openingStock + stock5am + stock12pm + stock3pm + routeReturn;
-        const remaining = totalStock - nightStock;
+        const totalFlow = openingStock + stock5am + stock12pm + stock3pm + routeReturn;
+        const soldQty = totalFlow - nightStock;
 
         const rate = rates[productId];
         const sellingPrice = rate ? parseFloat(rate.selling_price) : 0;
         const purchasePrice = rate ? parseFloat(rate.purchase_price) : 0;
-        const totalCost = remaining * sellingPrice;
-        const totalProfit = remaining * (sellingPrice - purchasePrice);
+        const totalCost = soldQty * sellingPrice;
+        const totalProfit = soldQty * (sellingPrice - purchasePrice);
 
-        return { totalStock, remaining, totalCost, sellingPrice, totalProfit };
+        return { totalFlow, soldQty, totalCost, sellingPrice, totalProfit };
     };
 
     const handleSave = () => {
@@ -703,7 +703,7 @@ const InventoryForm = ({
                                 <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">Returns</th>
                                 <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">Total</th>
                                 <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">Night<br />Stock</th>
-                                <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">Remaining</th>
+                                <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">Sold<br />Qty</th>
                                 <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">Price<br />(₹)</th>
                                 <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 w-24 text-xs uppercase tracking-wide border-b-2 border-blue-200">Sales<br />(₹)</th>
                                 {isAggregated && (

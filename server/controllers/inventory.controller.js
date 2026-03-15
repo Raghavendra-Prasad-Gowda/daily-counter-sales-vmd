@@ -95,12 +95,12 @@ const getDailyInventory = async (req, res) => {
                         opening_stock: openingStock
                     };
 
-                const stats = calculateInventoryStats(itemData, sellingPrice);
+                    const stats = calculateInventoryStats(itemData, sellingPrice);
                 return {
                     ...itemData,
                     opening_stock: openingStock,
-                    total_stock: stats.totalStock,
-                    remaining: stats.remaining,
+                    total_stock: stats.totalFlow,
+                    remaining: stats.soldQty,
                     total_cost: stats.totalSales,
                     selling_price: sellingPrice
                 };
@@ -177,8 +177,8 @@ const upsertInventory = async (req, res) => {
                         stock_3pm: item.stock_3pm || 0,
                         route_return: item.route_return || 0,
                         night_stock: item.night_stock || 0,
-                        total_stock: stats.totalStock,
-                        remaining: stats.remaining,
+                        total_stock: stats.totalFlow,
+                        remaining: stats.soldQty,
                         updated_at: new Date()
                     },
                     create: {
@@ -189,8 +189,8 @@ const upsertInventory = async (req, res) => {
                         stock_3pm: item.stock_3pm || 0,
                         route_return: item.route_return || 0,
                         night_stock: item.night_stock || 0,
-                        total_stock: stats.totalStock,
-                        remaining: stats.remaining,
+                        total_stock: stats.totalFlow,
+                        remaining: stats.soldQty,
                         created_by: userId
                     }
                 });
@@ -306,8 +306,8 @@ const getAggregatedInventory = async (req, res) => {
                     stock_3pm: stock3pm,
                     route_return: routeReturn,
                     night_stock: nightStock,
-                    total_stock: stats.totalStock,
-                    remaining: stats.remaining,
+                    total_stock: stats.totalFlow,
+                    remaining: stats.soldQty,
                     total_cost: stats.totalSales,
                     total_profit: stats.totalProfit,
                     selling_price: sellingPrice,
