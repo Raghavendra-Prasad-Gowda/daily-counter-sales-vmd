@@ -194,7 +194,7 @@ const Reports = () => {
                                         <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border border-gray-300">12 PM</th>
                                         <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border border-gray-300">3 PM</th>
                                         <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border border-gray-300">Returns</th>
-                                        <th className="px-1 py-2 text-center font-bold text-indigo-800 bg-indigo-50 text-xs uppercase tracking-wide border border-gray-300">Total<br />Flow</th>
+                                        <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border border-gray-300">Total</th>
                                         <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border border-gray-300">Night<br />Stock</th>
                                         <th className="px-1 py-2 text-center font-bold text-green-800 bg-green-50 text-xs uppercase tracking-wide border border-gray-300 whitespace-nowrap">Sold<br />Qty</th>
                                         <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border border-gray-300">Price<br />(₹)</th>
@@ -266,7 +266,7 @@ const Reports = () => {
                                                         <td className="px-1 py-2 text-center text-sm text-gray-700 border border-gray-200">
                                                             {parseFloat(item.route_return) || ''}
                                                         </td>
-                                                        <td className="px-1 py-2 text-center text-sm font-medium text-indigo-700 bg-indigo-50/50 border border-gray-200">
+                                                        <td className="px-1 py-2 text-center text-sm font-medium text-blue-700 bg-blue-50/50 border border-gray-200">
                                                             {item.total_flow.toFixed(2)}
                                                         </td>
                                                         <td className="px-1 py-2 text-center text-sm text-gray-700 border border-gray-200">
