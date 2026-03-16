@@ -31,7 +31,7 @@ const fetchReportData = async ({ fromDate, toDate, userId, userRole, isSuperAdmi
     });
     const openingStockMap = {};
     openingStockRows.forEach(row => {
-        openingStockMap[row.product_id] = parseFloat(row.opening_stock || 0);
+        openingStockMap[row.product_id] = row.opening_stock !== null ? parseFloat(row.opening_stock) : null;
     });
 
     // 3. Fetch Rates (effective on the end date)
@@ -91,9 +91,9 @@ const fetchReportData = async ({ fromDate, toDate, userId, userRole, isSuperAdmi
         const rate = ratesMap[item.id];
         const sellingPrice = parseFloat(rate?.selling_price || 0);
         const purchasePrice = parseFloat(rate?.purchase_price || 0);
-        const openingStock = openingStockMap[item.id] || 0;
+        const openingStock = openingStockMap[item.id] ?? null;
 
-        const stats = calculateInventoryStats({ ...item, opening_stock: openingStock }, sellingPrice, purchasePrice);
+        const stats = calculateInventoryStats({ ...item, opening_stock: openingStock ?? 0 }, sellingPrice, purchasePrice);
 
         totalRevenue += stats.totalSales;
         totalProfit += stats.totalProfit;

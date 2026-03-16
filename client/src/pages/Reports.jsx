@@ -251,7 +251,7 @@ const Reports = () => {
                                                         </td>
                                                         <td className="px-1 py-2 text-center text-sm text-gray-600 bg-amber-50/60 border border-gray-200">
                                                             {item.opening_stock !== null && item.opening_stock !== undefined
-                                                                ? parseFloat(item.opening_stock) || '—'
+                                                                ? parseFloat(item.opening_stock).toFixed(2)
                                                                 : '—'}
                                                         </td>
                                                         <td className="px-1 py-2 text-center text-sm text-gray-700 border border-gray-200">
