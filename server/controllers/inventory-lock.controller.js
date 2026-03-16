@@ -11,10 +11,12 @@ const propagateOpeningStock = async (lockDate) => {
     const nextDay = new Date(lockDate);
     nextDay.setDate(nextDay.getDate() + 1);
 
-    // Sum night_stock across ALL users (counters) for the locked date
+    // Sum night_stock across all real user rows (counters) for the locked date.
+    // Exclude the system row (created_by=1) which always has night_stock=0 and
+    // must never be counted as a real counter's stock.
     const aggregatedData = await prisma.dailyInventory.groupBy({
         by: ['product_id'],
-        where: { date: lockDate },
+        where: { date: lockDate, created_by: { not: 1 } },
         _sum: { night_stock: true }
     });
 
