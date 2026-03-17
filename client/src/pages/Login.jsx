@@ -1,20 +1,32 @@
-import { useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
-import { AlertCircle } from 'lucide-react';
+import { AlertCircle, Loader2 } from 'lucide-react';
 
 const Login = () => {
     const [username, setUsername] = useState('');
     const [password, setPassword] = useState('');
     const [error, setError] = useState('');
+    const [loading, setLoading] = useState(false);
+    const [slowLoad, setSlowLoad] = useState(false);
     const { login } = useAuth();
     const navigate = useNavigate();
+    const slowTimer = useRef(null);
 
     const handleSubmit = async (e) => {
         e.preventDefault();
         setError('');
+        setLoading(true);
+        setSlowLoad(false);
+
+        // After 8 seconds with no response, hint that the server is cold-starting
+        slowTimer.current = setTimeout(() => setSlowLoad(true), 8000);
 
         const result = await login(username, password);
+
+        clearTimeout(slowTimer.current);
+        setLoading(false);
+        setSlowLoad(false);
 
         if (result.success) {
             navigate('/');
@@ -22,6 +34,9 @@ const Login = () => {
             setError(result.message);
         }
     };
+
+    // Clean up timer if component unmounts mid-request
+    useEffect(() => () => clearTimeout(slowTimer.current), []);
 
     return (
         <div className="min-h-screen bg-gradient-to-br from-[#4A90E2] via-[#2C5282] to-[#1a3a5c] flex items-center justify-center p-4">
@@ -73,10 +88,18 @@ const Login = () => {
 
                     <button
                         type="submit"
-                        className="w-full bg-gradient-to-r from-[#4A90E2] to-[#2C5282] hover:from-[#2C5282] hover:to-[#1a3a5c] text-white font-semibold py-3 rounded-lg transition-all shadow-lg hover:shadow-xl"
+                        disabled={loading}
+                        className="w-full bg-gradient-to-r from-[#4A90E2] to-[#2C5282] hover:from-[#2C5282] hover:to-[#1a3a5c] text-white font-semibold py-3 rounded-lg transition-all shadow-lg hover:shadow-xl disabled:opacity-80 disabled:cursor-not-allowed flex items-center justify-center gap-2"
                     >
-                        Sign In
+                        {loading && <Loader2 className="w-4 h-4 animate-spin" />}
+                        {loading ? 'Signing In...' : 'Sign In'}
                     </button>
+
+                    {slowLoad && (
+                        <p className="text-center text-sm text-amber-600 bg-amber-50 border border-amber-200 rounded-lg px-4 py-2">
+                            ⏳ Server is waking up — this can take up to a minute on the first load. Please wait...
+                        </p>
+                    )}
                 </form>
 
 
