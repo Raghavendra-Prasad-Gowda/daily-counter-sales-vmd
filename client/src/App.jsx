@@ -1,6 +1,7 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import Layout from './components/Layout';
+import PageLoader from './components/PageLoader';
 import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
 import VersionChecker from './VersionChecker';
@@ -15,10 +16,11 @@ import Reports from './pages/Reports';
 import Users from './pages/Users';
 import Settings from './pages/Settings';
 
+
 const ProtectedRoute = ({ children }) => {
   const { user, loading } = useAuth();
 
-  if (loading) return <div>Loading...</div>;
+  if (loading) return <PageLoader />;
   if (!user) return <Navigate to="/login" />;
 
   return children;
@@ -27,7 +29,7 @@ const ProtectedRoute = ({ children }) => {
 const AdminRoute = ({ children }) => {
   const { user, loading } = useAuth();
 
-  if (loading) return <div>Loading...</div>;
+  if (loading) return <PageLoader />;
   if (!user || user.roles !== 'admin') return <Navigate to="/" />;
 
   return children;

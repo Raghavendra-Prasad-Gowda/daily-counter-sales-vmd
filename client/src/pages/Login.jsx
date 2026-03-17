@@ -1,20 +1,33 @@
-import { useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import { AlertCircle } from 'lucide-react';
+import PageLoader from '../components/PageLoader';
 
 const Login = () => {
     const [username, setUsername] = useState('');
     const [password, setPassword] = useState('');
     const [error, setError] = useState('');
+    const [loading, setLoading] = useState(false);
+    const [slowLoad, setSlowLoad] = useState(false);
     const { login } = useAuth();
     const navigate = useNavigate();
+    const slowTimer = useRef(null);
 
     const handleSubmit = async (e) => {
         e.preventDefault();
         setError('');
+        setLoading(true);
+        setSlowLoad(false);
+
+        // After 8 seconds with no response, hint that the server is cold-starting
+        slowTimer.current = setTimeout(() => setSlowLoad(true), 8000);
 
         const result = await login(username, password);
+
+        clearTimeout(slowTimer.current);
+        setLoading(false);
+        setSlowLoad(false);
 
         if (result.success) {
             navigate('/');
@@ -22,6 +35,13 @@ const Login = () => {
             setError(result.message);
         }
     };
+
+    // Clean up timer if component unmounts mid-request
+    useEffect(() => () => clearTimeout(slowTimer.current), []);
+
+    if (loading) {
+        return <PageLoader message={slowLoad ? 'Server is waking up…' : 'Signing in…'} />;
+    }
 
     return (
         <div className="min-h-screen bg-gradient-to-br from-[#4A90E2] via-[#2C5282] to-[#1a3a5c] flex items-center justify-center p-4">
