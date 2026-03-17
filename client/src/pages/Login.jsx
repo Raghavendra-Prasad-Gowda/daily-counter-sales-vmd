@@ -34,7 +34,7 @@ const Login = () => {
         if (result.success) {
             navigate('/');
         } else {
-            setError(result.message || 'Invalid username or password');
+            setError('Incorrect credentials. Please try again.');
             setPassword('');
             setShake(true);
             setTimeout(() => setShake(false), 600);
