@@ -1,0 +1,98 @@
+const { z } = require('zod');
+
+const dateString = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be in YYYY-MM-DD format');
+
+const schemas = {
+    login: z.object({
+        username: z.string().min(1, 'Username is required'),
+        password: z.string().min(1, 'Password is required'),
+    }),
+
+    register: z.object({
+        username: z.string().min(1, 'Username is required'),
+        password: z.string().min(6, 'Password must be at least 6 characters'),
+        mobile: z.string().optional(),
+        role: z.enum(['admin', 'salesperson']).optional(),
+    }),
+
+    createProduct: z.object({
+        name: z.string().min(1, 'Product name is required'),
+        category_id: z.number().int().positive().nullable().optional(),
+        type: z.string().optional(),
+        unit: z.string().min(1, 'Unit is required'),
+    }),
+
+    updateProduct: z.object({
+        name: z.string().min(1).optional(),
+        category_id: z.number().int().positive().nullable().optional(),
+        type: z.string().optional(),
+        unit: z.string().min(1).optional(),
+        is_active: z.boolean().optional(),
+    }),
+
+    createCategory: z.object({
+        name: z.string().min(1, 'Category name is required'),
+        description: z.string().optional(),
+    }),
+
+    updateCategory: z.object({
+        name: z.string().min(1, 'Category name cannot be empty').optional(),
+        description: z.string().optional(),
+        is_active: z.boolean().optional(),
+    }),
+
+    createRate: z.object({
+        product_id: z.number().int().positive('Product ID must be a positive integer'),
+        purchase_price: z.number().nonnegative('Purchase price cannot be negative'),
+        selling_price: z.number().nonnegative('Selling price cannot be negative'),
+        effective_date: z.string().min(1, 'Effective date is required'),
+    }),
+
+    updateRate: z.object({
+        purchase_price: z.number().nonnegative().optional(),
+        selling_price: z.number().nonnegative().optional(),
+        effective_date: z.string().optional(),
+        is_current: z.boolean().optional(),
+    }),
+
+    upsertInventory: z.object({
+        date: dateString,
+        items: z.array(z.object({
+            // product_id may arrive as a number or numeric string from the client
+            product_id: z.union([
+                z.number().int().positive(),
+                z.string().regex(/^\d+$/, 'product_id must be numeric')
+            ]),
+            stock_5am: z.union([z.number().min(0), z.string(), z.literal('')]).optional(),
+            stock_12pm: z.union([z.number().min(0), z.string(), z.literal('')]).optional(),
+            stock_3pm: z.union([z.number().min(0), z.string(), z.literal('')]).optional(),
+            route_return: z.union([z.number().min(0), z.string(), z.literal('')]).optional(),
+            night_stock: z.union([z.number().min(0), z.string(), z.literal('')]).optional(),
+        })).min(1, 'At least one item is required'),
+    }),
+
+    resetPassword: z.object({
+        password: z.string().min(6, 'Password must be at least 6 characters'),
+    }),
+
+    changePassword: z.object({
+        currentPassword: z.string().min(1, 'Current password is required'),
+        newPassword: z.string().min(6, 'New password must be at least 6 characters'),
+    }),
+};
+
+/**
+ * Validates req.body against the given schema.
+ * Returns parsed (coerced) data on success.
+ * Sends a 400 response and returns null on failure — caller must return immediately.
+ */
+const validate = (schema, req, res) => {
+    const result = schema.safeParse(req.body);
+    if (!result.success) {
+        res.status(400).json({ message: result.error.errors[0].message });
+        return null;
+    }
+    return result.data;
+};
+
+module.exports = { schemas, validate };

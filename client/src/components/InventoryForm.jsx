@@ -437,7 +437,12 @@ const InventoryForm = ({
         }
     };
 
-    if (loading) return <div>Loading inventory data...</div>;
+    if (loading) return (
+        <div className="flex flex-col items-center justify-center py-16 gap-4">
+            <span className="text-5xl animate-bounce">🥛</span>
+            <p className="text-blue-700 font-semibold tracking-wide">Loading inventory data…</p>
+        </div>
+    );
 
     // Determine if form should be disabled
     const isAdmin = user?.roles === 'admin';

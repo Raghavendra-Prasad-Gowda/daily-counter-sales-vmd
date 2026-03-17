@@ -8,29 +8,23 @@ export const AuthProvider = ({ children }) => {
     const [loading, setLoading] = useState(true);
 
     useEffect(() => {
-        const token = localStorage.getItem('token');
+        // Restore non-sensitive user info from localStorage on page reload.
+        // The actual auth token lives in an httpOnly cookie — the browser
+        // sends it automatically; we never read it from JS.
         const savedUser = localStorage.getItem('user');
-
-        if (token && savedUser) {
+        if (savedUser) {
             setUser(JSON.parse(savedUser));
-            api.defaults.headers.common['Authorization'] = `Bearer ${token}`;
         }
         setLoading(false);
     }, []);
 
     const login = async (username, password) => {
         try {
-            const response = await api.post('/api/auth/login', {
-                username,
-                password
-            });
+            const response = await api.post('/api/auth/login', { username, password });
 
-            const { accessToken, ...userData } = response.data;
-
-            localStorage.setItem('token', accessToken);
+            // Server sets the httpOnly cookie — we only store non-sensitive user info
+            const userData = response.data;
             localStorage.setItem('user', JSON.stringify(userData));
-
-            api.defaults.headers.common['Authorization'] = `Bearer ${accessToken}`;
             setUser(userData);
             return { success: true };
         } catch (error) {
@@ -41,10 +35,14 @@ export const AuthProvider = ({ children }) => {
         }
     };
 
-    const logout = () => {
-        localStorage.removeItem('token');
+    const logout = async () => {
+        try {
+            // Ask the server to clear the httpOnly cookie
+            await api.post('/api/auth/logout');
+        } catch {
+            // Even if the request fails, clear the local session
+        }
         localStorage.removeItem('user');
-        delete api.defaults.headers.common['Authorization'];
         setUser(null);
     };
 
