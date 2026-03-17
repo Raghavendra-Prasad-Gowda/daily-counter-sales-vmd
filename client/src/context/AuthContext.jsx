@@ -8,9 +8,8 @@ export const AuthProvider = ({ children }) => {
     const [loading, setLoading] = useState(true);
 
     useEffect(() => {
-        // Restore non-sensitive user info from localStorage on page reload.
-        // The actual auth token lives in an httpOnly cookie — the browser
-        // sends it automatically; we never read it from JS.
+        // Restore session from localStorage on page reload.
+        // The token is sent as an Authorization header by the axios interceptor.
         const savedUser = localStorage.getItem('user');
         if (savedUser) {
             setUser(JSON.parse(savedUser));
@@ -22,8 +21,11 @@ export const AuthProvider = ({ children }) => {
         try {
             const response = await api.post('/api/auth/login', { username, password });
 
-            // Server sets the httpOnly cookie — we only store non-sensitive user info
-            const userData = response.data;
+            const { accessToken, ...userData } = response.data;
+            // Store token for the axios request interceptor (Authorization header).
+            // Also stored as an httpOnly cookie by the server, but cross-origin
+            // cookie policies block that on Safari/Chrome in production.
+            localStorage.setItem('token', accessToken);
             localStorage.setItem('user', JSON.stringify(userData));
             setUser(userData);
             return { success: true };
@@ -42,6 +44,7 @@ export const AuthProvider = ({ children }) => {
         } catch {
             // Even if the request fails, clear the local session
         }
+        localStorage.removeItem('token');
         localStorage.removeItem('user');
         setUser(null);
     };

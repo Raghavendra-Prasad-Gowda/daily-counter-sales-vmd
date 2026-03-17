@@ -5,24 +5,38 @@ const api = axios.create({
     headers: {
         'Content-Type': 'application/json'
     },
-    // Required so the browser sends the httpOnly auth cookie on every request
-    // and so the server's Set-Cookie header is accepted cross-origin.
+    // withCredentials sends the httpOnly cookie where browsers allow it.
+    // The Authorization header (set below) is the primary mechanism because
+    // cross-origin cookie policies (Safari ITP, Chrome Privacy Sandbox) block
+    // cookies when frontend (Vercel) and backend (Render) are on different domains.
     withCredentials: true
 });
 
-// Redirect to login on token expiry or missing auth.
+// Attach the JWT as an Authorization header on every request.
+api.interceptors.request.use(
+    (config) => {
+        const token = localStorage.getItem('token');
+        if (token) {
+            config.headers['Authorization'] = `Bearer ${token}`;
+        }
+        return config;
+    },
+    (error) => Promise.reject(error)
+);
+
+// Redirect to login when the session is gone or expired.
 // 401 = token invalid/expired  (jwt.verify failed → "Unauthorized!")
-// 403 + "No token provided!" = cookie is missing entirely (user's session
-//       pre-dates the httpOnly cookie migration, or browser cleared cookies)
+// 403 + "No token provided!" = token missing entirely
 //
 // We do NOT redirect on generic 403 "Require Admin Role!" — that's an
-// authorisation failure for a logged-in user, not a missing session.
+// authorisation failure for a legitimately logged-in user.
 api.interceptors.response.use(
     (response) => response,
     (error) => {
         if (error.response) {
             const { status, data } = error.response;
             if (status === 401 || (status === 403 && data?.message === 'No token provided!')) {
+                localStorage.removeItem('token');
                 localStorage.removeItem('user');
                 window.location.href = '/login';
             }

@@ -72,17 +72,21 @@ const login = asyncHandler(async (req, res) => {
         { expiresIn: JWT_EXPIRES_IN }
     );
 
-    // Set token as httpOnly cookie — JS on the client cannot read it,
-    // which protects against XSS token theft.
+    // Set token as httpOnly cookie (defence-in-depth for browsers that honour it).
     res.cookie('token', token, cookieOptions);
 
-    // Return only non-sensitive user info (no token in the body)
+    // Also return the token in the body so the client can send it as an
+    // Authorization header. Cross-origin cookie policies (Safari ITP, Chrome
+    // Privacy Sandbox) block httpOnly cookies when the frontend (Vercel) and
+    // backend (Render) are on different domains, so the Authorization header
+    // is the primary auth mechanism in production.
     res.status(200).send({
         id: user.id,
         username: user.username,
         mobile: user.mobile,
         roles: user.role,
-        isSuperAdmin: user.is_super_admin
+        isSuperAdmin: user.is_super_admin,
+        accessToken: token
     });
 });
 
