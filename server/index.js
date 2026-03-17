@@ -99,4 +99,14 @@ app.listen(PORT, async () => {
         logger.warn('⚠️  Warning: Failed to seed super admin:', error.message);
         logger.info('   Server will continue running, but super admin may not be available');
     }
+
+    // Lock any past dates that were missed by the on-demand auto-lock
+    // (e.g. days when no one opened the app, or after a server restart gap)
+    try {
+        const { lockPreviousDates } = require('./scripts/lock-previous-dates');
+        await lockPreviousDates();
+    } catch (error) {
+        logger.warn('⚠️  Warning: Auto-lock on startup failed:', error.message);
+        logger.info('   Server will continue running. Opening stock may be missing for some dates.');
+    }
 });
