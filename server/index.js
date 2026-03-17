@@ -2,6 +2,7 @@ const express = require('express');
 const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
 const cors = require('cors');
+const cookieParser = require('cookie-parser');
 const dotenv = require('dotenv');
 
 dotenv.config();
@@ -51,6 +52,7 @@ const authLimiter = rateLimit({
 });
 app.use('/api/auth/login', authLimiter);
 
+app.use(cookieParser());
 app.use(express.json());
 
 const authRoutes = require('./routes/auth.routes');

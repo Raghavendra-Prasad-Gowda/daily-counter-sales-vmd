@@ -1,7 +1,11 @@
 const jwt = require('jsonwebtoken');
 
 const verifyToken = (req, res, next) => {
-    const token = req.headers['authorization']?.split(' ')[1] || req.headers['x-access-token'];
+    // Prefer httpOnly cookie (set on login); fall back to Authorization header
+    // for clients that still send the header (e.g. mobile apps, API tools).
+    const token = req.cookies?.token
+        || req.headers['authorization']?.split(' ')[1]
+        || req.headers['x-access-token'];
 
     if (!token) {
         return res.status(403).send({ message: 'No token provided!' });

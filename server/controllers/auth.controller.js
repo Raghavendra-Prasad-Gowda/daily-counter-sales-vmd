@@ -5,6 +5,15 @@ const logger = require('../config/logger');
 const { schemas, validate } = require('../utils/validate');
 const { MIN_PASSWORD_LENGTH, JWT_EXPIRES_IN } = require('../utils/constants');
 
+// Cookie is SameSite=None + Secure in production (cross-origin: Vercel → Render),
+// SameSite=Lax in development (same-host localhost).
+const cookieOptions = {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax',
+    maxAge: JWT_EXPIRES_IN * 1000 // convert seconds → milliseconds
+};
+
 const prisma = new PrismaClient();
 
 const register = async (req, res) => {
@@ -83,13 +92,17 @@ const login = async (req, res) => {
             { expiresIn: JWT_EXPIRES_IN }
         );
 
+        // Set token as httpOnly cookie — JS on the client cannot read it,
+        // which protects against XSS token theft.
+        res.cookie('token', token, cookieOptions);
+
+        // Return only non-sensitive user info (no token in the body)
         res.status(200).send({
             id: user.id,
             username: user.username,
             mobile: user.mobile,
             roles: user.role,
-            isSuperAdmin: user.is_super_admin,
-            accessToken: token
+            isSuperAdmin: user.is_super_admin
         });
     } catch (error) {
         logger.error('Error in login:', error);
@@ -97,4 +110,14 @@ const login = async (req, res) => {
     }
 };
 
-module.exports = { register, login };
+const logout = (req, res) => {
+    // Clear the cookie by overwriting it with an already-expired one
+    res.clearCookie('token', {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === 'production',
+        sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax'
+    });
+    res.status(200).send({ message: 'Logged out successfully' });
+};
+
+module.exports = { register, login, logout };
