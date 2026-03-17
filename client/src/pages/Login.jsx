@@ -1,7 +1,8 @@
 import { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
-import { AlertCircle, Loader2 } from 'lucide-react';
+import { AlertCircle } from 'lucide-react';
+import PageLoader from '../components/PageLoader';
 
 const Login = () => {
     const [username, setUsername] = useState('');
@@ -37,6 +38,10 @@ const Login = () => {
 
     // Clean up timer if component unmounts mid-request
     useEffect(() => () => clearTimeout(slowTimer.current), []);
+
+    if (loading) {
+        return <PageLoader message={slowLoad ? 'Server is waking up…' : 'Signing in…'} />;
+    }
 
     return (
         <div className="min-h-screen bg-gradient-to-br from-[#4A90E2] via-[#2C5282] to-[#1a3a5c] flex items-center justify-center p-4">
@@ -88,18 +93,10 @@ const Login = () => {
 
                     <button
                         type="submit"
-                        disabled={loading}
-                        className="w-full bg-gradient-to-r from-[#4A90E2] to-[#2C5282] hover:from-[#2C5282] hover:to-[#1a3a5c] text-white font-semibold py-3 rounded-lg transition-all shadow-lg hover:shadow-xl disabled:opacity-80 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+                        className="w-full bg-gradient-to-r from-[#4A90E2] to-[#2C5282] hover:from-[#2C5282] hover:to-[#1a3a5c] text-white font-semibold py-3 rounded-lg transition-all shadow-lg hover:shadow-xl"
                     >
-                        {loading && <Loader2 className="w-4 h-4 animate-spin" />}
-                        {loading ? 'Signing In...' : 'Sign In'}
+                        Sign In
                     </button>
-
-                    {slowLoad && (
-                        <p className="text-center text-sm text-amber-600 bg-amber-50 border border-amber-200 rounded-lg px-4 py-2">
-                            ⏳ Server is waking up — this can take up to a minute on the first load. Please wait...
-                        </p>
-                    )}
                 </form>
 
 
