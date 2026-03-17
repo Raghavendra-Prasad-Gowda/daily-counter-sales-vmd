@@ -89,7 +89,7 @@ const schemas = {
 const validate = (schema, req, res) => {
     const result = schema.safeParse(req.body);
     if (!result.success) {
-        res.status(400).json({ message: result.error.errors[0].message });
+        res.status(400).json({ message: result.error.issues[0].message });
         return null;
     }
     return result.data;
