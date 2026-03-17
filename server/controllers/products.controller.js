@@ -1,4 +1,7 @@
 const { PrismaClient } = require('@prisma/client');
+const logger = require('../config/logger');
+const { schemas, validate } = require('../utils/validate');
+
 const prisma = new PrismaClient();
 
 const getAllProducts = async (req, res) => {
@@ -20,7 +23,8 @@ const getAllProducts = async (req, res) => {
         });
         res.status(200).json(products);
     } catch (error) {
-        res.status(500).json({ message: error.message });
+        logger.error('Error in getAllProducts:', error);
+        res.status(500).json({ message: 'Internal server error' });
     }
 };
 
@@ -37,15 +41,18 @@ const getProductById = async (req, res) => {
 
         res.status(200).json(product);
     } catch (error) {
-        res.status(500).json({ message: error.message });
+        logger.error('Error in getProductById:', error);
+        res.status(500).json({ message: 'Internal server error' });
     }
 };
 
 const createProduct = async (req, res) => {
     try {
-        const { name, category_id, type, unit } = req.body;
+        const data = validate(schemas.createProduct, req, res);
+        if (!data) return;
 
-        // Get the highest display_order for this category
+        const { name, category_id, type, unit } = data;
+
         const maxOrder = await prisma.product.aggregate({
             where: { category_id: category_id ? parseInt(category_id) : null },
             _max: { display_order: true }
@@ -64,7 +71,7 @@ const createProduct = async (req, res) => {
 
         // Automatically create a default rate entry with 0 prices
         const now = new Date();
-        now.setHours(0, 0, 0, 0); // Normalize to midnight
+        now.setHours(0, 0, 0, 0);
 
         await prisma.rateSheet.create({
             data: {
@@ -78,20 +85,28 @@ const createProduct = async (req, res) => {
 
         res.status(201).json(product);
     } catch (error) {
-        res.status(500).json({ message: error.message });
+        if (error.code === 'P2002') {
+            res.status(400).json({ message: 'A product with that name already exists' });
+        } else {
+            logger.error('Error in createProduct:', error);
+            res.status(500).json({ message: 'Internal server error' });
+        }
     }
 };
 
 const updateProduct = async (req, res) => {
     try {
+        const data = validate(schemas.updateProduct, req, res);
+        if (!data) return;
+
         const { id } = req.params;
-        const { name, category_id, type, unit, is_active } = req.body;
+        const { name, category_id, type, unit, is_active } = data;
 
         const product = await prisma.product.update({
             where: { id: parseInt(id) },
             data: {
                 name,
-                category_id: category_id ? parseInt(category_id) : null,
+                category_id: category_id !== undefined ? (category_id ? parseInt(category_id) : null) : undefined,
                 type,
                 unit,
                 is_active
@@ -109,7 +124,12 @@ const updateProduct = async (req, res) => {
 
         res.status(200).json(product);
     } catch (error) {
-        res.status(500).json({ message: error.message });
+        if (error.code === 'P2025') {
+            res.status(404).json({ message: 'Product not found' });
+        } else {
+            logger.error('Error in updateProduct:', error);
+            res.status(500).json({ message: 'Internal server error' });
+        }
     }
 };
 
@@ -117,13 +137,11 @@ const deleteProduct = async (req, res) => {
     try {
         const { id } = req.params;
 
-        // Soft delete the product
         await prisma.product.update({
             where: { id: parseInt(id) },
             data: { is_active: false }
         });
 
-        // Also mark all rates for this product as not current
         await prisma.rateSheet.updateMany({
             where: { product_id: parseInt(id) },
             data: { is_current: false }
@@ -131,21 +149,23 @@ const deleteProduct = async (req, res) => {
 
         res.status(200).json({ message: 'Product archived successfully' });
     } catch (error) {
-        res.status(500).json({ message: error.message });
+        if (error.code === 'P2025') {
+            res.status(404).json({ message: 'Product not found' });
+        } else {
+            logger.error('Error in deleteProduct:', error);
+            res.status(500).json({ message: 'Internal server error' });
+        }
     }
 };
 
 const updateProductOrder = async (req, res) => {
     try {
-        const { productOrders } = req.body; // Array of {id, display_order}
-
-
+        const { productOrders } = req.body;
 
         if (!productOrders || !Array.isArray(productOrders)) {
             return res.status(400).json({ message: 'Invalid productOrders format' });
         }
 
-        // Update all products in a transaction
         await prisma.$transaction(
             productOrders.map(({ id, display_order }) =>
                 prisma.product.update({
@@ -155,11 +175,10 @@ const updateProductOrder = async (req, res) => {
             )
         );
 
-
         res.status(200).json({ message: 'Product order updated successfully' });
     } catch (error) {
-        console.error('Error updating product order:', error);
-        res.status(500).json({ message: error.message });
+        logger.error('Error in updateProductOrder:', error);
+        res.status(500).json({ message: 'Internal server error' });
     }
 };
 

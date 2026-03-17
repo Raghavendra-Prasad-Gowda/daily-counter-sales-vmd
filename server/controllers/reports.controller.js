@@ -1,6 +1,10 @@
 const { PrismaClient } = require('@prisma/client');
-const prisma = new PrismaClient();
+const logger = require('../config/logger');
 const { calculateInventoryStats } = require('../utils/calculations');
+const { getRatesMapForDate } = require('../utils/ratesHelper');
+const { SYSTEM_USER_ID } = require('../utils/constants');
+
+const prisma = new PrismaClient();
 
 /**
  * Shared logic to fetch report data for any date range (1 day or many days).
@@ -10,10 +14,10 @@ const fetchReportData = async ({ fromDate, toDate, userId, userRole, isSuperAdmi
     const endDate = new Date(toDate);
     const toDateStr = endDate.toISOString().split('T')[0];
 
-    // 1. Fetch all Inventory Entries (excluding system rows)
+    // 1. Fetch all inventory entries (excluding system rows)
     const whereClause = {
         date: { gte: startDate, lte: endDate },
-        created_by: { not: 1 }
+        created_by: { not: SYSTEM_USER_ID }
     };
     if (userRole !== 'admin') {
         whereClause.created_by = userId;
@@ -24,9 +28,9 @@ const fetchReportData = async ({ fromDate, toDate, userId, userRole, isSuperAdmi
         include: { product: { include: { category: true } } }
     });
 
-    // 2. Fetch Initial Opening Stock (from the first day of range)
+    // 2. Fetch initial opening stock (from the first day of range)
     const openingStockRows = await prisma.dailyInventory.findMany({
-        where: { date: startDate, created_by: 1 },
+        where: { date: startDate, created_by: SYSTEM_USER_ID },
         select: { product_id: true, opening_stock: true }
     });
     const openingStockMap = {};
@@ -34,21 +38,10 @@ const fetchReportData = async ({ fromDate, toDate, userId, userRole, isSuperAdmi
         openingStockMap[row.product_id] = row.opening_stock !== null ? parseFloat(row.opening_stock) : null;
     });
 
-    // 3. Fetch Rates (effective on the end date)
-    const rateTargetDate = new Date(toDate);
-    rateTargetDate.setHours(23, 59, 59, 999);
+    // 3. Fetch rates effective on the end date (use shared utility)
+    const ratesMap = await getRatesMapForDate(toDate);
 
-    const allRates = await prisma.rateSheet.findMany({
-        where: { effective_date: { lte: rateTargetDate } },
-        orderBy: [{ effective_date: 'desc' }, { is_current: 'desc' }, { id: 'desc' }]
-    });
-
-    const ratesMap = {};
-    allRates.forEach(rate => {
-        if (!ratesMap[rate.product_id]) ratesMap[rate.product_id] = rate;
-    });
-
-    // 4. Aggregate Logic
+    // 4. Aggregate across the date range
     const aggregated = {};
     inventory.forEach(item => {
         const id = item.product_id;
@@ -71,19 +64,18 @@ const fetchReportData = async ({ fromDate, toDate, userId, userRole, isSuperAdmi
             };
         }
 
-        // Sum additions across the whole range
         aggregated[id].stock_5am += parseFloat(item.stock_5am || 0);
         aggregated[id].stock_12pm += parseFloat(item.stock_12pm || 0);
         aggregated[id].stock_3pm += parseFloat(item.stock_3pm || 0);
         aggregated[id].route_return += parseFloat(item.route_return || 0);
-        
-        // ONLY capture night stock from the LAST day of the range
+
+        // Only capture night stock from the LAST day of the range
         if (itemDateStr === toDateStr) {
             aggregated[id].night_stock += parseFloat(item.night_stock || 0);
         }
     });
 
-    // 5. Final Calculation
+    // 5. Final calculation
     let totalRevenue = 0;
     let totalProfit = 0;
 
@@ -115,7 +107,6 @@ const fetchReportData = async ({ fromDate, toDate, userId, userRole, isSuperAdmi
         return result;
     });
 
-    // Sort by Category + Product Order
     items.sort((a, b) => {
         if (a.category_display_order !== b.category_display_order) {
             return a.category_display_order - b.category_display_order;
@@ -127,7 +118,9 @@ const fetchReportData = async ({ fromDate, toDate, userId, userRole, isSuperAdmi
         items,
         totalAmount: totalRevenue,
         totalProfit: (userRole === 'admin' || isSuperAdmin) ? totalProfit : undefined,
-        topProduct: items.length > 0 ? items.reduce((prev, curr) => (prev.total_sales > curr.total_sales) ? prev : curr).productName : null
+        topProduct: items.length > 0
+            ? items.reduce((prev, curr) => (prev.total_sales > curr.total_sales) ? prev : curr).productName
+            : null
     };
 };
 
@@ -143,7 +136,8 @@ const getDailyReport = async (req, res) => {
         });
         res.status(200).json({ date, ...data });
     } catch (error) {
-        res.status(500).json({ message: error.message });
+        logger.error('Error in getDailyReport:', error);
+        res.status(500).json({ message: 'Internal server error' });
     }
 };
 
@@ -157,15 +151,13 @@ const getDateRangeReport = async (req, res) => {
             userRole: req.userRole,
             isSuperAdmin: req.isSuperAdmin
         });
-        
+
         const days = Math.round((new Date(toDate) - new Date(fromDate)) / (1000 * 60 * 60 * 24)) + 1;
         res.status(200).json({ fromDate, toDate, days, ...data });
     } catch (error) {
-        res.status(500).json({ message: error.message });
+        logger.error('Error in getDateRangeReport:', error);
+        res.status(500).json({ message: 'Internal server error' });
     }
 };
 
-module.exports = {
-    getDailyReport,
-    getDateRangeReport
-};
+module.exports = { getDailyReport, getDateRangeReport };

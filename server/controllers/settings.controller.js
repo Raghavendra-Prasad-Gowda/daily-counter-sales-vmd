@@ -1,5 +1,8 @@
 const { PrismaClient } = require('@prisma/client');
-const bcrypt = require('bcryptjs');
+const bcrypt = require('bcrypt'); // standardised — was bcryptjs
+const logger = require('../config/logger');
+const { schemas, validate } = require('../utils/validate');
+
 const prisma = new PrismaClient();
 
 // Get current user profile
@@ -24,7 +27,8 @@ const getProfile = async (req, res) => {
 
         res.status(200).json(user);
     } catch (error) {
-        res.status(500).json({ message: error.message });
+        logger.error('Error in getProfile:', error);
+        res.status(500).json({ message: 'Internal server error' });
     }
 };
 
@@ -34,7 +38,6 @@ const updateProfile = async (req, res) => {
         const userId = req.user.id;
         const { username, mobile } = req.body;
 
-        // Get current user details to check role
         const currentUser = await prisma.user.findUnique({
             where: { id: userId },
             select: { role: true, username: true }
@@ -50,10 +53,7 @@ const updateProfile = async (req, res) => {
         }
 
         const updateData = {};
-        // Only allow username update for non-salesperson users
-        if (username && currentUser.role !== 'salesperson') {
-            updateData.username = username;
-        }
+        if (username && currentUser.role !== 'salesperson') updateData.username = username;
         if (mobile !== undefined) updateData.mobile = mobile;
 
         const user = await prisma.user.update({
@@ -73,7 +73,8 @@ const updateProfile = async (req, res) => {
         if (error.code === 'P2002') {
             res.status(400).json({ message: 'Username already exists' });
         } else {
-            res.status(500).json({ message: error.message });
+            logger.error('Error in updateProfile:', error);
+            res.status(500).json({ message: 'Internal server error' });
         }
     }
 };
@@ -82,35 +83,24 @@ const updateProfile = async (req, res) => {
 const changePassword = async (req, res) => {
     try {
         const userId = req.user.id;
-        const { currentPassword, newPassword } = req.body;
 
-        if (!currentPassword || !newPassword) {
-            return res.status(400).json({ message: 'Current and new password are required' });
-        }
+        const data = validate(schemas.changePassword, req, res);
+        if (!data) return;
+        const { currentPassword, newPassword } = data;
 
-        if (newPassword.length < 6) {
-            return res.status(400).json({ message: 'New password must be at least 6 characters' });
-        }
-
-        // Get user with password
-        const user = await prisma.user.findUnique({
-            where: { id: userId }
-        });
+        const user = await prisma.user.findUnique({ where: { id: userId } });
 
         if (!user) {
             return res.status(404).json({ message: 'User not found' });
         }
 
-        // Verify current password
         const isValidPassword = await bcrypt.compare(currentPassword, user.password_hash);
         if (!isValidPassword) {
             return res.status(400).json({ message: 'Current password is incorrect' });
         }
 
-        // Hash new password
         const hashedPassword = await bcrypt.hash(newPassword, 10);
 
-        // Update password
         await prisma.user.update({
             where: { id: userId },
             data: { password_hash: hashedPassword }
@@ -118,7 +108,8 @@ const changePassword = async (req, res) => {
 
         res.status(200).json({ message: 'Password changed successfully' });
     } catch (error) {
-        res.status(500).json({ message: error.message });
+        logger.error('Error in changePassword:', error);
+        res.status(500).json({ message: 'Internal server error' });
     }
 };
 
@@ -127,21 +118,19 @@ const getAppSettings = async (req, res) => {
     try {
         const settings = await prisma.appSettings.findMany();
 
-        // Convert to key-value object
         const settingsObj = {};
         settings.forEach(setting => {
             try {
-                // Try to parse JSON values
                 settingsObj[setting.setting_key] = JSON.parse(setting.setting_value);
             } catch {
-                // If not JSON, use raw value
                 settingsObj[setting.setting_key] = setting.setting_value;
             }
         });
 
         res.status(200).json(settingsObj);
     } catch (error) {
-        res.status(500).json({ message: error.message });
+        logger.error('Error in getAppSettings:', error);
+        res.status(500).json({ message: 'Internal server error' });
     }
 };
 
@@ -149,7 +138,7 @@ const getAppSettings = async (req, res) => {
 const updateAppSettings = async (req, res) => {
     try {
         const userId = req.user.id;
-        const settings = req.body; // e.g., { inventory_layout: {...} }
+        const settings = req.body;
 
         const updates = [];
 
@@ -159,15 +148,8 @@ const updateAppSettings = async (req, res) => {
             updates.push(
                 prisma.appSettings.upsert({
                     where: { setting_key: key },
-                    update: {
-                        setting_value: settingValue,
-                        updated_by: userId
-                    },
-                    create: {
-                        setting_key: key,
-                        setting_value: settingValue,
-                        updated_by: userId
-                    }
+                    update: { setting_value: settingValue, updated_by: userId },
+                    create: { setting_key: key, setting_value: settingValue, updated_by: userId }
                 })
             );
         }
@@ -176,7 +158,8 @@ const updateAppSettings = async (req, res) => {
 
         res.status(200).json({ message: 'Settings updated successfully' });
     } catch (error) {
-        res.status(500).json({ message: error.message });
+        logger.error('Error in updateAppSettings:', error);
+        res.status(500).json({ message: 'Internal server error' });
     }
 };
 

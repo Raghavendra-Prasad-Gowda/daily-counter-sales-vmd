@@ -1,8 +1,10 @@
 const { PrismaClient } = require('@prisma/client');
-const prisma = new PrismaClient();
-const logger = require('../config/logger');
-
 const bcrypt = require('bcrypt');
+const logger = require('../config/logger');
+const { schemas, validate } = require('../utils/validate');
+const { MIN_PASSWORD_LENGTH } = require('../utils/constants');
+
+const prisma = new PrismaClient();
 
 const getAllUsers = async (req, res) => {
     try {
@@ -113,11 +115,10 @@ const updateUser = async (req, res) => {
 const resetPassword = async (req, res) => {
     try {
         const { id } = req.params;
-        const { password } = req.body;
 
-        if (!password || password.length < 6) {
-            return res.status(400).send({ message: "Password must be at least 6 characters long" });
-        }
+        const data = validate(schemas.resetPassword, req, res);
+        if (!data) return;
+        const { password } = data;
 
         const passwordHash = await bcrypt.hash(password, 10);
 

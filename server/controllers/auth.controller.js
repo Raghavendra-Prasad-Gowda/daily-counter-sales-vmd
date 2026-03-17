@@ -2,19 +2,20 @@ const { PrismaClient } = require('@prisma/client');
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcrypt');
 const logger = require('../config/logger');
+const { schemas, validate } = require('../utils/validate');
+const { MIN_PASSWORD_LENGTH, JWT_EXPIRES_IN } = require('../utils/constants');
 
 const prisma = new PrismaClient();
 
 const register = async (req, res) => {
     try {
-        const { username, mobile, password, role } = req.body;
+        const data = validate(schemas.register, req, res);
+        if (!data) return;
 
-        if (!username || !password) {
-            return res.status(400).send({ message: "Username and password are required" });
-        }
+        const { username, mobile, password, role } = data;
 
-        if (password.length < 6) {
-            return res.status(400).send({ message: "Password must be at least 6 characters long" });
+        if (password.length < MIN_PASSWORD_LENGTH) {
+            return res.status(400).send({ message: `Password must be at least ${MIN_PASSWORD_LENGTH} characters long` });
         }
 
         // Role creation permissions:
@@ -24,14 +25,11 @@ const register = async (req, res) => {
             return res.status(403).send({ message: "Only super admins can create admin users" });
         }
 
-        // Regular admins can only create salesperson users
         if (!req.user.is_super_admin && role !== 'salesperson') {
             return res.status(403).send({ message: "You can only create salesperson users" });
         }
 
-        const existingUser = await prisma.user.findUnique({
-            where: { username }
-        });
+        const existingUser = await prisma.user.findUnique({ where: { username } });
 
         if (existingUser) {
             return res.status(400).send({ message: "Username already exists" });
@@ -39,12 +37,12 @@ const register = async (req, res) => {
 
         const passwordHash = await bcrypt.hash(password, 10);
 
-        const user = await prisma.user.create({
+        await prisma.user.create({
             data: {
                 username,
                 mobile,
                 password_hash: passwordHash,
-                role: role || 'salesperson' // Default to salesperson
+                role: role || 'salesperson'
             }
         });
 
@@ -57,13 +55,14 @@ const register = async (req, res) => {
 
 const login = async (req, res) => {
     try {
-        const { username, password } = req.body;
+        const data = validate(schemas.login, req, res);
+        if (!data) return;
 
-        const user = await prisma.user.findUnique({
-            where: { username }
-        });
+        const { username, password } = data;
 
-        // Generic error message for security - don't reveal if username exists
+        const user = await prisma.user.findUnique({ where: { username } });
+
+        // Generic message — do not reveal whether username or password was wrong
         if (!user) {
             return res.status(401).send({ message: "Invalid username or password" });
         }
@@ -74,7 +73,6 @@ const login = async (req, res) => {
 
         const passwordIsValid = await bcrypt.compare(password, user.password_hash);
 
-        // Generic error message for security - don't reveal if password is wrong
         if (!passwordIsValid) {
             return res.status(401).send({ message: "Invalid username or password" });
         }
@@ -82,7 +80,7 @@ const login = async (req, res) => {
         const token = jwt.sign(
             { id: user.id, role: user.role, isSuperAdmin: user.is_super_admin },
             process.env.JWT_SECRET,
-            { expiresIn: 7200 } // 2 hours
+            { expiresIn: JWT_EXPIRES_IN }
         );
 
         res.status(200).send({
@@ -99,7 +97,4 @@ const login = async (req, res) => {
     }
 };
 
-module.exports = {
-    register,
-    login
-};
+module.exports = { register, login };

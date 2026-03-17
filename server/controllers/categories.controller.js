@@ -1,4 +1,7 @@
 const { PrismaClient } = require('@prisma/client');
+const logger = require('../config/logger');
+const { schemas, validate } = require('../utils/validate');
+
 const prisma = new PrismaClient();
 
 const getCategories = async (req, res) => {
@@ -14,22 +17,23 @@ const getCategories = async (req, res) => {
             where,
             orderBy: { display_order: 'asc' },
             include: {
-                _count: {
-                    select: { products: true }
-                }
+                _count: { select: { products: true } }
             }
         });
         res.status(200).json(categories);
     } catch (error) {
-        res.status(500).json({ message: error.message });
+        logger.error('Error in getCategories:', error);
+        res.status(500).json({ message: 'Internal server error' });
     }
 };
 
 const createCategory = async (req, res) => {
     try {
-        const { name, description } = req.body;
+        const data = validate(schemas.createCategory, req, res);
+        if (!data) return;
 
-        // Get the highest display_order
+        const { name, description } = data;
+
         const maxOrder = await prisma.category.aggregate({
             _max: { display_order: true }
         });
@@ -47,7 +51,8 @@ const createCategory = async (req, res) => {
         if (error.code === 'P2002') {
             res.status(400).json({ message: 'Category name already exists' });
         } else {
-            res.status(500).json({ message: error.message });
+            logger.error('Error in createCategory:', error);
+            res.status(500).json({ message: 'Internal server error' });
         }
     }
 };
@@ -57,20 +62,14 @@ const updateCategory = async (req, res) => {
         const { id } = req.params;
         const { name, description, is_active } = req.body;
 
-        // Use a transaction to ensure data consistency
         const result = await prisma.$transaction(async (prisma) => {
             const category = await prisma.category.update({
                 where: { id: parseInt(id) },
-                data: {
-                    name,
-                    description,
-                    is_active
-                }
+                data: { name, description, is_active }
             });
 
             // If category is being deactivated, cascade to products and rates
             if (is_active === false) {
-                // Find all products in this category
                 const products = await prisma.product.findMany({
                     where: { category_id: parseInt(id) },
                     select: { id: true }
@@ -79,13 +78,11 @@ const updateCategory = async (req, res) => {
                 const productIds = products.map(p => p.id);
 
                 if (productIds.length > 0) {
-                    // Deactivate all products
                     await prisma.product.updateMany({
                         where: { category_id: parseInt(id) },
                         data: { is_active: false }
                     });
 
-                    // Deactivate all current rates for these products
                     await prisma.rateSheet.updateMany({
                         where: { product_id: { in: productIds } },
                         data: { is_current: false }
@@ -103,7 +100,8 @@ const updateCategory = async (req, res) => {
         } else if (error.code === 'P2025') {
             res.status(404).json({ message: 'Category not found' });
         } else {
-            res.status(500).json({ message: error.message });
+            logger.error('Error in updateCategory:', error);
+            res.status(500).json({ message: 'Internal server error' });
         }
     }
 };
@@ -112,15 +110,12 @@ const deleteCategory = async (req, res) => {
     try {
         const { id } = req.params;
 
-        // Use a transaction to ensure data consistency
         const result = await prisma.$transaction(async (prisma) => {
-            // Soft delete category
             const category = await prisma.category.update({
                 where: { id: parseInt(id) },
                 data: { is_active: false }
             });
 
-            // Find all products in this category
             const products = await prisma.product.findMany({
                 where: { category_id: parseInt(id) },
                 select: { id: true }
@@ -129,13 +124,11 @@ const deleteCategory = async (req, res) => {
             const productIds = products.map(p => p.id);
 
             if (productIds.length > 0) {
-                // Deactivate all products
                 await prisma.product.updateMany({
                     where: { category_id: parseInt(id) },
                     data: { is_active: false }
                 });
 
-                // Deactivate all current rates for these products
                 await prisma.rateSheet.updateMany({
                     where: { product_id: { in: productIds } },
                     data: { is_current: false }
@@ -150,22 +143,20 @@ const deleteCategory = async (req, res) => {
         if (error.code === 'P2025') {
             res.status(404).json({ message: 'Category not found' });
         } else {
-            res.status(500).json({ message: error.message });
+            logger.error('Error in deleteCategory:', error);
+            res.status(500).json({ message: 'Internal server error' });
         }
     }
 };
 
 const updateCategoryOrder = async (req, res) => {
     try {
-        const { categoryOrders } = req.body; // Array of {id, display_order}
-
-
+        const { categoryOrders } = req.body;
 
         if (!categoryOrders || !Array.isArray(categoryOrders)) {
             return res.status(400).json({ message: 'Invalid categoryOrders format' });
         }
 
-        // Update all categories in a transaction
         await prisma.$transaction(
             categoryOrders.map(({ id, display_order }) =>
                 prisma.category.update({
@@ -175,11 +166,10 @@ const updateCategoryOrder = async (req, res) => {
             )
         );
 
-
         res.status(200).json({ message: 'Category order updated successfully' });
     } catch (error) {
-        console.error('Error updating category order:', error);
-        res.status(500).json({ message: error.message });
+        logger.error('Error in updateCategoryOrder:', error);
+        res.status(500).json({ message: 'Internal server error' });
     }
 };
 
