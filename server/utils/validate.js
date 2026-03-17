@@ -35,6 +35,12 @@ const schemas = {
         description: z.string().optional(),
     }),
 
+    updateCategory: z.object({
+        name: z.string().min(1, 'Category name cannot be empty').optional(),
+        description: z.string().optional(),
+        is_active: z.boolean().optional(),
+    }),
+
     createRate: z.object({
         product_id: z.number().int().positive('Product ID must be a positive integer'),
         purchase_price: z.number().nonnegative('Purchase price cannot be negative'),

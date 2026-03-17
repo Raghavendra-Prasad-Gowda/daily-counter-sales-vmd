@@ -1,64 +1,52 @@
-const { PrismaClient } = require('@prisma/client');
-const logger = require('../config/logger');
+const prisma = require('../lib/prisma');
+const asyncHandler = require('../middleware/asyncHandler');
+const AppError = require('../utils/AppError');
 const { schemas, validate } = require('../utils/validate');
 
-const prisma = new PrismaClient();
+const getAllProducts = asyncHandler(async (req, res) => {
+    const { active } = req.query;
+    const where = active !== 'all' ? { is_active: true } : {};
 
-const getAllProducts = async (req, res) => {
-    try {
-        const { active } = req.query;
-        const where = {};
+    const products = await prisma.product.findMany({
+        where,
+        include: { category: true },
+        orderBy: [
+            { category: { display_order: 'asc' } },
+            { display_order: 'asc' }
+        ]
+    });
+    res.status(200).json(products);
+});
 
-        if (active !== 'all') {
-            where.is_active = true;
-        }
+const getProductById = asyncHandler(async (req, res) => {
+    const product = await prisma.product.findUnique({
+        where: { id: parseInt(req.params.id) }
+    });
 
-        const products = await prisma.product.findMany({
-            where,
-            include: { category: true },
-            orderBy: [
-                { category: { display_order: 'asc' } },
-                { display_order: 'asc' }
-            ]
-        });
-        res.status(200).json(products);
-    } catch (error) {
-        logger.error('Error in getAllProducts:', error);
-        res.status(500).json({ message: 'Internal server error' });
-    }
-};
+    if (!product) throw new AppError('Product not found', 404);
 
-const getProductById = async (req, res) => {
-    try {
-        const { id } = req.params;
-        const product = await prisma.product.findUnique({
-            where: { id: parseInt(id) }
-        });
+    res.status(200).json(product);
+});
 
-        if (!product) {
-            return res.status(404).json({ message: 'Product not found' });
-        }
+const createProduct = asyncHandler(async (req, res) => {
+    const data = validate(schemas.createProduct, req, res);
+    if (!data) return;
 
-        res.status(200).json(product);
-    } catch (error) {
-        logger.error('Error in getProductById:', error);
-        res.status(500).json({ message: 'Internal server error' });
-    }
-};
+    const { name, category_id, type, unit } = data;
 
-const createProduct = async (req, res) => {
-    try {
-        const data = validate(schemas.createProduct, req, res);
-        if (!data) return;
+    const maxOrder = await prisma.product.aggregate({
+        where: { category_id: category_id ? parseInt(category_id) : null },
+        _max: { display_order: true }
+    });
 
-        const { name, category_id, type, unit } = data;
+    // Create the product AND its default rate atomically.
+    // If the rate insert fails for any reason, the product is also rolled back —
+    // you never end up with a product that has no rate entry.
+    const now = new Date();
+    now.setHours(0, 0, 0, 0);
 
-        const maxOrder = await prisma.product.aggregate({
-            where: { category_id: category_id ? parseInt(category_id) : null },
-            _max: { display_order: true }
-        });
-
-        const product = await prisma.product.create({
+    const product = await prisma.$transaction(async (tx) => {
+        const p = await tx.product.create({
             data: {
                 name,
                 category_id: category_id ? parseInt(category_id) : null,
@@ -70,12 +58,9 @@ const createProduct = async (req, res) => {
         });
 
         // Automatically create a default rate entry with 0 prices
-        const now = new Date();
-        now.setHours(0, 0, 0, 0);
-
-        await prisma.rateSheet.create({
+        await tx.rateSheet.create({
             data: {
-                product_id: product.id,
+                product_id: p.id,
                 purchase_price: '0.00',
                 selling_price: '0.00',
                 effective_date: now,
@@ -83,26 +68,27 @@ const createProduct = async (req, res) => {
             }
         });
 
-        res.status(201).json(product);
-    } catch (error) {
-        if (error.code === 'P2002') {
-            res.status(400).json({ message: 'A product with that name already exists' });
-        } else {
-            logger.error('Error in createProduct:', error);
-            res.status(500).json({ message: 'Internal server error' });
-        }
-    }
-};
+        return p;
+    }).catch(error => {
+        if (error.code === 'P2002') throw new AppError('A product with that name already exists', 400);
+        throw error;
+    });
 
-const updateProduct = async (req, res) => {
-    try {
-        const data = validate(schemas.updateProduct, req, res);
-        if (!data) return;
+    res.status(201).json(product);
+});
 
-        const { id } = req.params;
-        const { name, category_id, type, unit, is_active } = data;
+const updateProduct = asyncHandler(async (req, res) => {
+    const data = validate(schemas.updateProduct, req, res);
+    if (!data) return;
 
-        const product = await prisma.product.update({
+    const { id } = req.params;
+    const { name, category_id, type, unit, is_active } = data;
+
+    // Wrap both writes in a transaction so they succeed or fail together.
+    // Without this, the product could be deactivated while its rates remain
+    // marked as is_current if the second update were to fail.
+    const product = await prisma.$transaction(async (tx) => {
+        const p = await tx.product.update({
             where: { id: parseInt(id) },
             data: {
                 name,
@@ -114,73 +100,61 @@ const updateProduct = async (req, res) => {
             include: { category: true }
         });
 
-        // If product is being deactivated, mark all current rates as not current
         if (is_active === false) {
-            await prisma.rateSheet.updateMany({
+            await tx.rateSheet.updateMany({
                 where: { product_id: parseInt(id) },
                 data: { is_current: false }
             });
         }
 
-        res.status(200).json(product);
-    } catch (error) {
-        if (error.code === 'P2025') {
-            res.status(404).json({ message: 'Product not found' });
-        } else {
-            logger.error('Error in updateProduct:', error);
-            res.status(500).json({ message: 'Internal server error' });
-        }
-    }
-};
+        return p;
+    }).catch(error => {
+        if (error.code === 'P2025') throw new AppError('Product not found', 404);
+        throw error;
+    });
 
-const deleteProduct = async (req, res) => {
-    try {
-        const { id } = req.params;
+    res.status(200).json(product);
+});
 
-        await prisma.product.update({
+const deleteProduct = asyncHandler(async (req, res) => {
+    const { id } = req.params;
+
+    // Both writes are atomic: either both succeed or neither does.
+    await prisma.$transaction([
+        prisma.product.update({
             where: { id: parseInt(id) },
             data: { is_active: false }
-        });
-
-        await prisma.rateSheet.updateMany({
+        }),
+        prisma.rateSheet.updateMany({
             where: { product_id: parseInt(id) },
             data: { is_current: false }
-        });
+        })
+    ]).catch(error => {
+        if (error.code === 'P2025') throw new AppError('Product not found', 404);
+        throw error;
+    });
 
-        res.status(200).json({ message: 'Product archived successfully' });
-    } catch (error) {
-        if (error.code === 'P2025') {
-            res.status(404).json({ message: 'Product not found' });
-        } else {
-            logger.error('Error in deleteProduct:', error);
-            res.status(500).json({ message: 'Internal server error' });
-        }
+    res.status(200).json({ message: 'Product archived successfully' });
+});
+
+const updateProductOrder = asyncHandler(async (req, res) => {
+    const { productOrders } = req.body;
+
+    if (!productOrders || !Array.isArray(productOrders)) {
+        throw new AppError('Invalid productOrders format', 400);
     }
-};
 
-const updateProductOrder = async (req, res) => {
-    try {
-        const { productOrders } = req.body;
+    await prisma.$transaction(
+        productOrders.map(({ id, display_order }) =>
+            prisma.product.update({
+                where: { id },
+                data: { display_order }
+            })
+        )
+    );
 
-        if (!productOrders || !Array.isArray(productOrders)) {
-            return res.status(400).json({ message: 'Invalid productOrders format' });
-        }
-
-        await prisma.$transaction(
-            productOrders.map(({ id, display_order }) =>
-                prisma.product.update({
-                    where: { id },
-                    data: { display_order }
-                })
-            )
-        );
-
-        res.status(200).json({ message: 'Product order updated successfully' });
-    } catch (error) {
-        logger.error('Error in updateProductOrder:', error);
-        res.status(500).json({ message: 'Internal server error' });
-    }
-};
+    res.status(200).json({ message: 'Product order updated successfully' });
+});
 
 module.exports = {
     getAllProducts,

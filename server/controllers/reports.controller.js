@@ -1,10 +1,8 @@
-const { PrismaClient } = require('@prisma/client');
-const logger = require('../config/logger');
+const prisma = require('../lib/prisma');
+const asyncHandler = require('../middleware/asyncHandler');
 const { calculateInventoryStats } = require('../utils/calculations');
 const { getRatesMapForDate } = require('../utils/ratesHelper');
 const { SYSTEM_USER_ID } = require('../utils/constants');
-
-const prisma = new PrismaClient();
 
 /**
  * Shared logic to fetch report data for any date range (1 day or many days).
@@ -124,40 +122,30 @@ const fetchReportData = async ({ fromDate, toDate, userId, userRole, isSuperAdmi
     };
 };
 
-const getDailyReport = async (req, res) => {
-    try {
-        const { date } = req.params;
-        const data = await fetchReportData({
-            fromDate: date,
-            toDate: date,
-            userId: req.userId,
-            userRole: req.userRole,
-            isSuperAdmin: req.isSuperAdmin
-        });
-        res.status(200).json({ date, ...data });
-    } catch (error) {
-        logger.error('Error in getDailyReport:', error);
-        res.status(500).json({ message: 'Internal server error' });
-    }
-};
+const getDailyReport = asyncHandler(async (req, res) => {
+    const { date } = req.params;
+    const data = await fetchReportData({
+        fromDate: date,
+        toDate: date,
+        userId: req.user.id,
+        userRole: req.user.role,
+        isSuperAdmin: req.user.is_super_admin
+    });
+    res.status(200).json({ date, ...data });
+});
 
-const getDateRangeReport = async (req, res) => {
-    try {
-        const { fromDate, toDate } = req.params;
-        const data = await fetchReportData({
-            fromDate,
-            toDate,
-            userId: req.userId,
-            userRole: req.userRole,
-            isSuperAdmin: req.isSuperAdmin
-        });
+const getDateRangeReport = asyncHandler(async (req, res) => {
+    const { fromDate, toDate } = req.params;
+    const data = await fetchReportData({
+        fromDate,
+        toDate,
+        userId: req.user.id,
+        userRole: req.user.role,
+        isSuperAdmin: req.user.is_super_admin
+    });
 
-        const days = Math.round((new Date(toDate) - new Date(fromDate)) / (1000 * 60 * 60 * 24)) + 1;
-        res.status(200).json({ fromDate, toDate, days, ...data });
-    } catch (error) {
-        logger.error('Error in getDateRangeReport:', error);
-        res.status(500).json({ message: 'Internal server error' });
-    }
-};
+    const days = Math.round((new Date(toDate) - new Date(fromDate)) / (1000 * 60 * 60 * 24)) + 1;
+    res.status(200).json({ fromDate, toDate, days, ...data });
+});
 
 module.exports = { getDailyReport, getDateRangeReport };
