@@ -30,7 +30,7 @@ const AdminRoute = ({ children }) => {
   const { user, loading } = useAuth();
 
   if (loading) return <PageLoader />;
-  if (!user || user.roles !== 'admin') return <Navigate to="/" />;
+  if (!user || user.role !== 'admin') return <Navigate to="/" />;
 
   return children;
 };

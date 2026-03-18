@@ -125,14 +125,11 @@ const deleteCategory = asyncHandler(async (req, res) => {
 });
 
 const updateCategoryOrder = asyncHandler(async (req, res) => {
-    const { categoryOrders } = req.body;
-
-    if (!categoryOrders || !Array.isArray(categoryOrders)) {
-        throw new AppError('Invalid categoryOrders format', 400);
-    }
+    const data = validate(schemas.reorderCategories, req, res);
+    if (!data) return;
 
     await prisma.$transaction(
-        categoryOrders.map(({ id, display_order }) =>
+        data.categoryOrders.map(({ id, display_order }) =>
             prisma.category.update({
                 where: { id },
                 data: { display_order }

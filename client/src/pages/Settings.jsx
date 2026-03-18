@@ -143,7 +143,7 @@ const Settings = () => {
     const tabs = [
         { id: 'profile', label: 'Profile', icon: User },
         { id: 'password', label: 'Password', icon: Lock },
-        ...(user?.roles === 'admin' ? [{ id: 'layout', label: 'Layout', icon: SettingsIcon }] : [])
+        ...(user?.role === 'admin' ? [{ id: 'layout', label: 'Layout', icon: SettingsIcon }] : [])
     ];
 
     return (
@@ -427,7 +427,7 @@ const Settings = () => {
                     )}
 
                     {/* Layout Settings Tab (Admin Only) - Shows actual Daily Inventory */}
-                    {activeTab === 'layout' && user?.roles === 'admin' && (
+                    {activeTab === 'layout' && user?.role === 'admin' && (
                         <div className="space-y-6">
                             {/* Info Box - Sticky */}
                             <div className="sticky top-[220px] z-10 bg-blue-50 border border-blue-200 rounded-lg p-4 flex items-start gap-3">

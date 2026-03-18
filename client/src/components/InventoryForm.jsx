@@ -445,7 +445,7 @@ const InventoryForm = ({
     );
 
     // Determine if form should be disabled
-    const isAdmin = user?.roles === 'admin';
+    const isAdmin = user?.role === 'admin';
     const isDisabled = isAggregated || lockStatus?.is_locked || readOnly;
 
     // Group products by category (preserving database sort order)

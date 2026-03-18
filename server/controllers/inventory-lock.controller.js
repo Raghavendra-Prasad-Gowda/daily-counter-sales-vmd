@@ -6,15 +6,19 @@ const { SYSTEM_USER_ID, AUTO_LOCK_HOUR } = require('../utils/constants');
  * Propagates opening stock for the day after lockDate.
  * Aggregates all users' night_stock for lockDate and writes the sum
  * as the next day's opening_stock in the system row (created_by = SYSTEM_USER_ID).
- * Called by both manual lock and auto-lock.
+ *
+ * Accepts an optional Prisma transaction client (tx). When provided, all
+ * queries run inside the caller's transaction so the lock upsert and the
+ * stock propagation are atomic — a crash between the two can never leave
+ * the lock set with no opening stock written.
  */
-const propagateOpeningStock = async (lockDate) => {
+const propagateOpeningStock = async (lockDate, tx = prisma) => {
     const nextDay = new Date(lockDate);
     nextDay.setDate(nextDay.getDate() + 1);
 
     // Sum night_stock across all real user rows (counters) for the locked date.
     // Exclude the system row which always has night_stock=0.
-    const aggregatedData = await prisma.dailyInventory.groupBy({
+    const aggregatedData = await tx.dailyInventory.groupBy({
         by: ['product_id'],
         where: { date: lockDate, created_by: { not: SYSTEM_USER_ID } },
         _sum: { night_stock: true }
@@ -25,14 +29,14 @@ const propagateOpeningStock = async (lockDate) => {
         aggregatedMap[row.product_id] = row._sum.night_stock ? parseFloat(row._sum.night_stock) : 0;
     });
 
-    const products = await prisma.product.findMany({
+    const products = await tx.product.findMany({
         where: { is_active: true }
     });
 
-    await prisma.$transaction(
+    await Promise.all(
         products.map(product => {
             const openingStock = aggregatedMap[product.id] ?? 0;
-            return prisma.dailyInventory.upsert({
+            return tx.dailyInventory.upsert({
                 where: {
                     product_id_date_created_by: {
                         product_id: product.id,
@@ -95,22 +99,28 @@ const getLockStatus = asyncHandler(async (req, res) => {
     const isManuallyUnlocked = lock && !lock.is_locked && lock.locked_by !== null;
 
     if (shouldAutoLock && (!lock || (!lock.is_locked && !isManuallyUnlocked))) {
-        lock = await prisma.inventoryLock.upsert({
-            where: { date: lockDate },
-            update: {
-                is_locked: true,
-                locked_by: null, // System auto-lock
-                locked_at: new Date()
-            },
-            create: {
-                date: lockDate,
-                is_locked: true,
-                locked_by: null,
-                locked_at: new Date()
-            }
-        });
+        // Lock upsert and stock propagation are a single atomic operation so a
+        // server crash between the two can never leave the day locked but with
+        // no opening stock written for the next day.
+        lock = await prisma.$transaction(async (tx) => {
+            const updatedLock = await tx.inventoryLock.upsert({
+                where: { date: lockDate },
+                update: {
+                    is_locked: true,
+                    locked_by: null, // System auto-lock
+                    locked_at: new Date()
+                },
+                create: {
+                    date: lockDate,
+                    is_locked: true,
+                    locked_by: null,
+                    locked_at: new Date()
+                }
+            });
 
-        await propagateOpeningStock(lockDate);
+            await propagateOpeningStock(lockDate, tx);
+            return updatedLock;
+        });
     }
 
     res.status(200).json({
@@ -126,23 +136,28 @@ const lockInventory = asyncHandler(async (req, res) => {
     const { date } = req.params;
     const lockDate = new Date(date);
 
-    const lock = await prisma.inventoryLock.upsert({
-        where: { date: lockDate },
-        update: {
-            is_locked: true,
-            locked_by: req.user.id,
-            locked_at: new Date()
-        },
-        create: {
-            date: lockDate,
-            is_locked: true,
-            locked_by: req.user.id,
-            locked_at: new Date()
-        }
-    });
+    // Lock upsert and stock propagation are a single atomic operation so a
+    // server crash between the two can never leave the day locked but with
+    // no opening stock written for the next day.
+    const lock = await prisma.$transaction(async (tx) => {
+        const updatedLock = await tx.inventoryLock.upsert({
+            where: { date: lockDate },
+            update: {
+                is_locked: true,
+                locked_by: req.user.id,
+                locked_at: new Date()
+            },
+            create: {
+                date: lockDate,
+                is_locked: true,
+                locked_by: req.user.id,
+                locked_at: new Date()
+            }
+        });
 
-    // Propagate opening stock: night_stock from locked day → opening_stock for next day
-    await propagateOpeningStock(lockDate);
+        await propagateOpeningStock(lockDate, tx);
+        return updatedLock;
+    });
 
     res.status(200).json(lock);
 });

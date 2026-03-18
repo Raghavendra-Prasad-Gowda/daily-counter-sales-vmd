@@ -102,7 +102,7 @@ const DailyInventory = () => {
                         <span className="text-sm font-bold text-blue-800">{new Date(selectedDate).toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}</span>
                     </div>
 
-                    {user?.roles === 'admin' && lockStatus && (
+                    {user?.role === 'admin' && lockStatus && (
                         <>
                             <div className="h-6 w-px bg-gray-300 hidden md:block"></div>
                             <div className="flex items-center gap-4">

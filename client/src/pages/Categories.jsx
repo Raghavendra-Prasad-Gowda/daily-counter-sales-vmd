@@ -22,6 +22,7 @@ const Categories = () => {
             setCategories(res.data);
         } catch (error) {
             console.error(error);
+            setNotification({ type: 'error', message: 'Failed to load categories. Please refresh.' });
         } finally {
             setLoading(false);
         }

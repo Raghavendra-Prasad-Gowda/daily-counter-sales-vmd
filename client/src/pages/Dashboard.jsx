@@ -8,7 +8,7 @@ import { getIndiaDate } from '../utils/dateUtils';
 
 const Dashboard = () => {
     const { user } = useAuth();
-    const isAdmin = user?.roles === 'admin' || user?.isSuperAdmin;
+    const isAdmin = user?.role === 'admin' || user?.isSuperAdmin;
 
     const [date, setDate] = useState(getIndiaDate());
     const [stats, setStats] = useState({

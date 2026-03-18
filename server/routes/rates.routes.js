@@ -6,6 +6,6 @@ const { verifyToken, isAdmin } = require('../middleware/auth.middleware');
 router.get('/', verifyToken, controller.getRates);
 router.post('/', [verifyToken, isAdmin], controller.createRate);
 router.put('/:id', [verifyToken, isAdmin], controller.updateRate);
-router.delete('/:id', [verifyToken, isAdmin], controller.deleteRate);
+router.delete('/:id', [verifyToken, isAdmin], controller.deactivateRate);
 
 module.exports = router;

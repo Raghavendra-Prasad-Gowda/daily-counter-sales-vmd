@@ -138,14 +138,11 @@ const deleteProduct = asyncHandler(async (req, res) => {
 });
 
 const updateProductOrder = asyncHandler(async (req, res) => {
-    const { productOrders } = req.body;
-
-    if (!productOrders || !Array.isArray(productOrders)) {
-        throw new AppError('Invalid productOrders format', 400);
-    }
+    const data = validate(schemas.reorderProducts, req, res);
+    if (!data) return;
 
     await prisma.$transaction(
-        productOrders.map(({ id, display_order }) =>
+        data.productOrders.map(({ id, display_order }) =>
             prisma.product.update({
                 where: { id },
                 data: { display_order }

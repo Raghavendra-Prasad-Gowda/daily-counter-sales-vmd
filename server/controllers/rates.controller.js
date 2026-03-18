@@ -84,20 +84,22 @@ const createRate = asyncHandler(async (req, res) => {
         throw new AppError('Only super administrators can set effective dates in the past', 403);
     }
 
-    // Deactivate existing current rate for this product
-    await prisma.rateSheet.updateMany({
-        where: { product_id: parseInt(product_id), is_current: true },
-        data: { is_current: false }
-    });
+    // Both writes are atomic: if the create fails the old rate stays current.
+    const rate = await prisma.$transaction(async (tx) => {
+        await tx.rateSheet.updateMany({
+            where: { product_id: parseInt(product_id), is_current: true },
+            data: { is_current: false }
+        });
 
-    const rate = await prisma.rateSheet.create({
-        data: {
-            product_id: parseInt(product_id),
-            purchase_price,
-            selling_price,
-            effective_date: effectiveDate,
-            is_current: true
-        }
+        return tx.rateSheet.create({
+            data: {
+                product_id: parseInt(product_id),
+                purchase_price,
+                selling_price,
+                effective_date: effectiveDate,
+                is_current: true
+            }
+        });
     });
 
     res.status(201).json(rate);
@@ -129,20 +131,23 @@ const updateRate = asyncHandler(async (req, res) => {
             throw new AppError('Only super administrators can set effective dates in the past', 403);
         }
 
-        // Changing the effective date creates a new rate entry (immutable history)
-        await prisma.rateSheet.updateMany({
-            where: { product_id: existingRate.product_id, is_current: true },
-            data: { is_current: false }
-        });
+        // Changing the effective date creates a new rate entry (immutable history).
+        // Both writes are atomic: if the create fails the old rate stays current.
+        const newRate = await prisma.$transaction(async (tx) => {
+            await tx.rateSheet.updateMany({
+                where: { product_id: existingRate.product_id, is_current: true },
+                data: { is_current: false }
+            });
 
-        const newRate = await prisma.rateSheet.create({
-            data: {
-                product_id: existingRate.product_id,
-                purchase_price,
-                selling_price,
-                effective_date: normalized,
-                is_current: true
-            }
+            return tx.rateSheet.create({
+                data: {
+                    product_id: existingRate.product_id,
+                    purchase_price,
+                    selling_price,
+                    effective_date: normalized,
+                    is_current: true
+                }
+            });
         });
 
         return res.status(200).json(newRate);
@@ -159,7 +164,7 @@ const updateRate = asyncHandler(async (req, res) => {
     res.status(200).json(rate);
 });
 
-const deleteRate = asyncHandler(async (req, res) => {
+const deactivateRate = asyncHandler(async (req, res) => {
     const { id } = req.params;
 
     await prisma.rateSheet.update({
@@ -173,4 +178,4 @@ const deleteRate = asyncHandler(async (req, res) => {
     res.status(200).json({ message: 'Rate removed from current sheet' });
 });
 
-module.exports = { getRates, createRate, updateRate, deleteRate };
+module.exports = { getRates, createRate, updateRate, deactivateRate };

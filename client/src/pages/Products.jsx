@@ -28,6 +28,7 @@ const Products = () => {
             setProducts(res.data);
         } catch (error) {
             console.error(error);
+            setNotification({ type: 'error', message: 'Failed to load products. Please refresh.' });
         } finally {
             setLoading(false);
         }
@@ -39,6 +40,7 @@ const Products = () => {
             setCategories(res.data.filter(c => c.is_active));
         } catch (error) {
             console.error(error);
+            setNotification({ type: 'error', message: 'Failed to load categories.' });
         }
     };
 

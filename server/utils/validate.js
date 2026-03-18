@@ -79,6 +79,20 @@ const schemas = {
         currentPassword: z.string().min(1, 'Current password is required'),
         newPassword: z.string().min(6, 'New password must be at least 6 characters'),
     }),
+
+    reorderProducts: z.object({
+        productOrders: z.array(z.object({
+            id: z.number().int().positive('Product ID must be a positive integer'),
+            display_order: z.number().int().nonnegative('Display order must be a non-negative integer'),
+        })).min(1, 'At least one item is required'),
+    }),
+
+    reorderCategories: z.object({
+        categoryOrders: z.array(z.object({
+            id: z.number().int().positive('Category ID must be a positive integer'),
+            display_order: z.number().int().nonnegative('Display order must be a non-negative integer'),
+        })).min(1, 'At least one item is required'),
+    }),
 };
 
 /**
