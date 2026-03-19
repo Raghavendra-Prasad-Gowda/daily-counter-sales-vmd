@@ -2,6 +2,7 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import Layout from './components/Layout';
 import PageLoader from './components/PageLoader';
+import ErrorBoundary from './components/ErrorBoundary';
 import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
 import VersionChecker from './VersionChecker';
@@ -30,13 +31,14 @@ const AdminRoute = ({ children }) => {
   const { user, loading } = useAuth();
 
   if (loading) return <PageLoader />;
-  if (!user || user.roles !== 'admin') return <Navigate to="/" />;
+  if (!user || user.role !== 'admin') return <Navigate to="/" />;
 
   return children;
 };
 
 function App() {
   return (
+    <ErrorBoundary>
     <BrowserRouter>
       <AuthProvider>
         <VersionChecker />
@@ -85,6 +87,7 @@ function App() {
         </Routes>
       </AuthProvider>
     </BrowserRouter>
+    </ErrorBoundary>
   );
 }
 

@@ -8,7 +8,14 @@ const dotenv = require('dotenv');
 
 dotenv.config();
 
+// Fail fast: JWT_SECRET missing means every token verification will silently
+// pass or fail unpredictably depending on the jwt version. Catch this early.
+if (!process.env.JWT_SECRET) {
+    throw new Error('FATAL: JWT_SECRET environment variable is not set. Refusing to start.');
+}
+
 const logger = require('./config/logger');
+const prisma = require('./lib/prisma');
 
 const app = express();
 // Trust proxy is required when running behind a proxy like Render/Heroku/Nginx
@@ -87,6 +94,17 @@ app.get('/', (req, res) => {
     res.send('Dairy Sales Counter API is running');
 });
 
+// Health check — used by load balancers, Render, and uptime monitors.
+// Verifies the DB connection is live so shallow probes get a real signal.
+app.get('/health', async (req, res) => {
+    try {
+        await prisma.$queryRaw`SELECT 1`;
+        res.status(200).json({ status: 'healthy', uptime: process.uptime() });
+    } catch {
+        res.status(503).json({ status: 'unhealthy' });
+    }
+});
+
 // ─── Global Error Handler ────────────────────────────────────────────────────
 // This is Express's 4-argument error middleware. It is the single place
 // that decides what the client sees when something goes wrong.
@@ -134,6 +152,14 @@ app.use((err, req, res, next) => {
         message: 'Internal Server Error',
         ...(isDev && { stack: err.stack, details: err })
     });
+});
+
+// Graceful shutdown — Render and Docker send SIGTERM before stopping a process.
+// Without this, in-flight requests and Prisma connections are killed instantly.
+process.on('SIGTERM', async () => {
+    logger.info('SIGTERM received — closing database connections and exiting...');
+    await prisma.$disconnect();
+    process.exit(0);
 });
 
 app.listen(PORT, async () => {

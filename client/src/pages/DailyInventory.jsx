@@ -19,18 +19,34 @@ const DailyInventory = () => {
     const [confirmation, setConfirmation] = useState({ isOpen: false });
     const [isDirty, setIsDirty] = useState(false);
 
-    const fetchLockStatus = async () => {
+    const fetchLockStatus = async (signal) => {
         try {
-            const res = await api.get(`/api/inventory/lock/${selectedDate}`);
+            const res = await api.get(`/api/inventory/lock/${selectedDate}`, signal ? { signal } : {});
             setLockStatus(res.data);
         } catch (error) {
-            console.error('Error fetching lock status:', error);
+            if (error.name !== 'CanceledError' && error.name !== 'AbortError') {
+                setNotification({ type: 'error', message: 'Failed to fetch lock status. Please refresh.' });
+            }
         }
     };
 
     useEffect(() => {
-        fetchLockStatus();
+        const controller = new AbortController();
+        fetchLockStatus(controller.signal);
+        return () => controller.abort();
     }, [selectedDate]);
+
+    // Warn the user before closing/refreshing with unsaved inventory changes
+    useEffect(() => {
+        const handleBeforeUnload = (e) => {
+            if (isDirty) {
+                e.preventDefault();
+                e.returnValue = 'You have unsaved changes. Are you sure you want to leave?';
+            }
+        };
+        window.addEventListener('beforeunload', handleBeforeUnload);
+        return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+    }, [isDirty]);
 
     const handleToggleLock = () => {
         const isLocking = !lockStatus?.is_locked;
@@ -60,7 +76,7 @@ const DailyInventory = () => {
                 await api.post(`/api/inventory/lock/${selectedDate}`);
                 setNotification({ type: 'success', message: 'Sheet locked successfully' });
             }
-            await fetchLockStatus();
+            await fetchLockStatus(null);
         } catch (error) {
             console.error('Error toggling lock:', error);
             setNotification({ type: 'error', message: 'Failed to toggle lock status' });
@@ -102,7 +118,7 @@ const DailyInventory = () => {
                         <span className="text-sm font-bold text-blue-800">{new Date(selectedDate).toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}</span>
                     </div>
 
-                    {user?.roles === 'admin' && lockStatus && (
+                    {user?.role === 'admin' && lockStatus && (
                         <>
                             <div className="h-6 w-px bg-gray-300 hidden md:block"></div>
                             <div className="flex items-center gap-4">

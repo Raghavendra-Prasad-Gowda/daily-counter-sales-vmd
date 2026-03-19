@@ -3,12 +3,13 @@ import { useAuth } from '../context/AuthContext';
 import api from '../api/axios';
 import { IndianRupee, Package, TrendingUp, Award, Calendar } from 'lucide-react';
 import { Link, Navigate } from 'react-router-dom';
+import Notification from '../components/Notification';
 
 import { getIndiaDate } from '../utils/dateUtils';
 
 const Dashboard = () => {
     const { user } = useAuth();
-    const isAdmin = user?.roles === 'admin' || user?.isSuperAdmin;
+    const isAdmin = user?.role === 'admin' || user?.isSuperAdmin;
 
     const [date, setDate] = useState(getIndiaDate());
     const [stats, setStats] = useState({
@@ -19,13 +20,17 @@ const Dashboard = () => {
         items: []
     });
     const [loading, setLoading] = useState(true);
+    const [notification, setNotification] = useState(null);
 
     useEffect(() => {
+        const controller = new AbortController();
+
         const fetchStats = async () => {
             try {
-                // Fetch daily report for selected date
-                const reportRes = await api.get(`/api/reports/daily/${date}`);
-                const productsRes = await api.get('/api/products');
+                const [reportRes, productsRes] = await Promise.all([
+                    api.get(`/api/reports/daily/${date}`, { signal: controller.signal }),
+                    api.get('/api/products', { signal: controller.signal })
+                ]);
 
                 const report = reportRes.data;
                 const products = productsRes.data;
@@ -34,17 +39,20 @@ const Dashboard = () => {
                     todayTotal: report.totalAmount,
                     dailyProfit: report.totalProfit || 0,
                     productsCount: products.length,
-                    topProduct: report.topProduct ? report.topProduct.name : 'N/A',
+                    topProduct: report.topProduct || 'N/A',
                     items: report.items || []
                 });
             } catch (error) {
-                console.error("Error fetching dashboard stats:", error);
+                if (error.name !== 'CanceledError' && error.name !== 'AbortError') {
+                    setNotification({ type: 'error', message: 'Failed to load dashboard data. Please refresh.' });
+                }
             } finally {
                 setLoading(false);
             }
         };
 
         fetchStats();
+        return () => controller.abort();
     }, [date]);
 
     const StatCard = ({ title, value, icon: Icon, color, link, bgClass }) => (
@@ -73,6 +81,13 @@ const Dashboard = () => {
 
     return (
         <div className="space-y-8">
+            {notification && (
+                <Notification
+                    type={notification.type}
+                    message={notification.message}
+                    onClose={() => setNotification(null)}
+                />
+            )}
             <div className="bg-slate-50/80 backdrop-blur-sm rounded-xl shadow-sm border border-slate-200 p-6 flex flex-col items-center gap-6">
                 <div className="flex items-center gap-3">
                     <span className="text-4xl">🥛</span>

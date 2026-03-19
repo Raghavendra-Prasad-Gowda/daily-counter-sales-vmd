@@ -10,7 +10,7 @@ import { getIndiaDate } from '../utils/dateUtils';
 
 const Rates = () => {
     const { user } = useAuth();
-    const isAdmin = user?.roles === 'admin' || user?.isSuperAdmin;
+    const isAdmin = user?.role === 'admin' || user?.isSuperAdmin;
     const [rates, setRates] = useState([]);
     const [products, setProducts] = useState([]);
     const [loading, setLoading] = useState(true);
@@ -19,7 +19,6 @@ const Rates = () => {
     const [notification, setNotification] = useState(null);
     const [confirmation, setConfirmation] = useState({ isOpen: false });
     const [searchTerm, setSearchTerm] = useState('');
-    const [filterDate, setFilterDate] = useState('');
     const [currentPage, setCurrentPage] = useState(1);
     const itemsPerPage = 10;
     const [formData, setFormData] = useState({
@@ -39,6 +38,7 @@ const Rates = () => {
             setProducts(productsRes.data);
         } catch (error) {
             console.error(error);
+            setNotification({ type: 'error', message: 'Failed to load rates. Please refresh.' });
         } finally {
             setLoading(false);
         }
@@ -110,11 +110,14 @@ const Rates = () => {
         }
     };
 
+    // Build a product lookup map once — avoids O(n²) find() inside filter/reduce
+    const productMap = products.reduce((map, p) => { map[p.id] = p; return map; }, {});
+
     // Filter and paginate rates (category-aware)
     const filteredRates = rates.filter(rate => {
         if (!searchTerm) return true;
         const search = searchTerm.toLowerCase();
-        const product = products.find(p => p.id === rate.product_id);
+        const product = productMap[rate.product_id];
         return (
             product?.name?.toLowerCase().includes(search) ||
             product?.type?.toLowerCase().includes(search)
@@ -123,7 +126,7 @@ const Rates = () => {
 
     // Group rates by category (preserving database sort order)
     const groupedByCategory = filteredRates.reduce((acc, rate) => {
-        const product = products.find(p => p.id === rate.product_id);
+        const product = productMap[rate.product_id];
         const categoryName = product?.category?.name || 'Uncategorized';
         if (!acc[categoryName]) {
             acc[categoryName] = {

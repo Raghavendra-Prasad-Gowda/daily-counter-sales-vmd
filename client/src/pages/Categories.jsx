@@ -22,13 +22,26 @@ const Categories = () => {
             setCategories(res.data);
         } catch (error) {
             console.error(error);
+            setNotification({ type: 'error', message: 'Failed to load categories. Please refresh.' });
         } finally {
             setLoading(false);
         }
     };
 
     useEffect(() => {
-        fetchCategories();
+        const controller = new AbortController();
+
+        api.get('/api/categories?active=true', { signal: controller.signal })
+            .then(res => setCategories(res.data))
+            .catch(error => {
+                if (error.name !== 'CanceledError') {
+                    console.error(error);
+                    setNotification({ type: 'error', message: 'Failed to load categories. Please refresh.' });
+                }
+            })
+            .finally(() => setLoading(false));
+
+        return () => controller.abort();
     }, []);
 
     // Reset to page 1 when search changes
@@ -254,25 +267,26 @@ const Categories = () => {
                             </div>
                         </form>
                     </div>
-                    {notification && (
-                        <Notification
-                            type={notification.type}
-                            message={notification.message}
-                            onClose={() => setNotification(null)}
-                        />
-                    )}
-
-                    <ConfirmationModal
-                        isOpen={confirmation.isOpen}
-                        onClose={() => setConfirmation({ ...confirmation, isOpen: false })}
-                        onConfirm={confirmation.action}
-                        title={confirmation.title}
-                        message={confirmation.message}
-                        isDanger={confirmation.isDanger}
-                        confirmText="Archive"
-                    />
                 </div>
             )}
+
+            {notification && (
+                <Notification
+                    type={notification.type}
+                    message={notification.message}
+                    onClose={() => setNotification(null)}
+                />
+            )}
+
+            <ConfirmationModal
+                isOpen={confirmation.isOpen}
+                onClose={() => setConfirmation({ ...confirmation, isOpen: false })}
+                onConfirm={confirmation.action}
+                title={confirmation.title}
+                message={confirmation.message}
+                isDanger={confirmation.isDanger}
+                confirmText="Archive"
+            />
         </div>
     );
 };

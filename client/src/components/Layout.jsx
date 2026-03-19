@@ -50,7 +50,7 @@ const Layout = () => {
         { path: '/users', label: 'Users', icon: Users, roles: ['admin'] },
     ];
 
-    const filteredNavItems = navItems.filter(item => item.roles.includes(user?.roles));
+    const filteredNavItems = navItems.filter(item => item.roles.includes(user?.role));
 
     return (
         <div className="min-h-screen bg-[#FEFDFB] flex">
@@ -74,6 +74,7 @@ const Layout = () => {
                             <Link
                                 key={item.path}
                                 to={item.path}
+                                aria-current={isActive ? 'page' : undefined}
                                 className={clsx(
                                     "flex items-center px-4 py-3 text-sm font-medium rounded-lg transition-colors",
                                     isActive
@@ -140,6 +141,7 @@ const Layout = () => {
                             <Link
                                 key={item.path}
                                 to={item.path}
+                                aria-current={isActive ? 'page' : undefined}
                                 onClick={() => setIsMobileMenuOpen(false)}
                                 className={clsx(
                                     "flex items-center px-4 py-3 text-sm font-medium rounded-lg transition-colors",
@@ -189,7 +191,7 @@ const Layout = () => {
                             </div>
                             <div className="text-left">
                                 <p className="text-sm font-semibold text-white">{user?.username}</p>
-                                <p className="text-xs text-blue-100 capitalize">{user?.roles}</p>
+                                <p className="text-xs text-blue-100 capitalize">{user?.role}</p>
                             </div>
                             <ChevronDown className={`w-4 h-4 text-white/80 transition-transform duration-200 ${isUserMenuOpen ? 'rotate-180' : ''}`} />
                         </button>
@@ -213,7 +215,7 @@ const Layout = () => {
                                             </div>
                                             <div>
                                                 <p className="text-sm font-semibold text-gray-900">{user?.username}</p>
-                                                <p className="text-xs text-gray-600 capitalize">{user?.roles}</p>
+                                                <p className="text-xs text-gray-600 capitalize">{user?.role}</p>
                                             </div>
                                         </div>
                                     </div>

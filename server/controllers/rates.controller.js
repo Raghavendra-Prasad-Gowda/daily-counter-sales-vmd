@@ -1,7 +1,7 @@
 const prisma = require('../lib/prisma');
 const asyncHandler = require('../middleware/asyncHandler');
 const AppError = require('../utils/AppError');
-const { schemas, validate } = require('../utils/validate');
+const { schemas, validate, parseId } = require('../utils/validate');
 
 const getRates = asyncHandler(async (req, res) => {
     const { date } = req.query;
@@ -74,6 +74,10 @@ const createRate = asyncHandler(async (req, res) => {
 
     const { product_id, purchase_price, selling_price, effective_date } = data;
 
+    // Verify product exists before proceeding
+    const product = await prisma.product.findUnique({ where: { id: parseInt(product_id, 10) } });
+    if (!product) throw new AppError('Product not found', 404);
+
     // Validate effective date — only super admin can backdate
     const today = new Date();
     today.setHours(0, 0, 0, 0);
@@ -84,20 +88,22 @@ const createRate = asyncHandler(async (req, res) => {
         throw new AppError('Only super administrators can set effective dates in the past', 403);
     }
 
-    // Deactivate existing current rate for this product
-    await prisma.rateSheet.updateMany({
-        where: { product_id: parseInt(product_id), is_current: true },
-        data: { is_current: false }
-    });
+    // Both writes are atomic: if the create fails the old rate stays current.
+    const rate = await prisma.$transaction(async (tx) => {
+        await tx.rateSheet.updateMany({
+            where: { product_id: parseInt(product_id, 10), is_current: true },
+            data: { is_current: false }
+        });
 
-    const rate = await prisma.rateSheet.create({
-        data: {
-            product_id: parseInt(product_id),
-            purchase_price,
-            selling_price,
-            effective_date: effectiveDate,
-            is_current: true
-        }
+        return tx.rateSheet.create({
+            data: {
+                product_id: parseInt(product_id, 10),
+                purchase_price,
+                selling_price,
+                effective_date: effectiveDate,
+                is_current: true
+            }
+        });
     });
 
     res.status(201).json(rate);
@@ -107,11 +113,11 @@ const updateRate = asyncHandler(async (req, res) => {
     const data = validate(schemas.updateRate, req, res);
     if (!data) return;
 
-    const { id } = req.params;
+    const id = parseId(req.params.id, 'Rate ID');
     const { purchase_price, selling_price, effective_date, is_current } = data;
 
     const existingRate = await prisma.rateSheet.findUnique({
-        where: { id: parseInt(id) }
+        where: { id }
     });
 
     if (!existingRate) throw new AppError('Rate not found', 404);
@@ -129,27 +135,30 @@ const updateRate = asyncHandler(async (req, res) => {
             throw new AppError('Only super administrators can set effective dates in the past', 403);
         }
 
-        // Changing the effective date creates a new rate entry (immutable history)
-        await prisma.rateSheet.updateMany({
-            where: { product_id: existingRate.product_id, is_current: true },
-            data: { is_current: false }
-        });
+        // Changing the effective date creates a new rate entry (immutable history).
+        // Both writes are atomic: if the create fails the old rate stays current.
+        const newRate = await prisma.$transaction(async (tx) => {
+            await tx.rateSheet.updateMany({
+                where: { product_id: existingRate.product_id, is_current: true },
+                data: { is_current: false }
+            });
 
-        const newRate = await prisma.rateSheet.create({
-            data: {
-                product_id: existingRate.product_id,
-                purchase_price,
-                selling_price,
-                effective_date: normalized,
-                is_current: true
-            }
+            return tx.rateSheet.create({
+                data: {
+                    product_id: existingRate.product_id,
+                    purchase_price,
+                    selling_price,
+                    effective_date: normalized,
+                    is_current: true
+                }
+            });
         });
 
         return res.status(200).json(newRate);
     }
 
     const rate = await prisma.rateSheet.update({
-        where: { id: parseInt(id) },
+        where: { id },
         data: { purchase_price, selling_price, is_current }
     }).catch(error => {
         if (error.code === 'P2025') throw new AppError('Rate not found', 404);
@@ -159,11 +168,11 @@ const updateRate = asyncHandler(async (req, res) => {
     res.status(200).json(rate);
 });
 
-const deleteRate = asyncHandler(async (req, res) => {
-    const { id } = req.params;
+const deactivateRate = asyncHandler(async (req, res) => {
+    const id = parseId(req.params.id, 'Rate ID');
 
     await prisma.rateSheet.update({
-        where: { id: parseInt(id) },
+        where: { id },
         data: { is_current: false }
     }).catch(error => {
         if (error.code === 'P2025') throw new AppError('Rate not found', 404);
@@ -173,4 +182,4 @@ const deleteRate = asyncHandler(async (req, res) => {
     res.status(200).json({ message: 'Rate removed from current sheet' });
 });
 
-module.exports = { getRates, createRate, updateRate, deleteRate };
+module.exports = { getRates, createRate, updateRate, deactivateRate };

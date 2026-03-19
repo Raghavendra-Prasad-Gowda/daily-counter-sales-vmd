@@ -1,8 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import api from '../api/axios';
 import { Calendar, Download, FileText } from 'lucide-react';
 import clsx from 'clsx';
+import Notification from '../components/Notification';
 
 import { getIndiaDate } from '../utils/dateUtils';
 
@@ -15,29 +16,37 @@ const Reports = () => {
     const [maxDate] = useState(getIndiaDate());
     const [reportData, setReportData] = useState(null);
     const [loading, setLoading] = useState(false);
+    const [notification, setNotification] = useState(null);
+    const abortRef = useRef(null);
 
     const isSingleDay = fromDate === toDate;
 
-    const fetchReport = async () => {
-        setLoading(true);
-        try {
-            let res;
-            if (isSingleDay) {
-                res = await api.get(`/api/reports/daily/${fromDate}`);
-            } else {
-                res = await api.get(`/api/reports/daily/${fromDate}/${toDate}`);
-            }
-            setReportData(res.data);
-        } catch (error) {
-            console.error(error);
-            setReportData(null);
-        } finally {
-            setLoading(false);
-        }
-    };
-
     useEffect(() => {
+        // Cancel any in-flight request from a previous date selection
+        if (abortRef.current) abortRef.current.abort();
+        const controller = new AbortController();
+        abortRef.current = controller;
+
+        const fetchReport = async () => {
+            setLoading(true);
+            try {
+                const url = isSingleDay
+                    ? `/api/reports/daily/${fromDate}`
+                    : `/api/reports/daily/${fromDate}/${toDate}`;
+                const res = await api.get(url, { signal: controller.signal });
+                setReportData(res.data);
+            } catch (error) {
+                if (error.name !== 'CanceledError' && error.name !== 'AbortError') {
+                    setReportData(null);
+                    setNotification({ type: 'error', message: 'Failed to load report. Please try again.' });
+                }
+            } finally {
+                setLoading(false);
+            }
+        };
+
         fetchReport();
+        return () => controller.abort();
     }, [fromDate, toDate]);
 
     // Ensure fromDate is not after toDate
@@ -99,6 +108,13 @@ const Reports = () => {
 
     return (
         <div className="space-y-6">
+            {notification && (
+                <Notification
+                    type={notification.type}
+                    message={notification.message}
+                    onClose={() => setNotification(null)}
+                />
+            )}
             {/* Header */}
             <div className="bg-slate-50/80 backdrop-blur-sm rounded-xl shadow-sm border border-slate-200 p-6 flex flex-col items-center gap-6 print:hidden">
                 <div className="flex flex-col items-center gap-2">

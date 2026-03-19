@@ -84,7 +84,7 @@ const login = asyncHandler(async (req, res) => {
         id: user.id,
         username: user.username,
         mobile: user.mobile,
-        roles: user.role,
+        role: user.role,
         isSuperAdmin: user.is_super_admin,
         accessToken: token
     });

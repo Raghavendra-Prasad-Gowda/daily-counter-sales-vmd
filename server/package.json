@@ -4,7 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "test": "jest --testPathPatterns='tests/' --forceExit",
     "start": "node index.js",
     "build": "npx prisma generate",
     "deploy": "npx prisma migrate deploy",
@@ -30,5 +30,9 @@
     "prisma": "^5.22.0",
     "winston": "^3.18.3",
     "zod": "^4.1.13"
+  },
+  "devDependencies": {
+    "@jest/globals": "^30.3.0",
+    "jest": "^30.3.0"
   }
 }

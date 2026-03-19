@@ -1,7 +1,7 @@
 const prisma = require('../lib/prisma');
 const asyncHandler = require('../middleware/asyncHandler');
 const AppError = require('../utils/AppError');
-const { schemas, validate } = require('../utils/validate');
+const { schemas, validate, parseId } = require('../utils/validate');
 
 const getCategories = asyncHandler(async (req, res) => {
     const { active } = req.query;
@@ -46,19 +46,19 @@ const updateCategory = asyncHandler(async (req, res) => {
     const data = validate(schemas.updateCategory, req, res);
     if (!data) return;
 
-    const { id } = req.params;
+    const id = parseId(req.params.id, 'Category ID');
     const { name, description, is_active } = data;
 
     const result = await prisma.$transaction(async (tx) => {
         const category = await tx.category.update({
-            where: { id: parseInt(id) },
+            where: { id },
             data: { name, description, is_active }
         });
 
         // If category is being deactivated, cascade to products and rates
         if (is_active === false) {
             const products = await tx.product.findMany({
-                where: { category_id: parseInt(id) },
+                where: { category_id: id },
                 select: { id: true }
             });
 
@@ -66,7 +66,7 @@ const updateCategory = asyncHandler(async (req, res) => {
 
             if (productIds.length > 0) {
                 await tx.product.updateMany({
-                    where: { category_id: parseInt(id) },
+                    where: { category_id: id },
                     data: { is_active: false }
                 });
 
@@ -88,16 +88,16 @@ const updateCategory = asyncHandler(async (req, res) => {
 });
 
 const deleteCategory = asyncHandler(async (req, res) => {
-    const { id } = req.params;
+    const id = parseId(req.params.id, 'Category ID');
 
     const result = await prisma.$transaction(async (tx) => {
         const category = await tx.category.update({
-            where: { id: parseInt(id) },
+            where: { id },
             data: { is_active: false }
         });
 
         const products = await tx.product.findMany({
-            where: { category_id: parseInt(id) },
+            where: { category_id: id },
             select: { id: true }
         });
 
@@ -105,7 +105,7 @@ const deleteCategory = asyncHandler(async (req, res) => {
 
         if (productIds.length > 0) {
             await tx.product.updateMany({
-                where: { category_id: parseInt(id) },
+                where: { category_id: id },
                 data: { is_active: false }
             });
 
@@ -125,14 +125,11 @@ const deleteCategory = asyncHandler(async (req, res) => {
 });
 
 const updateCategoryOrder = asyncHandler(async (req, res) => {
-    const { categoryOrders } = req.body;
-
-    if (!categoryOrders || !Array.isArray(categoryOrders)) {
-        throw new AppError('Invalid categoryOrders format', 400);
-    }
+    const data = validate(schemas.reorderCategories, req, res);
+    if (!data) return;
 
     await prisma.$transaction(
-        categoryOrders.map(({ id, display_order }) =>
+        data.categoryOrders.map(({ id, display_order }) =>
             prisma.category.update({
                 where: { id },
                 data: { display_order }

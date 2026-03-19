@@ -4,7 +4,6 @@ const AppError = require('../utils/AppError');
 const { calculateInventoryStats } = require('../utils/calculations');
 const { getRatesMapForDate } = require('../utils/ratesHelper');
 const { schemas, validate } = require('../utils/validate');
-const { SYSTEM_USER_ID } = require('../utils/constants');
 
 const getDailyInventory = asyncHandler(async (req, res) => {
     const { date } = req.params;
@@ -35,7 +34,7 @@ const getDailyInventory = asyncHandler(async (req, res) => {
     // Fetch opening_stock: aggregate from the system row for each product
     const openingStockRows = await prisma.dailyInventory.groupBy({
         by: ['product_id'],
-        where: { date: targetDate, created_by: SYSTEM_USER_ID },
+        where: { date: targetDate, is_system_row: true },
         _max: { opening_stock: true }
     });
     const openingStockMap = {};
@@ -105,7 +104,7 @@ const upsertInventory = asyncHandler(async (req, res) => {
     // Fetch opening_stock per product for accurate total/remaining calculation
     const openingStockSaved = await prisma.dailyInventory.groupBy({
         by: ['product_id'],
-        where: { date: inventoryDate, created_by: SYSTEM_USER_ID },
+        where: { date: inventoryDate, is_system_row: true },
         _max: { opening_stock: true }
     });
     const openingStockSavedMap = {};
@@ -122,10 +121,11 @@ const upsertInventory = asyncHandler(async (req, res) => {
             const stats = calculateInventoryStats({ ...item, opening_stock: openingStock });
             return prisma.dailyInventory.upsert({
                 where: {
-                    product_id_date_created_by: {
+                    product_id_date_created_by_is_system_row: {
                         product_id: productId,
                         date: new Date(date),
-                        created_by: userId
+                        created_by: userId,
+                        is_system_row: false
                     }
                 },
                 update: {
@@ -148,7 +148,8 @@ const upsertInventory = asyncHandler(async (req, res) => {
                     night_stock: item.night_stock || 0,
                     total_stock: stats.totalFlow,
                     remaining: stats.soldQty,
-                    created_by: userId
+                    created_by: userId,
+                    is_system_row: false
                 }
             });
         })
@@ -168,7 +169,7 @@ const getAggregatedInventory = asyncHandler(async (req, res) => {
     // Aggregate inventory — exclude system row so only real user entries are summed
     const aggregated = await prisma.dailyInventory.groupBy({
         by: ['product_id'],
-        where: { date: targetDate, created_by: { not: SYSTEM_USER_ID } },
+        where: { date: targetDate, is_system_row: false },
         _sum: {
             stock_5am: true,
             stock_12pm: true,
@@ -183,7 +184,7 @@ const getAggregatedInventory = asyncHandler(async (req, res) => {
     // Fetch opening_stock for that date (system-populated row)
     const openingStockRows = await prisma.dailyInventory.groupBy({
         by: ['product_id'],
-        where: { date: targetDate, created_by: SYSTEM_USER_ID },
+        where: { date: targetDate, is_system_row: true },
         _max: { opening_stock: true }
     });
     const openingStockMap = {};

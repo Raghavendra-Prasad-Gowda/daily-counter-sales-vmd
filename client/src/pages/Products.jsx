@@ -28,6 +28,7 @@ const Products = () => {
             setProducts(res.data);
         } catch (error) {
             console.error(error);
+            setNotification({ type: 'error', message: 'Failed to load products. Please refresh.' });
         } finally {
             setLoading(false);
         }
@@ -39,12 +40,31 @@ const Products = () => {
             setCategories(res.data.filter(c => c.is_active));
         } catch (error) {
             console.error(error);
+            setNotification({ type: 'error', message: 'Failed to load categories.' });
         }
     };
 
     useEffect(() => {
-        fetchProducts();
-        fetchCategories();
+        const controller = new AbortController();
+        const signal = controller.signal;
+
+        Promise.all([
+            api.get('/api/products', { signal }),
+            api.get('/api/categories', { signal })
+        ])
+            .then(([productsRes, categoriesRes]) => {
+                setProducts(productsRes.data);
+                setCategories(categoriesRes.data.filter(c => c.is_active));
+            })
+            .catch(error => {
+                if (error.name !== 'CanceledError') {
+                    console.error(error);
+                    setNotification({ type: 'error', message: 'Failed to load data. Please refresh.' });
+                }
+            })
+            .finally(() => setLoading(false));
+
+        return () => controller.abort();
     }, []);
 
     // Reset to page 1 when search changes

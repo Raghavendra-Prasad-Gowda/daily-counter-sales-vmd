@@ -1,4 +1,6 @@
 const { z } = require('zod');
+const { MIN_PASSWORD_LENGTH } = require('./constants');
+const AppError = require('./AppError');
 
 const dateString = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be in YYYY-MM-DD format');
 
@@ -10,7 +12,7 @@ const schemas = {
 
     register: z.object({
         username: z.string().min(1, 'Username is required'),
-        password: z.string().min(6, 'Password must be at least 6 characters'),
+        password: z.string().min(MIN_PASSWORD_LENGTH, `Password must be at least ${MIN_PASSWORD_LENGTH} characters`),
         mobile: z.string().optional(),
         role: z.enum(['admin', 'salesperson']).optional(),
     }),
@@ -32,12 +34,12 @@ const schemas = {
 
     createCategory: z.object({
         name: z.string().min(1, 'Category name is required'),
-        description: z.string().optional(),
+        description: z.string().max(500, 'Description cannot exceed 500 characters').optional(),
     }),
 
     updateCategory: z.object({
         name: z.string().min(1, 'Category name cannot be empty').optional(),
-        description: z.string().optional(),
+        description: z.string().max(500, 'Description cannot exceed 500 characters').optional(),
         is_active: z.boolean().optional(),
     }),
 
@@ -72,12 +74,40 @@ const schemas = {
     }),
 
     resetPassword: z.object({
-        password: z.string().min(6, 'Password must be at least 6 characters'),
+        password: z.string().min(MIN_PASSWORD_LENGTH, `Password must be at least ${MIN_PASSWORD_LENGTH} characters`),
     }),
 
     changePassword: z.object({
         currentPassword: z.string().min(1, 'Current password is required'),
-        newPassword: z.string().min(6, 'New password must be at least 6 characters'),
+        newPassword: z.string().min(MIN_PASSWORD_LENGTH, `New password must be at least ${MIN_PASSWORD_LENGTH} characters`),
+    }),
+
+    updateUser: z.object({
+        username: z.string().min(1, 'Username cannot be empty').optional(),
+        mobile: z.string().optional(),
+        role: z.enum(['admin', 'salesperson']).optional(),
+        is_active: z.boolean().optional(),
+    }),
+
+    updateProfile: z.object({
+        username: z.string().min(1, 'Username cannot be empty').optional(),
+        mobile: z.string().optional(),
+    }),
+
+    updateAppSettings: z.record(z.string(), z.unknown()),
+
+    reorderProducts: z.object({
+        productOrders: z.array(z.object({
+            id: z.number().int().positive('Product ID must be a positive integer'),
+            display_order: z.number().int().nonnegative('Display order must be a non-negative integer'),
+        })).min(1, 'At least one item is required'),
+    }),
+
+    reorderCategories: z.object({
+        categoryOrders: z.array(z.object({
+            id: z.number().int().positive('Category ID must be a positive integer'),
+            display_order: z.number().int().nonnegative('Display order must be a non-negative integer'),
+        })).min(1, 'At least one item is required'),
     }),
 };
 
@@ -95,4 +125,24 @@ const validate = (schema, req, res) => {
     return result.data;
 };
 
-module.exports = { schemas, validate };
+/**
+ * parseId — safely parses an integer route parameter.
+ *
+ * Express route params are always strings. Passing a non-numeric param
+ * (e.g. GET /api/products/abc) to parseInt() returns NaN, which Prisma
+ * then coerces to 0 or throws an unhelpful internal error. This helper
+ * validates and converts in one step, throwing a 400 before the DB is hit.
+ *
+ * Usage:
+ *   const id = parseId(req.params.id);           // param name defaults to 'ID'
+ *   const id = parseId(req.params.id, 'Product ID');
+ */
+const parseId = (value, name = 'ID') => {
+    const n = parseInt(value, 10);
+    if (!Number.isInteger(n) || n < 1) {
+        throw new AppError(`Invalid ${name}: must be a positive integer`, 400);
+    }
+    return n;
+};
+
+module.exports = { schemas, validate, parseId };

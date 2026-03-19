@@ -2,7 +2,7 @@ const bcrypt = require('bcrypt');
 const prisma = require('../lib/prisma');
 const asyncHandler = require('../middleware/asyncHandler');
 const AppError = require('../utils/AppError');
-const { schemas, validate } = require('../utils/validate');
+const { schemas, validate, parseId } = require('../utils/validate');
 
 const getAllUsers = asyncHandler(async (req, res) => {
     // Build filter criteria based on user role
@@ -33,12 +33,15 @@ const getAllUsers = asyncHandler(async (req, res) => {
 });
 
 const updateUser = asyncHandler(async (req, res) => {
-    const { id } = req.params;
-    const { username, mobile, role, is_active } = req.body;
+    const id = parseId(req.params.id, 'User ID');
+
+    const data = validate(schemas.updateUser, req, res);
+    if (!data) return;
+    const { username, mobile, role, is_active } = data;
 
     // Get the user being updated to check if they're a super admin
     const userToUpdate = await prisma.user.findUnique({
-        where: { id: parseInt(id) },
+        where: { id },
         select: { is_super_admin: true, role: true }
     });
 
@@ -62,13 +65,13 @@ const updateUser = asyncHandler(async (req, res) => {
     // Check if username already exists (if changing username)
     if (username) {
         const existingUser = await prisma.user.findFirst({
-            where: { username, NOT: { id: parseInt(id) } }
+            where: { username, NOT: { id } }
         });
         if (existingUser) throw new AppError('Username already exists', 400);
     }
 
     const updatedUser = await prisma.user.update({
-        where: { id: parseInt(id) },
+        where: { id },
         data: { username, mobile, role, is_active },
         select: {
             id: true,
@@ -86,7 +89,7 @@ const updateUser = asyncHandler(async (req, res) => {
 });
 
 const resetPassword = asyncHandler(async (req, res) => {
-    const { id } = req.params;
+    const id = parseId(req.params.id, 'User ID');
 
     const data = validate(schemas.resetPassword, req, res);
     if (!data) return;
@@ -95,7 +98,7 @@ const resetPassword = asyncHandler(async (req, res) => {
     const passwordHash = await bcrypt.hash(password, 10);
 
     await prisma.user.update({
-        where: { id: parseInt(id) },
+        where: { id },
         data: { password_hash: passwordHash }
     }).catch(error => {
         if (error.code === 'P2025') throw new AppError('User not found', 404);
@@ -106,11 +109,11 @@ const resetPassword = asyncHandler(async (req, res) => {
 });
 
 const deleteUser = asyncHandler(async (req, res) => {
-    const { id } = req.params;
+    const id = parseId(req.params.id, 'User ID');
 
     // Get the user to check if they're a super admin
     const userToDelete = await prisma.user.findUnique({
-        where: { id: parseInt(id) },
+        where: { id },
         select: {
             username: true,
             is_super_admin: true,
@@ -139,16 +142,13 @@ const deleteUser = asyncHandler(async (req, res) => {
 
     if (hasRelatedRecords) {
         throw new AppError(
-            `Cannot delete user '${userToDelete.username}' because they have associated records ` +
-            `(${userToDelete._count.inventory_entries} inventory entries, ` +
-            `${userToDelete._count.inventory_locks} locks, ` +
-            `${userToDelete._count.audit_logs} audit logs). ` +
+            `Cannot delete user '${userToDelete.username}' because they have associated records. ` +
             `Please deactivate the account instead.`,
             400
         );
     }
 
-    await prisma.user.delete({ where: { id: parseInt(id) } });
+    await prisma.user.delete({ where: { id } });
 
     res.status(200).send({ message: 'User deleted successfully' });
 });
