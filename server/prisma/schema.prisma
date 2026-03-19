@@ -8,16 +8,29 @@ datasource db {
   directUrl = env("DIRECT_URL")
 }
 
+model Shift {
+  id            Int     @id @default(autoincrement())
+  name          String  @unique
+  login_time    String
+  display_order Int     @default(0)
+  is_last_shift Boolean @default(false)
+  users         User[]
+
+  @@map("shifts")
+}
+
 model User {
   id                Int              @id @default(autoincrement())
   username          String           @unique
   password_hash     String
   mobile            String?
   role              String           @default("user")
+  shift_id          Int?
   is_super_admin    Boolean          @default(false)
   is_active         Boolean          @default(true)
   created_at        DateTime         @default(now())
   updated_at        DateTime         @updatedAt
+  shift             Shift?           @relation(fields: [shift_id], references: [id])
   audit_logs        AuditLog[]
   inventory_entries DailyInventory[]
   inventory_locks   InventoryLock[]

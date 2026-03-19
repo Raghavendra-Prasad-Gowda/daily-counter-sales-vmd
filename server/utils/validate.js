@@ -15,6 +15,7 @@ const schemas = {
         password: z.string().min(MIN_PASSWORD_LENGTH, `Password must be at least ${MIN_PASSWORD_LENGTH} characters`),
         mobile: z.string().optional(),
         role: z.enum(['admin', 'salesperson']).optional(),
+        shift_id: z.number().int().positive().nullable().optional(),
     }),
 
     createProduct: z.object({
@@ -86,6 +87,7 @@ const schemas = {
         username: z.string().min(1, 'Username cannot be empty').optional(),
         mobile: z.string().optional(),
         role: z.enum(['admin', 'salesperson']).optional(),
+        shift_id: z.number().int().positive().nullable().optional(),
         is_active: z.boolean().optional(),
     }),
 
