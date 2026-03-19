@@ -12,10 +12,11 @@ const fetchReportData = async ({ fromDate, toDate, userId, userRole, isSuperAdmi
     const endDate = new Date(toDate);
     const toDateStr = endDate.toISOString().split('T')[0];
 
-    // 1. Fetch all inventory entries (excluding system rows)
+    // 1. Fetch all inventory entries (excluding system rows; only active products)
     const whereClause = {
         date: { gte: startDate, lte: endDate },
-        created_by: { not: SYSTEM_USER_ID }
+        created_by: { not: SYSTEM_USER_ID },
+        product: { is_active: true }
     };
     if (userRole !== 'admin') {
         whereClause.created_by = userId;

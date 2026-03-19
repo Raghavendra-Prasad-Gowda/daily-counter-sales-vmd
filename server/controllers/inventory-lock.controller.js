@@ -165,12 +165,15 @@ const lockInventory = asyncHandler(async (req, res) => {
 /**
  * Clears the next day's opening stock (resets to null) when a day is unlocked.
  * Opening stock will be correctly re-propagated when the admin re-locks.
+ *
+ * Accepts an optional Prisma transaction client (tx). When provided, the clear
+ * runs inside the caller's transaction — atomic with the unlock upsert.
  */
-const clearNextDayOpeningStock = async (lockDate) => {
+const clearNextDayOpeningStock = async (lockDate, tx = prisma) => {
     const nextDay = new Date(lockDate);
     nextDay.setDate(nextDay.getDate() + 1);
 
-    await prisma.dailyInventory.updateMany({
+    await tx.dailyInventory.updateMany({
         where: { date: nextDay, created_by: SYSTEM_USER_ID },
         data: { opening_stock: null }
     });
@@ -180,21 +183,27 @@ const unlockInventory = asyncHandler(async (req, res) => {
     const { date } = req.params;
     const lockDate = new Date(date);
 
-    const lock = await prisma.inventoryLock.upsert({
-        where: { date: lockDate },
-        update: {
-            is_locked: false,
-            locked_by: req.user.id,
-            locked_at: null
-        },
-        create: {
-            date: lockDate,
-            is_locked: false,
-            locked_by: req.user.id
-        }
-    });
+    // Unlock upsert and clearing next day's opening stock are a single atomic
+    // operation — a server crash between the two can never leave the day
+    // unlocked while stale opening stock remains for the next day.
+    const lock = await prisma.$transaction(async (tx) => {
+        const updatedLock = await tx.inventoryLock.upsert({
+            where: { date: lockDate },
+            update: {
+                is_locked: false,
+                locked_by: req.user.id,
+                locked_at: null
+            },
+            create: {
+                date: lockDate,
+                is_locked: false,
+                locked_by: req.user.id
+            }
+        });
 
-    await clearNextDayOpeningStock(lockDate);
+        await clearNextDayOpeningStock(lockDate, tx);
+        return updatedLock;
+    });
 
     res.status(200).json(lock);
 });

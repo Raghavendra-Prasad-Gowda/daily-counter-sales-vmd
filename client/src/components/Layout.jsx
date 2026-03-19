@@ -74,6 +74,7 @@ const Layout = () => {
                             <Link
                                 key={item.path}
                                 to={item.path}
+                                aria-current={isActive ? 'page' : undefined}
                                 className={clsx(
                                     "flex items-center px-4 py-3 text-sm font-medium rounded-lg transition-colors",
                                     isActive
@@ -140,6 +141,7 @@ const Layout = () => {
                             <Link
                                 key={item.path}
                                 to={item.path}
+                                aria-current={isActive ? 'page' : undefined}
                                 onClick={() => setIsMobileMenuOpen(false)}
                                 className={clsx(
                                     "flex items-center px-4 py-3 text-sm font-medium rounded-lg transition-colors",

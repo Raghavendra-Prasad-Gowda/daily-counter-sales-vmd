@@ -34,7 +34,10 @@ const getAllUsers = asyncHandler(async (req, res) => {
 
 const updateUser = asyncHandler(async (req, res) => {
     const { id } = req.params;
-    const { username, mobile, role, is_active } = req.body;
+
+    const data = validate(schemas.updateUser, req, res);
+    if (!data) return;
+    const { username, mobile, role, is_active } = data;
 
     // Get the user being updated to check if they're a super admin
     const userToUpdate = await prisma.user.findUnique({
@@ -139,10 +142,7 @@ const deleteUser = asyncHandler(async (req, res) => {
 
     if (hasRelatedRecords) {
         throw new AppError(
-            `Cannot delete user '${userToDelete.username}' because they have associated records ` +
-            `(${userToDelete._count.inventory_entries} inventory entries, ` +
-            `${userToDelete._count.inventory_locks} locks, ` +
-            `${userToDelete._count.audit_logs} audit logs). ` +
+            `Cannot delete user '${userToDelete.username}' because they have associated records. ` +
             `Please deactivate the account instead.`,
             400
         );

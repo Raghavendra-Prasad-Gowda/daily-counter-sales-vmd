@@ -25,7 +25,9 @@ const getProfile = asyncHandler(async (req, res) => {
 
 // Update user profile
 const updateProfile = asyncHandler(async (req, res) => {
-    const { username, mobile } = req.body;
+    const data = validate(schemas.updateProfile, req, res);
+    if (!data) return;
+    const { username, mobile } = data;
 
     const currentUser = await prisma.user.findUnique({
         where: { id: req.user.id },
@@ -102,7 +104,8 @@ const getAppSettings = asyncHandler(async (req, res) => {
 
 // Update app settings
 const updateAppSettings = asyncHandler(async (req, res) => {
-    const settings = req.body;
+    const settings = validate(schemas.updateAppSettings, req, res);
+    if (!settings) return;
 
     const updates = [];
     for (const [key, value] of Object.entries(settings)) {

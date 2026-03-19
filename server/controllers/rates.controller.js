@@ -74,6 +74,10 @@ const createRate = asyncHandler(async (req, res) => {
 
     const { product_id, purchase_price, selling_price, effective_date } = data;
 
+    // Verify product exists before proceeding
+    const product = await prisma.product.findUnique({ where: { id: parseInt(product_id) } });
+    if (!product) throw new AppError('Product not found', 404);
+
     // Validate effective date — only super admin can backdate
     const today = new Date();
     today.setHours(0, 0, 0, 0);
