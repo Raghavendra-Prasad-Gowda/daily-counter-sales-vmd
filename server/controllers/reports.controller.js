@@ -1,8 +1,26 @@
 const prisma = require('../lib/prisma');
 const asyncHandler = require('../middleware/asyncHandler');
+const AppError = require('../utils/AppError');
 const { calculateInventoryStats } = require('../utils/calculations');
 const { getRatesMapForDate } = require('../utils/ratesHelper');
 const { SYSTEM_USER_ID } = require('../utils/constants');
+
+const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+const MAX_REPORT_DAYS = 366;
+
+/**
+ * Validates a date parameter string.
+ * Throws AppError 400 if format is not YYYY-MM-DD or date is not calendar-valid.
+ */
+const validateDateParam = (value, name) => {
+    if (!DATE_REGEX.test(value)) {
+        throw new AppError(`${name} must be in YYYY-MM-DD format`, 400);
+    }
+    const d = new Date(value);
+    if (isNaN(d.getTime())) {
+        throw new AppError(`${name} is not a valid date`, 400);
+    }
+};
 
 /**
  * Shared logic to fetch report data for any date range (1 day or many days).
@@ -125,6 +143,7 @@ const fetchReportData = async ({ fromDate, toDate, userId, userRole, isSuperAdmi
 
 const getDailyReport = asyncHandler(async (req, res) => {
     const { date } = req.params;
+    validateDateParam(date, 'date');
     const data = await fetchReportData({
         fromDate: date,
         toDate: date,
@@ -137,6 +156,22 @@ const getDailyReport = asyncHandler(async (req, res) => {
 
 const getDateRangeReport = asyncHandler(async (req, res) => {
     const { fromDate, toDate } = req.params;
+
+    validateDateParam(fromDate, 'fromDate');
+    validateDateParam(toDate, 'toDate');
+
+    const fromMs = new Date(fromDate).getTime();
+    const toMs = new Date(toDate).getTime();
+
+    if (fromMs > toMs) {
+        throw new AppError('fromDate must be before or equal to toDate', 400);
+    }
+
+    const days = Math.round((toMs - fromMs) / 86400000) + 1;
+    if (days > MAX_REPORT_DAYS) {
+        throw new AppError(`Date range cannot exceed ${MAX_REPORT_DAYS} days`, 400);
+    }
+
     const data = await fetchReportData({
         fromDate,
         toDate,
@@ -145,7 +180,6 @@ const getDateRangeReport = asyncHandler(async (req, res) => {
         isSuperAdmin: req.user.is_super_admin
     });
 
-    const days = Math.round((new Date(toDate) - new Date(fromDate)) / (1000 * 60 * 60 * 24)) + 1;
     res.status(200).json({ fromDate, toDate, days, ...data });
 });
 

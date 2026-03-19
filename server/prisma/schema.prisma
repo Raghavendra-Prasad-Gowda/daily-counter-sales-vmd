@@ -89,6 +89,10 @@ model DailyInventory {
 
   @@unique([product_id, date, created_by])
   @@index([date])
+  // Covers getDailyInventory / upsertInventory: WHERE date = ? AND created_by = ?
+  @@index([date, created_by])
+  // Covers inventory aggregation and groupBy queries: WHERE product_id = ? AND date = ?
+  @@index([product_id, date])
   @@map("daily_inventory")
 }
 

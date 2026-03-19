@@ -1,5 +1,6 @@
 const { z } = require('zod');
 const { MIN_PASSWORD_LENGTH } = require('./constants');
+const AppError = require('./AppError');
 
 const dateString = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be in YYYY-MM-DD format');
 
@@ -124,4 +125,24 @@ const validate = (schema, req, res) => {
     return result.data;
 };
 
-module.exports = { schemas, validate };
+/**
+ * parseId — safely parses an integer route parameter.
+ *
+ * Express route params are always strings. Passing a non-numeric param
+ * (e.g. GET /api/products/abc) to parseInt() returns NaN, which Prisma
+ * then coerces to 0 or throws an unhelpful internal error. This helper
+ * validates and converts in one step, throwing a 400 before the DB is hit.
+ *
+ * Usage:
+ *   const id = parseId(req.params.id);           // param name defaults to 'ID'
+ *   const id = parseId(req.params.id, 'Product ID');
+ */
+const parseId = (value, name = 'ID') => {
+    const n = parseInt(value, 10);
+    if (!Number.isInteger(n) || n < 1) {
+        throw new AppError(`Invalid ${name}: must be a positive integer`, 400);
+    }
+    return n;
+};
+
+module.exports = { schemas, validate, parseId };

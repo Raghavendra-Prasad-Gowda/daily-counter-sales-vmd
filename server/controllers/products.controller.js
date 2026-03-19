@@ -1,7 +1,7 @@
 const prisma = require('../lib/prisma');
 const asyncHandler = require('../middleware/asyncHandler');
 const AppError = require('../utils/AppError');
-const { schemas, validate } = require('../utils/validate');
+const { schemas, validate, parseId } = require('../utils/validate');
 
 const getAllProducts = asyncHandler(async (req, res) => {
     const { active } = req.query;
@@ -19,8 +19,9 @@ const getAllProducts = asyncHandler(async (req, res) => {
 });
 
 const getProductById = asyncHandler(async (req, res) => {
+    const id = parseId(req.params.id, 'Product ID');
     const product = await prisma.product.findUnique({
-        where: { id: parseInt(req.params.id) }
+        where: { id }
     });
 
     if (!product) throw new AppError('Product not found', 404);
@@ -81,7 +82,7 @@ const updateProduct = asyncHandler(async (req, res) => {
     const data = validate(schemas.updateProduct, req, res);
     if (!data) return;
 
-    const { id } = req.params;
+    const id = parseId(req.params.id, 'Product ID');
     const { name, category_id, type, unit, is_active } = data;
 
     // Wrap both writes in a transaction so they succeed or fail together.
@@ -89,10 +90,10 @@ const updateProduct = asyncHandler(async (req, res) => {
     // marked as is_current if the second update were to fail.
     const product = await prisma.$transaction(async (tx) => {
         const p = await tx.product.update({
-            where: { id: parseInt(id) },
+            where: { id },
             data: {
                 name,
-                category_id: category_id !== undefined ? (category_id ? parseInt(category_id) : null) : undefined,
+                category_id: category_id !== undefined ? (category_id ? parseInt(category_id, 10) : null) : undefined,
                 type,
                 unit,
                 is_active
@@ -102,7 +103,7 @@ const updateProduct = asyncHandler(async (req, res) => {
 
         if (is_active === false) {
             await tx.rateSheet.updateMany({
-                where: { product_id: parseInt(id) },
+                where: { product_id: id },
                 data: { is_current: false }
             });
         }
@@ -117,16 +118,16 @@ const updateProduct = asyncHandler(async (req, res) => {
 });
 
 const deleteProduct = asyncHandler(async (req, res) => {
-    const { id } = req.params;
+    const id = parseId(req.params.id, 'Product ID');
 
     // Both writes are atomic: either both succeed or neither does.
     await prisma.$transaction([
         prisma.product.update({
-            where: { id: parseInt(id) },
+            where: { id },
             data: { is_active: false }
         }),
         prisma.rateSheet.updateMany({
-            where: { product_id: parseInt(id) },
+            where: { product_id: id },
             data: { is_current: false }
         })
     ]).catch(error => {

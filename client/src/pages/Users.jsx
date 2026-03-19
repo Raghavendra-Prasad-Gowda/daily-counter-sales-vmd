@@ -44,7 +44,19 @@ const Users = () => {
     };
 
     useEffect(() => {
-        fetchUsers();
+        const controller = new AbortController();
+
+        api.get('/api/users', { signal: controller.signal })
+            .then(res => setUsers(res.data))
+            .catch(error => {
+                if (error.name !== 'CanceledError') {
+                    console.error(error);
+                    setNotification({ type: 'error', message: error.response?.data?.message || 'Failed to fetch users' });
+                }
+            })
+            .finally(() => setLoading(false));
+
+        return () => controller.abort();
     }, []);
 
     // Reset to page 1 when search changes

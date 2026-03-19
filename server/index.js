@@ -15,6 +15,7 @@ if (!process.env.JWT_SECRET) {
 }
 
 const logger = require('./config/logger');
+const prisma = require('./lib/prisma');
 
 const app = express();
 // Trust proxy is required when running behind a proxy like Render/Heroku/Nginx
@@ -97,7 +98,6 @@ app.get('/', (req, res) => {
 // Verifies the DB connection is live so shallow probes get a real signal.
 app.get('/health', async (req, res) => {
     try {
-        const prisma = require('./lib/prisma');
         await prisma.$queryRaw`SELECT 1`;
         res.status(200).json({ status: 'healthy', uptime: process.uptime() });
     } catch {
@@ -156,7 +156,6 @@ app.use((err, req, res, next) => {
 
 // Graceful shutdown — Render and Docker send SIGTERM before stopping a process.
 // Without this, in-flight requests and Prisma connections are killed instantly.
-const prisma = require('./lib/prisma');
 process.on('SIGTERM', async () => {
     logger.info('SIGTERM received — closing database connections and exiting...');
     await prisma.$disconnect();

@@ -59,18 +59,24 @@ describe('verifyToken', () => {
         expect(next).not.toHaveBeenCalled();
     });
 
-    test('returns 401 when token is signed with wrong secret', () => {
+    test('returns 401 when token is signed with wrong secret', (done) => {
         const token = makeToken(validPayload, 'wrong-secret');
         const req = { cookies: { token }, headers: {} };
         const res = makeRes();
         const next = jest.fn();
 
-        verifyToken(req, res, next);
+        // jwt.verify invokes its callback asynchronously after signature
+        // verification fails. We use done so Jest waits for the callback before
+        // evaluating assertions — without done the test would end immediately and
+        // the assertions would never be reached (false positive).
+        verifyToken(req, res, () => {
+            done.fail('next() should not be called for an invalid token');
+        });
 
-        // jwt.verify is async (callback form), give it a tick
         setImmediate(() => {
             expect(res.status).toHaveBeenCalledWith(401);
             expect(next).not.toHaveBeenCalled();
+            done();
         });
     });
 
