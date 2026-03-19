@@ -20,7 +20,7 @@ const propagateOpeningStock = async (lockDate, tx = prisma) => {
     // Exclude the system row which always has night_stock=0.
     const aggregatedData = await tx.dailyInventory.groupBy({
         by: ['product_id'],
-        where: { date: lockDate, created_by: { not: SYSTEM_USER_ID } },
+        where: { date: lockDate, is_system_row: false },
         _sum: { night_stock: true }
     });
 
@@ -38,10 +38,11 @@ const propagateOpeningStock = async (lockDate, tx = prisma) => {
             const openingStock = aggregatedMap[product.id] ?? 0;
             return tx.dailyInventory.upsert({
                 where: {
-                    product_id_date_created_by: {
+                    product_id_date_created_by_is_system_row: {
                         product_id: product.id,
                         date: nextDay,
-                        created_by: SYSTEM_USER_ID
+                        created_by: SYSTEM_USER_ID,
+                        is_system_row: true
                     }
                 },
                 update: {
@@ -59,7 +60,8 @@ const propagateOpeningStock = async (lockDate, tx = prisma) => {
                     night_stock: 0,
                     total_stock: 0,
                     remaining: 0,
-                    created_by: SYSTEM_USER_ID
+                    created_by: SYSTEM_USER_ID,
+                    is_system_row: true
                 }
             });
         })
@@ -174,7 +176,7 @@ const clearNextDayOpeningStock = async (lockDate, tx = prisma) => {
     nextDay.setDate(nextDay.getDate() + 1);
 
     await tx.dailyInventory.updateMany({
-        where: { date: nextDay, created_by: SYSTEM_USER_ID },
+        where: { date: nextDay, is_system_row: true },
         data: { opening_stock: null }
     });
 };

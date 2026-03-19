@@ -81,16 +81,17 @@ model DailyInventory {
   night_stock    Decimal  @default(0) @db.Decimal(10, 2)
   total_stock    Decimal  @default(0) @db.Decimal(10, 2)
   remaining      Decimal  @default(0) @db.Decimal(10, 2)
-  created_at   DateTime @default(now())
-  updated_at   DateTime @updatedAt
-  created_by   Int      @default(1)
-  user         User     @relation(fields: [created_by], references: [id])
-  product      Product  @relation(fields: [product_id], references: [id])
+  created_at    DateTime @default(now())
+  updated_at    DateTime @updatedAt
+  created_by    Int      @default(1)
+  is_system_row Boolean  @default(false)
+  user          User     @relation(fields: [created_by], references: [id])
+  product       Product  @relation(fields: [product_id], references: [id])
 
-  @@unique([product_id, date, created_by])
+  @@unique([product_id, date, created_by, is_system_row])
   @@index([date])
-  // Covers getDailyInventory / upsertInventory: WHERE date = ? AND created_by = ?
-  @@index([date, created_by])
+  // Covers getDailyInventory / upsertInventory: WHERE date = ? AND is_system_row = ?
+  @@index([date, is_system_row])
   // Covers inventory aggregation and groupBy queries: WHERE product_id = ? AND date = ?
   @@index([product_id, date])
   @@map("daily_inventory")

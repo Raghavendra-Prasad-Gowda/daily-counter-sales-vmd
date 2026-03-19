@@ -3,7 +3,6 @@ const asyncHandler = require('../middleware/asyncHandler');
 const AppError = require('../utils/AppError');
 const { calculateInventoryStats } = require('../utils/calculations');
 const { getRatesMapForDate } = require('../utils/ratesHelper');
-const { SYSTEM_USER_ID } = require('../utils/constants');
 
 const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_REPORT_DAYS = 366;
@@ -33,7 +32,7 @@ const fetchReportData = async ({ fromDate, toDate, userId, userRole, isSuperAdmi
     // 1. Fetch all inventory entries (excluding system rows; only active products)
     const whereClause = {
         date: { gte: startDate, lte: endDate },
-        created_by: { not: SYSTEM_USER_ID },
+        is_system_row: false,
         product: { is_active: true }
     };
     if (userRole !== 'admin') {
@@ -47,7 +46,7 @@ const fetchReportData = async ({ fromDate, toDate, userId, userRole, isSuperAdmi
 
     // 2. Fetch initial opening stock (from the first day of range)
     const openingStockRows = await prisma.dailyInventory.findMany({
-        where: { date: startDate, created_by: SYSTEM_USER_ID },
+        where: { date: startDate, is_system_row: true },
         select: { product_id: true, opening_stock: true }
     });
     const openingStockMap = {};

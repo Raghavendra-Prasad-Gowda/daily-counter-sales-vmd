@@ -5,17 +5,17 @@ const logger = require('../config/logger');
 /**
  * Propagates opening stock for the day after lockDate.
  * Aggregates all real users' night_stock for lockDate and writes the sum
- * as the next day's opening_stock in the system row (created_by = 1).
+ * as the next day's opening_stock in the system row (is_system_row = true).
  */
 async function propagateOpeningStock(lockDate) {
     const nextDay = new Date(lockDate);
     nextDay.setDate(nextDay.getDate() + 1);
 
     // Sum night_stock across all real user rows (counters) for the locked date.
-    // Exclude the system row (created_by=1) which always has night_stock=0.
+    // Exclude the system row (is_system_row=true) which always has night_stock=0.
     const aggregatedData = await prisma.dailyInventory.groupBy({
         by: ['product_id'],
-        where: { date: lockDate, created_by: { not: 1 } },
+        where: { date: lockDate, is_system_row: false },
         _sum: { night_stock: true }
     });
 
@@ -30,16 +30,18 @@ async function propagateOpeningStock(lockDate) {
     });
 
     // Upsert opening_stock for next day for each active product.
-    // We use created_by = 1 (system/default) since opening_stock is a shared value.
+    // System rows are marked with is_system_row = true; created_by = 1 satisfies
+    // the FK constraint (super-admin always exists with id = 1).
     await prisma.$transaction(
         products.map(product => {
             const openingStock = aggregatedMap[product.id] ?? 0;
             return prisma.dailyInventory.upsert({
                 where: {
-                    product_id_date_created_by: {
+                    product_id_date_created_by_is_system_row: {
                         product_id: product.id,
                         date: nextDay,
-                        created_by: 1
+                        created_by: 1,
+                        is_system_row: true
                     }
                 },
                 update: {
@@ -57,7 +59,8 @@ async function propagateOpeningStock(lockDate) {
                     night_stock: 0,
                     total_stock: 0,
                     remaining: 0,
-                    created_by: 1
+                    created_by: 1,
+                    is_system_row: true
                 }
             });
         })
