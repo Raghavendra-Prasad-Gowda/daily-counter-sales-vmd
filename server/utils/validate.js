@@ -60,6 +60,7 @@ const schemas = {
 
     upsertInventory: z.object({
         date: dateString,
+        finalize: z.boolean().optional().default(false),
         items: z.array(z.object({
             // product_id may arrive as a number or numeric string from the client
             product_id: z.union([

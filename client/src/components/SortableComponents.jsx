@@ -130,7 +130,7 @@ const SortableProductRow = ({
     handleInputChange,
     isDisabled,
     isAggregated,
-    isLastShift = false,      // new: controls route_return visibility in shift view
+    hasRouteReturn = false,   // controls route_return column visibility in shift view
     enableDragDrop = false,
     sortableId
 }) => {
@@ -222,8 +222,8 @@ const SortableProductRow = ({
                         })()}
                     </td>
 
-                    {/* Route Return (last shift only) */}
-                    {isLastShift && (
+                    {/* Route Return (12PM and 3PM shifts only) */}
+                    {hasRouteReturn && (
                         <td className="px-2 py-2 whitespace-nowrap text-center border-b border-gray-200">
                             {(() => {
                                 const val = parseFloat(data.route_return);

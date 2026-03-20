@@ -19,6 +19,11 @@ const shiftStockField = (displayOrder) => {
 };
 
 /**
+ * 5AM has no route returns; 12PM and 3PM (display_order > 1) do.
+ */
+const shiftHasRouteReturn = (shift) => shift ? shift.display_order > 1 : false;
+
+/**
  * Returns the opening stock map for a given shift on a given date.
  *   First shift  → use system row (propagated from previous day)
  *   Later shifts → use previous shift's users' summed night_stock
@@ -27,7 +32,6 @@ const computeOpeningStockMap = async (targetDate, shift) => {
     const openingStockMap = {};
 
     if (!shift || shift.display_order === 1) {
-        // First shift: opening comes from the system row (previous day's lock propagation)
         const rows = await prisma.dailyInventory.groupBy({
             by: ['product_id'],
             where: { date: targetDate, is_system_row: true },
@@ -39,7 +43,6 @@ const computeOpeningStockMap = async (targetDate, shift) => {
             }
         });
     } else {
-        // Later shifts: opening = previous shift's combined night_stock
         const prevShift = await prisma.shift.findFirst({
             where: { display_order: shift.display_order - 1 }
         });
@@ -78,7 +81,6 @@ const getDailyInventory = asyncHandler(async (req, res) => {
     const targetDate = new Date(date);
     const userId = req.user.id;
 
-    // Fetch user with shift info
     const userRecord = await prisma.user.findUnique({
         where: { id: userId },
         include: { shift: true }
@@ -90,7 +92,6 @@ const getDailyInventory = asyncHandler(async (req, res) => {
         include: { category: true }
     });
 
-    // Existing rows for this user on this date
     const inventory = await prisma.dailyInventory.findMany({
         where: { date: targetDate, created_by: userId, is_system_row: false }
     });
@@ -101,6 +102,7 @@ const getDailyInventory = asyncHandler(async (req, res) => {
     const openingStockMap = await computeOpeningStockMap(targetDate, shift);
 
     const stockField = shift ? shiftStockField(shift.display_order) : 'stock_5am';
+    const hasRouteReturn = shiftHasRouteReturn(shift);
     const isLastShift = shift?.is_last_shift ?? false;
 
     const result = products
@@ -112,12 +114,14 @@ const getDailyInventory = asyncHandler(async (req, res) => {
             const openingStock = openingStockMap[product.id] ?? null;
 
             const stockReceived = existing ? (parseFloat(existing[stockField]) || 0) : '';
-            const routeReturn = isLastShift ? (existing ? (parseFloat(existing.route_return) || 0) : '') : 0;
+            const routeReturn = hasRouteReturn
+                ? (existing ? (parseFloat(existing.route_return) || 0) : '')
+                : undefined;
             const nightStock = existing ? (parseFloat(existing.night_stock) || 0) : '';
 
             const openingVal = parseFloat(openingStock) || 0;
             const receivedVal = parseFloat(stockReceived) || 0;
-            const returnVal = parseFloat(routeReturn) || 0;
+            const returnVal = hasRouteReturn ? (parseFloat(routeReturn) || 0) : 0;
             const nightVal = parseFloat(nightStock) || 0;
 
             const totalFlow = openingVal + receivedVal + returnVal;
@@ -136,13 +140,14 @@ const getDailyInventory = asyncHandler(async (req, res) => {
                 created_by: userId,
                 opening_stock: openingStock,
                 stock_received: stockReceived,
-                route_return: isLastShift ? routeReturn : undefined,
+                route_return: routeReturn,
                 night_stock: nightStock,
                 total_stock: totalFlow,
                 remaining: soldQty,
                 total_cost: soldQty * sellingPrice,
                 selling_price: sellingPrice,
                 shift_field: stockField,
+                has_route_return: hasRouteReturn,
                 is_last_shift: isLastShift
             };
         });
@@ -151,17 +156,16 @@ const getDailyInventory = asyncHandler(async (req, res) => {
 });
 
 // ---------------------------------------------------------------------------
-// POST /api/inventory/daily  — shift-aware save with auto-lock
+// POST /api/inventory/daily  — shift-aware save (finalize=false) or finalize (finalize=true)
 // ---------------------------------------------------------------------------
 const upsertInventory = asyncHandler(async (req, res) => {
     const data = validate(schemas.upsertInventory, req, res);
     if (!data) return;
 
-    const { date, items } = data;
+    const { date, items, finalize = false } = data;
     const userId = req.user.id;
     const inventoryDate = new Date(date);
 
-    // Fetch user's shift
     const userRecord = await prisma.user.findUnique({
         where: { id: userId },
         include: { shift: true }
@@ -169,16 +173,14 @@ const upsertInventory = asyncHandler(async (req, res) => {
     const shift = userRecord?.shift ?? null;
 
     if (req.user.role !== 'admin') {
-        // Check shift-level lock (not day lock)
         if (shift) {
             const shiftLock = await prisma.shiftLock.findUnique({
                 where: { date_shift_id: { date: inventoryDate, shift_id: shift.id } }
             });
             if (shiftLock?.is_locked) {
-                throw new AppError('Your shift has been submitted and locked. Contact admin to unlock.', 403);
+                throw new AppError('Your shift has been finalized and locked. Contact admin to unlock.', 403);
             }
         } else {
-            // No shift assigned – fall back to day-level lock check
             const lock = await prisma.inventoryLock.findUnique({
                 where: { date: inventoryDate }
             });
@@ -189,9 +191,9 @@ const upsertInventory = asyncHandler(async (req, res) => {
     }
 
     const stockField = shift ? shiftStockField(shift.display_order) : 'stock_5am';
+    const hasRouteReturn = shiftHasRouteReturn(shift);
     const isLastShift = shift?.is_last_shift ?? false;
 
-    // Get opening stock for total/remaining calculation
     const openingStockMap = await computeOpeningStockMap(inventoryDate, shift);
 
     const results = await prisma.$transaction(async (tx) => {
@@ -200,18 +202,14 @@ const upsertInventory = asyncHandler(async (req, res) => {
             const openingStock = openingStockMap[productId] ?? 0;
 
             const stockReceived = parseFloat(item.stock_received) || 0;
-            const routeReturn = isLastShift ? (parseFloat(item.route_return) || 0) : 0;
+            // Only record route_return for shifts that support it (12PM and 3PM)
+            const routeReturn = hasRouteReturn ? (parseFloat(item.route_return) || 0) : 0;
             const nightStock = parseFloat(item.night_stock) || 0;
 
             const totalFlow = openingStock + stockReceived + routeReturn;
             const soldQty = totalFlow - nightStock;
 
-            // Build the stock field update object — only set the user's shift column
-            const stockFields = {
-                stock_5am: 0,
-                stock_12pm: 0,
-                stock_3pm: 0
-            };
+            const stockFields = { stock_5am: 0, stock_12pm: 0, stock_3pm: 0 };
             stockFields[stockField] = stockReceived;
 
             return tx.dailyInventory.upsert({
@@ -249,8 +247,8 @@ const upsertInventory = asyncHandler(async (req, res) => {
 
         const savedRows = await Promise.all(upserts);
 
-        // Auto-lock this shift after save (salesperson only)
-        if (req.user.role !== 'admin' && shift) {
+        // Lock this shift ONLY when the user explicitly finalizes
+        if (req.user.role !== 'admin' && shift && finalize) {
             await tx.shiftLock.upsert({
                 where: { date_shift_id: { date: inventoryDate, shift_id: shift.id } },
                 update: {
@@ -272,23 +270,22 @@ const upsertInventory = asyncHandler(async (req, res) => {
         return savedRows;
     });
 
-    // If last shift and not admin: propagate opening stock to next day
-    if (req.user.role !== 'admin' && isLastShift) {
+    // Propagate next-day opening stock only when the last shift finalizes
+    if (req.user.role !== 'admin' && isLastShift && finalize) {
         await propagateOpeningStockFromLastShift(inventoryDate);
     }
 
-    res.status(200).json(results);
+    res.status(200).json({ saved: results.length, finalized: finalize });
 });
 
 /**
  * Propagates last shift's night_stock → next day's system-row opening_stock.
- * Called after the last shift saves, and also by the day-lock mechanism.
+ * Called after the last shift finalizes, and also by the day-lock mechanism.
  */
 const propagateOpeningStockFromLastShift = async (lockDate, tx = prisma) => {
     const nextDay = new Date(lockDate);
     nextDay.setDate(nextDay.getDate() + 1);
 
-    // Find last shift
     const lastShift = await tx.shift.findFirst({ where: { is_last_shift: true } });
 
     let whereClause = { date: lockDate, is_system_row: false };
@@ -348,123 +345,187 @@ const propagateOpeningStockFromLastShift = async (lockDate, tx = prisma) => {
 };
 
 // ---------------------------------------------------------------------------
-// GET /api/inventory/daily/:date/aggregate — admin aggregated view
-// Uses last shift's night_stock for correct sold-qty calculation
+// GET /api/inventory/daily/:date/aggregate — per-shift breakdown for admin
 // ---------------------------------------------------------------------------
 const getAggregatedInventory = asyncHandler(async (req, res) => {
     const { date } = req.params;
     const targetDate = new Date(date);
 
-    const products = await prisma.product.findMany({ where: { is_active: true } });
-
-    // Sum non-system rows (all users, all shifts)
-    const aggregated = await prisma.dailyInventory.groupBy({
-        by: ['product_id'],
-        where: { date: targetDate, is_system_row: false },
-        _sum: {
-            stock_5am: true,
-            stock_12pm: true,
-            stock_3pm: true,
-            route_return: true
-        }
+    const shifts = await prisma.shift.findMany({ orderBy: { display_order: 'asc' } });
+    const products = await prisma.product.findMany({
+        where: { is_active: true },
+        include: { category: true },
+        orderBy: [{ category: { display_order: 'asc' } }, { display_order: 'asc' }]
     });
+    const ratesMap = await getRatesMapForDate(date);
 
-    // For night_stock: use only the last shift's users' data
-    const lastShift = await prisma.shift.findFirst({ where: { is_last_shift: true } });
-    let lastShiftNightStockRows = [];
-    if (lastShift) {
-        const lastShiftUsers = await prisma.user.findMany({
-            where: { shift_id: lastShift.id },
-            select: { id: true }
-        });
-        if (lastShiftUsers.length > 0) {
-            lastShiftNightStockRows = await prisma.dailyInventory.groupBy({
-                by: ['product_id'],
-                where: {
-                    date: targetDate,
-                    created_by: { in: lastShiftUsers.map(u => u.id) },
-                    is_system_row: false
-                },
-                _sum: { night_stock: true }
-            });
-        }
-    } else {
-        // Fallback: no shift setup — sum all night_stocks
-        lastShiftNightStockRows = await prisma.dailyInventory.groupBy({
-            by: ['product_id'],
-            where: { date: targetDate, is_system_row: false },
-            _sum: { night_stock: true }
-        });
-    }
-    const lastShiftNightStockMap = {};
-    lastShiftNightStockRows.forEach(row => {
-        lastShiftNightStockMap[row.product_id] = row._sum.night_stock
-            ? parseFloat(row._sum.night_stock)
-            : 0;
+    // Shift finalization status for this date
+    const shiftLocks = await prisma.shiftLock.findMany({
+        where: { date: targetDate },
+        include: { locker: { select: { username: true } } }
     });
+    const shiftLockMap = {};
+    shiftLocks.forEach(sl => { shiftLockMap[sl.shift_id] = sl; });
 
-    // Opening stock from system row
-    const openingStockRows = await prisma.dailyInventory.groupBy({
+    // Day opening (from system row)
+    const openingRows = await prisma.dailyInventory.groupBy({
         by: ['product_id'],
         where: { date: targetDate, is_system_row: true },
         _max: { opening_stock: true }
     });
-    const openingStockMap = {};
-    openingStockRows.forEach(row => {
+    const dayOpeningMap = {};
+    openingRows.forEach(row => {
         if (row._max.opening_stock !== null) {
-            openingStockMap[row.product_id] = parseFloat(row._max.opening_stock);
+            dayOpeningMap[row.product_id] = parseFloat(row._max.opening_stock);
         }
     });
 
-    const ratesMap = await getRatesMapForDate(date);
+    // Build per-shift data for each product
+    // prevNightStock tracks what the next shift sees as their opening
+    let prevNightStockByProduct = { ...dayOpeningMap };
 
-    const result = products
-        .map(product => {
-            const agg = aggregated.find(a => a.product_id === product.id);
-            const rate = ratesMap[product.id];
-            const sellingPrice = rate ? parseFloat(rate.selling_price) : 0;
+    const shiftBreakdowns = []; // ordered array of shift data
 
-            const stock5am = agg?._sum?.stock_5am ? parseFloat(agg._sum.stock_5am) : 0;
-            const stock12pm = agg?._sum?.stock_12pm ? parseFloat(agg._sum.stock_12pm) : 0;
-            const stock3pm = agg?._sum?.stock_3pm ? parseFloat(agg._sum.stock_3pm) : 0;
-            const routeReturn = agg?._sum?.route_return ? parseFloat(agg._sum.route_return) : 0;
-            const nightStock = lastShiftNightStockMap[product.id] ?? 0;
-            const openingStock = openingStockMap[product.id] ?? 0;
+    for (const shift of shifts) {
+        const users = await prisma.user.findMany({
+            where: { shift_id: shift.id },
+            select: { id: true, username: true }
+        });
+        const userIds = users.map(u => u.id);
+        const stockField = shiftStockField(shift.display_order);
+        const hasRR = shift.display_order > 1;
 
-            const aggItem = {
-                opening_stock: openingStock,
-                stock_5am: stock5am,
-                stock_12pm: stock12pm,
-                stock_3pm: stock3pm,
-                route_return: routeReturn,
-                night_stock: nightStock
+        let rows = [];
+        if (userIds.length > 0) {
+            rows = await prisma.dailyInventory.findMany({
+                where: { date: targetDate, created_by: { in: userIds }, is_system_row: false }
+            });
+        }
+
+        // Aggregate per product for this shift
+        const byProduct = {};
+        rows.forEach(row => {
+            const pid = row.product_id;
+            if (!byProduct[pid]) byProduct[pid] = { intake: 0, route_return: 0, night_stock: 0 };
+            byProduct[pid].intake += parseFloat(row[stockField]) || 0;
+            byProduct[pid].route_return += parseFloat(row.route_return) || 0;
+            byProduct[pid].night_stock += parseFloat(row.night_stock) || 0;
+        });
+
+        // Compute per-product sold qty and opening for this shift
+        const productData = {};
+        products.forEach(p => {
+            const agg = byProduct[p.id] || { intake: 0, route_return: 0, night_stock: 0 };
+            const opening = prevNightStockByProduct[p.id] ?? 0;
+            const rr = hasRR ? agg.route_return : 0;
+            const totalFlow = opening + agg.intake + rr;
+            const sold = totalFlow - agg.night_stock;
+
+            productData[p.id] = {
+                opening,
+                intake: agg.intake,
+                route_return: hasRR ? agg.route_return : undefined,
+                night_stock: agg.night_stock,
+                total_flow: totalFlow,
+                sold_qty: sold
             };
+        });
 
-            const stats = calculateInventoryStats(aggItem, sellingPrice, parseFloat(rate?.purchase_price || 0));
+        const lockInfo = shiftLockMap[shift.id];
+        shiftBreakdowns.push({
+            shift_id: shift.id,
+            shift_name: shift.name,
+            login_time: shift.login_time,
+            display_order: shift.display_order,
+            is_last_shift: shift.is_last_shift,
+            has_route_return: hasRR,
+            is_finalized: lockInfo?.is_locked ?? false,
+            finalized_at: lockInfo?.locked_at ?? null,
+            finalized_by: lockInfo?.locker?.username ?? null,
+            user_names: users.map(u => u.username),
+            product_data: productData
+        });
+
+        // This shift's night_stock becomes next shift's opening
+        const newPrev = {};
+        products.forEach(p => {
+            newPrev[p.id] = byProduct[p.id]?.night_stock ?? 0;
+        });
+        prevNightStockByProduct = newPrev;
+    }
+
+    // Build the result — one object per product with per-shift detail
+    const result = products
+        .filter(p => !!ratesMap[p.id])
+        .map(product => {
+            const rate = ratesMap[product.id];
+            const sellingPrice = parseFloat(rate?.selling_price || 0);
+            const purchasePrice = parseFloat(rate?.purchase_price || 0);
+
+            // Sum sold across all shifts (use each shift's calculation)
+            let totalSold = 0;
+            let totalIntake = 0;
+            let totalRouteReturn = 0;
+            let finalNightStock = 0;
+
+            const shiftDetails = shiftBreakdowns.map(sb => {
+                const pd = sb.product_data[product.id] || {
+                    opening: 0, intake: 0, route_return: undefined,
+                    night_stock: 0, total_flow: 0, sold_qty: 0
+                };
+                totalIntake += pd.intake;
+                if (pd.route_return !== undefined) totalRouteReturn += pd.route_return;
+                totalSold += pd.sold_qty;
+                if (sb.is_last_shift) finalNightStock = pd.night_stock;
+
+                return {
+                    shift_name: sb.shift_name,
+                    login_time: sb.login_time,
+                    has_route_return: sb.has_route_return,
+                    is_finalized: sb.is_finalized,
+                    opening: pd.opening,
+                    intake: pd.intake,
+                    route_return: pd.route_return,
+                    night_stock: pd.night_stock,
+                    total_flow: pd.total_flow,
+                    sold_qty: pd.sold_qty
+                };
+            });
 
             return {
-                id: product.id,
                 product_id: product.id,
-                name: product.name,
+                product_name: product.type || product.name,
+                product_full_name: product.name,
                 unit: product.unit,
-                opening_stock: openingStockMap[product.id] ?? null,
-                stock_5am: stock5am,
-                stock_12pm: stock12pm,
-                stock_3pm: stock3pm,
-                route_return: routeReturn,
-                night_stock: nightStock,
-                total_stock: stats.totalFlow,
-                remaining: stats.soldQty,
-                total_cost: stats.totalSales,
-                total_profit: stats.totalProfit,
+                category: product.category?.name || 'Other',
+                category_order: product.category?.display_order ?? 999,
+                day_opening: dayOpeningMap[product.id] ?? null,
+                shifts: shiftDetails,
+                total_intake: totalIntake,
+                total_route_return: totalRouteReturn,
+                final_night_stock: finalNightStock,
+                total_sold: totalSold,
                 selling_price: sellingPrice,
-                product: { id: product.id, name: product.name, unit: product.unit },
-                hasRate: !!rate
+                total_sales: totalSold * sellingPrice,
+                total_profit: totalSold * (sellingPrice - purchasePrice)
             };
-        })
-        .filter(item => item.hasRate);
+        });
 
-    res.status(200).json(result);
+    // Attach shift meta (for the status bar in the UI)
+    const shiftMeta = shiftBreakdowns.map(sb => ({
+        shift_id: sb.shift_id,
+        shift_name: sb.shift_name,
+        login_time: sb.login_time,
+        display_order: sb.display_order,
+        is_last_shift: sb.is_last_shift,
+        has_route_return: sb.has_route_return,
+        is_finalized: sb.is_finalized,
+        finalized_at: sb.finalized_at,
+        finalized_by: sb.finalized_by,
+        user_names: sb.user_names
+    }));
+
+    res.status(200).json({ shifts: shiftMeta, products: result });
 });
 
 // ---------------------------------------------------------------------------
@@ -481,7 +542,6 @@ const getShiftsSummary = asyncHandler(async (req, res) => {
     });
     const ratesMap = await getRatesMapForDate(date);
 
-    // Shift locks for this date
     const shiftLocks = await prisma.shiftLock.findMany({
         where: { date: targetDate },
         include: { locker: { select: { username: true } } }
@@ -544,7 +604,6 @@ const getShiftsSummary = asyncHandler(async (req, res) => {
             });
         }
 
-        // Aggregate per product across all users in this shift
         const shiftAggMap = {};
         inventoryRows.forEach(row => {
             const pid = row.product_id;
@@ -557,6 +616,7 @@ const getShiftsSummary = asyncHandler(async (req, res) => {
         });
 
         const lockInfo = shiftLockMap[shift.id];
+        const hasRR = shift.display_order > 1;
 
         summaryByShift[shift.name] = {
             shift_id: shift.id,
@@ -564,6 +624,7 @@ const getShiftsSummary = asyncHandler(async (req, res) => {
             login_time: shift.login_time,
             display_order: shift.display_order,
             is_last_shift: shift.is_last_shift,
+            has_route_return: hasRR,
             is_locked: lockInfo?.is_locked ?? false,
             locked_at: lockInfo?.locked_at ?? null,
             locked_by_username: lockInfo?.locker?.username ?? null,
@@ -574,7 +635,8 @@ const getShiftsSummary = asyncHandler(async (req, res) => {
                     const agg = shiftAggMap[p.id] || { stock_received: 0, route_return: 0, night_stock: 0 };
                     const opening = openingStockMap[p.id] ?? null;
                     const openingVal = parseFloat(opening) || 0;
-                    const totalFlow = openingVal + agg.stock_received + (shift.is_last_shift ? agg.route_return : 0);
+                    const rr = hasRR ? agg.route_return : 0;
+                    const totalFlow = openingVal + agg.stock_received + rr;
                     const soldQty = totalFlow - agg.night_stock;
                     const sellingPrice = parseFloat(ratesMap[p.id]?.selling_price) || 0;
                     return {
@@ -585,7 +647,7 @@ const getShiftsSummary = asyncHandler(async (req, res) => {
                         category: p.category?.name,
                         opening_stock: opening,
                         stock_received: agg.stock_received,
-                        route_return: shift.is_last_shift ? agg.route_return : undefined,
+                        route_return: hasRR ? agg.route_return : undefined,
                         night_stock: agg.night_stock,
                         total_stock: totalFlow,
                         sold_qty: soldQty,
