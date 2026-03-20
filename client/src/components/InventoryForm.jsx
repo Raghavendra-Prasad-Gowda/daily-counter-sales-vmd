@@ -528,24 +528,24 @@ const InventoryForm = ({
                                     Product
                                 </th>
                                 <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">
-                                    Opening
+                                    Opening<br />Stock
                                 </th>
                                 <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">
-                                    {userShift ? `${userShift.name}` : 'Stock'}<br />Intake
+                                    {userShift ? userShift.name : 'Intake'}
                                 </th>
                                 {hasRouteReturn && (
                                     <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">
-                                        Route<br />Returns
+                                        Returns
                                     </th>
                                 )}
                                 <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">
                                     Total
                                 </th>
                                 <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">
-                                    {isLastShift ? 'Night' : (userShift ? `${userShift.name}` : '')}<br />{isLastShift ? 'Stock' : 'Remaining'}
+                                    {isLastShift ? 'Night Stock' : 'Remaining'}
                                 </th>
                                 <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">
-                                    {userShift ? `${userShift.name}` : ''}<br />Sold
+                                    Sold Qty
                                 </th>
                                 <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">
                                     Price<br />(₹)
@@ -622,67 +622,6 @@ const InventoryForm = ({
                     </table>
                 </div>
             </DndContext>
-
-            {/* Cash to Hand Over Panel — only for salesperson (non-aggregated) view */}
-            {!isAggregated && (
-                (() => {
-                    const cashRows = products
-                        .map(product => {
-                            const data = inventory[product.id] || {};
-                            const { soldQty, totalCost, sellingPrice } = calculateRow(product.id, data);
-                            return { product, soldQty, totalCost, sellingPrice };
-                        })
-                        .filter(r => r.soldQty > 0);
-
-                    if (cashRows.length === 0) return null;
-
-                    const grandCash = cashRows.reduce((s, r) => s + r.totalCost, 0);
-
-                    return (
-                        <div className="mt-4 bg-amber-50 border border-amber-300 rounded-xl p-4 shadow-sm">
-                            <h3 className="text-sm font-bold text-amber-800 uppercase tracking-wide mb-3 flex items-center gap-2">
-                                <IndianRupee className="w-4 h-4" />
-                                Cash to Hand Over Before Leaving Shift
-                            </h3>
-                            <table className="w-full text-sm">
-                                <thead>
-                                    <tr className="text-xs uppercase text-amber-700 border-b border-amber-200">
-                                        <th className="text-left py-1 pr-4 font-semibold">Product</th>
-                                        <th className="text-center py-1 px-2 font-semibold">Sold Qty</th>
-                                        <th className="text-center py-1 px-2 font-semibold">Price (₹)</th>
-                                        <th className="text-right py-1 pl-2 font-semibold">Amount (₹)</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    {cashRows.map(({ product, soldQty, totalCost, sellingPrice }) => (
-                                        <tr key={product.id} className="border-b border-amber-100 last:border-0">
-                                            <td className="py-1.5 pr-4 font-medium text-gray-800">
-                                                {product.type || product.name}
-                                                <span className="ml-1 text-xs text-gray-400">{product.unit}</span>
-                                            </td>
-                                            <td className="py-1.5 px-2 text-center text-gray-700">{soldQty.toFixed(2)}</td>
-                                            <td className="py-1.5 px-2 text-center text-gray-700">{sellingPrice.toFixed(2)}</td>
-                                            <td className="py-1.5 pl-2 text-right font-semibold text-amber-900">
-                                                {totalCost.toLocaleString('en-IN', { style: 'currency', currency: 'INR' })}
-                                            </td>
-                                        </tr>
-                                    ))}
-                                </tbody>
-                                <tfoot>
-                                    <tr className="bg-amber-100 rounded-lg">
-                                        <td colSpan={3} className="py-2 pr-2 text-right font-bold text-amber-900 uppercase tracking-wide text-sm">
-                                            Total Cash at Counter
-                                        </td>
-                                        <td className="py-2 pl-2 text-right font-extrabold text-amber-900 text-base">
-                                            {grandCash.toLocaleString('en-IN', { style: 'currency', currency: 'INR' })}
-                                        </td>
-                                    </tr>
-                                </tfoot>
-                            </table>
-                        </div>
-                    );
-                })()
-            )}
 
             {/* Finalize Confirmation Modal */}
             {showFinalizeConfirm && (
