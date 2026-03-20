@@ -9,6 +9,7 @@ import VersionChecker from './VersionChecker';
 
 import DailyInventory from './pages/DailyInventory';
 import AggregatedInventory from './pages/AggregatedInventory';
+import SalespersonBreakdown from './pages/SalespersonBreakdown';
 import Products from './pages/Products';
 import Categories from './pages/Categories';
 import Rates from './pages/Rates';
@@ -55,6 +56,11 @@ function App() {
             <Route path="aggregated" element={
               <AdminRoute>
                 <AggregatedInventory />
+              </AdminRoute>
+            } />
+            <Route path="breakdown" element={
+              <AdminRoute>
+                <SalespersonBreakdown />
               </AdminRoute>
             } />
             <Route path="products" element={

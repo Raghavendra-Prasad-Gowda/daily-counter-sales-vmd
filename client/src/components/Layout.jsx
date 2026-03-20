@@ -14,7 +14,8 @@ import {
     FolderTree,
     Settings as SettingsIcon,
     ChevronDown,
-    User as UserIcon
+    User as UserIcon,
+    LayoutList
 } from 'lucide-react';
 import { useState } from 'react';
 import clsx from 'clsx';
@@ -43,6 +44,7 @@ const Layout = () => {
         { path: '/', label: 'Dashboard', icon: LayoutDashboard, roles: ['admin', 'user', 'salesperson'] },
         { path: '/inventory', label: 'Daily Counter Sales', icon: ClipboardList, roles: ['admin', 'user', 'salesperson'] },
         { path: '/aggregated', label: 'Aggregated Sales', icon: BarChart3, roles: ['admin'] },
+        { path: '/breakdown', label: 'Sales Breakdown', icon: LayoutList, roles: ['admin'] },
         { path: '/products', label: 'Products', icon: Package, roles: ['admin'] },
         { path: '/categories', label: 'Categories', icon: FolderTree, roles: ['admin'] },
         { path: '/rates', label: 'Rate Sheet', icon: DollarSign, roles: ['admin'] },
