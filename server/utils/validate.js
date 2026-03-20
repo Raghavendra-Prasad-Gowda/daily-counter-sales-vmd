@@ -66,11 +66,10 @@ const schemas = {
                 z.number().int().positive(),
                 z.string().regex(/^\d+$/, 'product_id must be numeric')
             ]),
-            stock_5am: z.union([z.number().min(0), z.string(), z.literal('')]).optional(),
-            stock_12pm: z.union([z.number().min(0), z.string(), z.literal('')]).optional(),
-            stock_3pm: z.union([z.number().min(0), z.string(), z.literal('')]).optional(),
-            route_return: z.union([z.number().min(0), z.string(), z.literal('')]).optional(),
-            night_stock: z.union([z.number().min(0), z.string(), z.literal('')]).optional(),
+            // Shift-based field: the user sends stock_received for their shift
+            stock_received: z.union([z.number(), z.string(), z.literal('')]).optional(),
+            route_return: z.union([z.number(), z.string(), z.literal('')]).optional(),
+            night_stock: z.union([z.number(), z.string(), z.literal('')]).optional(),
         })).min(1, 'At least one item is required'),
     }),
 

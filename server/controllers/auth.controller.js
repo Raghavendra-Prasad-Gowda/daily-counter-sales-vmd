@@ -49,7 +49,7 @@ const login = asyncHandler(async (req, res) => {
     if (!data) return;
 
     const { username, password } = data;
-    const user = await prisma.user.findUnique({ where: { username } });
+    const user = await prisma.user.findUnique({ where: { username }, include: { shift: true } });
 
     // Generic message for non-existent user — do not reveal whether the
     // username or the password was wrong (prevents username enumeration).
@@ -86,6 +86,13 @@ const login = asyncHandler(async (req, res) => {
         mobile: user.mobile,
         role: user.role,
         isSuperAdmin: user.is_super_admin,
+        shift: user.shift ? {
+            id: user.shift.id,
+            name: user.shift.name,
+            login_time: user.shift.login_time,
+            display_order: user.shift.display_order,
+            is_last_shift: user.shift.is_last_shift
+        } : null,
         accessToken: token
     });
 });
