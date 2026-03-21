@@ -1,26 +1,10 @@
 require('dotenv').config();
 const { PrismaClient } = require('@prisma/client');
-const bcrypt = require('bcrypt');
 const logger = require('../config/logger');
 
 const prisma = new PrismaClient();
 
 async function main() {
-    // ── Admin User ───────────────────────────────────────────────────────────
-    const adminPassword = process.env.ADMIN_PASSWORD;
-    const passwordHash = await bcrypt.hash(adminPassword, 10);
-    await prisma.user.upsert({
-        where: { username: 'admin' },
-        update: {},
-        create: {
-            username: 'admin',
-            mobile: '1234567890',
-            password_hash: passwordHash,
-            role: 'admin'
-        }
-    });
-    logger.info('Admin user ready');
-
     // ── Master Data ───────────────────────────────────────────────────────────
     // Each entry: { category, name, type, unit, purchasePrice, sellingPrice }
     const EFFECTIVE_DATE = new Date('2025-12-18');
