@@ -113,7 +113,14 @@ Visit `http://localhost:5173` in your browser.
 ### Frontend (Vercel)
 1.  Connect your GitHub repository to Vercel.
 2.  Select the `client` directory as the Root Directory.
-3.  Add the Environment Variable `VITE_API_URL` pointing to your deployed backend URL.
+3.  Add the following Environment Variable (Settings → Environment Variables):
+    - `VITE_API_URL` = `https://your-backend.onrender.com` (your deployed backend URL)
+4.  Redeploy after saving the environment variable.
+
+> **Important:** Without `VITE_API_URL`, the app falls back to `http://localhost:5001` and all API calls will fail in production (e.g. "Failed to fetch lock status").
+
+> **Backend CORS:** Also ensure `CLIENT_URL` on the backend includes your Vercel URL:
+> `CLIENT_URL=https://your-app.onrender.com,https://your-frontend.vercel.app`
 
 ## 🔒 Security
 *   **CORS**: Configured to allow requests only from specified origins.
