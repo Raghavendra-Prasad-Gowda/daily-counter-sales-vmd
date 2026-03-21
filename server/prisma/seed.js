@@ -82,19 +82,20 @@ async function main() {
         if (!displayOrder[p.category]) displayOrder[p.category] = 0;
         displayOrder[p.category]++;
 
-        // Upsert product
-        const product = await prisma.product.upsert({
-            where: { name: p.name },
-            update: {},
-            create: {
-                name: p.name,
-                type: p.type,
-                unit: p.unit,
-                is_active: true,
-                display_order: displayOrder[p.category],
-                category: { connect: { id: category.id } }
-            }
-        });
+        // Find or create product (name is not unique in schema)
+        let product = await prisma.product.findFirst({ where: { name: p.name } });
+        if (!product) {
+            product = await prisma.product.create({
+                data: {
+                    name: p.name,
+                    type: p.type,
+                    unit: p.unit,
+                    is_active: true,
+                    display_order: displayOrder[p.category],
+                    category: { connect: { id: category.id } }
+                }
+            });
+        }
 
         // Seed initial rate only if no rate exists for this product
         const existingRate = await prisma.rateSheet.findFirst({
