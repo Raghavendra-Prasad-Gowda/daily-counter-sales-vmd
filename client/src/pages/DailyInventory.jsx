@@ -280,6 +280,8 @@ const DailyInventory = () => {
                                         {sl.locked_at && <p>{new Date(sl.locked_at).toLocaleTimeString()}</p>}
                                         {sl.locked_by && <p>by {sl.locked_by.username}</p>}
                                     </div>
+                                ) : sl.locked_by ? (
+                                    <p className="text-xs text-orange-600 mb-3">Unlocked — open for re-editing</p>
                                 ) : (
                                     <p className="text-xs text-gray-500 mb-3">Not yet submitted</p>
                                 )}

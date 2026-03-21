@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import axios from 'axios';
+import api from '../api/axios';
 import clsx from 'clsx';
 import { Calendar, CheckCircle, Clock, AlertCircle, IndianRupee, TrendingUp, Users } from 'lucide-react';
 import { getIndiaDate } from '../utils/dateUtils';
@@ -24,7 +24,7 @@ const SalespersonBreakdown = () => {
         setLoading(true);
         setError(null);
         try {
-            const res = await axios.get(`/api/inventory/daily/${date}/aggregate`);
+            const res = await api.get(`/api/inventory/daily/${date}/aggregate`);
             setShiftMeta(res.data.shifts || []);
             setProducts(res.data.products || []);
         } catch (err) {

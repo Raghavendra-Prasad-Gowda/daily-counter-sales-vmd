@@ -374,7 +374,7 @@ const InventoryForm = ({
 
     // Column count for category header colspan
     // Product + Opening + StockIntake + [RouteReturn] + Total + NightStock + SoldQty + Price + Sales
-    const colCount = 7 + (hasRouteReturn ? 1 : 0) + (isAggregated ? 1 : 0); // +1 for profit if aggregated
+    const colCount = 8 + (hasRouteReturn ? 1 : 0) + (isAggregated ? 1 : 0); // +1 for profit if aggregated
 
     // Shift label for the stock intake column
     const shiftLabel = userShift ? `${userShift.name}\nIntake` : 'Stock\nIntake';
