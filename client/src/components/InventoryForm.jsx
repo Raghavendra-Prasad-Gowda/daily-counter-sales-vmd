@@ -376,8 +376,16 @@ const InventoryForm = ({
     // Product + Opening + StockIntake + [RouteReturn] + Total + NightStock + SoldQty + Price + Sales
     const colCount = 8 + (hasRouteReturn ? 1 : 0) + (isAggregated ? 1 : 0); // +1 for profit if aggregated
 
-    // Shift label for the stock intake column
-    const shiftLabel = userShift ? `${userShift.name}\nIntake` : 'Stock\nIntake';
+    // Format login_time (HH:MM) → "5AM" / "12PM" / "3PM"
+    const formatShiftTime = (loginTime) => {
+        if (!loginTime) return '';
+        const [h] = loginTime.split(':').map(Number);
+        if (h === 0) return '12AM';
+        if (h < 12) return `${h}AM`;
+        if (h === 12) return '12PM';
+        return `${h - 12}PM`;
+    };
+    const shiftTimeLabel = userShift ? formatShiftTime(userShift.login_time) : '';
 
     return (
         <div className="space-y-4">
@@ -531,7 +539,7 @@ const InventoryForm = ({
                                     Opening<br />Stock
                                 </th>
                                 <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">
-                                    {userShift ? userShift.name : 'Intake'}
+                                    {shiftTimeLabel ? `${shiftTimeLabel} Stock` : 'Stock'}<br />Received
                                 </th>
                                 {hasRouteReturn && (
                                     <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">
@@ -542,7 +550,7 @@ const InventoryForm = ({
                                     Total
                                 </th>
                                 <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">
-                                    {isLastShift ? 'Night Stock' : 'Remaining'}
+                                    {shiftTimeLabel ? `${shiftTimeLabel} Stock` : 'Stock'}<br />Remaining
                                 </th>
                                 <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">
                                     Sold Qty
