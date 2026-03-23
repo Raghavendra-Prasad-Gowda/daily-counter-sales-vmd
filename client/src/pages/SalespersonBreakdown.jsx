@@ -125,17 +125,7 @@ const SalespersonBreakdown = () => {
             {!loading && !error && shiftMeta.length > 0 && products.length > 0 && (
                 <div className="space-y-6">
                     {shiftMeta.map((shift, shiftIdx) => {
-                        // Per-shift totals
-                        let shiftSales = 0;
-                        let shiftProfit = 0;
-                        products.forEach(p => {
-                            const sd = p.shifts?.[shiftIdx];
-                            if (sd) {
-                                const rate = parseFloat(p.selling_price) || 0;
-                                const purchaseRate = rate - (parseFloat(p.total_profit) / (parseFloat(p.total_sold) || 1));
-                                shiftSales += (parseFloat(sd.sold_qty) || 0) * rate;
-                            }
-                        });
+                        // Per-shift totals (computed inline in the shift total row below)
 
                         return (
                             <div key={shift.shift_id} className="bg-white rounded-2xl border border-gray-200 shadow-md overflow-hidden">

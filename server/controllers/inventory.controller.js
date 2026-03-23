@@ -1,7 +1,6 @@
 const prisma = require('../lib/prisma');
 const asyncHandler = require('../middleware/asyncHandler');
 const AppError = require('../utils/AppError');
-const { calculateInventoryStats } = require('../utils/calculations');
 const { getRatesMapForDate } = require('../utils/ratesHelper');
 const { schemas, validate } = require('../utils/validate');
 const { SYSTEM_USER_ID } = require('../utils/constants');
@@ -446,10 +445,14 @@ const getAggregatedInventory = asyncHandler(async (req, res) => {
             product_data: productData
         });
 
-        // This shift's night_stock becomes next shift's opening
+        // This shift's night_stock becomes next shift's opening.
+        // If a shift has NO entries for a product (byProduct entry absent), carry
+        // the previous opening forward so the chain doesn't silently drop to 0.
         const newPrev = {};
         products.forEach(p => {
-            newPrev[p.id] = byProduct[p.id]?.night_stock ?? 0;
+            newPrev[p.id] = byProduct[p.id]
+                ? byProduct[p.id].night_stock
+                : (prevNightStockByProduct[p.id] ?? 0);
         });
         prevNightStockByProduct = newPrev;
     }
