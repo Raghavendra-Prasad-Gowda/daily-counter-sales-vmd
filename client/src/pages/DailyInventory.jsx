@@ -19,7 +19,8 @@ const DailyInventory = () => {
     const [notification, setNotification] = useState(null);
     const [confirmation, setConfirmation] = useState({ isOpen: false });
     const [isDirty, setIsDirty] = useState(false);
-    const [showReloadBanner, setShowReloadBanner] = useState(false);
+    // null | 'unlocked' | 'finalized'
+    const [prevShiftBanner, setPrevShiftBanner] = useState(null);
     const prevShiftLocksRef = useRef([]);
 
     const fetchLockStatus = async (signal) => {
@@ -56,7 +57,7 @@ const DailyInventory = () => {
         return () => window.removeEventListener('beforeunload', handleBeforeUnload);
     }, [isDirty]);
 
-    // Detect when previous shift finalizes mid-session and prompt a reload
+    // Detect when previous shift lock status changes mid-session
     useEffect(() => {
         const isNonFirstShift = user?.shift && user.shift.display_order > 1;
         if (!isNonFirstShift || user?.role === 'admin') {
@@ -68,7 +69,11 @@ const DailyInventory = () => {
             const prevLock = prevLocks.find(sl => sl.display_order === user.shift.display_order - 1);
             const currLock = shiftLocks.find(sl => sl.display_order === user.shift.display_order - 1);
             if (prevLock && !prevLock.is_locked && currLock?.is_locked) {
-                setShowReloadBanner(true);
+                // Previous shift just (re-)finalized → prompt reload to get updated opening stock
+                setPrevShiftBanner('finalized');
+            } else if (prevLock?.is_locked && currLock && !currLock.is_locked) {
+                // Previous shift was just unlocked by admin for corrections
+                setPrevShiftBanner('unlocked');
             }
         }
         prevShiftLocksRef.current = shiftLocks;
@@ -284,8 +289,27 @@ const DailyInventory = () => {
                 return null;
             })()}
 
-            {/* Reload banner — shown when previous shift finalizes while this page is open */}
-            {showReloadBanner && (
+            {/* Banner: previous shift unlocked by admin for corrections */}
+            {prevShiftBanner === 'unlocked' && (
+                <div className="bg-orange-50 border border-orange-300 text-orange-800 px-4 py-3 rounded-lg flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2">
+                        <AlertTriangle className="w-5 h-5 text-orange-600 flex-shrink-0" />
+                        <span className="font-medium">
+                            Admin has unlocked the previous shift for corrections. Your opening stock may change once they re-submit.
+                            You cannot finalize until the previous shift is re-submitted.
+                        </span>
+                    </div>
+                    <button
+                        onClick={() => setPrevShiftBanner(null)}
+                        className="px-3 py-1.5 bg-orange-200 text-orange-800 text-sm font-semibold rounded-lg hover:bg-orange-300 flex-shrink-0"
+                    >
+                        Dismiss
+                    </button>
+                </div>
+            )}
+
+            {/* Banner: previous shift (re-)finalized — reload to get updated opening stock */}
+            {prevShiftBanner === 'finalized' && (
                 <div className="bg-blue-50 border border-blue-300 text-blue-800 px-4 py-3 rounded-lg flex items-center justify-between gap-3">
                     <div className="flex items-center gap-2">
                         <AlertTriangle className="w-5 h-5 text-blue-600 flex-shrink-0" />
