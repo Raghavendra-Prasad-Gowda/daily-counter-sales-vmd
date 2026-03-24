@@ -395,7 +395,7 @@ const InventoryForm = ({
             {(saving || finalizing) && (
                 <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/50 backdrop-blur-sm">
                     <div className="bg-white rounded-2xl shadow-2xl px-10 py-8 flex flex-col items-center gap-4">
-                        <div className="w-12 h-12 border-4 border-blue-600 border-t-transparent rounded-full animate-spin" />
+                        <span className="text-5xl animate-bounce">🥛</span>
                         <p className="text-gray-700 font-semibold text-base">
                             {finalizing ? 'Finalizing shift…' : 'Saving entries…'}
                         </p>
