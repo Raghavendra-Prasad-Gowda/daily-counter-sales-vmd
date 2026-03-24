@@ -177,7 +177,10 @@ const Reports = () => {
             </div>
 
             {loading ? (
-                <div className="text-center py-12">Loading report...</div>
+                <div className="flex flex-col items-center justify-center py-16 gap-4">
+                    <span className="text-5xl animate-bounce">🥛</span>
+                    <p className="text-blue-700 font-semibold tracking-wide">Loading report…</p>
+                </div>
             ) : reportData && reportData.items.length > 0 ? (
                 <>
                     {/* Sales Summary Box */}
