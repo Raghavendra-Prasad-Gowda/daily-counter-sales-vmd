@@ -12,6 +12,7 @@ const Products = () => {
     const [editingProduct, setEditingProduct] = useState(null);
     const [notification, setNotification] = useState(null);
     const [confirmation, setConfirmation] = useState({ isOpen: false });
+    const [submitting, setSubmitting] = useState(false);
     const [searchTerm, setSearchTerm] = useState('');
     const [currentPage, setCurrentPage] = useState(1);
     const itemsPerPage = 10;
@@ -74,6 +75,7 @@ const Products = () => {
 
     const handleSubmit = async (e) => {
         e.preventDefault();
+        setSubmitting(true);
         try {
             if (editingProduct) {
                 await api.put(`/api/products/${editingProduct.id}`, formData);
@@ -84,10 +86,12 @@ const Products = () => {
             setEditingProduct(null);
             setFormData({ name: '', category_id: '', type: '', unit: 'Liters' });
             setNotification({ type: 'success', message: editingProduct ? 'Product updated successfully' : 'Product created successfully' });
-            fetchProducts(); // Refresh products after save
+            fetchProducts();
         } catch (error) {
             console.error(error);
             setNotification({ type: 'error', message: error.response?.data?.message || 'Failed to save product' });
+        } finally {
+            setSubmitting(false);
         }
     };
 
@@ -114,6 +118,7 @@ const Products = () => {
     };
 
     const handleDelete = async (id) => {
+        setSubmitting(true);
         try {
             await api.delete(`/api/products/${id}`);
             setNotification({ type: 'success', message: 'Product archived successfully' });
@@ -121,6 +126,8 @@ const Products = () => {
         } catch (error) {
             console.error(error);
             setNotification({ type: 'error', message: 'Failed to delete product' });
+        } finally {
+            setSubmitting(false);
         }
     };
 
@@ -195,6 +202,14 @@ const Products = () => {
 
     return (
         <div className="space-y-6">
+            {submitting && (
+                <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/50 backdrop-blur-sm">
+                    <div className="bg-white rounded-2xl shadow-2xl px-10 py-8 flex flex-col items-center gap-4">
+                        <div className="w-12 h-12 border-4 border-blue-600 border-t-transparent rounded-full animate-spin" />
+                        <p className="text-gray-700 font-semibold text-base">Processing…</p>
+                    </div>
+                </div>
+            )}
             <div className="bg-slate-50/80 backdrop-blur-sm rounded-xl shadow-sm border border-slate-200 p-6 flex justify-between items-center">
                 <h2 className="text-3xl font-extrabold text-slate-800 tracking-tight">
                     Product Management
@@ -381,7 +396,8 @@ const Products = () => {
                                 </button>
                                 <button
                                     type="submit"
-                                    className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700"
+                                    disabled={submitting}
+                                    className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50"
                                 >
                                     Save
                                 </button>
