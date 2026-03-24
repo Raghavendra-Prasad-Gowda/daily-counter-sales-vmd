@@ -27,17 +27,6 @@ const formatShiftTime = (loginTime) => {
     return `${h - 12}PM`;
 };
 
-// Generate every date string between start and end inclusive (max 31)
-const getDateRange = (start, end) => {
-    const dates = [];
-    let d = new Date(start + 'T00:00:00');
-    const e = new Date(end + 'T00:00:00');
-    while (d <= e && dates.length < 32) {
-        dates.push(d.toISOString().split('T')[0]);
-        d.setDate(d.getDate() + 1);
-    }
-    return dates;
-};
 
 const SalespersonBreakdown = () => {
     const [dateMode, setDateMode] = useState('single'); // 'single' | 'range'
@@ -86,48 +75,19 @@ const SalespersonBreakdown = () => {
         }
     }, []);
 
-    // ── Date-range fetch — aggregate across all days ───────────────────────
+    // ── Date-range fetch — single backend aggregation query ───────────────
     const fetchRange = useCallback(async (start, end, userId) => {
         if (start > end) { setError('Start date must be before end date.'); return; }
         setLoading(true);
         setError(null);
         try {
-            const dates = getDateRange(start, end);
-            const params = userId ? `?userId=${userId}` : '';
-            const dayResults = await Promise.all(
-                dates.map(date =>
-                    api.get(`/api/inventory/daily/${date}/aggregate${params}`)
-                        .then(r => r.data)
-                        .catch(() => ({ products: [], shifts: [] }))
-                )
-            );
-
-            // Aggregate product totals across all days
-            const productMap = {};
-            dayResults.forEach(dayData => {
-                (dayData.products || []).forEach(p => {
-                    if (!productMap[p.product_id]) {
-                        productMap[p.product_id] = {
-                            ...p,
-                            total_sales: 0,
-                            total_profit: 0,
-                            total_sold: 0,
-                            total_intake: 0,
-                        };
-                    }
-                    productMap[p.product_id].total_sales += parseFloat(p.total_sales) || 0;
-                    productMap[p.product_id].total_profit += parseFloat(p.total_profit) || 0;
-                    productMap[p.product_id].total_sold += parseFloat(p.total_sold) || 0;
-                    productMap[p.product_id].total_intake += parseFloat(p.total_intake) || 0;
-                });
-            });
-
-            const sorted = Object.values(productMap)
-                .sort((a, b) => (a.category_order ?? 999) - (b.category_order ?? 999) || a.product_name.localeCompare(b.product_name));
-            setRangeProducts(sorted);
+            const params = new URLSearchParams({ startDate: start, endDate: end });
+            if (userId) params.set('userId', userId);
+            const res = await api.get(`/api/inventory/range/aggregate?${params}`);
+            setRangeProducts(res.data.products || []);
             setShiftMeta([]); setProducts([]);
         } catch (err) {
-            setError('Failed to load date range data.');
+            setError(err.response?.data?.message || 'Failed to load date range data.');
             setRangeProducts([]);
         } finally {
             setLoading(false);

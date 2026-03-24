@@ -691,10 +691,99 @@ const getShiftsSummary = asyncHandler(async (req, res) => {
     res.status(200).json(summaryByShift);
 });
 
+// ---------------------------------------------------------------------------
+// GET /api/inventory/range/aggregate
+//   ?startDate=YYYY-MM-DD&endDate=YYYY-MM-DD[&userId=N]
+//   Single DB aggregation query across a date range — no per-day loop.
+// ---------------------------------------------------------------------------
+const getRangeAggregatedInventory = asyncHandler(async (req, res) => {
+    const { startDate, endDate, userId } = req.query;
+    if (!startDate || !endDate) throw new AppError('startDate and endDate are required', 400);
+
+    const start = new Date(startDate);
+    const end   = new Date(endDate);
+    if (start > end) throw new AppError('startDate must be before or equal to endDate', 400);
+
+    const filterUserId = userId ? parseInt(userId) : null;
+
+    const products = await prisma.product.findMany({
+        where: { is_active: true },
+        include: { category: true },
+        orderBy: [{ category: { display_order: 'asc' } }, { display_order: 'asc' }]
+    });
+
+    // Use rates as of the endDate (most recent applicable pricing)
+    const ratesMap = await getRatesMapForDate(endDate);
+
+    // Build the user-filter clause
+    let userWhere = {};
+    if (filterUserId) {
+        // Confirm the user exists; if filtering by name from the UI we already have the id
+        userWhere = { created_by: filterUserId };
+    }
+
+    // One aggregated query across the full date range
+    const aggregated = await prisma.dailyInventory.groupBy({
+        by: ['product_id'],
+        where: {
+            date: { gte: start, lte: end },
+            is_system_row: false,
+            ...userWhere
+        },
+        _sum: {
+            stock_5am:    true,
+            stock_12pm:   true,
+            stock_3pm:    true,
+            route_return: true,
+            remaining:    true   // DB field "remaining" stores sold_qty
+        }
+    });
+
+    const aggByProduct = {};
+    aggregated.forEach(row => {
+        aggByProduct[row.product_id] = {
+            total_intake:
+                (parseFloat(row._sum.stock_5am)  || 0) +
+                (parseFloat(row._sum.stock_12pm) || 0) +
+                (parseFloat(row._sum.stock_3pm)  || 0),
+            total_route_return: parseFloat(row._sum.route_return) || 0,
+            total_sold:         parseFloat(row._sum.remaining)    || 0
+        };
+    });
+
+    const result = products
+        .filter(p => !!ratesMap[p.id])
+        .map(product => {
+            const rate         = ratesMap[product.id];
+            const sellingPrice = parseFloat(rate?.selling_price  || 0);
+            const purchasePrice= parseFloat(rate?.purchase_price || 0);
+            const agg          = aggByProduct[product.id] || { total_intake: 0, total_route_return: 0, total_sold: 0 };
+
+            return {
+                product_id:        product.id,
+                product_name:      product.type || product.name,
+                product_full_name: product.name,
+                unit:              product.unit,
+                category:          product.category?.name || 'Other',
+                category_order:    product.category?.display_order ?? 999,
+                total_intake:      agg.total_intake,
+                total_route_return:agg.total_route_return,
+                total_sold:        agg.total_sold,
+                selling_price:     sellingPrice,
+                purchase_price:    purchasePrice,
+                total_sales:       agg.total_sold * sellingPrice,
+                total_profit:      agg.total_sold * (sellingPrice - purchasePrice)
+            };
+        });
+
+    res.status(200).json({ products: result });
+});
+
 module.exports = {
     getDailyInventory,
     upsertInventory,
     getAggregatedInventory,
     getShiftsSummary,
+    getRangeAggregatedInventory,
     propagateOpeningStockFromLastShift
 };
