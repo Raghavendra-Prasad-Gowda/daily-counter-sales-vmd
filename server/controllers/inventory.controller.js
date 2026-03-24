@@ -535,6 +535,7 @@ const getAggregatedInventory = asyncHandler(async (req, res) => {
                 final_night_stock: finalNightStock,
                 total_sold: totalSold,
                 selling_price: sellingPrice,
+                purchase_price: purchasePrice,
                 total_sales: totalSold * sellingPrice,
                 total_profit: totalSold * (sellingPrice - purchasePrice)
             };
