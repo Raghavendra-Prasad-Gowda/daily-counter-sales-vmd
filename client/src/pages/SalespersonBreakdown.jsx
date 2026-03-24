@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import api from '../api/axios';
 import clsx from 'clsx';
-import { Calendar, CheckCircle, Clock, AlertCircle, IndianRupee, TrendingUp, Users } from 'lucide-react';
+import { Calendar, CheckCircle, Clock, AlertCircle, IndianRupee, TrendingUp, Users, User } from 'lucide-react';
 import { getIndiaDate } from '../utils/dateUtils';
 
 const fmt = (val) => {
@@ -20,11 +20,29 @@ const SalespersonBreakdown = () => {
     const [shiftMeta, setShiftMeta] = useState([]);
     const [products, setProducts] = useState([]);
 
-    const fetchData = useCallback(async (date) => {
+    // Salesperson filter
+    const [users, setUsers] = useState([]);
+    const [selectedUserId, setSelectedUserId] = useState('');
+
+    // Fetch all salesperson users once on mount
+    useEffect(() => {
+        api.get('/api/users')
+            .then(res => {
+                // Only include non-admin salesperson users
+                const salespersons = (res.data || []).filter(
+                    u => u.role !== 'admin' && !u.isSuperAdmin
+                );
+                setUsers(salespersons);
+            })
+            .catch(() => setUsers([]));
+    }, []);
+
+    const fetchData = useCallback(async (date, userId) => {
         setLoading(true);
         setError(null);
         try {
-            const res = await api.get(`/api/inventory/daily/${date}/aggregate`);
+            const params = userId ? `?userId=${userId}` : '';
+            const res = await api.get(`/api/inventory/daily/${date}/aggregate${params}`);
             setShiftMeta(res.data.shifts || []);
             setProducts(res.data.products || []);
         } catch (err) {
@@ -37,8 +55,8 @@ const SalespersonBreakdown = () => {
     }, []);
 
     useEffect(() => {
-        fetchData(selectedDate);
-    }, [selectedDate, fetchData]);
+        fetchData(selectedDate, selectedUserId);
+    }, [selectedDate, selectedUserId, fetchData]);
 
     const totalSales = products.reduce((s, p) => s + (parseFloat(p.total_sales) || 0), 0);
     const totalProfit = products.reduce((s, p) => s + (parseFloat(p.total_profit) || 0), 0);
@@ -52,6 +70,10 @@ const SalespersonBreakdown = () => {
     }, {});
     const sortedCategories = Object.entries(categorised).sort((a, b) => a[1].order - b[1].order);
 
+    const selectedUserName = selectedUserId
+        ? users.find(u => String(u.id) === String(selectedUserId))?.username || 'Selected User'
+        : null;
+
     return (
         <div className="space-y-6">
             {/* ── Page header ─────────────────────────────────────────────── */}
@@ -60,12 +82,13 @@ const SalespersonBreakdown = () => {
                 <p className="text-sm text-gray-500">Per-shift detail showing each salesperson's contribution</p>
             </div>
 
-            {/* ── Date selector + summary cards ───────────────────────────── */}
+            {/* ── Filters: Date + Salesperson ─────────────────────────────── */}
             <div className="bg-slate-50/80 backdrop-blur-sm rounded-xl shadow-sm border border-slate-200 p-6 flex flex-col gap-4">
-                <div className="flex flex-col md:flex-row md:items-center gap-6 w-full">
+                <div className="flex flex-col md:flex-row md:items-center gap-4 w-full flex-wrap">
+                    {/* Date picker */}
                     <div className="flex items-center gap-3">
                         <Calendar className="w-4 h-4 text-gray-400" />
-                        <span className="text-sm font-medium text-gray-600">Select Date:</span>
+                        <span className="text-sm font-medium text-gray-600">Date:</span>
                         <div className="flex items-center bg-white px-3 py-2 rounded-lg border border-gray-200 shadow-sm">
                             <input
                                 type="date"
@@ -75,8 +98,30 @@ const SalespersonBreakdown = () => {
                             />
                         </div>
                     </div>
+
+                    {/* Salesperson selector */}
+                    <div className="flex items-center gap-3">
+                        <User className="w-4 h-4 text-gray-400" />
+                        <span className="text-sm font-medium text-gray-600">Salesperson:</span>
+                        <div className="flex items-center bg-white px-3 py-2 rounded-lg border border-gray-200 shadow-sm">
+                            <select
+                                value={selectedUserId}
+                                onChange={(e) => setSelectedUserId(e.target.value)}
+                                className="outline-none text-gray-700 font-medium pr-2 bg-transparent"
+                            >
+                                <option value="">All Salespersons</option>
+                                {users.map(u => (
+                                    <option key={u.id} value={u.id}>{u.username}</option>
+                                ))}
+                            </select>
+                        </div>
+                    </div>
+
+                    {/* Active filter badge */}
                     <div className="flex items-center gap-2 p-1.5 bg-blue-50/80 rounded-full px-4 border border-blue-100">
-                        <span className="text-sm font-medium text-blue-600">Breakdown for</span>
+                        <span className="text-sm font-medium text-blue-600">
+                            {selectedUserName ? `${selectedUserName} •` : 'All shifts •'}
+                        </span>
                         <span className="text-sm font-bold text-blue-800">
                             {new Date(selectedDate + 'T00:00:00').toLocaleDateString(undefined, {
                                 weekday: 'long', year: 'numeric', month: 'long', day: 'numeric'
@@ -103,9 +148,9 @@ const SalespersonBreakdown = () => {
 
             {/* ── Loading / error / empty states ───────────────────────────── */}
             {loading && (
-                <div className="flex items-center justify-center py-20 text-gray-500 bg-white rounded-2xl border border-gray-200 shadow-md">
-                    <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600 mr-3" />
-                    Loading...
+                <div className="flex flex-col items-center justify-center py-20 gap-4 bg-white rounded-2xl border border-gray-200 shadow-md">
+                    <span className="text-5xl animate-bounce">🥛</span>
+                    <p className="text-blue-700 font-semibold tracking-wide">Loading…</p>
                 </div>
             )}
             {!loading && error && (
@@ -125,8 +170,6 @@ const SalespersonBreakdown = () => {
             {!loading && !error && shiftMeta.length > 0 && products.length > 0 && (
                 <div className="space-y-6">
                     {shiftMeta.map((shift, shiftIdx) => {
-                        // Per-shift totals (computed inline in the shift total row below)
-
                         return (
                             <div key={shift.shift_id} className="bg-white rounded-2xl border border-gray-200 shadow-md overflow-hidden">
                                 {/* Shift header */}
@@ -135,9 +178,7 @@ const SalespersonBreakdown = () => {
                                     shift.is_finalized ? 'bg-green-700' : 'bg-amber-600'
                                 )}>
                                     <div className="flex items-center gap-3">
-                                        <div className={clsx(
-                                            'w-10 h-10 rounded-full flex items-center justify-center shrink-0 bg-white/20'
-                                        )}>
+                                        <div className="w-10 h-10 rounded-full flex items-center justify-center shrink-0 bg-white/20">
                                             {shift.is_finalized
                                                 ? <CheckCircle className="w-5 h-5 text-white" />
                                                 : <Clock className="w-5 h-5 text-white" />}
@@ -209,7 +250,6 @@ const SalespersonBreakdown = () => {
                                         </thead>
                                         <tbody>
                                             {sortedCategories.map(([catName, catData]) => {
-                                                let catShiftSales = 0;
                                                 const colCount = 8 + (shift.has_route_return ? 1 : 0) + 1;
 
                                                 return (
@@ -226,7 +266,6 @@ const SalespersonBreakdown = () => {
                                                             const soldQty = parseFloat(sd?.sold_qty) || 0;
                                                             const sellingPrice = parseFloat(product.selling_price) || 0;
                                                             const shiftSalesRow = soldQty * sellingPrice;
-                                                            catShiftSales += shiftSalesRow;
 
                                                             return (
                                                                 <tr key={`${shiftIdx}-${product.product_id}`} className="hover:bg-gray-50">

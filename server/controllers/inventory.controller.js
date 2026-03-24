@@ -369,6 +369,8 @@ const propagateOpeningStockFromLastShift = async (lockDate, tx = prisma) => {
 // ---------------------------------------------------------------------------
 const getAggregatedInventory = asyncHandler(async (req, res) => {
     const { date } = req.params;
+    const { userId } = req.query;
+    const filterUserId = userId ? parseInt(userId) : null;
     const targetDate = new Date(date);
 
     const shifts = await prisma.shift.findMany({ orderBy: { display_order: 'asc' } });
@@ -408,7 +410,10 @@ const getAggregatedInventory = asyncHandler(async (req, res) => {
 
     for (const shift of shifts) {
         const users = await prisma.user.findMany({
-            where: { shift_id: shift.id },
+            where: {
+                shift_id: shift.id,
+                ...(filterUserId ? { id: filterUserId } : {})
+            },
             select: { id: true, username: true }
         });
         const userIds = users.map(u => u.id);
