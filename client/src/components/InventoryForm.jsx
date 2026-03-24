@@ -27,6 +27,7 @@ const InventoryForm = ({
     lockStatus = null,           // day-level lock
     shiftLocked = false,         // shift-level lock (finalized)
     userShift = null,            // the logged-in user's shift object (or null for admin)
+    prevShiftFinalized = true,   // false blocks the Finalize button (5AM always true)
     onTotalCalculated = () => { },
     onSave = null,
     enableDragDrop = false,
@@ -475,7 +476,8 @@ const InventoryForm = ({
                                     {/* Finalize & Submit (saves + locks shift) */}
                                     <button
                                         onClick={() => setShowFinalizeConfirm(true)}
-                                        disabled={finalizing || isDisabled}
+                                        disabled={finalizing || isDisabled || !prevShiftFinalized}
+                                        title={!prevShiftFinalized ? 'Previous shift must be finalized first' : undefined}
                                         className="flex items-center gap-2 px-5 py-2.5 bg-blue-600 text-white hover:bg-blue-700 rounded-lg font-semibold shadow-md disabled:opacity-50"
                                     >
                                         <Lock className="w-4 h-4" />
@@ -516,7 +518,10 @@ const InventoryForm = ({
                                     className="flex items-center gap-2 px-5 py-2.5 bg-gray-700 text-white hover:bg-gray-800 rounded-lg font-semibold shadow-md disabled:opacity-50">
                                     <Save className="w-4 h-4" /> {saving ? 'Saving...' : 'Save'}
                                 </button>
-                                <button onClick={() => setShowFinalizeConfirm(true)} disabled={finalizing || isDisabled}
+                                <button
+                                    onClick={() => setShowFinalizeConfirm(true)}
+                                    disabled={finalizing || isDisabled || !prevShiftFinalized}
+                                    title={!prevShiftFinalized ? 'Previous shift must be finalized first' : undefined}
                                     className="flex items-center gap-2 px-5 py-2.5 bg-blue-600 text-white hover:bg-blue-700 rounded-lg font-semibold shadow-md disabled:opacity-50">
                                     <Lock className="w-4 h-4" /> {finalizing ? 'Finalizing...' : 'Finalize & Submit'}
                                 </button>
@@ -550,7 +555,7 @@ const InventoryForm = ({
                                     Total
                                 </th>
                                 <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">
-                                    {shiftTimeLabel ? `${shiftTimeLabel} Stock` : 'Stock'}<br />Remaining
+                                    {isLastShift ? <>Night<br />Stock</> : <>{shiftTimeLabel ? `${shiftTimeLabel} Stock` : 'Stock'}<br />Remaining</>}
                                 </th>
                                 <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">
                                     Sold Qty

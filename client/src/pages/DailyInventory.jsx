@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
 import api from '../api/axios';
 import InventoryForm from '../components/InventoryForm';
@@ -19,6 +19,8 @@ const DailyInventory = () => {
     const [notification, setNotification] = useState(null);
     const [confirmation, setConfirmation] = useState({ isOpen: false });
     const [isDirty, setIsDirty] = useState(false);
+    const [showReloadBanner, setShowReloadBanner] = useState(false);
+    const prevShiftLocksRef = useRef([]);
 
     const fetchLockStatus = async (signal) => {
         try {
@@ -53,6 +55,32 @@ const DailyInventory = () => {
         window.addEventListener('beforeunload', handleBeforeUnload);
         return () => window.removeEventListener('beforeunload', handleBeforeUnload);
     }, [isDirty]);
+
+    // Detect when previous shift finalizes mid-session and prompt a reload
+    useEffect(() => {
+        const isNonFirstShift = user?.shift && user.shift.display_order > 1;
+        if (!isNonFirstShift || user?.role === 'admin') {
+            prevShiftLocksRef.current = shiftLocks;
+            return;
+        }
+        const prevLocks = prevShiftLocksRef.current;
+        if (prevLocks.length > 0) {
+            const prevLock = prevLocks.find(sl => sl.display_order === user.shift.display_order - 1);
+            const currLock = shiftLocks.find(sl => sl.display_order === user.shift.display_order - 1);
+            if (prevLock && !prevLock.is_locked && currLock?.is_locked) {
+                setShowReloadBanner(true);
+            }
+        }
+        prevShiftLocksRef.current = shiftLocks;
+    }, [shiftLocks]);
+
+    // Poll shift lock status every 30 s for non-first-shift salespersons
+    useEffect(() => {
+        if (user?.role === 'admin') return;
+        if (!user?.shift || user.shift.display_order <= 1) return;
+        const interval = setInterval(() => fetchLockStatus(null), 30000);
+        return () => clearInterval(interval);
+    }, [selectedDate]);
 
     // ── Day-level lock toggle (admin only) ───────────────────────────────────
     const handleToggleLock = () => {
@@ -147,6 +175,11 @@ const DailyInventory = () => {
         ? shiftLocks.find(sl => sl.shift_id === user.shift.id)
         : null;
     const myShiftIsLocked = myShiftLock?.is_locked ?? false;
+
+    // Whether the previous shift has been finalized (5AM has no dependency → always true)
+    const prevShiftFinalized = !user?.shift || user.shift.display_order <= 1
+        ? true
+        : (shiftLocks.find(sl => sl.display_order === user.shift.display_order - 1)?.is_locked ?? false);
 
     return (
         <div className="space-y-6">
@@ -243,13 +276,31 @@ const DailyInventory = () => {
                             <AlertTriangle className="w-4 h-4" />
                             <span className="font-medium">
                                 The {prevShiftLock.shift_name} shift has not submitted yet.
-                                Your opening stock will show as 0 until they submit.
+                                Your opening stock will be empty and you cannot finalize until they submit.
                             </span>
                         </div>
                     );
                 }
                 return null;
             })()}
+
+            {/* Reload banner — shown when previous shift finalizes while this page is open */}
+            {showReloadBanner && (
+                <div className="bg-blue-50 border border-blue-300 text-blue-800 px-4 py-3 rounded-lg flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2">
+                        <AlertTriangle className="w-5 h-5 text-blue-600 flex-shrink-0" />
+                        <span className="font-medium">
+                            Previous shift has been finalized. Reload the page to get the updated opening stock.
+                        </span>
+                    </div>
+                    <button
+                        onClick={() => window.location.reload()}
+                        className="px-4 py-1.5 bg-blue-600 text-white text-sm font-semibold rounded-lg hover:bg-blue-700 flex-shrink-0"
+                    >
+                        Reload Now
+                    </button>
+                </div>
+            )}
 
             {/* Admin: Per-Shift Status Panel */}
             {isAdmin && shiftLocks.length > 0 && (
@@ -319,6 +370,7 @@ const DailyInventory = () => {
                         lockStatus={lockStatus}
                         shiftLocked={myShiftIsLocked}
                         userShift={user?.shift ?? null}
+                        prevShiftFinalized={prevShiftFinalized}
                         onSave={fetchLockStatus}
                         onTotalCalculated={(totals) => setDailyTotal(totals.amount)}
                         onDirtyChange={setIsDirty}

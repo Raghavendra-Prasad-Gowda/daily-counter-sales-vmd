@@ -46,26 +46,32 @@ const computeOpeningStockMap = async (targetDate, shift) => {
             where: { display_order: shift.display_order - 1 }
         });
         if (prevShift) {
-            const prevUsers = await prisma.user.findMany({
-                where: { shift_id: prevShift.id },
-                select: { id: true }
+            // Only use previous shift's night_stock as opening if that shift has been finalized
+            const prevShiftLock = await prisma.shiftLock.findUnique({
+                where: { date_shift_id: { date: targetDate, shift_id: prevShift.id } }
             });
-            if (prevUsers.length > 0) {
-                const prevUserIds = prevUsers.map(u => u.id);
-                const nightStocks = await prisma.dailyInventory.groupBy({
-                    by: ['product_id'],
-                    where: {
-                        date: targetDate,
-                        created_by: { in: prevUserIds },
-                        is_system_row: false
-                    },
-                    _sum: { night_stock: true }
+            if (prevShiftLock?.is_locked) {
+                const prevUsers = await prisma.user.findMany({
+                    where: { shift_id: prevShift.id },
+                    select: { id: true }
                 });
-                nightStocks.forEach(row => {
-                    openingStockMap[row.product_id] = row._sum.night_stock
-                        ? parseFloat(row._sum.night_stock)
-                        : 0;
-                });
+                if (prevUsers.length > 0) {
+                    const prevUserIds = prevUsers.map(u => u.id);
+                    const nightStocks = await prisma.dailyInventory.groupBy({
+                        by: ['product_id'],
+                        where: {
+                            date: targetDate,
+                            created_by: { in: prevUserIds },
+                            is_system_row: false
+                        },
+                        _sum: { night_stock: true }
+                    });
+                    nightStocks.forEach(row => {
+                        openingStockMap[row.product_id] = row._sum.night_stock
+                            ? parseFloat(row._sum.night_stock)
+                            : 0;
+                    });
+                }
             }
         }
     }
@@ -185,6 +191,21 @@ const upsertInventory = asyncHandler(async (req, res) => {
             });
             if (lock?.is_locked) {
                 throw new AppError('This inventory sheet has been locked by admin and cannot be edited.', 403);
+            }
+        }
+    }
+
+    // Prevent finalization if the previous shift hasn't been finalized yet
+    if (req.user.role !== 'admin' && shift && finalize && shift.display_order > 1) {
+        const prevShift = await prisma.shift.findFirst({
+            where: { display_order: shift.display_order - 1 }
+        });
+        if (prevShift) {
+            const prevShiftLock = await prisma.shiftLock.findUnique({
+                where: { date_shift_id: { date: inventoryDate, shift_id: prevShift.id } }
+            });
+            if (!prevShiftLock?.is_locked) {
+                throw new AppError('Previous shift must be finalized before you can finalize your shift.', 400);
             }
         }
     }
