@@ -371,6 +371,12 @@ const getAggregatedInventory = asyncHandler(async (req, res) => {
     const { date } = req.params;
     const { userId } = req.query;
     const filterUserId = userId ? parseInt(userId) : null;
+
+    // Non-admin users may not view another user's data via the userId query param
+    if (filterUserId && req.user.role !== 'admin' && !req.user.is_super_admin && filterUserId !== req.user.id) {
+        throw new AppError('Unauthorized: cannot view another user\'s inventory', 403);
+    }
+
     const targetDate = new Date(date);
 
     const shifts = await prisma.shift.findMany({ orderBy: { display_order: 'asc' } });
@@ -408,14 +414,22 @@ const getAggregatedInventory = asyncHandler(async (req, res) => {
 
     const shiftBreakdowns = []; // ordered array of shift data
 
+    // Batch-load all users for all shifts in one query to avoid N+1
+    const allShiftUsers = await prisma.user.findMany({
+        where: {
+            shift_id: { in: shifts.map(s => s.id) },
+            ...(filterUserId ? { id: filterUserId } : {})
+        },
+        select: { id: true, username: true, shift_id: true }
+    });
+    const usersByShiftId = allShiftUsers.reduce((acc, u) => {
+        if (!acc[u.shift_id]) acc[u.shift_id] = [];
+        acc[u.shift_id].push(u);
+        return acc;
+    }, {});
+
     for (const shift of shifts) {
-        const users = await prisma.user.findMany({
-            where: {
-                shift_id: shift.id,
-                ...(filterUserId ? { id: filterUserId } : {})
-            },
-            select: { id: true, username: true }
-        });
+        const users = usersByShiftId[shift.id] || [];
         const userIds = users.map(u => u.id);
         const stockField = shiftStockField(shift.display_order);
         const hasRR = shift.display_order > 1;

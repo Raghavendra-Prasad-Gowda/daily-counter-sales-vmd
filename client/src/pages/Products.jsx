@@ -28,7 +28,6 @@ const Products = () => {
             const res = await api.get('/api/products');
             setProducts(res.data);
         } catch (error) {
-            console.error(error);
             setNotification({ type: 'error', message: 'Failed to load products. Please refresh.' });
         } finally {
             setLoading(false);
@@ -40,7 +39,6 @@ const Products = () => {
             const res = await api.get('/api/categories');
             setCategories(res.data.filter(c => c.is_active));
         } catch (error) {
-            console.error(error);
             setNotification({ type: 'error', message: 'Failed to load categories.' });
         }
     };
@@ -59,8 +57,7 @@ const Products = () => {
             })
             .catch(error => {
                 if (error.name !== 'CanceledError') {
-                    console.error(error);
-                    setNotification({ type: 'error', message: 'Failed to load data. Please refresh.' });
+                            setNotification({ type: 'error', message: 'Failed to load data. Please refresh.' });
                 }
             })
             .finally(() => setLoading(false));
@@ -92,7 +89,6 @@ const Products = () => {
             setNotification({ type: 'success', message: editingProduct ? 'Product updated successfully' : 'Product created successfully' });
             fetchProducts();
         } catch (error) {
-            console.error(error);
             setNotification({ type: 'error', message: error.response?.data?.message || 'Failed to save product' });
         } finally {
             setSubmitting(false);
@@ -128,7 +124,6 @@ const Products = () => {
             setNotification({ type: 'success', message: 'Product archived successfully' });
             fetchProducts();
         } catch (error) {
-            console.error(error);
             setNotification({ type: 'error', message: 'Failed to delete product' });
         } finally {
             setSubmitting(false);

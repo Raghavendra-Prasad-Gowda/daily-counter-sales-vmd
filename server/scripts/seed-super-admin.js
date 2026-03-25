@@ -71,8 +71,7 @@ async function seedSuperAdmin() {
             }
         });
 
-        logger.info('\n👑 Super Admin Details:');
-        console.table([superAdmin]);
+        logger.info('👑 Super Admin Details: ' + JSON.stringify(superAdmin));
 
         logger.info('\n🎉 Super admin seeding completed successfully!');
         logger.info('   You can now login with the configured super admin credentials.');

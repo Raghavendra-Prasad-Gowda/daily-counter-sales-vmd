@@ -59,7 +59,6 @@ const Settings = () => {
                 mobile: response.data.mobile
             });
         } catch (error) {
-            console.error('Failed to fetch profile:', error);
             setNotification({ type: 'error', message: 'Failed to load profile. Please refresh.' });
         }
     };

@@ -147,7 +147,10 @@ app.use((err, req, res, next) => {
     }
 
     // 3. Unexpected errors — log internally, return generic response
-    logger.error(err.stack);
+    logger.error(`${req.method} ${req.originalUrl} - ${err.message}`, {
+        userId: req.user?.id,
+        stack: err.stack
+    });
     const isDev = process.env.NODE_ENV === 'development';
     res.status(500).json({
         message: 'Internal Server Error',

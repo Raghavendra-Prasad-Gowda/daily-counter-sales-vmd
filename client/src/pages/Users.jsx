@@ -39,7 +39,6 @@ const Users = () => {
             const res = await api.get('/api/users');
             setUsers(res.data);
         } catch (error) {
-            console.error(error);
             setNotification({ type: 'error', message: error.response?.data?.message || 'Failed to fetch users' });
         }
     };
@@ -57,8 +56,7 @@ const Users = () => {
             })
             .catch(error => {
                 if (error.name !== 'CanceledError') {
-                    console.error(error);
-                    setNotification({ type: 'error', message: error.response?.data?.message || 'Failed to fetch data' });
+                            setNotification({ type: 'error', message: error.response?.data?.message || 'Failed to fetch data' });
                 }
             })
             .finally(() => setLoading(false));
@@ -123,7 +121,6 @@ const Users = () => {
             setNotification({ type: 'success', message: editingUser ? 'User updated successfully' : 'User created successfully' });
             fetchUsers();
         } catch (error) {
-            console.error(error);
             setNotification({ type: 'error', message: error.response?.data?.message || 'Operation failed' });
         } finally {
             setSubmitting(false);
@@ -141,7 +138,6 @@ const Users = () => {
             setResetPasswordData({ userId: null, password: '' });
             setNotification({ type: 'success', message: 'Password reset successfully' });
         } catch (error) {
-            console.error(error);
             setNotification({ type: 'error', message: error.response?.data?.message || 'Failed to reset password' });
         } finally {
             setSubmitting(false);
@@ -165,7 +161,6 @@ const Users = () => {
             setNotification({ type: 'success', message: 'User deleted successfully' });
             fetchUsers();
         } catch (error) {
-            console.error(error);
             const errorMessage = error.response?.data?.message || 'Failed to delete user';
             setNotification({ type: 'error', message: errorMessage });
         } finally {
@@ -388,7 +383,7 @@ const Users = () => {
                                         onChange={e => setFormData({ ...formData, password: e.target.value })}
                                         className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2"
                                         required
-                                        minLength={6}
+                                        minLength={8}
                                     />
                                 </div>
                             )}
@@ -493,7 +488,7 @@ const Users = () => {
                                     onChange={e => setResetPasswordData({ ...resetPasswordData, password: e.target.value })}
                                     className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2"
                                     required
-                                    minLength={6}
+                                    minLength={8}
                                     placeholder="Enter new password"
                                 />
                             </div>

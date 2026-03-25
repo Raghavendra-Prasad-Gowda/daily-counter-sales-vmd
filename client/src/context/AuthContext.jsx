@@ -9,10 +9,24 @@ export const AuthProvider = ({ children }) => {
 
     useEffect(() => {
         // Restore session from localStorage on page reload.
-        // The token is sent as an Authorization header by the axios interceptor.
+        // Check token expiry before restoring — expired tokens cause silent 401s.
+        const token = localStorage.getItem('token');
         const savedUser = localStorage.getItem('user');
-        if (savedUser) {
-            setUser(JSON.parse(savedUser));
+        if (token && savedUser) {
+            try {
+                const payload = JSON.parse(atob(token.split('.')[1]));
+                const isExpired = payload.exp * 1000 < Date.now();
+                if (isExpired) {
+                    localStorage.removeItem('token');
+                    localStorage.removeItem('user');
+                } else {
+                    setUser(JSON.parse(savedUser));
+                }
+            } catch {
+                // Malformed token — clear it
+                localStorage.removeItem('token');
+                localStorage.removeItem('user');
+            }
         }
         setLoading(false);
     }, []);

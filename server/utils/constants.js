@@ -3,7 +3,7 @@
 const SYSTEM_USER_ID = 1;
 
 // Minimum password length enforced across registration, reset, and change flows
-const MIN_PASSWORD_LENGTH = 6;
+const MIN_PASSWORD_LENGTH = 8;
 
 // JWT token lifetime in seconds (2 hours)
 const JWT_EXPIRES_IN = 7200;

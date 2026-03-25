@@ -11,30 +11,30 @@ const schemas = {
     }),
 
     register: z.object({
-        username: z.string().min(1, 'Username is required'),
+        username: z.string().min(1, 'Username is required').max(100, 'Username cannot exceed 100 characters'),
         password: z.string().min(MIN_PASSWORD_LENGTH, `Password must be at least ${MIN_PASSWORD_LENGTH} characters`),
-        mobile: z.string().optional(),
+        mobile: z.string().max(20, 'Mobile number cannot exceed 20 characters').optional(),
         role: z.enum(['admin', 'salesperson']).optional(),
         shift_id: z.number().int().positive().nullable().optional(),
     }),
 
     createProduct: z.object({
-        name: z.string().min(1, 'Product name is required'),
+        name: z.string().min(1, 'Product name is required').max(255, 'Product name cannot exceed 255 characters'),
         category_id: z.number().int().positive().nullable().optional(),
-        type: z.string().optional(),
-        unit: z.string().min(1, 'Unit is required'),
+        type: z.string().max(100, 'Type cannot exceed 100 characters').optional(),
+        unit: z.string().min(1, 'Unit is required').max(50, 'Unit cannot exceed 50 characters'),
     }),
 
     updateProduct: z.object({
-        name: z.string().min(1).optional(),
+        name: z.string().min(1).max(255, 'Product name cannot exceed 255 characters').optional(),
         category_id: z.number().int().positive().nullable().optional(),
-        type: z.string().optional(),
-        unit: z.string().min(1).optional(),
+        type: z.string().max(100, 'Type cannot exceed 100 characters').optional(),
+        unit: z.string().min(1).max(50, 'Unit cannot exceed 50 characters').optional(),
         is_active: z.boolean().optional(),
     }),
 
     createCategory: z.object({
-        name: z.string().min(1, 'Category name is required'),
+        name: z.string().min(1, 'Category name is required').max(255, 'Category name cannot exceed 255 characters'),
         description: z.string().max(500, 'Description cannot exceed 500 characters').optional(),
     }),
 
@@ -84,16 +84,16 @@ const schemas = {
     }),
 
     updateUser: z.object({
-        username: z.string().min(1, 'Username cannot be empty').optional(),
-        mobile: z.string().optional(),
+        username: z.string().min(1, 'Username cannot be empty').max(100, 'Username cannot exceed 100 characters').optional(),
+        mobile: z.string().max(20, 'Mobile number cannot exceed 20 characters').optional(),
         role: z.enum(['admin', 'salesperson']).optional(),
         shift_id: z.number().int().positive().nullable().optional(),
         is_active: z.boolean().optional(),
     }),
 
     updateProfile: z.object({
-        username: z.string().min(1, 'Username cannot be empty').optional(),
-        mobile: z.string().optional(),
+        username: z.string().min(1, 'Username cannot be empty').max(100, 'Username cannot exceed 100 characters').optional(),
+        mobile: z.string().max(20, 'Mobile number cannot exceed 20 characters').optional(),
     }),
 
     updateAppSettings: z.record(z.string(), z.unknown()),
