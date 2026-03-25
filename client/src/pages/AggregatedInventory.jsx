@@ -186,13 +186,13 @@ const AggregatedInventory = () => {
 
             {/* ── Grand total summary card ──────────────────────────────────── */}
             {!loading && products.length > 0 && (
-                <div className="bg-gradient-to-r from-blue-950 to-blue-900 rounded-2xl p-6 text-white">
+                <div className="bg-gradient-to-r from-blue-700 to-blue-600 rounded-2xl p-6 text-white">
                     <h3 className="text-base font-bold mb-4 uppercase tracking-wide">Day Grand Total</h3>
                     <div className="flex flex-wrap gap-4">
                         {shiftSalesList.map(shift => (
-                            <div key={shift.shift_id} className="bg-blue-800/40 rounded-xl px-5 py-3 min-w-[150px]">
-                                <p className="text-sm text-blue-200 font-medium">{shift.shift_name}</p>
-                                <p className="text-xs text-blue-300 mb-1">{shift.user_names?.join(', ') || '—'}</p>
+                            <div key={shift.shift_id} className="bg-white/20 rounded-xl px-5 py-3 min-w-[150px]">
+                                <p className="text-sm text-blue-100 font-medium">{shift.shift_name}</p>
+                                <p className="text-xs text-blue-200 mb-1">{shift.user_names?.join(', ') || '—'}</p>
                                 <p className="text-xl font-bold">{currency(shift.sales)}</p>
                             </div>
                         ))}
