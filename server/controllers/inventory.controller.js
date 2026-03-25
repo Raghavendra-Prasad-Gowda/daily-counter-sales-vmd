@@ -475,14 +475,30 @@ const getAggregatedInventory = asyncHandler(async (req, res) => {
             byProduct[pid].night_stock += parseFloat(row.night_stock) || 0;
         });
 
+        // Opening stock for this shift is only known once the PREVIOUS shift is finalized.
+        // For the first shift, opening comes from the system row (always available).
+        // For later shifts, show null (pending) until the previous shift locks.
+        const prevShiftForOpening = shift.display_order > 1
+            ? shifts.find(s => s.display_order === shift.display_order - 1)
+            : null;
+        const prevShiftHasUsers = prevShiftForOpening
+            ? ((usersByShiftId[prevShiftForOpening.id] || []).length > 0)
+            : false;
+        const prevShiftIsFinalized = shift.display_order === 1 ||
+            (prevShiftHasUsers
+                ? (shiftLockMap[prevShiftForOpening?.id]?.is_locked ?? false)
+                : true); // No users in prev shift → treat as pass-through
+
         // Compute per-product sold qty and opening for this shift
         const productData = {};
         products.forEach(p => {
             const agg = byProduct[p.id] || { intake: 0, route_return: 0, night_stock: 0 };
-            const opening = prevNightStockByProduct[p.id] ?? 0;
+            // opening is null when previous shift hasn't finalized yet (shows as — in UI)
+            const opening = prevShiftIsFinalized ? (prevNightStockByProduct[p.id] ?? 0) : null;
             const rr = hasRR ? agg.route_return : 0;
-            const totalFlow = opening + agg.intake + rr;
-            const sold = totalFlow - agg.night_stock;
+            const openingVal = opening !== null ? opening : 0;
+            const totalFlow = opening !== null ? (openingVal + agg.intake + rr) : null;
+            const sold = totalFlow !== null ? (totalFlow - agg.night_stock) : null;
 
             productData[p.id] = {
                 opening,
@@ -509,14 +525,24 @@ const getAggregatedInventory = asyncHandler(async (req, res) => {
             product_data: productData
         });
 
-        // This shift's night_stock becomes next shift's opening.
-        // If a shift has NO entries for a product (byProduct entry absent), carry
-        // the previous opening forward so the chain doesn't silently drop to 0.
+        // Propagate this shift's night_stock as the next shift's opening — BUT only
+        // if this shift is finalized. If not finalized, set null so the next shift
+        // correctly shows its opening as pending too.
+        const isThisShiftFinalized = lockInfo?.is_locked ?? false;
+        const thisShiftHasUsers = userIds.length > 0;
         const newPrev = {};
         products.forEach(p => {
-            newPrev[p.id] = byProduct[p.id]
-                ? byProduct[p.id].night_stock
-                : (prevNightStockByProduct[p.id] ?? 0);
+            if (!thisShiftHasUsers) {
+                // No users assigned to this shift — carry the chain through unchanged
+                newPrev[p.id] = prevNightStockByProduct[p.id];
+            } else if (isThisShiftFinalized) {
+                newPrev[p.id] = byProduct[p.id]
+                    ? byProduct[p.id].night_stock
+                    : (prevNightStockByProduct[p.id] ?? 0);
+            } else {
+                // Shift not yet finalized — next shift's opening is unknown
+                newPrev[p.id] = null;
+            }
         });
         prevNightStockByProduct = newPrev;
     }
