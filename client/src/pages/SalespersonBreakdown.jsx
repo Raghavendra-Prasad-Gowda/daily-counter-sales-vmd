@@ -3,8 +3,7 @@ import api from '../api/axios';
 import clsx from 'clsx';
 import {
     Calendar, CheckCircle, Clock, AlertCircle, IndianRupee, TrendingUp,
-    Users, User, ChevronDown, ChevronRight, ChevronsDown, ChevronsUp,
-    CalendarRange
+    Users, User, ChevronDown, ChevronRight, ChevronsDown, ChevronsUp
 } from 'lucide-react';
 import { getIndiaDate } from '../utils/dateUtils';
 
@@ -17,7 +16,6 @@ const fmt = (val) => {
 const currency = (val) =>
     (parseFloat(val) || 0).toLocaleString('en-IN', { style: 'currency', currency: 'INR' });
 
-// "05:00" → "5AM", "12:00" → "12PM", "15:00" → "3PM"
 const formatShiftTime = (loginTime) => {
     if (!loginTime) return '';
     const [h] = loginTime.split(':').map(Number);
@@ -27,29 +25,30 @@ const formatShiftTime = (loginTime) => {
     return `${h - 12}PM`;
 };
 
-
 const SalespersonBreakdown = () => {
-    const [dateMode, setDateMode] = useState('single'); // 'single' | 'range'
-    const [selectedDate, setSelectedDate] = useState(getIndiaDate());
-    const [rangeStart, setRangeStart] = useState(getIndiaDate());
-    const [rangeEnd, setRangeEnd] = useState(getIndiaDate());
+    const today = getIndiaDate();
+    const [rangeStart, setRangeStart] = useState(today);
+    const [rangeEnd, setRangeEnd] = useState(today);
 
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState(null);
 
-    // Single-day state
+    // Single-day (when from=to): per-shift tables
     const [shiftMeta, setShiftMeta] = useState([]);
     const [products, setProducts] = useState([]);
 
-    // Range state — aggregated product list
+    // Range (when from≠to): aggregated product table
     const [rangeProducts, setRangeProducts] = useState([]);
 
     // Salesperson filter
     const [users, setUsers] = useState([]);
     const [selectedUserId, setSelectedUserId] = useState('');
 
-    // Collapsible categories — shared
-    const [collapsedCategories, setCollapsedCategories] = useState({});
+    // Per-table collapse state: { [tableKey]: { [catName]: bool } }
+    // tableKey = shift.shift_id for single-day tables, 'range' for aggregated
+    const [collapsedByTable, setCollapsedByTable] = useState({});
+
+    const isSingleDay = rangeStart === rangeEnd;
 
     useEffect(() => {
         api.get('/api/users')
@@ -57,10 +56,8 @@ const SalespersonBreakdown = () => {
             .catch(() => setUsers([]));
     }, []);
 
-    // ── Single-day fetch ────────────────────────────────────────────────────
     const fetchSingleDay = useCallback(async (date, userId) => {
-        setLoading(true);
-        setError(null);
+        setLoading(true); setError(null);
         try {
             const params = userId ? `?userId=${userId}` : '';
             const res = await api.get(`/api/inventory/daily/${date}/aggregate${params}`);
@@ -70,16 +67,11 @@ const SalespersonBreakdown = () => {
         } catch (err) {
             setError(err.response?.data?.message || 'Failed to load data.');
             setShiftMeta([]); setProducts([]);
-        } finally {
-            setLoading(false);
-        }
+        } finally { setLoading(false); }
     }, []);
 
-    // ── Date-range fetch — single backend aggregation query ───────────────
     const fetchRange = useCallback(async (start, end, userId) => {
-        if (start > end) { setError('Start date must be before end date.'); return; }
-        setLoading(true);
-        setError(null);
+        setLoading(true); setError(null);
         try {
             const params = new URLSearchParams({ startDate: start, endDate: end });
             if (userId) params.set('userId', userId);
@@ -89,48 +81,48 @@ const SalespersonBreakdown = () => {
         } catch (err) {
             setError(err.response?.data?.message || 'Failed to load date range data.');
             setRangeProducts([]);
-        } finally {
-            setLoading(false);
-        }
+        } finally { setLoading(false); }
     }, []);
 
     useEffect(() => {
-        if (dateMode === 'single') {
-            setRangeProducts([]);
-            fetchSingleDay(selectedDate, selectedUserId);
+        setCollapsedByTable({});
+        if (isSingleDay) {
+            fetchSingleDay(rangeStart, selectedUserId);
         } else {
-            setShiftMeta([]); setProducts([]);
             fetchRange(rangeStart, rangeEnd, selectedUserId);
         }
-    }, [dateMode, selectedDate, rangeStart, rangeEnd, selectedUserId, fetchSingleDay, fetchRange]);
+    }, [rangeStart, rangeEnd, selectedUserId, isSingleDay, fetchSingleDay, fetchRange]);
 
-    // Init collapse state when product list changes
-    const activeProducts = dateMode === 'single' ? products : rangeProducts;
-    useEffect(() => {
-        if (activeProducts.length > 0) {
-            const cats = [...new Set(activeProducts.map(p => p.category || 'Uncategorised'))];
-            setCollapsedCategories(prev => {
-                if (Object.keys(prev).length > 0) return prev;
-                const init = {};
-                cats.forEach((cat, i) => { init[cat] = i !== 0; });
-                return init;
-            });
-        }
-    }, [activeProducts]);
+    // ── Collapse helpers (per table key) ────────────────────────────────────
+    const getCatCollapsed = (tableKey, catName, catIdx) => {
+        const s = collapsedByTable[tableKey];
+        if (s && catName in s) return s[catName];
+        return catIdx !== 0; // first open, rest collapsed
+    };
 
-    const toggleCategory = (cat) =>
-        setCollapsedCategories(prev => ({ ...prev, [cat]: !prev[cat] }));
-    const expandAll = () =>
-        setCollapsedCategories(prev => Object.fromEntries(Object.keys(prev).map(k => [k, false])));
-    const collapseAll = () =>
-        setCollapsedCategories(prev => Object.fromEntries(Object.keys(prev).map(k => [k, true])));
+    const toggleCat = (tableKey, cat) =>
+        setCollapsedByTable(prev => ({
+            ...prev,
+            [tableKey]: { ...(prev[tableKey] || {}), [cat]: !prev[tableKey]?.[cat] ?? true }
+        }));
 
-    // Filter shifts: hide shifts with no data for the selected salesperson
+    const expandAllTable = (tableKey, cats) =>
+        setCollapsedByTable(prev => ({
+            ...prev,
+            [tableKey]: Object.fromEntries(cats.map(c => [c, false]))
+        }));
+
+    const collapseAllTable = (tableKey, cats) =>
+        setCollapsedByTable(prev => ({
+            ...prev,
+            [tableKey]: Object.fromEntries(cats.map(c => [c, true]))
+        }));
+
+    // ── Derived state ───────────────────────────────────────────────────────
     const visibleShiftEntries = shiftMeta
         .map((s, i) => [s, i])
         .filter(([s]) => !selectedUserId || (s.user_names && s.user_names.length > 0));
 
-    // Grand totals (single-day, visible shifts only)
     const totalSales = products.reduce((sum, p) =>
         sum + visibleShiftEntries.reduce((acc, [, si]) => {
             const sd = p.shifts?.[si];
@@ -145,11 +137,9 @@ const SalespersonBreakdown = () => {
         }, 0);
     }, 0);
 
-    // Range totals
     const rangeTotalSales = rangeProducts.reduce((s, p) => s + (parseFloat(p.total_sales) || 0), 0);
     const rangeTotalProfit = rangeProducts.reduce((s, p) => s + (parseFloat(p.total_profit) || 0), 0);
 
-    // Group products by category
     const categor = (prods) => {
         const acc = {};
         prods.forEach(p => {
@@ -164,17 +154,16 @@ const SalespersonBreakdown = () => {
         ? users.find(u => String(u.id) === String(selectedUserId))?.username || 'Selected User'
         : null;
 
-    const hasData = (dateMode === 'single')
+    const hasData = isSingleDay
         ? products.length > 0 && visibleShiftEntries.length > 0
         : rangeProducts.length > 0;
 
-    const displayLabel = dateMode === 'single'
-        ? new Date(selectedDate + 'T00:00:00').toLocaleDateString(undefined, {
+    const displayLabel = rangeStart === rangeEnd
+        ? new Date(rangeStart + 'T00:00:00').toLocaleDateString(undefined, {
             weekday: 'long', year: 'numeric', month: 'long', day: 'numeric'
         })
         : `${new Date(rangeStart + 'T00:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })} – ${new Date(rangeEnd + 'T00:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}`;
 
-    // ── Render ──────────────────────────────────────────────────────────────
     return (
         <div className="space-y-6">
             {/* ── Page header ─────────────────────────────────────────────── */}
@@ -185,62 +174,23 @@ const SalespersonBreakdown = () => {
 
             {/* ── Filters ─────────────────────────────────────────────────── */}
             <div className="bg-slate-50/80 backdrop-blur-sm rounded-xl shadow-sm border border-slate-200 p-5 flex flex-col gap-4">
-
-                {/* Date mode toggle */}
-                <div className="flex items-center gap-2">
-                    <button
-                        onClick={() => setDateMode('single')}
-                        className={clsx(
-                            'flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold border transition-colors',
-                            dateMode === 'single'
-                                ? 'bg-blue-600 text-white border-blue-600 shadow'
-                                : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'
-                        )}
-                    >
-                        <Calendar className="w-4 h-4" /> Single Day
-                    </button>
-                    <button
-                        onClick={() => setDateMode('range')}
-                        className={clsx(
-                            'flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold border transition-colors',
-                            dateMode === 'range'
-                                ? 'bg-blue-600 text-white border-blue-600 shadow'
-                                : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'
-                        )}
-                    >
-                        <CalendarRange className="w-4 h-4" /> Date Range
-                    </button>
-                </div>
-
                 <div className="flex flex-col md:flex-row md:items-center gap-4 w-full flex-wrap">
-                    {/* Date picker(s) */}
-                    {dateMode === 'single' ? (
-                        <div className="flex items-center gap-3">
-                            <Calendar className="w-4 h-4 text-gray-400" />
-                            <span className="text-sm font-medium text-gray-600">Date:</span>
-                            <div className="flex items-center bg-white px-3 py-2 rounded-lg border border-gray-200 shadow-sm">
-                                <input type="date" value={selectedDate}
-                                    onChange={e => setSelectedDate(e.target.value)}
-                                    className="outline-none text-gray-700 font-medium" />
-                            </div>
+                    {/* From / To date pickers */}
+                    <div className="flex items-center gap-3 flex-wrap">
+                        <Calendar className="w-4 h-4 text-gray-400" />
+                        <span className="text-sm font-medium text-gray-600">From:</span>
+                        <div className="flex items-center bg-white px-3 py-2 rounded-lg border border-gray-200 shadow-sm">
+                            <input type="date" value={rangeStart}
+                                onChange={e => setRangeStart(e.target.value)}
+                                className="outline-none text-gray-700 font-medium" />
                         </div>
-                    ) : (
-                        <div className="flex items-center gap-3 flex-wrap">
-                            <CalendarRange className="w-4 h-4 text-gray-400" />
-                            <span className="text-sm font-medium text-gray-600">From:</span>
-                            <div className="flex items-center bg-white px-3 py-2 rounded-lg border border-gray-200 shadow-sm">
-                                <input type="date" value={rangeStart}
-                                    onChange={e => setRangeStart(e.target.value)}
-                                    className="outline-none text-gray-700 font-medium" />
-                            </div>
-                            <span className="text-sm font-medium text-gray-600">To:</span>
-                            <div className="flex items-center bg-white px-3 py-2 rounded-lg border border-gray-200 shadow-sm">
-                                <input type="date" value={rangeEnd}
-                                    onChange={e => setRangeEnd(e.target.value)}
-                                    className="outline-none text-gray-700 font-medium" />
-                            </div>
+                        <span className="text-sm font-medium text-gray-600">To:</span>
+                        <div className="flex items-center bg-white px-3 py-2 rounded-lg border border-gray-200 shadow-sm">
+                            <input type="date" value={rangeEnd}
+                                onChange={e => setRangeEnd(e.target.value)}
+                                className="outline-none text-gray-700 font-medium" />
                         </div>
-                    )}
+                    </div>
 
                     {/* Salesperson selector */}
                     <div className="flex items-center gap-3">
@@ -286,17 +236,17 @@ const SalespersonBreakdown = () => {
                 </div>
             )}
 
-            {/* ── Content ──────────────────────────────────────────────────── */}
             {!loading && !error && hasData && (
                 <div className="space-y-6">
 
-                    {/* ── Grand total summary card — always at top ─────────── */}
+                    {/* ── Grand total summary — always at top ──────────────── */}
                     <div className="bg-gray-800 rounded-2xl p-6 text-white">
                         <h3 className="text-base font-bold mb-4 uppercase tracking-wide">
-                            {selectedUserName ? `${selectedUserName} — ` : ''}{dateMode === 'range' ? 'Range' : 'Day'} Grand Total
+                            {selectedUserName ? `${selectedUserName} — ` : ''}
+                            {isSingleDay ? 'Day' : 'Range'} Grand Total
                         </h3>
                         <div className="flex flex-wrap gap-4">
-                            {dateMode === 'single' && visibleShiftEntries.map(([shift, shiftIdx]) => {
+                            {isSingleDay && visibleShiftEntries.map(([shift, shiftIdx]) => {
                                 let shiftSales = 0;
                                 products.forEach(p => {
                                     const sd = p.shifts?.[shiftIdx];
@@ -312,33 +262,22 @@ const SalespersonBreakdown = () => {
                             })}
                             <div className="bg-yellow-600 rounded-xl px-5 py-3 min-w-[150px]">
                                 <p className="text-sm text-yellow-100 font-medium">Total Sales</p>
-                                <p className="text-xl font-bold">{currency(dateMode === 'single' ? totalSales : rangeTotalSales)}</p>
+                                <p className="text-xl font-bold">{currency(isSingleDay ? totalSales : rangeTotalSales)}</p>
                             </div>
                             <div className="bg-green-700 rounded-xl px-5 py-3 min-w-[150px]">
                                 <p className="text-sm text-green-100 font-medium">Total Profit</p>
-                                <p className="text-xl font-bold">{currency(dateMode === 'single' ? totalProfit : rangeTotalProfit)}</p>
+                                <p className="text-xl font-bold">{currency(isSingleDay ? totalProfit : rangeTotalProfit)}</p>
                             </div>
                         </div>
                     </div>
 
-                    {/* Expand / Collapse toolbar */}
-                    <div className="flex gap-2">
-                        <button onClick={expandAll}
-                            className="flex items-center gap-2 px-4 py-2 bg-white text-gray-700 hover:bg-gray-100 rounded-lg text-sm font-medium border border-gray-200 shadow-sm">
-                            <ChevronsDown className="w-4 h-4" /> Expand All
-                        </button>
-                        <button onClick={collapseAll}
-                            className="flex items-center gap-2 px-4 py-2 bg-white text-gray-700 hover:bg-gray-100 rounded-lg text-sm font-medium border border-gray-200 shadow-sm">
-                            <ChevronsUp className="w-4 h-4" /> Collapse All
-                        </button>
-                    </div>
-
-                    {/* ── SINGLE-DAY: per-shift collapsible tables ─────────── */}
-                    {dateMode === 'single' && visibleShiftEntries.map(([shift, shiftIdx]) => {
+                    {/* ── SINGLE-DAY: per-shift tables ─────────────────────── */}
+                    {isSingleDay && visibleShiftEntries.map(([shift, shiftIdx]) => {
                         const timeLabel = formatShiftTime(shift.login_time);
-                        const colCount = 9 + (shift.has_route_return ? 1 : 0);
-
                         const sortedCats = categor(products);
+                        const catNames = sortedCats.map(([n]) => n);
+                        const colCount = 9 + (shift.has_route_return ? 1 : 0);
+                        const tableKey = shift.shift_id;
 
                         let shiftSales = 0, shiftProfit = 0;
                         products.forEach(p => {
@@ -373,7 +312,6 @@ const SalespersonBreakdown = () => {
                                             )}
                                         </div>
                                     </div>
-                                    {/* Badges: Sales, Profit, status */}
                                     <div className="flex flex-wrap items-center gap-2">
                                         <div className="bg-white/20 rounded-xl px-4 py-2 text-center">
                                             <p className="text-white/70 text-xs font-medium">Sales</p>
@@ -395,122 +333,85 @@ const SalespersonBreakdown = () => {
                                     </div>
                                 </div>
 
-                                {/* Table — same column order as InventoryForm */}
+                                {/* Per-shift Expand / Collapse toolbar */}
+                                <div className="flex gap-2 px-4 py-3 border-b border-gray-200 bg-gray-50">
+                                    <button onClick={() => expandAllTable(tableKey, catNames)}
+                                        className="flex items-center gap-2 px-3 py-1.5 bg-white text-gray-700 hover:bg-gray-100 rounded-lg text-xs font-medium border border-gray-200">
+                                        <ChevronsDown className="w-3.5 h-3.5" /> Expand All
+                                    </button>
+                                    <button onClick={() => collapseAllTable(tableKey, catNames)}
+                                        className="flex items-center gap-2 px-3 py-1.5 bg-white text-gray-700 hover:bg-gray-100 rounded-lg text-xs font-medium border border-gray-200">
+                                        <ChevronsUp className="w-3.5 h-3.5" /> Collapse All
+                                    </button>
+                                </div>
+
+                                {/* Table */}
                                 <div className="overflow-x-auto overflow-y-auto max-h-[60vh]">
                                     <table className="min-w-full text-sm border-separate border-spacing-0">
                                         <thead className="sticky top-0 z-10">
                                             <tr>
-                                                <th className="px-2 py-2 text-center font-bold text-blue-800 bg-blue-50 w-36 text-xs uppercase tracking-wide sticky left-0 z-30 border-b-2 border-r border-blue-200">
-                                                    Product
-                                                </th>
-                                                <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">
-                                                    Opening<br />Stock
-                                                </th>
+                                                <th className="px-2 py-2 text-center font-bold text-blue-800 bg-blue-50 w-36 text-xs uppercase tracking-wide sticky left-0 z-30 border-b-2 border-r border-blue-200">Product</th>
+                                                <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">Opening<br />Stock</th>
                                                 <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">
                                                     {timeLabel ? `${timeLabel} Stock` : 'Stock'}<br />Received
                                                 </th>
                                                 {shift.has_route_return && (
-                                                    <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">
-                                                        Returns
-                                                    </th>
+                                                    <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">Returns</th>
                                                 )}
-                                                <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">
-                                                    Total
-                                                </th>
+                                                <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">Total</th>
                                                 <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">
                                                     {shift.is_last_shift
                                                         ? <>Night<br />Stock</>
-                                                        : <>{timeLabel ? `${timeLabel} Stock` : 'Stock'}<br />Remaining</>
-                                                    }
+                                                        : <>{timeLabel ? `${timeLabel} Stock` : 'Stock'}<br />Remaining</>}
                                                 </th>
-                                                <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">
-                                                    Sold<br />Qty
-                                                </th>
-                                                <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">
-                                                    Price<br />(₹)
-                                                </th>
-                                                <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 w-24 text-xs uppercase tracking-wide border-b-2 border-blue-200">
-                                                    Sales<br />(₹)
-                                                </th>
+                                                <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">Sold<br />Qty</th>
+                                                <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">Price<br />(₹)</th>
+                                                <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 w-24 text-xs uppercase tracking-wide border-b-2 border-blue-200">Sales<br />(₹)</th>
                                             </tr>
                                         </thead>
                                         <tbody className="bg-white">
-                                            {sortedCats.map(([catName, catData]) => {
-                                                const isCollapsed = collapsedCategories[catName];
+                                            {sortedCats.map(([catName, catData], catIdx) => {
+                                                const isCollapsed = getCatCollapsed(tableKey, catName, catIdx);
                                                 let catSales = 0;
                                                 catData.products.forEach(p => {
                                                     const sd = p.shifts?.[shiftIdx];
                                                     catSales += (parseFloat(sd?.sold_qty) || 0) * (parseFloat(p.selling_price) || 0);
                                                 });
-
                                                 return (
                                                     <React.Fragment key={catName}>
-                                                        {/* Category header — clickable */}
                                                         <tr className="bg-gray-100 hover:bg-gray-200">
-                                                            <td colSpan={colCount}
-                                                                className="px-4 py-3 text-sm font-bold text-gray-800 uppercase tracking-wide sticky left-0 border-l-4 border-blue-500 bg-gray-100 hover:bg-gray-200 border-b border-gray-200">
+                                                            <td colSpan={colCount} className="px-4 py-3 text-sm font-bold text-gray-800 uppercase tracking-wide sticky left-0 border-l-4 border-blue-500 bg-gray-100 hover:bg-gray-200 border-b border-gray-200">
                                                                 <div className="flex items-center justify-between">
                                                                     <div className="flex items-center gap-2">
-                                                                        <button onClick={() => toggleCategory(catName)} className="p-1">
-                                                                            {isCollapsed
-                                                                                ? <ChevronRight className="w-5 h-5 text-blue-600" />
-                                                                                : <ChevronDown className="w-5 h-5 text-blue-600" />}
+                                                                        <button onClick={() => toggleCat(tableKey, catName)} className="p-1">
+                                                                            {isCollapsed ? <ChevronRight className="w-5 h-5 text-blue-600" /> : <ChevronDown className="w-5 h-5 text-blue-600" />}
                                                                         </button>
                                                                         <span>{catName}</span>
-                                                                        <span className="text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full font-normal normal-case ml-1">
-                                                                            {catData.products.length} items
-                                                                        </span>
+                                                                        <span className="text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full font-normal normal-case ml-1">{catData.products.length} items</span>
                                                                     </div>
-                                                                    <span className="text-xs bg-yellow-100 text-yellow-800 px-3 py-1 rounded-full font-semibold normal-case">
-                                                                        {currency(catSales)}
-                                                                    </span>
+                                                                    <span className="text-xs bg-yellow-100 text-yellow-800 px-3 py-1 rounded-full font-semibold normal-case">{currency(catSales)}</span>
                                                                 </div>
                                                             </td>
                                                         </tr>
-
-                                                        {/* Product rows */}
                                                         {!isCollapsed && catData.products.map(product => {
                                                             const sd = product.shifts?.[shiftIdx];
                                                             const soldQty = parseFloat(sd?.sold_qty) || 0;
-                                                            const rowSales = soldQty * (parseFloat(product.selling_price) || 0);
-
                                                             return (
                                                                 <tr key={`${shiftIdx}-${product.product_id}`} className="hover:bg-gray-50">
                                                                     <td className="px-2 py-2 text-sm font-medium text-gray-900 sticky left-0 bg-white z-[1] border-b border-gray-200 text-center">
                                                                         <span className="block">{product.product_name}</span>
-                                                                        {product.unit && (
-                                                                            <span className="block text-xs text-gray-500">{product.unit}</span>
-                                                                        )}
+                                                                        {product.unit && <span className="block text-xs text-gray-500">{product.unit}</span>}
                                                                     </td>
-                                                                    <td className="px-4 py-2 text-center text-sm font-bold text-teal-700 bg-teal-50 border-b border-gray-200">
-                                                                        {fmt(sd?.opening)}
-                                                                    </td>
-                                                                    <td className="px-4 py-2 text-center text-sm text-gray-700 border-b border-gray-200">
-                                                                        {fmt(sd?.intake)}
-                                                                    </td>
+                                                                    <td className="px-4 py-2 text-center text-sm font-bold text-teal-700 bg-teal-50 border-b border-gray-200">{fmt(sd?.opening)}</td>
+                                                                    <td className="px-4 py-2 text-center text-sm text-gray-700 border-b border-gray-200">{fmt(sd?.intake)}</td>
                                                                     {shift.has_route_return && (
-                                                                        <td className="px-4 py-2 text-center text-sm text-gray-700 border-b border-gray-200">
-                                                                            {fmt(sd?.route_return)}
-                                                                        </td>
+                                                                        <td className="px-4 py-2 text-center text-sm text-gray-700 border-b border-gray-200">{fmt(sd?.route_return)}</td>
                                                                     )}
-                                                                    <td className="px-4 py-2 text-center text-sm font-bold text-blue-600 bg-blue-50 border-b border-gray-200">
-                                                                        {fmt(sd?.total_flow)}
-                                                                    </td>
-                                                                    <td className="px-4 py-2 text-center text-sm text-gray-600 border-b border-gray-200">
-                                                                        {fmt(sd?.night_stock)}
-                                                                    </td>
-                                                                    <td className={clsx(
-                                                                        'px-4 py-2 text-center text-sm font-bold bg-orange-50 border-b border-gray-200',
-                                                                        soldQty < 0 ? 'text-red-600' : 'text-orange-700'
-                                                                    )}>
-                                                                        {fmt(sd?.sold_qty)}
-                                                                    </td>
-                                                                    <td className="px-4 py-2 text-center text-sm font-bold text-gray-700 bg-purple-50 border-b border-gray-200">
-                                                                        {fmt(product.selling_price)}
-                                                                    </td>
-                                                                    <td className="px-4 py-2 text-center text-sm font-bold text-gray-900 bg-yellow-50 border-b border-gray-200 whitespace-nowrap">
-                                                                        {currency(rowSales)}
-                                                                    </td>
+                                                                    <td className="px-4 py-2 text-center text-sm font-bold text-blue-600 bg-blue-50 border-b border-gray-200">{fmt(sd?.total_flow)}</td>
+                                                                    <td className="px-4 py-2 text-center text-sm text-gray-600 border-b border-gray-200">{fmt(sd?.night_stock)}</td>
+                                                                    <td className={clsx('px-4 py-2 text-center text-sm font-bold bg-orange-50 border-b border-gray-200', soldQty < 0 ? 'text-red-600' : 'text-orange-700')}>{fmt(sd?.sold_qty)}</td>
+                                                                    <td className="px-4 py-2 text-center text-sm font-bold text-gray-700 bg-purple-50 border-b border-gray-200">{fmt(product.selling_price)}</td>
+                                                                    <td className="px-4 py-2 text-center text-sm font-bold text-gray-900 bg-yellow-50 border-b border-gray-200 whitespace-nowrap">{currency(soldQty * (parseFloat(product.selling_price) || 0))}</td>
                                                                 </tr>
                                                             );
                                                         })}
@@ -525,9 +426,10 @@ const SalespersonBreakdown = () => {
                     })}
 
                     {/* ── DATE RANGE: aggregated product table ─────────────── */}
-                    {dateMode === 'range' && (() => {
+                    {!isSingleDay && (() => {
                         const sortedCats = categor(rangeProducts);
-                        const colCount = 6;
+                        const catNames = sortedCats.map(([n]) => n);
+                        const tableKey = 'range';
 
                         return (
                             <div className="bg-white rounded-2xl border border-gray-200 shadow-md overflow-hidden">
@@ -548,93 +450,67 @@ const SalespersonBreakdown = () => {
                                     </div>
                                 </div>
 
+                                {/* Per-table Expand / Collapse toolbar */}
+                                <div className="flex gap-2 px-4 py-3 border-b border-gray-200 bg-gray-50">
+                                    <button onClick={() => expandAllTable(tableKey, catNames)}
+                                        className="flex items-center gap-2 px-3 py-1.5 bg-white text-gray-700 hover:bg-gray-100 rounded-lg text-xs font-medium border border-gray-200">
+                                        <ChevronsDown className="w-3.5 h-3.5" /> Expand All
+                                    </button>
+                                    <button onClick={() => collapseAllTable(tableKey, catNames)}
+                                        className="flex items-center gap-2 px-3 py-1.5 bg-white text-gray-700 hover:bg-gray-100 rounded-lg text-xs font-medium border border-gray-200">
+                                        <ChevronsUp className="w-3.5 h-3.5" /> Collapse All
+                                    </button>
+                                </div>
+
                                 <div className="overflow-x-auto overflow-y-auto max-h-[70vh]">
                                     <table className="min-w-full text-sm border-separate border-spacing-0">
                                         <thead className="sticky top-0 z-10">
                                             <tr>
-                                                <th className="px-2 py-2 text-center font-bold text-blue-800 bg-blue-50 w-40 text-xs uppercase tracking-wide sticky left-0 z-30 border-b-2 border-r border-blue-200">
-                                                    Product
-                                                </th>
-                                                <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">
-                                                    Total<br />Intake
-                                                </th>
-                                                <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">
-                                                    Total<br />Sold
-                                                </th>
-                                                <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">
-                                                    Price<br />(₹)
-                                                </th>
-                                                <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">
-                                                    Sales<br />(₹)
-                                                </th>
-                                                <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 w-24 text-xs uppercase tracking-wide border-b-2 border-blue-200">
-                                                    Profit<br />(₹)
-                                                </th>
+                                                <th className="px-2 py-2 text-center font-bold text-blue-800 bg-blue-50 w-40 text-xs uppercase tracking-wide sticky left-0 z-30 border-b-2 border-r border-blue-200">Product</th>
+                                                <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">Total<br />Intake</th>
+                                                <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">Total<br />Sold</th>
+                                                <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">Price<br />(₹)</th>
+                                                <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">Sales<br />(₹)</th>
+                                                <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 w-24 text-xs uppercase tracking-wide border-b-2 border-blue-200">Profit<br />(₹)</th>
                                             </tr>
                                         </thead>
                                         <tbody className="bg-white">
-                                            {sortedCats.map(([catName, catData]) => {
-                                                const isCollapsed = collapsedCategories[catName];
+                                            {sortedCats.map(([catName, catData], catIdx) => {
+                                                const isCollapsed = getCatCollapsed(tableKey, catName, catIdx);
                                                 const catSales = catData.products.reduce((s, p) => s + (parseFloat(p.total_sales) || 0), 0);
                                                 const catProfit = catData.products.reduce((s, p) => s + (parseFloat(p.total_profit) || 0), 0);
-
                                                 return (
                                                     <React.Fragment key={catName}>
                                                         <tr className="bg-gray-100 hover:bg-gray-200">
-                                                            <td colSpan={colCount}
-                                                                className="px-4 py-3 text-sm font-bold text-gray-800 uppercase tracking-wide sticky left-0 border-l-4 border-blue-500 bg-gray-100 hover:bg-gray-200 border-b border-gray-200">
+                                                            <td colSpan={6} className="px-4 py-3 text-sm font-bold text-gray-800 uppercase tracking-wide sticky left-0 border-l-4 border-blue-500 bg-gray-100 hover:bg-gray-200 border-b border-gray-200">
                                                                 <div className="flex items-center justify-between">
                                                                     <div className="flex items-center gap-2">
-                                                                        <button onClick={() => toggleCategory(catName)} className="p-1">
-                                                                            {isCollapsed
-                                                                                ? <ChevronRight className="w-5 h-5 text-blue-600" />
-                                                                                : <ChevronDown className="w-5 h-5 text-blue-600" />}
+                                                                        <button onClick={() => toggleCat(tableKey, catName)} className="p-1">
+                                                                            {isCollapsed ? <ChevronRight className="w-5 h-5 text-blue-600" /> : <ChevronDown className="w-5 h-5 text-blue-600" />}
                                                                         </button>
                                                                         <span>{catName}</span>
-                                                                        <span className="text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full font-normal normal-case ml-1">
-                                                                            {catData.products.length} items
-                                                                        </span>
+                                                                        <span className="text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full font-normal normal-case ml-1">{catData.products.length} items</span>
                                                                     </div>
                                                                     <div className="flex gap-2">
-                                                                        <span className="text-xs bg-yellow-100 text-yellow-800 px-3 py-1 rounded-full font-semibold normal-case">
-                                                                            Sales: {currency(catSales)}
-                                                                        </span>
-                                                                        <span className="text-xs bg-green-100 text-green-800 px-3 py-1 rounded-full font-semibold normal-case">
-                                                                            Profit: {currency(catProfit)}
-                                                                        </span>
+                                                                        <span className="text-xs bg-yellow-100 text-yellow-800 px-3 py-1 rounded-full font-semibold normal-case">Sales: {currency(catSales)}</span>
+                                                                        <span className="text-xs bg-green-100 text-green-800 px-3 py-1 rounded-full font-semibold normal-case">Profit: {currency(catProfit)}</span>
                                                                     </div>
                                                                 </div>
                                                             </td>
                                                         </tr>
-
                                                         {!isCollapsed && catData.products.map(product => {
                                                             const sold = parseFloat(product.total_sold) || 0;
                                                             return (
                                                                 <tr key={product.product_id} className="hover:bg-gray-50">
                                                                     <td className="px-2 py-2 text-sm font-medium text-gray-900 sticky left-0 bg-white z-[1] border-b border-gray-200 text-center">
                                                                         <span className="block">{product.product_name}</span>
-                                                                        {product.unit && (
-                                                                            <span className="block text-xs text-gray-500">{product.unit}</span>
-                                                                        )}
+                                                                        {product.unit && <span className="block text-xs text-gray-500">{product.unit}</span>}
                                                                     </td>
-                                                                    <td className="px-4 py-2 text-center text-sm text-gray-700 border-b border-gray-200">
-                                                                        {fmt(product.total_intake)}
-                                                                    </td>
-                                                                    <td className={clsx(
-                                                                        'px-4 py-2 text-center text-sm font-bold bg-orange-50 border-b border-gray-200',
-                                                                        sold < 0 ? 'text-red-600' : 'text-orange-700'
-                                                                    )}>
-                                                                        {fmt(product.total_sold)}
-                                                                    </td>
-                                                                    <td className="px-4 py-2 text-center text-sm font-bold text-gray-700 bg-purple-50 border-b border-gray-200">
-                                                                        {fmt(product.selling_price)}
-                                                                    </td>
-                                                                    <td className="px-4 py-2 text-center text-sm font-bold text-gray-900 bg-yellow-50 border-b border-gray-200 whitespace-nowrap">
-                                                                        {currency(product.total_sales)}
-                                                                    </td>
-                                                                    <td className="px-4 py-2 text-center text-sm font-bold text-green-700 bg-green-50 border-b border-gray-200 whitespace-nowrap">
-                                                                        {currency(product.total_profit)}
-                                                                    </td>
+                                                                    <td className="px-4 py-2 text-center text-sm text-gray-700 border-b border-gray-200">{fmt(product.total_intake)}</td>
+                                                                    <td className={clsx('px-4 py-2 text-center text-sm font-bold bg-orange-50 border-b border-gray-200', sold < 0 ? 'text-red-600' : 'text-orange-700')}>{fmt(product.total_sold)}</td>
+                                                                    <td className="px-4 py-2 text-center text-sm font-bold text-gray-700 bg-purple-50 border-b border-gray-200">{fmt(product.selling_price)}</td>
+                                                                    <td className="px-4 py-2 text-center text-sm font-bold text-gray-900 bg-yellow-50 border-b border-gray-200 whitespace-nowrap">{currency(product.total_sales)}</td>
+                                                                    <td className="px-4 py-2 text-center text-sm font-bold text-green-700 bg-green-50 border-b border-gray-200 whitespace-nowrap">{currency(product.total_profit)}</td>
                                                                 </tr>
                                                             );
                                                         })}
@@ -647,7 +523,6 @@ const SalespersonBreakdown = () => {
                             </div>
                         );
                     })()}
-
                 </div>
             )}
         </div>

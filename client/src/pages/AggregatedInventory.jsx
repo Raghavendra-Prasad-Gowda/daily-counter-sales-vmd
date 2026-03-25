@@ -2,8 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import api from '../api/axios';
 import clsx from 'clsx';
 import {
-    Calendar, CheckCircle, Clock, AlertCircle,
-    IndianRupee, TrendingUp, Users,
+    Calendar, CheckCircle, Clock, AlertCircle, Users,
     ChevronDown, ChevronRight, ChevronsDown, ChevronsUp
 } from 'lucide-react';
 import { getIndiaDate } from '../utils/dateUtils';
@@ -125,6 +124,15 @@ const AggregatedInventory = () => {
     const totalSales = products.reduce((s, p) => s + (parseFloat(p.total_sales) || 0), 0);
     const totalProfit = products.reduce((s, p) => s + (parseFloat(p.total_profit) || 0), 0);
 
+    // ── Per-shift sales (for the summary card) ────────────────────────────
+    const shiftSalesList = shiftMeta.map((shift, shiftIdx) => {
+        const sales = products.reduce((s, p) => {
+            const sd = p.shifts?.[shiftIdx];
+            return s + (parseFloat(sd?.sold_qty) || 0) * (parseFloat(p.selling_price) || 0);
+        }, 0);
+        return { ...shift, sales };
+    });
+
     const categorised = products.reduce((acc, p) => {
         const cat = p.category || 'Uncategorised';
         if (!acc[cat]) acc[cat] = { products: [], sales: 0, profit: 0, order: p.category_order ?? 999 };
@@ -173,24 +181,34 @@ const AggregatedInventory = () => {
                     </div>
                 </div>
 
-                {!loading && products.length > 0 && (
-                    <div className="flex flex-wrap gap-4 mt-1">
-                        <div className="flex items-center gap-2 bg-yellow-50 border border-yellow-200 rounded-lg px-4 py-2">
-                            <IndianRupee className="w-4 h-4 text-yellow-600" />
-                            <span className="text-sm font-medium text-yellow-700">Total Sales:</span>
-                            <span className="text-sm font-bold text-yellow-900">{currency(totalSales)}</span>
-                        </div>
-                        <div className="flex items-center gap-2 bg-green-50 border border-green-200 rounded-lg px-4 py-2">
-                            <TrendingUp className="w-4 h-4 text-green-600" />
-                            <span className="text-sm font-medium text-green-700">Total Profit:</span>
-                            <span className="text-sm font-bold text-green-900">{currency(totalProfit)}</span>
-                        </div>
-                    </div>
-                )}
             </div>
 
             {/* ── Shift status bar ─────────────────────────────────────────── */}
             {!loading && shiftMeta.length > 0 && <ShiftStatusBar shifts={shiftMeta} />}
+
+            {/* ── Grand total summary card ──────────────────────────────────── */}
+            {!loading && products.length > 0 && (
+                <div className="bg-gray-800 rounded-2xl p-6 text-white">
+                    <h3 className="text-base font-bold mb-4 uppercase tracking-wide">Day Grand Total</h3>
+                    <div className="flex flex-wrap gap-4">
+                        {shiftSalesList.map(shift => (
+                            <div key={shift.shift_id} className="bg-white/10 rounded-xl px-5 py-3 min-w-[150px]">
+                                <p className="text-sm text-gray-300 font-medium">{shift.shift_name}</p>
+                                <p className="text-xs text-gray-400 mb-1">{shift.user_names?.join(', ') || '—'}</p>
+                                <p className="text-xl font-bold">{currency(shift.sales)}</p>
+                            </div>
+                        ))}
+                        <div className="bg-yellow-600 rounded-xl px-5 py-3 min-w-[150px]">
+                            <p className="text-sm text-yellow-100 font-medium">Total Sales</p>
+                            <p className="text-xl font-bold">{currency(totalSales)}</p>
+                        </div>
+                        <div className="bg-green-700 rounded-xl px-5 py-3 min-w-[150px]">
+                            <p className="text-sm text-green-100 font-medium">Total Profit</p>
+                            <p className="text-xl font-bold">{currency(totalProfit)}</p>
+                        </div>
+                    </div>
+                </div>
+            )}
 
             {/* ── Main table ───────────────────────────────────────────────── */}
             <div className="bg-white rounded-2xl border border-gray-200 shadow-md overflow-hidden">
@@ -379,20 +397,7 @@ const AggregatedInventory = () => {
                                         );
                                     })}
 
-                                    {/* Grand total row */}
-                                    <tr className="bg-gray-800 text-white font-bold text-xs">
-                                        <td colSpan={6 + (anyRouteReturn ? 1 : 0)} className="px-4 py-3 text-right uppercase tracking-wide">
-                                            Day Grand Total
-                                        </td>
-                                        <td className="px-3 py-3 text-center">—</td>
-                                        <td className="px-3 py-3 text-center">—</td>
-                                        <td className="px-3 py-3 text-center bg-yellow-700 whitespace-nowrap">
-                                            {currency(totalSales)}
-                                        </td>
-                                        <td className="px-3 py-3 text-center bg-green-700 whitespace-nowrap">
-                                            {currency(totalProfit)}
-                                        </td>
-                                    </tr>
+
                                 </tbody>
                             </table>
                         </div>
