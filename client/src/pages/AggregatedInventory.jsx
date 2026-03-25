@@ -143,8 +143,11 @@ const AggregatedInventory = () => {
     }, {});
 
     const sortedCategories = Object.entries(categorised).sort((a, b) => a[1].order - b[1].order);
-    // Product + Total Stock Received + Sold + Price + Sales + Profit
-    const colCount = 6;
+    // All shifts must be finalized before showing remaining stock
+    const allShiftsFinalized = shiftMeta.length > 0 && shiftMeta.every(s => s.is_finalized);
+
+    // Product + Total Stock Received + Sold + Remaining + Price + Sales + Profit
+    const colCount = 7;
 
     return (
         <div className="space-y-6">
@@ -263,6 +266,9 @@ const AggregatedInventory = () => {
                                             Sold<br />Qty
                                         </th>
                                         <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">
+                                            Remaining<br />Stock
+                                        </th>
+                                        <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">
                                             Price<br />(₹)
                                         </th>
                                         <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 w-24 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">
@@ -330,6 +336,12 @@ const AggregatedInventory = () => {
                                                                 sold < 0 ? 'text-red-600' : 'text-orange-700'
                                                             )}>
                                                                 {fmt(product.total_sold)}
+                                                            </td>
+                                                            <td className="px-4 py-2 text-center text-sm font-bold border-b border-gray-200">
+                                                                {allShiftsFinalized
+                                                                    ? <span className="text-teal-700 bg-teal-50 px-2 py-0.5 rounded">{fmt(product.final_night_stock)}</span>
+                                                                    : <span className="text-amber-600 bg-amber-50 px-2 py-0.5 rounded text-xs">Pending</span>
+                                                                }
                                                             </td>
                                                             <td className="px-4 py-2 text-center text-sm font-bold text-gray-700 bg-purple-50 border-b border-gray-200">
                                                                 {fmt(product.selling_price)}
