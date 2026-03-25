@@ -240,7 +240,7 @@ const SalespersonBreakdown = () => {
                 <div className="space-y-6">
 
                     {/* ── Grand total summary — always at top ──────────────── */}
-                    <div className="bg-gray-800 rounded-2xl p-6 text-white">
+                    <div className="bg-gradient-to-r from-blue-950 to-blue-900 rounded-2xl p-6 text-white">
                         <h3 className="text-base font-bold mb-4 uppercase tracking-wide">
                             {selectedUserName ? `${selectedUserName} — ` : ''}
                             {isSingleDay ? 'Day' : 'Range'} Grand Total
@@ -253,18 +253,18 @@ const SalespersonBreakdown = () => {
                                     shiftSales += (parseFloat(sd?.sold_qty) || 0) * (parseFloat(p.selling_price) || 0);
                                 });
                                 return (
-                                    <div key={shift.shift_id} className="bg-white/10 rounded-xl px-5 py-3 min-w-[150px]">
-                                        <p className="text-sm text-gray-300 font-medium">{shift.shift_name}</p>
-                                        <p className="text-xs text-gray-400 mb-1">{shift.user_names?.join(', ') || '—'}</p>
+                                    <div key={shift.shift_id} className="bg-blue-800/40 rounded-xl px-5 py-3 min-w-[150px]">
+                                        <p className="text-sm text-blue-200 font-medium">{shift.shift_name}</p>
+                                        <p className="text-xs text-blue-300 mb-1">{shift.user_names?.join(', ') || '—'}</p>
                                         <p className="text-xl font-bold">{currency(shiftSales)}</p>
                                     </div>
                                 );
                             })}
-                            <div className="bg-yellow-600 rounded-xl px-5 py-3 min-w-[150px]">
+                            <div className="bg-yellow-500 rounded-xl px-5 py-3 min-w-[150px]">
                                 <p className="text-sm text-yellow-100 font-medium">Total Sales</p>
                                 <p className="text-xl font-bold">{currency(isSingleDay ? totalSales : rangeTotalSales)}</p>
                             </div>
-                            <div className="bg-green-700 rounded-xl px-5 py-3 min-w-[150px]">
+                            <div className="bg-green-600 rounded-xl px-5 py-3 min-w-[150px]">
                                 <p className="text-sm text-green-100 font-medium">Total Profit</p>
                                 <p className="text-xl font-bold">{currency(isSingleDay ? totalProfit : rangeTotalProfit)}</p>
                             </div>
@@ -433,23 +433,6 @@ const SalespersonBreakdown = () => {
 
                         return (
                             <div className="bg-white rounded-2xl border border-gray-200 shadow-md overflow-hidden">
-                                <div className="px-5 py-4 bg-blue-700 flex items-center justify-between">
-                                    <div>
-                                        <h3 className="text-white font-bold text-lg">Aggregated Summary</h3>
-                                        <p className="text-white/70 text-sm">{displayLabel}</p>
-                                    </div>
-                                    <div className="flex gap-3">
-                                        <div className="bg-white/20 rounded-xl px-4 py-2 text-center">
-                                            <p className="text-white/70 text-xs">Sales</p>
-                                            <p className="text-white font-bold">{currency(rangeTotalSales)}</p>
-                                        </div>
-                                        <div className="bg-white/20 rounded-xl px-4 py-2 text-center">
-                                            <p className="text-white/70 text-xs">Profit</p>
-                                            <p className="text-white font-bold">{currency(rangeTotalProfit)}</p>
-                                        </div>
-                                    </div>
-                                </div>
-
                                 {/* Per-table Expand / Collapse toolbar */}
                                 <div className="flex gap-2 px-4 py-3 border-b border-gray-200 bg-gray-50">
                                     <button onClick={() => expandAllTable(tableKey, catNames)}

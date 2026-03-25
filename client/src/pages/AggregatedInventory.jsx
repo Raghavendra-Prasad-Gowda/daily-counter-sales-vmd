@@ -143,10 +143,8 @@ const AggregatedInventory = () => {
     }, {});
 
     const sortedCategories = Object.entries(categorised).sort((a, b) => a[1].order - b[1].order);
-    const anyRouteReturn = products.some(p => (parseFloat(p.total_route_return) || 0) > 0);
-
-    // Product + Unit + Opening + Intake + [RouteReturn] + Available + Night + Sold + Price + Sales + Profit
-    const colCount = 10 + (anyRouteReturn ? 1 : 0);
+    // Product + Stock Received + Sold + Price + Sales + Profit
+    const colCount = 6;
 
     return (
         <div className="space-y-6">
@@ -188,21 +186,21 @@ const AggregatedInventory = () => {
 
             {/* ── Grand total summary card ──────────────────────────────────── */}
             {!loading && products.length > 0 && (
-                <div className="bg-gray-800 rounded-2xl p-6 text-white">
+                <div className="bg-gradient-to-r from-blue-950 to-blue-900 rounded-2xl p-6 text-white">
                     <h3 className="text-base font-bold mb-4 uppercase tracking-wide">Day Grand Total</h3>
                     <div className="flex flex-wrap gap-4">
                         {shiftSalesList.map(shift => (
-                            <div key={shift.shift_id} className="bg-white/10 rounded-xl px-5 py-3 min-w-[150px]">
-                                <p className="text-sm text-gray-300 font-medium">{shift.shift_name}</p>
-                                <p className="text-xs text-gray-400 mb-1">{shift.user_names?.join(', ') || '—'}</p>
+                            <div key={shift.shift_id} className="bg-blue-800/40 rounded-xl px-5 py-3 min-w-[150px]">
+                                <p className="text-sm text-blue-200 font-medium">{shift.shift_name}</p>
+                                <p className="text-xs text-blue-300 mb-1">{shift.user_names?.join(', ') || '—'}</p>
                                 <p className="text-xl font-bold">{currency(shift.sales)}</p>
                             </div>
                         ))}
-                        <div className="bg-yellow-600 rounded-xl px-5 py-3 min-w-[150px]">
+                        <div className="bg-yellow-500 rounded-xl px-5 py-3 min-w-[150px]">
                             <p className="text-sm text-yellow-100 font-medium">Total Sales</p>
                             <p className="text-xl font-bold">{currency(totalSales)}</p>
                         </div>
-                        <div className="bg-green-700 rounded-xl px-5 py-3 min-w-[150px]">
+                        <div className="bg-green-600 rounded-xl px-5 py-3 min-w-[150px]">
                             <p className="text-sm text-green-100 font-medium">Total Profit</p>
                             <p className="text-xl font-bold">{currency(totalProfit)}</p>
                         </div>
@@ -259,24 +257,7 @@ const AggregatedInventory = () => {
                                             Product
                                         </th>
                                         <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">
-                                            Unit
-                                        </th>
-                                        <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">
-                                            Opening<br />Stock
-                                        </th>
-                                        <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">
-                                            Total<br />Intake
-                                        </th>
-                                        {anyRouteReturn && (
-                                            <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">
-                                                Route<br />Returns
-                                            </th>
-                                        )}
-                                        <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">
-                                            Total<br />Available
-                                        </th>
-                                        <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">
-                                            Night<br />Stock
+                                            Total Stock<br />Received
                                         </th>
                                         <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">
                                             Sold<br />Qty
@@ -330,63 +311,28 @@ const AggregatedInventory = () => {
 
                                                 {/* Product rows — only when not collapsed */}
                                                 {!isCollapsed && catData.products.map((product) => {
-                                                    const opening = parseFloat(product.day_opening) || 0;
-                                                    const intake = parseFloat(product.total_intake) || 0;
-                                                    const routeRet = parseFloat(product.total_route_return) || 0;
-                                                    const totalAvail = opening + intake + routeRet;
                                                     const sold = parseFloat(product.total_sold) || 0;
-
                                                     return (
                                                         <tr key={product.product_id} className="hover:bg-gray-50">
-                                                            {/* Product name (sticky) */}
-                                                            <td className="px-2 py-2 whitespace-nowrap text-sm font-medium text-gray-900 sticky left-0 bg-white z-[1] text-center border-b border-gray-200">
-                                                                <span>{product.product_name}</span>
-                                                                {product.product_full_name !== product.product_name && (
-                                                                    <span className="block text-xs text-gray-500">{product.product_full_name}</span>
-                                                                )}
+                                                            <td className="px-2 py-2 text-sm font-medium text-gray-900 sticky left-0 bg-white z-[1] text-center border-b border-gray-200">
+                                                                <span className="block">{product.product_name}</span>
+                                                                {product.unit && <span className="block text-xs text-gray-500">{product.unit}</span>}
                                                             </td>
-                                                            {/* Unit */}
-                                                            <td className="px-4 py-2 text-center text-sm text-gray-500 border-b border-gray-200">
-                                                                {product.unit}
-                                                            </td>
-                                                            {/* Opening Stock */}
-                                                            <td className="px-4 py-2 text-center text-sm font-bold text-teal-700 bg-teal-50 border-b border-gray-200">
-                                                                {fmt(product.day_opening)}
-                                                            </td>
-                                                            {/* Total Intake */}
                                                             <td className="px-4 py-2 text-center text-sm text-gray-700 border-b border-gray-200">
                                                                 {fmt(product.total_intake)}
                                                             </td>
-                                                            {/* Route Returns */}
-                                                            {anyRouteReturn && (
-                                                                <td className="px-4 py-2 text-center text-sm text-gray-700 border-b border-gray-200">
-                                                                    {routeRet > 0 ? fmt(product.total_route_return) : '—'}
-                                                                </td>
-                                                            )}
-                                                            {/* Total Available */}
-                                                            <td className="px-4 py-2 text-center text-sm font-bold text-blue-600 bg-blue-50 border-b border-gray-200">
-                                                                {fmt(totalAvail)}
-                                                            </td>
-                                                            {/* Night Stock */}
-                                                            <td className="px-4 py-2 text-center text-sm text-gray-600 border-b border-gray-200">
-                                                                {fmt(product.final_night_stock)}
-                                                            </td>
-                                                            {/* Sold Qty */}
                                                             <td className={clsx(
                                                                 'px-4 py-2 text-center text-sm font-bold bg-orange-50 border-b border-gray-200',
                                                                 sold < 0 ? 'text-red-600' : 'text-orange-700'
                                                             )}>
                                                                 {fmt(product.total_sold)}
                                                             </td>
-                                                            {/* Price */}
                                                             <td className="px-4 py-2 text-center text-sm font-bold text-gray-700 bg-purple-50 border-b border-gray-200">
                                                                 {fmt(product.selling_price)}
                                                             </td>
-                                                            {/* Sales */}
                                                             <td className="px-4 py-2 text-center text-sm font-bold text-gray-900 bg-yellow-50 border-b border-gray-200 whitespace-nowrap">
                                                                 {currency(product.total_sales)}
                                                             </td>
-                                                            {/* Profit */}
                                                             <td className="px-4 py-2 text-center text-sm font-bold text-green-700 bg-green-50 border-b border-gray-200 whitespace-nowrap">
                                                                 {currency(product.total_profit)}
                                                             </td>
