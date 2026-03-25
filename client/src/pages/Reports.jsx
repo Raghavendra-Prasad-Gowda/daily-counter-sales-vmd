@@ -168,7 +168,7 @@ const Reports = () => {
 
                     <button
                         onClick={handlePrint}
-                        className="flex items-center px-4 py-2 bg-gray-800 text-white rounded-lg hover:bg-gray-900 transition-colors shadow-sm font-medium"
+                        className="flex items-center px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors font-medium"
                     >
                         <Download className="w-4 h-4 mr-2" />
                         Export / Print
@@ -202,7 +202,7 @@ const Reports = () => {
                     </div>
 
                     {/* Table - Same columns as Daily Counter Sales */}
-                    <div className="bg-white rounded-2xl shadow-md border border-gray-200 overflow-hidden print:shadow-none print:rounded-none">
+                    <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden print:shadow-none print:rounded-none">
                         <div className="overflow-x-auto">
                             <table className="min-w-full text-sm border-collapse">
                                 <thead>
@@ -240,7 +240,7 @@ const Reports = () => {
                                             <React.Fragment key={categoryGroup.name}>
                                                 {/* Category Header - matching Daily Counter Sales style */}
                                                 <tr>
-                                                    <td colSpan={11} className="px-3 py-2 bg-slate-100 border border-gray-300 font-bold">
+                                                    <td colSpan={11} className="px-3 py-2 bg-gray-100 border border-gray-300 font-bold">
                                                         <div className="flex items-center justify-between">
                                                             <div className="flex items-center gap-2">
                                                                  <span className="text-sm font-bold text-gray-800 uppercase tracking-wide">

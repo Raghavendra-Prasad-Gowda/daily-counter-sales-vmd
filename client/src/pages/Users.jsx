@@ -190,12 +190,12 @@ const Users = () => {
                 <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/50 backdrop-blur-sm">
                     <div className="bg-white rounded-2xl shadow-2xl px-10 py-8 flex flex-col items-center gap-4">
                         <span className="text-5xl animate-bounce">🥛</span>
-                        <p className="text-gray-700 font-semibold text-base">Processing…</p>
+                        <p className="text-blue-700 font-semibold text-base">Processing…</p>
                     </div>
                 </div>
             )}
             <div className="bg-slate-50/80 backdrop-blur-sm rounded-xl shadow-sm border border-slate-200 p-6 flex justify-between items-center">
-                <h2 className="text-3xl font-extrabold text-slate-800 tracking-tight">
+                <h2 className="text-3xl font-extrabold text-gray-900 tracking-tight">
                     User Management
                 </h2>
                 <button
@@ -289,7 +289,7 @@ const Users = () => {
                                 </td>
                                 <td className="px-6 py-4 whitespace-nowrap text-center">
                                     {user.shift ? (
-                                        <span className="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-amber-100 text-amber-800">
+                                        <span className="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-blue-100 text-blue-800">
                                             {user.shift.name} ({user.shift.login_time})
                                         </span>
                                     ) : (
@@ -342,7 +342,7 @@ const Users = () => {
 
             {/* Create/Edit User Modal */}
             {isModalOpen && (
-                <div className="fixed inset-0 bg-gray-500 bg-opacity-75 flex items-center justify-center z-50">
+                <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50">
                     <div className="bg-white rounded-lg p-8 max-w-md w-full relative">
                         <button
                             onClick={() => setIsModalOpen(false)}
@@ -467,7 +467,7 @@ const Users = () => {
 
             {/* Reset Password Modal */}
             {isResetModalOpen && (
-                <div className="fixed inset-0 bg-gray-500 bg-opacity-75 flex items-center justify-center z-50">
+                <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50">
                     <div className="bg-white rounded-lg p-8 max-w-md w-full relative">
                         <button
                             onClick={() => setIsResetModalOpen(false)}

@@ -212,7 +212,7 @@ const AggregatedInventory = () => {
             )}
 
             {/* ── Main table ───────────────────────────────────────────────── */}
-            <div className="bg-white rounded-2xl border border-gray-200 shadow-md overflow-hidden">
+            <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
                 {loading && (
                     <div className="flex flex-col items-center justify-center py-20 gap-4">
                         <span className="text-5xl animate-bounce">🥛</span>

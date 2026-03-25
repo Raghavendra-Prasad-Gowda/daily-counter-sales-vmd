@@ -20,12 +20,12 @@ const verifyToken = (req, res, next) => {
         || req.headers['x-access-token'];
 
     if (!token) {
-        return res.status(403).send({ message: 'No token provided!' });
+        return res.status(403).json({ message: 'No token provided!' });
     }
 
     jwt.verify(token, process.env.JWT_SECRET, (err, decoded) => {
         if (err) {
-            return res.status(401).send({ message: 'Unauthorized!' });
+            return res.status(401).json({ message: 'Unauthorized!' });
         }
         req.user = {
             id: decoded.id,
@@ -39,7 +39,7 @@ const verifyToken = (req, res, next) => {
 /** Allows only users with role === 'admin'. */
 const isAdmin = (req, res, next) => {
     if (req.user.role !== 'admin') {
-        return res.status(403).send({ message: 'Require Admin Role!' });
+        return res.status(403).json({ message: 'Require Admin Role!' });
     }
     next();
 };
@@ -47,7 +47,7 @@ const isAdmin = (req, res, next) => {
 /** Allows only admin users who also have the super-admin flag. */
 const isSuperAdmin = (req, res, next) => {
     if (req.user.role !== 'admin' || !req.user.is_super_admin) {
-        return res.status(403).send({ message: 'Require Super Admin Role!' });
+        return res.status(403).json({ message: 'Require Super Admin Role!' });
     }
     next();
 };

@@ -192,7 +192,7 @@ const DailyInventory = () => {
                 <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/50 backdrop-blur-sm">
                     <div className="bg-white rounded-2xl shadow-2xl px-10 py-8 flex flex-col items-center gap-4">
                         <span className="text-5xl animate-bounce">🥛</span>
-                        <p className="text-gray-700 font-semibold text-base">Processing…</p>
+                        <p className="text-blue-700 font-semibold text-base">Processing…</p>
                     </div>
                 </div>
             )}

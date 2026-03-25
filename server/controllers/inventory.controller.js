@@ -84,6 +84,7 @@ const computeOpeningStockMap = async (targetDate, shift) => {
 const getDailyInventory = asyncHandler(async (req, res) => {
     const { date } = req.params;
     const targetDate = new Date(date);
+    if (isNaN(targetDate.getTime())) throw new AppError('Invalid date format. Use YYYY-MM-DD', 400);
     const userId = req.user.id;
 
     const userRecord = await prisma.user.findUnique({
@@ -218,7 +219,7 @@ const upsertInventory = asyncHandler(async (req, res) => {
 
     const results = await prisma.$transaction(async (tx) => {
         const upserts = items.map(item => {
-            const productId = parseInt(item.product_id);
+            const productId = parseInt(item.product_id, 10);
             const openingStock = openingStockMap[productId] ?? 0;
 
             const stockReceived = parseFloat(item.stock_received) || 0;
@@ -370,7 +371,7 @@ const propagateOpeningStockFromLastShift = async (lockDate, tx = prisma) => {
 const getAggregatedInventory = asyncHandler(async (req, res) => {
     const { date } = req.params;
     const { userId } = req.query;
-    const filterUserId = userId ? parseInt(userId) : null;
+    const filterUserId = userId ? parseInt(userId, 10) : null;
 
     // Non-admin users may not view another user's data via the userId query param
     if (filterUserId && req.user.role !== 'admin' && !req.user.is_super_admin && filterUserId !== req.user.id) {
@@ -378,6 +379,7 @@ const getAggregatedInventory = asyncHandler(async (req, res) => {
     }
 
     const targetDate = new Date(date);
+    if (isNaN(targetDate.getTime())) throw new AppError('Invalid date format. Use YYYY-MM-DD', 400);
 
     const shifts = await prisma.shift.findMany({ orderBy: { display_order: 'asc' } });
     const products = await prisma.product.findMany({
@@ -718,7 +720,12 @@ const getRangeAggregatedInventory = asyncHandler(async (req, res) => {
     const end   = new Date(endDate);
     if (start > end) throw new AppError('startDate must be before or equal to endDate', 400);
 
-    const filterUserId = userId ? parseInt(userId) : null;
+    const filterUserId = userId ? parseInt(userId, 10) : null;
+
+    // Non-admin users may not view another user's data via the userId query param
+    if (filterUserId && req.user.role !== 'admin' && !req.user.is_super_admin && filterUserId !== req.user.id) {
+        throw new AppError('Unauthorized: cannot view another user\'s inventory', 403);
+    }
 
     const products = await prisma.product.findMany({
         where: { is_active: true },
