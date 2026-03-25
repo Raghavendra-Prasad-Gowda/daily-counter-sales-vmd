@@ -565,7 +565,7 @@ const InventoryForm = ({
                                     Opening<br />Stock
                                 </th>
                                 <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">
-                                    {shiftTimeLabel ? `${shiftTimeLabel} Stock` : 'Stock'}<br />Received
+                                    {isLastShift ? '5PM Stock' : (shiftTimeLabel ? `${shiftTimeLabel} Stock` : 'Stock')}<br />Received
                                 </th>
                                 {hasRouteReturn && (
                                     <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">
