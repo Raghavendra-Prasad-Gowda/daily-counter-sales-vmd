@@ -143,8 +143,8 @@ const AggregatedInventory = () => {
     }, {});
 
     const sortedCategories = Object.entries(categorised).sort((a, b) => a[1].order - b[1].order);
-    // Product + Stock Received + Sold + Price + Sales + Profit
-    const colCount = 6;
+    // Product + Opening + Stock Received + Sold + Price + Sales + Profit
+    const colCount = 7;
 
     return (
         <div className="space-y-6">
@@ -257,6 +257,9 @@ const AggregatedInventory = () => {
                                             Product
                                         </th>
                                         <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">
+                                            Opening<br />Stock
+                                        </th>
+                                        <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">
                                             Total Stock<br />Received
                                         </th>
                                         <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">
@@ -317,6 +320,9 @@ const AggregatedInventory = () => {
                                                             <td className="px-2 py-2 text-sm font-medium text-gray-900 sticky left-0 bg-white z-[1] text-center border-b border-gray-200">
                                                                 <span className="block">{product.product_name}</span>
                                                                 {product.unit && <span className="block text-xs text-gray-500">{product.unit}</span>}
+                                                            </td>
+                                                            <td className="px-4 py-2 text-center text-sm text-gray-700 border-b border-gray-200">
+                                                                {fmt(product.day_opening ?? 0)}
                                                             </td>
                                                             <td className="px-4 py-2 text-center text-sm text-gray-700 border-b border-gray-200">
                                                                 {fmt(product.total_intake)}
