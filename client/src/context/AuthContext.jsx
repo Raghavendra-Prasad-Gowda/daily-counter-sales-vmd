@@ -44,9 +44,12 @@ export const AuthProvider = ({ children }) => {
             setUser(userData);
             return { success: true };
         } catch (error) {
+            const isTimeout = error.code === 'ECONNABORTED' || error.message?.includes('timeout');
             return {
                 success: false,
-                message: error.response?.data?.message || 'Login failed'
+                message: isTimeout
+                    ? 'Server is waking up. Please wait a moment and try again.'
+                    : (error.response?.data?.message || 'Login failed')
             };
         }
     };
