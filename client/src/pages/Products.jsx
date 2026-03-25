@@ -77,10 +77,14 @@ const Products = () => {
         e.preventDefault();
         setSubmitting(true);
         try {
+            const payload = {
+                ...formData,
+                category_id: formData.category_id ? parseInt(formData.category_id) : null,
+            };
             if (editingProduct) {
-                await api.put(`/api/products/${editingProduct.id}`, formData);
+                await api.put(`/api/products/${editingProduct.id}`, payload);
             } else {
-                await api.post('/api/products', formData);
+                await api.post('/api/products', payload);
             }
             setIsModalOpen(false);
             setEditingProduct(null);

@@ -58,10 +58,16 @@ const Rates = () => {
         e.preventDefault();
         setSubmitting(true);
         try {
+            const payload = {
+                ...formData,
+                product_id: parseInt(formData.product_id),
+                purchase_price: parseFloat(formData.purchase_price),
+                selling_price: parseFloat(formData.selling_price),
+            };
             if (editingRate) {
-                await api.put(`/api/rates/${editingRate.id}`, formData);
+                await api.put(`/api/rates/${editingRate.id}`, payload);
             } else {
-                await api.post('/api/rates', formData);
+                await api.post('/api/rates', payload);
             }
             setIsModalOpen(false);
             setEditingRate(null);
