@@ -249,7 +249,7 @@ const SalespersonBreakdown = () => {
 
                     {/* ── Per-shift tables ──────────────────────────────────── */}
                     {visibleShiftEntries.map(([shift, shiftIdx]) => {
-                        const timeLabel = formatShiftTime(shift.login_time);
+                        const timeLabel = shift.is_last_shift ? '5PM' : formatShiftTime(shift.login_time);
                         const sortedCats = categor(products);
                         const catNames = sortedCats.map(([n]) => n);
                         const colCount = 9 + (shift.has_route_return ? 1 : 0);
