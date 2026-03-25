@@ -18,9 +18,10 @@ const shiftStockField = (displayOrder) => {
 };
 
 /**
- * 5AM has no route returns; 12PM and 3PM (display_order > 1) do.
+ * Only midday shift (display_order > 1 and NOT the last shift) has route returns.
+ * Evening (last) shift has no route returns.
  */
-const shiftHasRouteReturn = (shift) => shift ? shift.display_order > 1 : false;
+const shiftHasRouteReturn = (shift) => shift ? (shift.display_order > 1 && !shift.is_last_shift) : false;
 
 /**
  * Returns the opening stock map for a given shift on a given date.
@@ -110,6 +111,7 @@ const getDailyInventory = asyncHandler(async (req, res) => {
     const stockField = shift ? shiftStockField(shift.display_order) : 'stock_5am';
     const hasRouteReturn = shiftHasRouteReturn(shift);
     const isLastShift = shift?.is_last_shift ?? false;
+    const isMiddayShift = shift ? (shift.display_order === 2) : false;
 
     const result = products
         .filter(p => !!ratesMap[p.id])
@@ -123,14 +125,19 @@ const getDailyInventory = asyncHandler(async (req, res) => {
             const routeReturn = hasRouteReturn
                 ? (existing ? (parseFloat(existing.route_return) || 0) : '')
                 : undefined;
+            // Midday shift records 3PM stock in stock_3pm column
+            const stock3pmReceived = isMiddayShift
+                ? (existing ? (parseFloat(existing.stock_3pm) || 0) : '')
+                : undefined;
             const nightStock = existing ? (parseFloat(existing.night_stock) || 0) : '';
 
             const openingVal = parseFloat(openingStock) || 0;
             const receivedVal = parseFloat(stockReceived) || 0;
             const returnVal = hasRouteReturn ? (parseFloat(routeReturn) || 0) : 0;
+            const stock3pmVal = isMiddayShift ? (parseFloat(stock3pmReceived) || 0) : 0;
             const nightVal = parseFloat(nightStock) || 0;
 
-            const totalFlow = openingVal + receivedVal + returnVal;
+            const totalFlow = openingVal + receivedVal + returnVal + stock3pmVal;
             const soldQty = totalFlow - nightVal;
 
             return {
@@ -146,6 +153,7 @@ const getDailyInventory = asyncHandler(async (req, res) => {
                 created_by: userId,
                 opening_stock: openingStock,
                 stock_received: stockReceived,
+                stock_3pm_received: stock3pmReceived,
                 route_return: routeReturn,
                 night_stock: nightStock,
                 total_stock: totalFlow,
@@ -214,6 +222,8 @@ const upsertInventory = asyncHandler(async (req, res) => {
     const stockField = shift ? shiftStockField(shift.display_order) : 'stock_5am';
     const hasRouteReturn = shiftHasRouteReturn(shift);
     const isLastShift = shift?.is_last_shift ?? false;
+    // Midday shift (display_order === 2) also records 3PM stock in the same row
+    const isMiddayShift = shift ? (shift.display_order === 2) : false;
 
     const openingStockMap = await computeOpeningStockMap(inventoryDate, shift);
 
@@ -223,15 +233,20 @@ const upsertInventory = asyncHandler(async (req, res) => {
             const openingStock = openingStockMap[productId] ?? 0;
 
             const stockReceived = parseFloat(item.stock_received) || 0;
-            // Only record route_return for shifts that support it (12PM and 3PM)
+            // Only record route_return for midday shift
             const routeReturn = hasRouteReturn ? (parseFloat(item.route_return) || 0) : 0;
+            // Midday person also records 3PM stock received
+            const stock3pmReceived = isMiddayShift ? (parseFloat(item.stock_3pm_received) || 0) : 0;
             const nightStock = parseFloat(item.night_stock) || 0;
 
-            const totalFlow = openingStock + stockReceived + routeReturn;
+            const totalFlow = openingStock + stockReceived + routeReturn + stock3pmReceived;
             const soldQty = totalFlow - nightStock;
 
             const stockFields = { stock_5am: 0, stock_12pm: 0, stock_3pm: 0 };
             stockFields[stockField] = stockReceived;
+            if (isMiddayShift) {
+                stockFields.stock_3pm = stock3pmReceived;
+            }
 
             return tx.dailyInventory.upsert({
                 where: {
@@ -268,7 +283,7 @@ const upsertInventory = asyncHandler(async (req, res) => {
 
         const savedRows = await Promise.all(upserts);
 
-        // Lock this shift ONLY when the user explicitly finalizes
+        // Lock this shift atomically with the inventory save
         if (req.user.role !== 'admin' && shift && finalize) {
             await tx.shiftLock.upsert({
                 where: { date_shift_id: { date: inventoryDate, shift_id: shift.id } },
@@ -288,15 +303,16 @@ const upsertInventory = asyncHandler(async (req, res) => {
             });
         }
 
-        // Propagate next-day opening stock inside the transaction for atomicity.
-        // If this step fails the whole transaction rolls back — shift lock and stock
-        // propagation are either both committed or both rolled back.
-        if (req.user.role !== 'admin' && isLastShift && finalize) {
-            await propagateOpeningStockFromLastShift(inventoryDate, tx);
-        }
-
         return savedRows;
     });
+
+    // Propagate next-day opening stock AFTER the transaction commits.
+    // This is intentionally outside the transaction: propagateOpeningStockFromLastShift
+    // runs multiple sequential queries which can exceed Prisma's default 5s tx timeout.
+    // The function uses only upserts (idempotent), so it is safe to re-run if needed.
+    if (req.user.role !== 'admin' && isLastShift && finalize) {
+        await propagateOpeningStockFromLastShift(inventoryDate);
+    }
 
     res.status(200).json({ saved: results.length, finalized: finalize });
 });
@@ -451,6 +467,10 @@ const getAggregatedInventory = asyncHandler(async (req, res) => {
             const pid = row.product_id;
             if (!byProduct[pid]) byProduct[pid] = { intake: 0, route_return: 0, night_stock: 0 };
             byProduct[pid].intake += parseFloat(row[stockField]) || 0;
+            // Midday shift (display_order === 2) also stores 3PM stock in stock_3pm
+            if (shift.display_order === 2) {
+                byProduct[pid].intake += parseFloat(row.stock_3pm) || 0;
+            }
             byProduct[pid].route_return += parseFloat(row.route_return) || 0;
             byProduct[pid].night_stock += parseFloat(row.night_stock) || 0;
         });

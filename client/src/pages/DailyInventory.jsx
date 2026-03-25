@@ -202,7 +202,7 @@ const DailyInventory = () => {
                     <h2 className="text-3xl font-extrabold text-gray-900">Daily Counter Sales</h2>
                     {!isAdmin && user?.shift && (
                         <span className="text-sm font-medium bg-blue-100 text-blue-800 px-3 py-1 rounded-full">
-                            {user.shift.name} Shift ({user.shift.login_time})
+                            {user.shift.name} Shift
                         </span>
                     )}
                 </div>

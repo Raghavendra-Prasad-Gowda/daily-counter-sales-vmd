@@ -23,8 +23,9 @@ const validateDateParam = (value, name) => {
 
 /**
  * Shared logic to fetch report data for any date range (1 day or many days).
+ * filterUserId: optional — when set by admin, restricts data to that salesperson.
  */
-const fetchReportData = async ({ fromDate, toDate, userId, userRole, isSuperAdmin }) => {
+const fetchReportData = async ({ fromDate, toDate, userId, userRole, isSuperAdmin, filterUserId }) => {
     const startDate = new Date(fromDate);
     const endDate = new Date(toDate);
     const toDateStr = endDate.toISOString().split('T')[0];
@@ -36,7 +37,11 @@ const fetchReportData = async ({ fromDate, toDate, userId, userRole, isSuperAdmi
         product: { is_active: true }
     };
     if (userRole !== 'admin') {
+        // Salesperson sees only their own data
         whereClause.created_by = userId;
+    } else if (filterUserId) {
+        // Admin filtered by a specific salesperson
+        whereClause.created_by = filterUserId;
     }
 
     const inventory = await prisma.dailyInventory.findMany({
@@ -143,12 +148,16 @@ const fetchReportData = async ({ fromDate, toDate, userId, userRole, isSuperAdmi
 const getDailyReport = asyncHandler(async (req, res) => {
     const { date } = req.params;
     validateDateParam(date, 'date');
+    const filterUserId = req.user.role === 'admin' && req.query.userId
+        ? parseInt(req.query.userId, 10)
+        : null;
     const data = await fetchReportData({
         fromDate: date,
         toDate: date,
         userId: req.user.id,
         userRole: req.user.role,
-        isSuperAdmin: req.user.is_super_admin
+        isSuperAdmin: req.user.is_super_admin,
+        filterUserId
     });
     res.status(200).json({ date, ...data });
 });
@@ -171,12 +180,17 @@ const getDateRangeReport = asyncHandler(async (req, res) => {
         throw new AppError(`Date range cannot exceed ${MAX_REPORT_DAYS} days`, 400);
     }
 
+    const filterUserId = req.user.role === 'admin' && req.query.userId
+        ? parseInt(req.query.userId, 10)
+        : null;
+
     const data = await fetchReportData({
         fromDate,
         toDate,
         userId: req.user.id,
         userRole: req.user.role,
-        isSuperAdmin: req.user.is_super_admin
+        isSuperAdmin: req.user.is_super_admin,
+        filterUserId
     });
 
     res.status(200).json({ fromDate, toDate, days, ...data });

@@ -197,7 +197,7 @@ const SortableProductRow = ({
                     })}
                 </>
             ) : (
-                // ── Shift-based view: single "stock received" column + optional returns ──
+                // ── Shift-based view: single "stock received" column + optional 3PM + returns ──
                 <>
                     {/* Stock Received */}
                     <td className="px-2 py-2 whitespace-nowrap text-center border-b border-gray-200">
@@ -222,7 +222,32 @@ const SortableProductRow = ({
                         })()}
                     </td>
 
-                    {/* Route Return (12PM and 3PM shifts only) */}
+                    {/* 3PM Stock Received (midday shift only — same shifts that have route return) */}
+                    {hasRouteReturn && (
+                        <td className="px-2 py-2 whitespace-nowrap text-center border-b border-gray-200">
+                            {(() => {
+                                const val = parseFloat(data.stock_3pm_received);
+                                const isNeg = !isNaN(val) && val < 0;
+                                return (
+                                    <input
+                                        type="number"
+                                        min="0"
+                                        step="0.01"
+                                        value={data.stock_3pm_received ?? ''}
+                                        onChange={(e) => handleInputChange(product.id, 'stock_3pm_received', e.target.value)}
+                                        disabled={isDisabled}
+                                        className={clsx(
+                                            'w-16 px-1 py-1.5 border rounded-lg focus:ring-2 outline-none text-center transition-all shadow-sm text-sm',
+                                            isDisabled ? 'bg-gray-100 text-gray-500 border-none' : 'border-gray-200 focus:ring-blue-500 focus:border-blue-500',
+                                            isNeg && 'border-red-500 bg-red-50 text-red-600 ring-1 ring-red-500'
+                                        )}
+                                    />
+                                );
+                            })()}
+                        </td>
+                    )}
+
+                    {/* Route Returns (midday shift only) */}
                     {hasRouteReturn && (
                         <td className="px-2 py-2 whitespace-nowrap text-center border-b border-gray-200">
                             {(() => {

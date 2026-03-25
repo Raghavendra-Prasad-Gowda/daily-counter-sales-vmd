@@ -117,6 +117,7 @@ const InventoryForm = ({
                     if (existing) {
                         initialInventory[p.id] = {
                             stock_received: existing.stock_received ?? '',
+                            stock_3pm_received: existing.stock_3pm_received ?? '',
                             route_return: existing.route_return ?? '',
                             night_stock: existing.night_stock ?? ''
                         };
@@ -126,6 +127,7 @@ const InventoryForm = ({
                     } else {
                         initialInventory[p.id] = {
                             stock_received: '',
+                            stock_3pm_received: '',
                             route_return: '',
                             night_stock: ''
                         };
@@ -203,9 +205,11 @@ const InventoryForm = ({
         const openingStock = parseFloat(openingStocks[productId]) || 0;
         const received = parseFloat(data.stock_received) || 0;
         const routeReturn = hasRouteReturn ? (parseFloat(data.route_return) || 0) : 0;
+        // hasRouteReturn is true only for midday shift — include their 3PM stock
+        const stock3pm = hasRouteReturn ? (parseFloat(data.stock_3pm_received) || 0) : 0;
         const nightStock = parseFloat(data.night_stock) || 0;
 
-        const totalFlow = openingStock + received + routeReturn;
+        const totalFlow = openingStock + received + routeReturn + stock3pm;
         const soldQty = totalFlow - nightStock;
 
         const rate = rates[productId];
@@ -222,11 +226,13 @@ const InventoryForm = ({
             .map(product => ({
                 product_id: product.id,
                 stock_received: inventory[product.id]?.stock_received || '',
+                stock_3pm_received: inventory[product.id]?.stock_3pm_received || '',
                 route_return: inventory[product.id]?.route_return || '',
                 night_stock: inventory[product.id]?.night_stock || ''
             }))
             .filter(item =>
                 item.stock_received !== '' ||
+                item.stock_3pm_received !== '' ||
                 item.route_return !== '' ||
                 item.night_stock !== '' ||
                 initialDbRowProductIds.has(item.product_id)
@@ -371,12 +377,14 @@ const InventoryForm = ({
 
     const hasNegativeValues = !isAggregated && products.some(p => {
         const d = inventory[p.id] || {};
-        return parseFloat(d.stock_received) < 0 || parseFloat(d.route_return) < 0 || parseFloat(d.night_stock) < 0;
+        return parseFloat(d.stock_received) < 0 || parseFloat(d.stock_3pm_received) < 0 ||
+            parseFloat(d.route_return) < 0 || parseFloat(d.night_stock) < 0;
     });
 
     // Column count for category header colspan
-    // Product + Opening + StockIntake + [RouteReturn] + Total + NightStock + SoldQty + Price + Sales
-    const colCount = 8 + (hasRouteReturn ? 1 : 0) + (isAggregated ? 1 : 0); // +1 for profit if aggregated
+    // Product + Opening + StockReceived + [3PM Received] + [RouteReturn] + Total + Remaining + Sold + Price + Sales
+    // hasRouteReturn is true only for midday: adds 2 extra cols (3PM + Returns)
+    const colCount = 8 + (hasRouteReturn ? 2 : 0) + (isAggregated ? 1 : 0); // +1 for profit if aggregated
 
     // Format login_time (HH:MM) → "5AM" / "12PM" / "3PM"
     const formatShiftTime = (loginTime) => {
@@ -561,14 +569,23 @@ const InventoryForm = ({
                                 </th>
                                 {hasRouteReturn && (
                                     <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">
-                                        Returns
+                                        3PM Stock<br />Received
+                                    </th>
+                                )}
+                                {hasRouteReturn && (
+                                    <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">
+                                        Route Returns
                                     </th>
                                 )}
                                 <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">
                                     Total
                                 </th>
                                 <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">
-                                    {isLastShift ? <>Night<br />Stock</> : <>{shiftTimeLabel ? `${shiftTimeLabel} Stock` : 'Stock'}<br />Remaining</>}
+                                    {isLastShift
+                                        ? <>Night<br />Stock</>
+                                        : hasRouteReturn
+                                            ? <>Midday Stock<br />Remaining</>
+                                            : <>Morning Shift<br />Stock Remaining</>}
                                 </th>
                                 <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">
                                     Sold Qty

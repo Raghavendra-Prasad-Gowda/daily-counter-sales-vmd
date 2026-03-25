@@ -1,13 +1,17 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import api from '../api/axios';
-import { Calendar, Download, FileText } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
+import { Calendar, Download, FileText, User, TrendingUp } from 'lucide-react';
 import clsx from 'clsx';
 import Notification from '../components/Notification';
 
 import { getIndiaDate } from '../utils/dateUtils';
 
 const Reports = () => {
+    const { user } = useAuth();
+    const isAdmin = user?.role === 'admin';
+
     const [searchParams] = useSearchParams();
     const initialDate = searchParams.get('date') || getIndiaDate();
 
@@ -19,7 +23,19 @@ const Reports = () => {
     const [notification, setNotification] = useState(null);
     const abortRef = useRef(null);
 
+    // Salesperson filter (admin only)
+    const [users, setUsers] = useState([]);
+    const [selectedUserId, setSelectedUserId] = useState('');
+
     const isSingleDay = fromDate === toDate;
+
+    // Load salesperson list for admin filter
+    useEffect(() => {
+        if (!isAdmin) return;
+        api.get('/api/users')
+            .then(res => setUsers((res.data || []).filter(u => u.role !== 'admin')))
+            .catch(() => setUsers([]));
+    }, [isAdmin]);
 
     useEffect(() => {
         // Cancel any in-flight request from a previous date selection
@@ -30,9 +46,10 @@ const Reports = () => {
         const fetchReport = async () => {
             setLoading(true);
             try {
+                const userParam = isAdmin && selectedUserId ? `?userId=${selectedUserId}` : '';
                 const url = isSingleDay
-                    ? `/api/reports/daily/${fromDate}`
-                    : `/api/reports/daily/${fromDate}/${toDate}`;
+                    ? `/api/reports/daily/${fromDate}${userParam}`
+                    : `/api/reports/daily/${fromDate}/${toDate}${userParam}`;
                 const res = await api.get(url, { signal: controller.signal });
                 setReportData(res.data);
             } catch (error) {
@@ -47,7 +64,7 @@ const Reports = () => {
 
         fetchReport();
         return () => controller.abort();
-    }, [fromDate, toDate]);
+    }, [fromDate, toDate, selectedUserId]);
 
     // Ensure fromDate is not after toDate
     const handleFromDateChange = (newFrom) => {
@@ -164,6 +181,29 @@ const Reports = () => {
                         <span className="text-sm font-bold text-blue-800">{getDateLabel()}</span>
                     </div>
 
+                    {/* Salesperson filter (admin only) */}
+                    {isAdmin && users.length > 0 && (
+                        <>
+                            <div className="h-8 w-px bg-gray-300 hidden lg:block"></div>
+                            <div className="flex items-center gap-2">
+                                <User className="w-4 h-4 text-gray-500" />
+                                <span className="text-sm font-medium text-gray-600">Salesperson:</span>
+                                <select
+                                    value={selectedUserId}
+                                    onChange={(e) => setSelectedUserId(e.target.value)}
+                                    className="bg-white px-3 py-2 rounded-lg border border-gray-200 shadow-sm text-sm text-gray-700 outline-none focus:ring-2 focus:ring-blue-500"
+                                >
+                                    <option value="">All Salespersons</option>
+                                    {users.map(u => (
+                                        <option key={u.id} value={u.id}>
+                                            {u.username}{u.shift ? ` (${u.shift.name})` : ''}
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+                        </>
+                    )}
+
                     <div className="h-8 w-px bg-gray-300 hidden lg:block"></div>
 
                     <button
@@ -185,18 +225,35 @@ const Reports = () => {
                 <>
                     {/* Sales Summary Box */}
                     <div className="bg-gradient-to-r from-blue-50 to-indigo-50 rounded-xl shadow-md border border-blue-200 p-6 print:static print:bg-white print:shadow-none print:border-gray-200">
-                        <div className="flex justify-between items-center">
+                        <div className="flex flex-wrap justify-between items-center gap-4">
                             <div>
                                 <h3 className="text-xl font-bold text-gray-900">
                                     {isSingleDay ? 'Daily Sales Summary' : 'Sales Summary'}
                                 </h3>
                                 <p className="text-gray-500">{getDateLabel()}</p>
+                                {isAdmin && selectedUserId && (
+                                    <p className="text-sm text-blue-600 font-medium mt-1">
+                                        {users.find(u => String(u.id) === String(selectedUserId))?.username || 'Selected Salesperson'}
+                                    </p>
+                                )}
                             </div>
-                            <div className="text-right">
-                                <p className="text-sm text-gray-500">Total Amount</p>
-                                <p className="text-2xl font-bold text-blue-600">
-                                    {reportData.totalAmount.toLocaleString('en-IN', { style: 'currency', currency: 'INR' })}
-                                </p>
+                            <div className="flex flex-wrap gap-6">
+                                <div className="text-right">
+                                    <p className="text-sm text-gray-500">Total Sales</p>
+                                    <p className="text-2xl font-bold text-blue-600">
+                                        {reportData.totalAmount.toLocaleString('en-IN', { style: 'currency', currency: 'INR' })}
+                                    </p>
+                                </div>
+                                {reportData.totalProfit !== undefined && (
+                                    <div className="text-right">
+                                        <p className="text-sm text-gray-500 flex items-center justify-end gap-1">
+                                            <TrendingUp className="w-3.5 h-3.5" /> Total Profit
+                                        </p>
+                                        <p className={clsx('text-2xl font-bold', reportData.totalProfit >= 0 ? 'text-green-600' : 'text-red-600')}>
+                                            {reportData.totalProfit.toLocaleString('en-IN', { style: 'currency', currency: 'INR' })}
+                                        </p>
+                                    </div>
+                                )}
                             </div>
                         </div>
                     </div>
@@ -218,10 +275,16 @@ const Reports = () => {
                                         <th className="px-1 py-2 text-center font-bold text-green-800 bg-green-50 text-xs uppercase tracking-wide border border-gray-300 whitespace-nowrap">Sold<br />Qty</th>
                                         <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border border-gray-300">Price<br />(₹)</th>
                                         <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 w-24 text-xs uppercase tracking-wide border border-gray-300">Sales<br />(₹)</th>
+                                        {reportData.totalProfit !== undefined && (
+                                            <th className="px-1 py-2 text-center font-bold text-green-800 bg-green-50 w-24 text-xs uppercase tracking-wide border border-gray-300">Profit<br />(₹)</th>
+                                        )}
                                     </tr>
                                 </thead>
                                 <tbody className="bg-white">
                                     {getGroupedItems().map((categoryGroup) => {
+                                        const hasProfit = reportData.totalProfit !== undefined;
+                                        const colSpan = 11 + (hasProfit ? 1 : 0);
+
                                         // Filter out zero-value rows
                                         const nonZeroItems = categoryGroup.items.filter(item => {
                                             const totalFlow = parseFloat(item.total_flow) || 0;
@@ -233,14 +296,17 @@ const Reports = () => {
 
                                         if (nonZeroItems.length === 0) return null;
 
-                                        // Calculate category total sales
+                                        // Calculate category totals
                                         const categorySales = nonZeroItems.reduce((sum, item) => sum + (parseFloat(item.total_sales) || 0), 0);
+                                        const categoryProfit = hasProfit
+                                            ? nonZeroItems.reduce((sum, item) => sum + (parseFloat(item.total_profit) || 0), 0)
+                                            : null;
 
                                         return (
                                             <React.Fragment key={categoryGroup.name}>
                                                 {/* Category Header - matching Daily Counter Sales style */}
                                                 <tr>
-                                                    <td colSpan={11} className="px-3 py-2 bg-gray-100 border border-gray-300 font-bold">
+                                                    <td colSpan={colSpan} className="px-3 py-2 bg-gray-100 border border-gray-300 font-bold">
                                                         <div className="flex items-center justify-between">
                                                             <div className="flex items-center gap-2">
                                                                  <span className="text-sm font-bold text-gray-800 uppercase tracking-wide">
@@ -250,9 +316,16 @@ const Reports = () => {
                                                                     {nonZeroItems.length} ITEMS
                                                                 </span>
                                                             </div>
-                                                            <span className="text-xs font-bold text-blue-700">
-                                                                SALES: ₹{categorySales.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                                                            </span>
+                                                            <div className="flex items-center gap-3">
+                                                                <span className="text-xs font-bold text-blue-700">
+                                                                    SALES: ₹{categorySales.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                                                                </span>
+                                                                {categoryProfit !== null && (
+                                                                    <span className={clsx('text-xs font-bold', categoryProfit >= 0 ? 'text-green-700' : 'text-red-600')}>
+                                                                        PROFIT: ₹{categoryProfit.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                                                                    </span>
+                                                                )}
+                                                            </div>
                                                         </div>
                                                     </td>
                                                 </tr>
@@ -303,6 +376,14 @@ const Reports = () => {
                                                         <td className="px-1 py-2 text-center text-sm font-bold text-gray-900 border border-gray-200">
                                                             ₹{item.total_sales.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                                                         </td>
+                                                        {hasProfit && (
+                                                            <td className={clsx(
+                                                                'px-1 py-2 text-center text-sm font-bold border border-gray-200',
+                                                                (item.total_profit || 0) >= 0 ? 'text-green-700 bg-green-50' : 'text-red-600 bg-red-50'
+                                                            )}>
+                                                                ₹{(item.total_profit || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                                                            </td>
+                                                        )}
                                                     </tr>
                                                 ))}
                                             </React.Fragment>
