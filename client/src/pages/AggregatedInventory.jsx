@@ -143,8 +143,9 @@ const AggregatedInventory = () => {
     }, {});
 
     const sortedCategories = Object.entries(categorised).sort((a, b) => a[1].order - b[1].order);
-    // Product + Opening + Stock Received + Sold + Price + Sales + Profit
-    const colCount = 7;
+    const hasAnyRouteReturn = products.some(p => (parseFloat(p.total_route_return) || 0) > 0);
+    // Product + Opening + Stock Received + [Returns] + Sold + Price + Sales + Profit
+    const colCount = hasAnyRouteReturn ? 8 : 7;
 
     return (
         <div className="space-y-6">
@@ -262,6 +263,11 @@ const AggregatedInventory = () => {
                                         <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">
                                             Total Stock<br />Received
                                         </th>
+                                        {hasAnyRouteReturn && (
+                                            <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">
+                                                Route<br />Returns
+                                            </th>
+                                        )}
                                         <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">
                                             Sold<br />Qty
                                         </th>
@@ -327,6 +333,11 @@ const AggregatedInventory = () => {
                                                             <td className="px-4 py-2 text-center text-sm text-gray-700 border-b border-gray-200">
                                                                 {fmt(product.total_intake)}
                                                             </td>
+                                                            {hasAnyRouteReturn && (
+                                                                <td className="px-4 py-2 text-center text-sm text-gray-700 border-b border-gray-200">
+                                                                    {fmt(product.total_route_return ?? 0)}
+                                                                </td>
+                                                            )}
                                                             <td className={clsx(
                                                                 'px-4 py-2 text-center text-sm font-bold bg-orange-50 border-b border-gray-200',
                                                                 sold < 0 ? 'text-red-600' : 'text-orange-700'
