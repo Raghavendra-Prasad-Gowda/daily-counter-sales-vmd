@@ -144,7 +144,7 @@ const Settings = () => {
     const tabs = [
         { id: 'profile', label: 'Profile', icon: User },
         { id: 'password', label: 'Password', icon: Lock },
-        ...(user?.role === 'admin' ? [{ id: 'layout', label: 'Layout', icon: SettingsIcon }] : [])
+        ...(user?.role === 'admin' ? [{ id: 'layout', label: 'Counter Layout', icon: SettingsIcon }] : [])
     ];
 
     return (
