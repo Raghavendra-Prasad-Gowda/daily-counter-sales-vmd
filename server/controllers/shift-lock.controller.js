@@ -11,6 +11,7 @@ const AppError = require('../utils/AppError');
 const getShiftLockStatus = asyncHandler(async (req, res) => {
     const { date } = req.params;
     const targetDate = new Date(date);
+    if (isNaN(targetDate.getTime())) throw new AppError('Invalid date format. Use YYYY-MM-DD', 400);
 
     const shifts = await prisma.shift.findMany({ orderBy: { display_order: 'asc' } });
 
@@ -45,6 +46,7 @@ const getShiftLockStatus = asyncHandler(async (req, res) => {
 const unlockShift = asyncHandler(async (req, res) => {
     const { date, shiftId } = req.params;
     const targetDate = new Date(date);
+    if (isNaN(targetDate.getTime())) throw new AppError('Invalid date format. Use YYYY-MM-DD', 400);
     const shiftIdNum = parseInt(shiftId, 10);
 
     if (!Number.isInteger(shiftIdNum) || shiftIdNum < 1) {
@@ -77,6 +79,7 @@ const unlockShift = asyncHandler(async (req, res) => {
 const lockShift = asyncHandler(async (req, res) => {
     const { date, shiftId } = req.params;
     const targetDate = new Date(date);
+    if (isNaN(targetDate.getTime())) throw new AppError('Invalid date format. Use YYYY-MM-DD', 400);
     const shiftIdNum = parseInt(shiftId, 10);
 
     if (!Number.isInteger(shiftIdNum) || shiftIdNum < 1) {

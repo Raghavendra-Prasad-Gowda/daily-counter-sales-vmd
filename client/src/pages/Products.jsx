@@ -56,7 +56,7 @@ const Products = () => {
                 setCategories(categoriesRes.data.filter(c => c.is_active));
             })
             .catch(error => {
-                if (error.name !== 'CanceledError') {
+                if (error.name !== 'CanceledError' && error.name !== 'AbortError') {
                             setNotification({ type: 'error', message: 'Failed to load data. Please refresh.' });
                 }
             })

@@ -7,7 +7,9 @@ const prisma = new PrismaClient();
 async function main() {
     // ── Master Data ───────────────────────────────────────────────────────────
     // Each entry: { category, name, type, unit, purchasePrice, sellingPrice }
-    const EFFECTIVE_DATE = new Date('2025-12-18');
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const EFFECTIVE_DATE = today;
 
     const products = [
         // NANDINI

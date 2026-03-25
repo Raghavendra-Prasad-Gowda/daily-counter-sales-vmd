@@ -55,7 +55,7 @@ const Users = () => {
                 setShifts(shiftsRes.data);
             })
             .catch(error => {
-                if (error.name !== 'CanceledError') {
+                if (error.name !== 'CanceledError' && error.name !== 'AbortError') {
                             setNotification({ type: 'error', message: error.response?.data?.message || 'Failed to fetch data' });
                 }
             })

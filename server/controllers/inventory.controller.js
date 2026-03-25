@@ -288,13 +288,15 @@ const upsertInventory = asyncHandler(async (req, res) => {
             });
         }
 
+        // Propagate next-day opening stock inside the transaction for atomicity.
+        // If this step fails the whole transaction rolls back — shift lock and stock
+        // propagation are either both committed or both rolled back.
+        if (req.user.role !== 'admin' && isLastShift && finalize) {
+            await propagateOpeningStockFromLastShift(inventoryDate, tx);
+        }
+
         return savedRows;
     });
-
-    // Propagate next-day opening stock only when the last shift finalizes
-    if (req.user.role !== 'admin' && isLastShift && finalize) {
-        await propagateOpeningStockFromLastShift(inventoryDate);
-    }
 
     res.status(200).json({ saved: results.length, finalized: finalize });
 });

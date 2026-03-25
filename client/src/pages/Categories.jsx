@@ -35,7 +35,7 @@ const Categories = () => {
         api.get('/api/categories?active=true', { signal: controller.signal })
             .then(res => setCategories(res.data))
             .catch(error => {
-                if (error.name !== 'CanceledError') {
+                if (error.name !== 'CanceledError' && error.name !== 'AbortError') {
                     setNotification({ type: 'error', message: 'Failed to load categories. Please refresh.' });
                 }
             })
