@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import api from '../api/axios';
 import clsx from 'clsx';
 import {
-    Calendar, CheckCircle, Clock, AlertCircle, IndianRupee, TrendingUp,
+    Calendar, CheckCircle, Clock, AlertCircle, IndianRupee,
     Users, User, ChevronDown, ChevronRight, ChevronsDown, ChevronsUp
 } from 'lucide-react';
 import { getIndiaDate } from '../utils/dateUtils';
@@ -25,30 +25,32 @@ const formatShiftTime = (loginTime) => {
     return `${h - 12}PM`;
 };
 
+const formatFinalizedAt = (ts) => {
+    if (!ts) return null;
+    const d = new Date(ts);
+    if (isNaN(d)) return null;
+    return d.toLocaleString('en-IN', {
+        day: '2-digit', month: 'short', year: 'numeric',
+        hour: '2-digit', minute: '2-digit', hour12: true
+    });
+};
+
 const SalespersonBreakdown = () => {
     const today = getIndiaDate();
-    const [rangeStart, setRangeStart] = useState(today);
-    const [rangeEnd, setRangeEnd] = useState(today);
+    const [selectedDate, setSelectedDate] = useState(today);
 
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState(null);
 
-    // Single-day (when from=to): per-shift tables
     const [shiftMeta, setShiftMeta] = useState([]);
     const [products, setProducts] = useState([]);
-
-    // Range (when from≠to): aggregated product table
-    const [rangeProducts, setRangeProducts] = useState([]);
 
     // Salesperson filter
     const [users, setUsers] = useState([]);
     const [selectedUserId, setSelectedUserId] = useState('');
 
-    // Per-table collapse state: { [tableKey]: { [catName]: bool } }
-    // tableKey = shift.shift_id for single-day tables, 'range' for aggregated
+    // Per-table collapse state: { [shiftId]: { [catName]: bool } }
     const [collapsedByTable, setCollapsedByTable] = useState({});
-
-    const isSingleDay = rangeStart === rangeEnd;
 
     useEffect(() => {
         api.get('/api/users')
@@ -56,48 +58,29 @@ const SalespersonBreakdown = () => {
             .catch(() => setUsers([]));
     }, []);
 
-    const fetchSingleDay = useCallback(async (date, userId) => {
+    const fetchDay = useCallback(async (date, userId) => {
         setLoading(true); setError(null);
         try {
             const params = userId ? `?userId=${userId}` : '';
             const res = await api.get(`/api/inventory/daily/${date}/aggregate${params}`);
             setShiftMeta(res.data.shifts || []);
             setProducts(res.data.products || []);
-            setRangeProducts([]);
         } catch (err) {
             setError(err.response?.data?.message || 'Failed to load data.');
             setShiftMeta([]); setProducts([]);
         } finally { setLoading(false); }
     }, []);
 
-    const fetchRange = useCallback(async (start, end, userId) => {
-        setLoading(true); setError(null);
-        try {
-            const params = new URLSearchParams({ startDate: start, endDate: end });
-            if (userId) params.set('userId', userId);
-            const res = await api.get(`/api/inventory/range/aggregate?${params}`);
-            setRangeProducts(res.data.products || []);
-            setShiftMeta([]); setProducts([]);
-        } catch (err) {
-            setError(err.response?.data?.message || 'Failed to load date range data.');
-            setRangeProducts([]);
-        } finally { setLoading(false); }
-    }, []);
-
     useEffect(() => {
         setCollapsedByTable({});
-        if (isSingleDay) {
-            fetchSingleDay(rangeStart, selectedUserId);
-        } else {
-            fetchRange(rangeStart, rangeEnd, selectedUserId);
-        }
-    }, [rangeStart, rangeEnd, selectedUserId, isSingleDay, fetchSingleDay, fetchRange]);
+        fetchDay(selectedDate, selectedUserId);
+    }, [selectedDate, selectedUserId, fetchDay]);
 
-    // ── Collapse helpers (per table key) ────────────────────────────────────
+    // ── Collapse helpers ─────────────────────────────────────────────────────
     const getCatCollapsed = (tableKey, catName, catIdx) => {
         const s = collapsedByTable[tableKey];
         if (s && catName in s) return s[catName];
-        return catIdx !== 0; // first open, rest collapsed
+        return catIdx !== 0;
     };
 
     const toggleCat = (tableKey, cat) =>
@@ -118,7 +101,8 @@ const SalespersonBreakdown = () => {
             [tableKey]: Object.fromEntries(cats.map(c => [c, true]))
         }));
 
-    // ── Derived state ───────────────────────────────────────────────────────
+    // ── Derived state ────────────────────────────────────────────────────────
+    // If a salesperson is selected, only show shifts they participated in
     const visibleShiftEntries = shiftMeta
         .map((s, i) => [s, i])
         .filter(([s]) => !selectedUserId || (s.user_names && s.user_names.length > 0));
@@ -137,9 +121,6 @@ const SalespersonBreakdown = () => {
         }, 0);
     }, 0);
 
-    const rangeTotalSales = rangeProducts.reduce((s, p) => s + (parseFloat(p.total_sales) || 0), 0);
-    const rangeTotalProfit = rangeProducts.reduce((s, p) => s + (parseFloat(p.total_profit) || 0), 0);
-
     const categor = (prods) => {
         const acc = {};
         prods.forEach(p => {
@@ -154,41 +135,34 @@ const SalespersonBreakdown = () => {
         ? users.find(u => String(u.id) === String(selectedUserId))?.username || 'Selected User'
         : null;
 
-    const hasData = isSingleDay
-        ? products.length > 0 && visibleShiftEntries.length > 0
-        : rangeProducts.length > 0;
+    const hasData = products.length > 0 && visibleShiftEntries.length > 0;
 
-    const displayLabel = rangeStart === rangeEnd
-        ? new Date(rangeStart + 'T00:00:00').toLocaleDateString(undefined, {
-            weekday: 'long', year: 'numeric', month: 'long', day: 'numeric'
-        })
-        : `${new Date(rangeStart + 'T00:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })} – ${new Date(rangeEnd + 'T00:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}`;
+    const displayLabel = new Date(selectedDate + 'T00:00:00').toLocaleDateString(undefined, {
+        weekday: 'long', year: 'numeric', month: 'long', day: 'numeric'
+    });
 
     return (
         <div className="space-y-6">
             {/* ── Page header ─────────────────────────────────────────────── */}
             <div className="bg-slate-50/80 backdrop-blur-sm rounded-xl shadow-sm border border-slate-200 p-6 flex flex-col items-center gap-2">
                 <h2 className="text-3xl font-extrabold text-gray-900">Sales Breakdown by Shift</h2>
-                <p className="text-sm text-gray-500">Per-shift detail showing each salesperson's contribution</p>
+                <p className="text-sm text-gray-500">Select a date and salesperson to view their exact entries</p>
             </div>
 
             {/* ── Filters ─────────────────────────────────────────────────── */}
             <div className="bg-slate-50/80 backdrop-blur-sm rounded-xl shadow-sm border border-slate-200 p-5 flex flex-col gap-4">
                 <div className="flex flex-col md:flex-row md:items-center gap-4 w-full flex-wrap">
-                    {/* From / To date pickers */}
-                    <div className="flex items-center gap-3 flex-wrap">
+                    {/* Single date picker */}
+                    <div className="flex items-center gap-3">
                         <Calendar className="w-4 h-4 text-gray-400" />
-                        <span className="text-sm font-medium text-gray-600">From:</span>
+                        <span className="text-sm font-medium text-gray-600">Date:</span>
                         <div className="flex items-center bg-white px-3 py-2 rounded-lg border border-gray-200 shadow-sm">
-                            <input type="date" value={rangeStart}
-                                onChange={e => setRangeStart(e.target.value)}
-                                className="outline-none text-gray-700 font-medium" />
-                        </div>
-                        <span className="text-sm font-medium text-gray-600">To:</span>
-                        <div className="flex items-center bg-white px-3 py-2 rounded-lg border border-gray-200 shadow-sm">
-                            <input type="date" value={rangeEnd}
-                                onChange={e => setRangeEnd(e.target.value)}
-                                className="outline-none text-gray-700 font-medium" />
+                            <input
+                                type="date"
+                                value={selectedDate}
+                                onChange={e => setSelectedDate(e.target.value)}
+                                className="outline-none text-gray-700 font-medium"
+                            />
                         </div>
                     </div>
 
@@ -197,8 +171,11 @@ const SalespersonBreakdown = () => {
                         <User className="w-4 h-4 text-gray-400" />
                         <span className="text-sm font-medium text-gray-600">Salesperson:</span>
                         <div className="flex items-center bg-white px-3 py-2 rounded-lg border border-gray-200 shadow-sm">
-                            <select value={selectedUserId} onChange={e => setSelectedUserId(e.target.value)}
-                                className="outline-none text-gray-700 font-medium pr-2 bg-transparent">
+                            <select
+                                value={selectedUserId}
+                                onChange={e => setSelectedUserId(e.target.value)}
+                                className="outline-none text-gray-700 font-medium pr-2 bg-transparent"
+                            >
                                 <option value="">All Salespersons</option>
                                 {users.map(u => (
                                     <option key={u.id} value={u.id}>{u.username}</option>
@@ -232,21 +209,20 @@ const SalespersonBreakdown = () => {
             {!loading && !error && !hasData && (
                 <div className="flex flex-col items-center justify-center py-20 text-gray-400 bg-white rounded-2xl border border-gray-200 shadow-md">
                     <AlertCircle className="w-10 h-10 mb-2" />
-                    <p className="text-lg font-medium">No inventory data for this selection.</p>
+                    <p className="text-lg font-medium">No data found for this selection.</p>
                 </div>
             )}
 
             {!loading && !error && hasData && (
                 <div className="space-y-6">
 
-                    {/* ── Grand total summary — always at top ──────────────── */}
+                    {/* ── Grand total summary ───────────────────────────────── */}
                     <div className="bg-gradient-to-r from-blue-700 to-blue-600 rounded-2xl p-6 text-white">
                         <h3 className="text-base font-bold mb-4 uppercase tracking-wide">
-                            {selectedUserName ? `${selectedUserName} — ` : ''}
-                            {isSingleDay ? 'Day' : 'Range'} Grand Total
+                            {selectedUserName ? `${selectedUserName} — ` : ''}Day Grand Total
                         </h3>
                         <div className="flex flex-wrap gap-4">
-                            {isSingleDay && visibleShiftEntries.map(([shift, shiftIdx]) => {
+                            {visibleShiftEntries.map(([shift, shiftIdx]) => {
                                 let shiftSales = 0;
                                 products.forEach(p => {
                                     const sd = p.shifts?.[shiftIdx];
@@ -262,22 +238,23 @@ const SalespersonBreakdown = () => {
                             })}
                             <div className="bg-yellow-500 rounded-xl px-5 py-3 min-w-[150px]">
                                 <p className="text-sm text-yellow-100 font-medium">Total Sales</p>
-                                <p className="text-xl font-bold">{currency(isSingleDay ? totalSales : rangeTotalSales)}</p>
+                                <p className="text-xl font-bold">{currency(totalSales)}</p>
                             </div>
                             <div className="bg-green-600 rounded-xl px-5 py-3 min-w-[150px]">
                                 <p className="text-sm text-green-100 font-medium">Total Profit</p>
-                                <p className="text-xl font-bold">{currency(isSingleDay ? totalProfit : rangeTotalProfit)}</p>
+                                <p className="text-xl font-bold">{currency(totalProfit)}</p>
                             </div>
                         </div>
                     </div>
 
-                    {/* ── SINGLE-DAY: per-shift tables ─────────────────────── */}
-                    {isSingleDay && visibleShiftEntries.map(([shift, shiftIdx]) => {
+                    {/* ── Per-shift tables ──────────────────────────────────── */}
+                    {visibleShiftEntries.map(([shift, shiftIdx]) => {
                         const timeLabel = formatShiftTime(shift.login_time);
                         const sortedCats = categor(products);
                         const catNames = sortedCats.map(([n]) => n);
                         const colCount = 9 + (shift.has_route_return ? 1 : 0);
                         const tableKey = shift.shift_id;
+                        const finalizedLabel = formatFinalizedAt(shift.finalized_at);
 
                         let shiftSales = 0, shiftProfit = 0;
                         products.forEach(p => {
@@ -310,6 +287,14 @@ const SalespersonBreakdown = () => {
                                                     <Users className="w-3.5 h-3.5" />{shift.user_names.join(', ')}
                                                 </p>
                                             )}
+                                            {/* Finalization timestamp */}
+                                            {shift.is_finalized && finalizedLabel && (
+                                                <p className="text-white/70 text-xs mt-0.5 flex items-center gap-1">
+                                                    <Clock className="w-3 h-3" />
+                                                    Finalized on {finalizedLabel}
+                                                    {shift.finalized_by && ` by ${shift.finalized_by}`}
+                                                </p>
+                                            )}
                                         </div>
                                     </div>
                                     <div className="flex flex-wrap items-center gap-2">
@@ -323,7 +308,7 @@ const SalespersonBreakdown = () => {
                                         </div>
                                         {shift.is_finalized ? (
                                             <span className="bg-white/20 text-white text-xs font-semibold px-3 py-1.5 rounded-full">
-                                                ✓ Finalized by {shift.finalized_by || 'system'}
+                                                ✓ Finalized
                                             </span>
                                         ) : (
                                             <span className="bg-white/20 text-white text-xs font-semibold px-3 py-1.5 rounded-full">
@@ -333,7 +318,7 @@ const SalespersonBreakdown = () => {
                                     </div>
                                 </div>
 
-                                {/* Per-shift Expand / Collapse toolbar */}
+                                {/* Expand / Collapse toolbar */}
                                 <div className="flex gap-2 px-4 py-3 border-b border-gray-200 bg-gray-50">
                                     <button onClick={() => expandAllTable(tableKey, catNames)}
                                         className="flex items-center gap-2 px-3 py-1.5 bg-white text-gray-700 hover:bg-gray-100 rounded-lg text-xs font-medium border border-gray-200">
@@ -424,88 +409,6 @@ const SalespersonBreakdown = () => {
                             </div>
                         );
                     })}
-
-                    {/* ── DATE RANGE: aggregated product table ─────────────── */}
-                    {!isSingleDay && (() => {
-                        const sortedCats = categor(rangeProducts);
-                        const catNames = sortedCats.map(([n]) => n);
-                        const tableKey = 'range';
-
-                        return (
-                            <div className="bg-white rounded-2xl border border-gray-200 shadow-md overflow-hidden">
-                                {/* Per-table Expand / Collapse toolbar */}
-                                <div className="flex gap-2 px-4 py-3 border-b border-gray-200 bg-gray-50">
-                                    <button onClick={() => expandAllTable(tableKey, catNames)}
-                                        className="flex items-center gap-2 px-3 py-1.5 bg-white text-gray-700 hover:bg-gray-100 rounded-lg text-xs font-medium border border-gray-200">
-                                        <ChevronsDown className="w-3.5 h-3.5" /> Expand All
-                                    </button>
-                                    <button onClick={() => collapseAllTable(tableKey, catNames)}
-                                        className="flex items-center gap-2 px-3 py-1.5 bg-white text-gray-700 hover:bg-gray-100 rounded-lg text-xs font-medium border border-gray-200">
-                                        <ChevronsUp className="w-3.5 h-3.5" /> Collapse All
-                                    </button>
-                                </div>
-
-                                <div className="overflow-x-auto overflow-y-auto max-h-[70vh]">
-                                    <table className="min-w-full text-sm border-separate border-spacing-0">
-                                        <thead className="sticky top-0 z-10">
-                                            <tr>
-                                                <th className="px-2 py-2 text-center font-bold text-blue-800 bg-blue-50 w-40 text-xs uppercase tracking-wide sticky left-0 z-30 border-b-2 border-r border-blue-200">Product</th>
-                                                <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">Total<br />Intake</th>
-                                                <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">Total<br />Sold</th>
-                                                <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">Price<br />(₹)</th>
-                                                <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">Sales<br />(₹)</th>
-                                                <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 w-24 text-xs uppercase tracking-wide border-b-2 border-blue-200">Profit<br />(₹)</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody className="bg-white">
-                                            {sortedCats.map(([catName, catData], catIdx) => {
-                                                const isCollapsed = getCatCollapsed(tableKey, catName, catIdx);
-                                                const catSales = catData.products.reduce((s, p) => s + (parseFloat(p.total_sales) || 0), 0);
-                                                const catProfit = catData.products.reduce((s, p) => s + (parseFloat(p.total_profit) || 0), 0);
-                                                return (
-                                                    <React.Fragment key={catName}>
-                                                        <tr className="bg-gray-100 hover:bg-gray-200">
-                                                            <td colSpan={6} className="px-4 py-3 text-sm font-bold text-gray-800 uppercase tracking-wide sticky left-0 border-l-4 border-blue-500 bg-gray-100 hover:bg-gray-200 border-b border-gray-200">
-                                                                <div className="flex items-center justify-between">
-                                                                    <div className="flex items-center gap-2">
-                                                                        <button onClick={() => toggleCat(tableKey, catName)} className="p-1">
-                                                                            {isCollapsed ? <ChevronRight className="w-5 h-5 text-blue-600" /> : <ChevronDown className="w-5 h-5 text-blue-600" />}
-                                                                        </button>
-                                                                        <span>{catName}</span>
-                                                                        <span className="text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full font-normal normal-case ml-1">{catData.products.length} items</span>
-                                                                    </div>
-                                                                    <div className="flex gap-2">
-                                                                        <span className="text-xs bg-yellow-100 text-yellow-800 px-3 py-1 rounded-full font-semibold normal-case">Sales: {currency(catSales)}</span>
-                                                                        <span className="text-xs bg-green-100 text-green-800 px-3 py-1 rounded-full font-semibold normal-case">Profit: {currency(catProfit)}</span>
-                                                                    </div>
-                                                                </div>
-                                                            </td>
-                                                        </tr>
-                                                        {!isCollapsed && catData.products.map(product => {
-                                                            const sold = parseFloat(product.total_sold) || 0;
-                                                            return (
-                                                                <tr key={product.product_id} className="hover:bg-gray-50">
-                                                                    <td className="px-2 py-2 text-sm font-medium text-gray-900 sticky left-0 bg-white z-[1] border-b border-gray-200 text-center">
-                                                                        <span className="block">{product.product_name}</span>
-                                                                        {product.unit && <span className="block text-xs text-gray-500">{product.unit}</span>}
-                                                                    </td>
-                                                                    <td className="px-4 py-2 text-center text-sm text-gray-700 border-b border-gray-200">{fmt(product.total_intake)}</td>
-                                                                    <td className={clsx('px-4 py-2 text-center text-sm font-bold bg-orange-50 border-b border-gray-200', sold < 0 ? 'text-red-600' : 'text-orange-700')}>{fmt(product.total_sold)}</td>
-                                                                    <td className="px-4 py-2 text-center text-sm font-bold text-gray-700 bg-purple-50 border-b border-gray-200">{fmt(product.selling_price)}</td>
-                                                                    <td className="px-4 py-2 text-center text-sm font-bold text-gray-900 bg-yellow-50 border-b border-gray-200 whitespace-nowrap">{currency(product.total_sales)}</td>
-                                                                    <td className="px-4 py-2 text-center text-sm font-bold text-green-700 bg-green-50 border-b border-gray-200 whitespace-nowrap">{currency(product.total_profit)}</td>
-                                                                </tr>
-                                                            );
-                                                        })}
-                                                    </React.Fragment>
-                                                );
-                                            })}
-                                        </tbody>
-                                    </table>
-                                </div>
-                            </div>
-                        );
-                    })()}
                 </div>
             )}
         </div>
