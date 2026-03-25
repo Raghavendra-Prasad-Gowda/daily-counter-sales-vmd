@@ -557,6 +557,7 @@ const getAggregatedInventory = asyncHandler(async (req, res) => {
 
             // Sum sold across all shifts (use each shift's calculation)
             let totalSold = 0;
+            let soldIsPartial = false;
             let totalIntake = 0;
             let totalRouteReturn = 0;
             let finalNightStock = 0;
@@ -568,7 +569,11 @@ const getAggregatedInventory = asyncHandler(async (req, res) => {
                 };
                 totalIntake += pd.intake;
                 if (pd.route_return !== undefined) totalRouteReturn += pd.route_return;
-                totalSold += pd.sold_qty;
+                if (pd.sold_qty !== null && pd.sold_qty !== undefined) {
+                    totalSold += pd.sold_qty;
+                } else {
+                    soldIsPartial = true;
+                }
                 if (sb.is_last_shift) finalNightStock = pd.night_stock;
 
                 return {
@@ -597,11 +602,11 @@ const getAggregatedInventory = asyncHandler(async (req, res) => {
                 total_intake: totalIntake,
                 total_route_return: totalRouteReturn,
                 final_night_stock: finalNightStock,
-                total_sold: totalSold,
+                total_sold: soldIsPartial ? null : totalSold,
                 selling_price: sellingPrice,
                 purchase_price: purchasePrice,
-                total_sales: totalSold * sellingPrice,
-                total_profit: totalSold * (sellingPrice - purchasePrice)
+                total_sales: soldIsPartial ? null : totalSold * sellingPrice,
+                total_profit: soldIsPartial ? null : totalSold * (sellingPrice - purchasePrice)
             };
         });
 

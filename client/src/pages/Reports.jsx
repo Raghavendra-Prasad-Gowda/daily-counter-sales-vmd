@@ -347,31 +347,31 @@ const Reports = () => {
                                                                 : '—'}
                                                         </td>
                                                         <td className="px-1 py-2 text-center text-sm text-gray-700 border border-gray-200">
-                                                            {parseFloat(item.stock_5am) || ''}
+                                                            {parseFloat(item.stock_5am) || '—'}
                                                         </td>
                                                         <td className="px-1 py-2 text-center text-sm text-gray-700 border border-gray-200">
-                                                            {parseFloat(item.stock_12pm) || ''}
+                                                            {parseFloat(item.stock_12pm) || '—'}
                                                         </td>
                                                         <td className="px-1 py-2 text-center text-sm text-gray-700 border border-gray-200">
-                                                            {parseFloat(item.stock_3pm) || ''}
+                                                            {parseFloat(item.stock_3pm) || '—'}
                                                         </td>
                                                         <td className="px-1 py-2 text-center text-sm text-gray-700 border border-gray-200">
-                                                            {parseFloat(item.route_return) || ''}
+                                                            {parseFloat(item.route_return) || '—'}
                                                         </td>
                                                         <td className="px-1 py-2 text-center text-sm font-medium text-blue-700 bg-blue-50/50 border border-gray-200">
-                                                            {item.total_flow.toFixed(2)}
+                                                            {item.total_flow != null ? item.total_flow.toFixed(2) : '—'}
                                                         </td>
                                                         <td className="px-1 py-2 text-center text-sm text-gray-700 border border-gray-200">
-                                                            {parseFloat(item.night_stock) || ''}
+                                                            {parseFloat(item.night_stock) || '—'}
                                                         </td>
                                                         <td className={clsx(
                                                             "px-1 py-2 text-center text-sm font-bold border border-gray-200",
-                                                            item.sold_qty < 0 ? "text-red-700 bg-red-50" : "text-green-700 bg-green-50"
+                                                            item.sold_qty != null && item.sold_qty < 0 ? "text-red-700 bg-red-50" : "text-green-700 bg-green-50"
                                                         )}>
-                                                            {item.sold_qty.toFixed(2)}
+                                                            {item.sold_qty != null ? item.sold_qty.toFixed(2) : '—'}
                                                         </td>
                                                         <td className="px-1 py-2 text-center text-sm text-gray-600 border border-gray-200">
-                                                            {item.price.toFixed(2)}
+                                                            {item.price != null ? item.price.toFixed(2) : '—'}
                                                         </td>
                                                         <td className="px-1 py-2 text-center text-sm font-bold text-gray-900 border border-gray-200">
                                                             ₹{item.total_sales.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
