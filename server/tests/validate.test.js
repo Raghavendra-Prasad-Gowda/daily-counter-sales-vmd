@@ -29,17 +29,17 @@ describe('schemas.login', () => {
 
 describe('schemas.register', () => {
     test('accepts valid registration', () => {
-        const result = schemas.register.safeParse({ username: 'bob', password: 'abc123' });
+        const result = schemas.register.safeParse({ username: 'bob', password: 'abc12345' });
         expect(result.success).toBe(true);
     });
 
     test('rejects password shorter than MIN_PASSWORD_LENGTH', () => {
-        const result = schemas.register.safeParse({ username: 'bob', password: '12345' });
+        const result = schemas.register.safeParse({ username: 'bob', password: '1234567' });
         expect(result.success).toBe(false);
     });
 
     test('accepts optional role', () => {
-        const result = schemas.register.safeParse({ username: 'bob', password: 'abc123', role: 'admin' });
+        const result = schemas.register.safeParse({ username: 'bob', password: 'abc12345', role: 'admin' });
         expect(result.success).toBe(true);
     });
 
