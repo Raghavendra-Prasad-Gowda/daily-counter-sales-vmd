@@ -196,4 +196,139 @@ const getDateRangeReport = asyncHandler(async (req, res) => {
     res.status(200).json({ fromDate, toDate, days, ...data });
 });
 
-module.exports = { getDailyReport, getDateRangeReport };
+/**
+ * Salesperson report: per-user aggregated sales for a date range.
+ * Admin only. Returns each salesperson's sold quantities, revenue, profit.
+ */
+const fetchSalespersonReportData = async ({ fromDate, toDate }) => {
+    const startDate = new Date(fromDate);
+    const endDate = new Date(toDate);
+    const toDateStr = endDate.toISOString().split('T')[0];
+
+    // Fetch all non-system inventory entries, include user + shift + product info
+    const inventory = await prisma.dailyInventory.findMany({
+        where: {
+            date: { gte: startDate, lte: endDate },
+            is_system_row: false,
+            product: { is_active: true }
+        },
+        include: {
+            product: { include: { category: true } },
+            user: { include: { shift: true } }
+        }
+    });
+
+    // Get rates effective on end date
+    const ratesMap = await getRatesMapForDate(toDate);
+
+    // Aggregate by user, then by product
+    const userMap = {};
+    inventory.forEach(item => {
+        const userId = item.created_by;
+        const productId = item.product_id;
+        const itemDateStr = new Date(item.date).toISOString().split('T')[0];
+
+        if (!userMap[userId]) {
+            userMap[userId] = {
+                userId,
+                username: item.user?.username || `User ${userId}`,
+                shift: item.user?.shift?.name || null,
+                products: {}
+            };
+        }
+
+        const userEntry = userMap[userId];
+        if (!userEntry.products[productId]) {
+            userEntry.products[productId] = {
+                productId,
+                productName: item.product.name,
+                productType: item.product.type || '',
+                unit: item.product.unit || '',
+                category: item.product.category?.name || 'Uncategorized',
+                category_display_order: item.product.category?.display_order ?? 999,
+                product_display_order: item.product.display_order ?? 999,
+                stock_5am: 0,
+                stock_12pm: 0,
+                stock_3pm: 0,
+                route_return: 0,
+                opening_stock: 0,
+                night_stock: 0
+            };
+        }
+
+        const p = userEntry.products[productId];
+        p.stock_5am += parseFloat(item.stock_5am || 0);
+        p.stock_12pm += parseFloat(item.stock_12pm || 0);
+        p.stock_3pm += parseFloat(item.stock_3pm || 0);
+        p.route_return += parseFloat(item.route_return || 0);
+        // Only capture night stock from last day
+        if (itemDateStr === toDateStr) {
+            p.night_stock += parseFloat(item.night_stock || 0);
+        }
+    });
+
+    // Calculate stats per user per product
+    const salespersons = Object.values(userMap).map(user => {
+        let totalSales = 0;
+        let totalProfit = 0;
+
+        const products = Object.values(user.products).map(p => {
+            const rate = ratesMap[p.productId];
+            const sellingPrice = parseFloat(rate?.selling_price || 0);
+            const purchasePrice = parseFloat(rate?.purchase_price || 0);
+            const stats = calculateInventoryStats(p, sellingPrice, purchasePrice);
+
+            totalSales += stats.totalSales;
+            totalProfit += stats.totalProfit;
+
+            return {
+                productName: p.productType || p.productName,
+                unit: p.unit,
+                category: p.category,
+                category_display_order: p.category_display_order,
+                product_display_order: p.product_display_order,
+                sold_qty: stats.soldQty,
+                price: sellingPrice,
+                total_sales: stats.totalSales,
+                total_profit: stats.totalProfit
+            };
+        }).filter(p => p.sold_qty !== 0 || p.total_sales !== 0)
+          .sort((a, b) => {
+              if (a.category_display_order !== b.category_display_order) return a.category_display_order - b.category_display_order;
+              return a.product_display_order - b.product_display_order;
+          });
+
+        return {
+            userId: user.userId,
+            username: user.username,
+            shift: user.shift,
+            products,
+            totalSales,
+            totalProfit
+        };
+    }).sort((a, b) => a.username.localeCompare(b.username));
+
+    const grandTotalSales = salespersons.reduce((s, u) => s + u.totalSales, 0);
+    const grandTotalProfit = salespersons.reduce((s, u) => s + u.totalProfit, 0);
+
+    return { salespersons, grandTotalSales, grandTotalProfit };
+};
+
+const getSalespersonReport = asyncHandler(async (req, res) => {
+    const { fromDate, toDate } = req.params;
+
+    validateDateParam(fromDate, 'fromDate');
+    validateDateParam(toDate, 'toDate');
+
+    const fromMs = new Date(fromDate).getTime();
+    const toMs = new Date(toDate).getTime();
+    if (fromMs > toMs) throw new AppError('fromDate must be before or equal to toDate', 400);
+
+    const days = Math.round((toMs - fromMs) / 86400000) + 1;
+    if (days > MAX_REPORT_DAYS) throw new AppError(`Date range cannot exceed ${MAX_REPORT_DAYS} days`, 400);
+
+    const data = await fetchSalespersonReportData({ fromDate, toDate });
+    res.status(200).json({ fromDate, toDate, days, ...data });
+});
+
+module.exports = { getDailyReport, getDateRangeReport, getSalespersonReport };

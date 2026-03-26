@@ -36,7 +36,7 @@
     color-adjust: exact !important;
   }
 
-  /* Hide sidebar, header, nav, top bar */
+  /* Hide sidebar, header, nav, top bar, and screen-only controls */
   aside,
   nav,
   #top-nav-bar,
@@ -45,12 +45,18 @@
     display: none !important;
   }
 
+  /* Show print-only elements */
+  .hidden.print\:block,
+  .print\:block {
+    display: block !important;
+  }
+
   /* Full width for main content */
   .lg\:ml-64 {
     margin-left: 0 !important;
   }
 
-  /* Remove overflow constraints so table is not clipped */
+  /* Remove overflow constraints so tables are not clipped */
   .overflow-x-auto,
   .overflow-y-auto,
   .overflow-auto,
@@ -78,6 +84,27 @@
   tr {
     break-inside: avoid !important;
     page-break-inside: avoid !important;
+  }
+
+  /* Keep each report section together where possible */
+  .print-table-container {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  /* Summary cards side by side on print */
+  .print-summary {
+    display: grid !important;
+    grid-template-columns: 1fr 1fr !important;
+    gap: 12px !important;
+    margin-bottom: 12px !important;
+  }
+
+  /* Print header spacing */
+  .print-header {
+    margin-bottom: 12px !important;
+    padding-bottom: 8px !important;
+    border-bottom: 2px solid #1e40af !important;
   }
 
   /* Remove shadows and rounded corners */

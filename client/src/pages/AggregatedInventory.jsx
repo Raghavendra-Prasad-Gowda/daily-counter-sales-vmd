@@ -167,6 +167,7 @@ const AggregatedInventory = () => {
                             <input
                                 type="date"
                                 value={selectedDate}
+                                max={getIndiaDate()}
                                 onChange={(e) => setSelectedDate(e.target.value)}
                                 className="outline-none text-gray-700 font-medium"
                             />

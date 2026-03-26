@@ -5,5 +5,6 @@ const { verifyToken } = require('../middleware/auth.middleware');
 
 router.get('/daily/:date', verifyToken, controller.getDailyReport);
 router.get('/daily/:fromDate/:toDate', verifyToken, controller.getDateRangeReport);
+router.get('/salespersons/:fromDate/:toDate', verifyToken, controller.getSalespersonReport);
 
 module.exports = router;
