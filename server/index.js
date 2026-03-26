@@ -56,7 +56,7 @@ const limiter = rateLimit({
     max: 1000, // Limit each IP to 1000 requests per windowMs
     standardHeaders: true,
     legacyHeaders: false,
-    message: 'Too many requests from this IP, please try again after 15 minutes'
+    message: { message: 'Too many requests from this IP, please try again after 15 minutes' }
 });
 app.use('/api', limiter);
 
@@ -64,7 +64,7 @@ app.use('/api', limiter);
 const authLimiter = rateLimit({
     windowMs: 60 * 60 * 1000, // 1 hour
     max: 10, // Limit each IP to 10 login attempts per hour
-    message: 'Too many login attempts, please try again after an hour'
+    message: { message: 'Too many login attempts, please try again after an hour' }
 });
 app.use('/api/auth/login', authLimiter);
 
