@@ -79,11 +79,11 @@ const DailyInventory = () => {
         prevShiftLocksRef.current = shiftLocks;
     }, [shiftLocks]);
 
-    // Poll shift lock status every 30 s for non-first-shift salespersons
+    // Poll shift lock status every 60 s for non-first-shift salespersons
     useEffect(() => {
         if (user?.role === 'admin') return;
         if (!user?.shift || user.shift.display_order <= 1) return;
-        const interval = setInterval(() => fetchLockStatus(null), 30000);
+        const interval = setInterval(() => fetchLockStatus(null), 60000);
         return () => clearInterval(interval);
     }, [selectedDate]);
 
