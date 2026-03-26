@@ -471,7 +471,7 @@ const getAggregatedInventory = asyncHandler(async (req, res) => {
         const chainUsers = chainUsersByShiftId[shift.id] || [];
         const chainUserIds = chainUsers.map(u => u.id);
         const stockField = shiftStockField(shift.display_order);
-        const hasRR = shift.display_order > 1;
+        const hasRR = shiftHasRouteReturn(shift);
 
         // Fetch rows for the filtered user (used for display: intake, sold qty)
         let rows = [];
