@@ -375,13 +375,15 @@ const SalespersonBreakdown = () => {
                                                     <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">3PM Stock<br />Received</th>
                                                 )}
                                                 {shift.has_route_return && (
-                                                    <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">Returns</th>
+                                                    <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">Route<br />Returns</th>
                                                 )}
                                                 <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">Total</th>
                                                 <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">
                                                     {shift.is_last_shift
                                                         ? <>Night<br />Stock</>
-                                                        : <>{timeLabel ? `${timeLabel} Stock` : 'Stock'}<br />Remaining</>}
+                                                        : shift.has_route_return
+                                                            ? <>Midday Stock<br />Remaining</>
+                                                            : <>Morning Shift<br />Stock Remaining</>}
                                                 </th>
                                                 <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">Sold<br />Qty</th>
                                                 <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">Price<br />(₹)</th>

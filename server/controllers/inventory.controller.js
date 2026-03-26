@@ -625,6 +625,7 @@ const getAggregatedInventory = asyncHandler(async (req, res) => {
                     is_finalized: sb.is_finalized,
                     opening: pd.opening,
                     intake: pd.intake,
+                    intake_3pm: pd.intake_3pm,
                     route_return: pd.route_return,
                     night_stock: pd.night_stock,
                     total_flow: pd.total_flow,
