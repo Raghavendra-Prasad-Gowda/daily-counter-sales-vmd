@@ -434,7 +434,7 @@ const getAggregatedInventory = asyncHandler(async (req, res) => {
 
     const shiftBreakdowns = []; // ordered array of shift data
 
-    // Batch-load all users for all shifts in one query to avoid N+1
+    // Batch-load display users (filtered when userId param is set) for showing intake/sold
     const allShiftUsers = await prisma.user.findMany({
         where: {
             shift_id: { in: shifts.map(s => s.id) },
@@ -448,12 +448,32 @@ const getAggregatedInventory = asyncHandler(async (req, res) => {
         return acc;
     }, {});
 
+    // When filtering by a specific user, also load ALL shift users for the opening stock
+    // chain computation. Without this, shifts where the filtered user is absent appear to
+    // have no users, causing the chain to carry the day-opening forward unchanged instead
+    // of using the real night_stock from the actual shift users.
+    let chainUsersByShiftId = usersByShiftId;
+    if (filterUserId) {
+        const chainUsers = await prisma.user.findMany({
+            where: { shift_id: { in: shifts.map(s => s.id) } },
+            select: { id: true, shift_id: true }
+        });
+        chainUsersByShiftId = chainUsers.reduce((acc, u) => {
+            if (!acc[u.shift_id]) acc[u.shift_id] = [];
+            acc[u.shift_id].push(u);
+            return acc;
+        }, {});
+    }
+
     for (const shift of shifts) {
         const users = usersByShiftId[shift.id] || [];
         const userIds = users.map(u => u.id);
+        const chainUsers = chainUsersByShiftId[shift.id] || [];
+        const chainUserIds = chainUsers.map(u => u.id);
         const stockField = shiftStockField(shift.display_order);
         const hasRR = shift.display_order > 1;
 
+        // Fetch rows for the filtered user (used for display: intake, sold qty)
         let rows = [];
         if (userIds.length > 0) {
             rows = await prisma.dailyInventory.findMany({
@@ -461,7 +481,16 @@ const getAggregatedInventory = asyncHandler(async (req, res) => {
             });
         }
 
-        // Aggregate per product for this shift
+        // When a userId filter is active and this shift has more users than the filtered
+        // set, fetch all shift users' rows for the opening stock chain computation.
+        let chainRows = rows;
+        if (filterUserId && chainUserIds.length !== userIds.length && chainUserIds.length > 0) {
+            chainRows = await prisma.dailyInventory.findMany({
+                where: { date: targetDate, created_by: { in: chainUserIds }, is_system_row: false }
+            });
+        }
+
+        // Aggregate per product for this shift (display: filtered user only)
         const byProduct = {};
         rows.forEach(row => {
             const pid = row.product_id;
@@ -475,14 +504,23 @@ const getAggregatedInventory = asyncHandler(async (req, res) => {
             byProduct[pid].night_stock += parseFloat(row.night_stock) || 0;
         });
 
+        // Aggregate night_stock from ALL shift users for opening stock chain propagation
+        const chainByProduct = {};
+        chainRows.forEach(row => {
+            const pid = row.product_id;
+            if (!chainByProduct[pid]) chainByProduct[pid] = { night_stock: 0 };
+            chainByProduct[pid].night_stock += parseFloat(row.night_stock) || 0;
+        });
+
         // Opening stock for this shift is only known once the PREVIOUS shift is finalized.
         // For the first shift, opening comes from the system row (always available).
         // For later shifts, show null (pending) until the previous shift locks.
+        // Use chainUsersByShiftId so the check reflects actual shift assignments, not the filter.
         const prevShiftForOpening = shift.display_order > 1
             ? shifts.find(s => s.display_order === shift.display_order - 1)
             : null;
         const prevShiftHasUsers = prevShiftForOpening
-            ? ((usersByShiftId[prevShiftForOpening.id] || []).length > 0)
+            ? ((chainUsersByShiftId[prevShiftForOpening.id] || []).length > 0)
             : false;
         const prevShiftIsFinalized = shift.display_order === 1 ||
             (prevShiftHasUsers
@@ -528,16 +566,17 @@ const getAggregatedInventory = asyncHandler(async (req, res) => {
         // Propagate this shift's night_stock as the next shift's opening — BUT only
         // if this shift is finalized. If not finalized, set null so the next shift
         // correctly shows its opening as pending too.
+        // Use chainUserIds / chainByProduct so filtering by one user doesn't break the chain.
         const isThisShiftFinalized = lockInfo?.is_locked ?? false;
-        const thisShiftHasUsers = userIds.length > 0;
+        const thisShiftHasUsers = chainUserIds.length > 0;
         const newPrev = {};
         products.forEach(p => {
             if (!thisShiftHasUsers) {
                 // No users assigned to this shift — carry the chain through unchanged
                 newPrev[p.id] = prevNightStockByProduct[p.id];
             } else if (isThisShiftFinalized) {
-                newPrev[p.id] = byProduct[p.id]
-                    ? byProduct[p.id].night_stock
+                newPrev[p.id] = chainByProduct[p.id]
+                    ? chainByProduct[p.id].night_stock
                     : (prevNightStockByProduct[p.id] ?? 0);
             } else {
                 // Shift not yet finalized — next shift's opening is unknown
