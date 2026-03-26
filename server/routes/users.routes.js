@@ -6,7 +6,7 @@ const { verifyToken, isAdmin } = require('../middleware/auth.middleware');
 
 const resetPasswordLimiter = rateLimit({
     windowMs: 60 * 60 * 1000, // 1 hour
-    max: 10,
+    max: 20,
     message: 'Too many password reset attempts, please try again after an hour'
 });
 
