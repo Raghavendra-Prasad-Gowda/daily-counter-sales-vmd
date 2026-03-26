@@ -9,7 +9,7 @@
     "build": "npx prisma generate",
     "deploy": "npx prisma migrate deploy",
     "seed": "node prisma/seed.js",
-    "start:prod": "npm run deploy && npm run seed && node index.js",
+    "start:prod": "npm run deploy && node index.js",
     "postinstall": "npx prisma generate"
   },
   "keywords": [],
