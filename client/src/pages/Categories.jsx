@@ -12,6 +12,7 @@ const Categories = () => {
     const [formData, setFormData] = useState({ name: '', description: '' });
     const [notification, setNotification] = useState(null);
     const [confirmation, setConfirmation] = useState({ isOpen: false });
+    const [submitting, setSubmitting] = useState(false);
     const [searchTerm, setSearchTerm] = useState('');
     const [currentPage, setCurrentPage] = useState(1);
     const itemsPerPage = 10;
@@ -34,8 +35,7 @@ const Categories = () => {
         api.get('/api/categories?active=true', { signal: controller.signal })
             .then(res => setCategories(res.data))
             .catch(error => {
-                if (error.name !== 'CanceledError') {
-                    console.error(error);
+                if (error.name !== 'CanceledError' && error.name !== 'AbortError') {
                     setNotification({ type: 'error', message: 'Failed to load categories. Please refresh.' });
                 }
             })
@@ -51,6 +51,7 @@ const Categories = () => {
 
     const handleSubmit = async (e) => {
         e.preventDefault();
+        setSubmitting(true);
         try {
             if (editingCategory) {
                 await api.put(`/api/categories/${editingCategory.id}`, formData);
@@ -65,6 +66,8 @@ const Categories = () => {
         } catch (error) {
             console.error(error);
             setNotification({ type: 'error', message: error.response?.data?.message || 'Failed to save category' });
+        } finally {
+            setSubmitting(false);
         }
     };
 
@@ -89,6 +92,7 @@ const Categories = () => {
     };
 
     const handleDelete = async (id) => {
+        setSubmitting(true);
         try {
             await api.delete(`/api/categories/${id}`);
             setNotification({ type: 'success', message: 'Category archived successfully' });
@@ -96,6 +100,8 @@ const Categories = () => {
         } catch (error) {
             console.error(error);
             setNotification({ type: 'error', message: 'Failed to archive category' });
+        } finally {
+            setSubmitting(false);
         }
     };
 
@@ -113,8 +119,16 @@ const Categories = () => {
 
     return (
         <div className="space-y-6">
+            {submitting && (
+                <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/50 backdrop-blur-sm">
+                    <div className="bg-white rounded-2xl shadow-2xl px-10 py-8 flex flex-col items-center gap-4">
+                        <span className="text-5xl animate-bounce">🥛</span>
+                        <p className="text-blue-700 font-semibold text-base">Processing…</p>
+                    </div>
+                </div>
+            )}
             <div className="bg-slate-50/80 backdrop-blur-sm rounded-xl shadow-sm border border-slate-200 p-6 flex justify-between items-center">
-                <h2 className="text-3xl font-extrabold text-slate-800 tracking-tight">
+                <h2 className="text-3xl font-extrabold text-gray-900 tracking-tight">
                     Category Management
                 </h2>
                 <button
@@ -216,7 +230,7 @@ const Categories = () => {
             </div>
 
             {isModalOpen && (
-                <div className="fixed inset-0 bg-gray-500 bg-opacity-75 flex items-center justify-center z-50">
+                <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50">
                     <div className="bg-white rounded-lg p-8 max-w-md w-full">
                         <h3 className="text-lg font-bold mb-4">{editingCategory ? 'Edit Category' : 'Add New Category'}</h3>
                         <form onSubmit={handleSubmit} className="space-y-4">
@@ -260,7 +274,8 @@ const Categories = () => {
                                 </button>
                                 <button
                                     type="submit"
-                                    className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700"
+                                    disabled={submitting}
+                                    className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50"
                                 >
                                     Save
                                 </button>

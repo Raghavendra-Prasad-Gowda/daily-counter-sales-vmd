@@ -59,7 +59,6 @@ const Settings = () => {
                 mobile: response.data.mobile
             });
         } catch (error) {
-            console.error('Failed to fetch profile:', error);
             setNotification({ type: 'error', message: 'Failed to load profile. Please refresh.' });
         }
     };
@@ -145,11 +144,19 @@ const Settings = () => {
     const tabs = [
         { id: 'profile', label: 'Profile', icon: User },
         { id: 'password', label: 'Password', icon: Lock },
-        ...(user?.role === 'admin' ? [{ id: 'layout', label: 'Layout', icon: SettingsIcon }] : [])
+        ...(user?.role === 'admin' ? [{ id: 'layout', label: 'Counter Layout', icon: SettingsIcon }] : [])
     ];
 
     return (
         <div className="space-y-6">
+            {loading && (
+                <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/50 backdrop-blur-sm">
+                    <div className="bg-white rounded-2xl shadow-2xl px-10 py-8 flex flex-col items-center gap-4">
+                        <span className="text-5xl animate-bounce">🥛</span>
+                        <p className="text-blue-700 font-semibold text-base">Processing…</p>
+                    </div>
+                </div>
+            )}
             {/* Header - Sticky */}
             <div className="sticky top-0 z-30 bg-slate-50/80 backdrop-blur-sm rounded-xl shadow-sm border border-slate-200 p-6">
                 <h2 className="text-3xl font-extrabold text-gray-900">Settings</h2>

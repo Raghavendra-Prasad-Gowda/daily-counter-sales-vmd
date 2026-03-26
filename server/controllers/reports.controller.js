@@ -23,11 +23,31 @@ const validateDateParam = (value, name) => {
 
 /**
  * Shared logic to fetch report data for any date range (1 day or many days).
+ * filterUserId: optional — when set by admin, restricts data to that salesperson.
  */
-const fetchReportData = async ({ fromDate, toDate, userId, userRole, isSuperAdmin }) => {
+const fetchReportData = async ({ fromDate, toDate, userId, userRole, isSuperAdmin, filterUserId }) => {
     const startDate = new Date(fromDate);
     const endDate = new Date(toDate);
     const toDateStr = endDate.toISOString().split('T')[0];
+
+    // When an admin views all shifts together we must only count the LAST shift's
+    // night_stock as the end-of-day remainder. Earlier shifts' night_stock values are
+    // hand-offs to the next shift and must not be subtracted from total flow.
+    // We resolve last-shift rows via created_by (always set) rather than shift_id
+    // (optional and may be null in older rows).
+    let lastShiftUserIds = null; // null → no filtering; Set → filter to these user IDs
+    if (userRole === 'admin' && !filterUserId) {
+        const lastShift = await prisma.shift.findFirst({ where: { is_last_shift: true } });
+        if (lastShift) {
+            const lastShiftUsers = await prisma.user.findMany({
+                where: { shift_id: lastShift.id },
+                select: { id: true }
+            });
+            if (lastShiftUsers.length > 0) {
+                lastShiftUserIds = new Set(lastShiftUsers.map(u => u.id));
+            }
+        }
+    }
 
     // 1. Fetch all inventory entries (excluding system rows; only active products)
     const whereClause = {
@@ -36,7 +56,11 @@ const fetchReportData = async ({ fromDate, toDate, userId, userRole, isSuperAdmi
         product: { is_active: true }
     };
     if (userRole !== 'admin') {
+        // Salesperson sees only their own data
         whereClause.created_by = userId;
+    } else if (filterUserId) {
+        // Admin filtered by a specific salesperson
+        whereClause.created_by = filterUserId;
     }
 
     const inventory = await prisma.dailyInventory.findMany({
@@ -85,9 +109,14 @@ const fetchReportData = async ({ fromDate, toDate, userId, userRole, isSuperAdmi
         aggregated[id].stock_3pm += parseFloat(item.stock_3pm || 0);
         aggregated[id].route_return += parseFloat(item.route_return || 0);
 
-        // Only capture night stock from the LAST day of the range
+        // Only capture night stock from the LAST day of the range.
+        // When viewing all shifts (admin, no user filter), also restrict to the last
+        // shift's users — intermediate shifts' night_stock values are hand-offs and
+        // must not be subtracted from the total flow.
         if (itemDateStr === toDateStr) {
-            aggregated[id].night_stock += parseFloat(item.night_stock || 0);
+            if (!lastShiftUserIds || lastShiftUserIds.has(item.created_by)) {
+                aggregated[id].night_stock += parseFloat(item.night_stock || 0);
+            }
         }
     });
 
@@ -143,12 +172,16 @@ const fetchReportData = async ({ fromDate, toDate, userId, userRole, isSuperAdmi
 const getDailyReport = asyncHandler(async (req, res) => {
     const { date } = req.params;
     validateDateParam(date, 'date');
+    const filterUserId = req.user.role === 'admin' && req.query.userId
+        ? parseInt(req.query.userId, 10)
+        : null;
     const data = await fetchReportData({
         fromDate: date,
         toDate: date,
         userId: req.user.id,
         userRole: req.user.role,
-        isSuperAdmin: req.user.is_super_admin
+        isSuperAdmin: req.user.is_super_admin,
+        filterUserId
     });
     res.status(200).json({ date, ...data });
 });
@@ -171,15 +204,151 @@ const getDateRangeReport = asyncHandler(async (req, res) => {
         throw new AppError(`Date range cannot exceed ${MAX_REPORT_DAYS} days`, 400);
     }
 
+    const filterUserId = req.user.role === 'admin' && req.query.userId
+        ? parseInt(req.query.userId, 10)
+        : null;
+
     const data = await fetchReportData({
         fromDate,
         toDate,
         userId: req.user.id,
         userRole: req.user.role,
-        isSuperAdmin: req.user.is_super_admin
+        isSuperAdmin: req.user.is_super_admin,
+        filterUserId
     });
 
     res.status(200).json({ fromDate, toDate, days, ...data });
 });
 
-module.exports = { getDailyReport, getDateRangeReport };
+/**
+ * Salesperson report: per-user aggregated sales for a date range.
+ * Admin only. Returns each salesperson's sold quantities, revenue, profit.
+ */
+const fetchSalespersonReportData = async ({ fromDate, toDate }) => {
+    const startDate = new Date(fromDate);
+    const endDate = new Date(toDate);
+    const toDateStr = endDate.toISOString().split('T')[0];
+
+    // Fetch all non-system inventory entries, include user + shift + product info
+    const inventory = await prisma.dailyInventory.findMany({
+        where: {
+            date: { gte: startDate, lte: endDate },
+            is_system_row: false,
+            product: { is_active: true }
+        },
+        include: {
+            product: { include: { category: true } },
+            user: { include: { shift: true } }
+        }
+    });
+
+    // Get rates effective on end date
+    const ratesMap = await getRatesMapForDate(toDate);
+
+    // Aggregate by user, then by product
+    const userMap = {};
+    inventory.forEach(item => {
+        const userId = item.created_by;
+        const productId = item.product_id;
+        const itemDateStr = new Date(item.date).toISOString().split('T')[0];
+
+        if (!userMap[userId]) {
+            userMap[userId] = {
+                userId,
+                username: item.user?.username || `User ${userId}`,
+                shift: item.user?.shift?.name || null,
+                products: {}
+            };
+        }
+
+        const userEntry = userMap[userId];
+        if (!userEntry.products[productId]) {
+            userEntry.products[productId] = {
+                productId,
+                productName: item.product.name,
+                productType: item.product.type || '',
+                unit: item.product.unit || '',
+                category: item.product.category?.name || 'Uncategorized',
+                category_display_order: item.product.category?.display_order ?? 999,
+                product_display_order: item.product.display_order ?? 999,
+                // Use pre-computed values stored at save time (opening_stock already
+                // factored in): 'remaining' = soldQty, 'total_stock' = totalFlow
+                sold_qty_sum: 0,
+                total_flow_sum: 0
+            };
+        }
+
+        const p = userEntry.products[productId];
+        // item.remaining = soldQty (opening + received - night), computed correctly at save
+        p.sold_qty_sum += parseFloat(item.remaining || 0);
+        p.total_flow_sum += parseFloat(item.total_stock || 0);
+    });
+
+    // Calculate stats per user per product
+    const salespersons = Object.values(userMap).map(user => {
+        let totalSales = 0;
+        let totalProfit = 0;
+
+        const products = Object.values(user.products).map(p => {
+            const rate = ratesMap[p.productId];
+            const sellingPrice = parseFloat(rate?.selling_price || 0);
+            const purchasePrice = parseFloat(rate?.purchase_price || 0);
+
+            const soldQty = p.sold_qty_sum;
+            const itemTotalSales = soldQty * sellingPrice;
+            const itemTotalProfit = soldQty * (sellingPrice - purchasePrice);
+
+            totalSales += itemTotalSales;
+            totalProfit += itemTotalProfit;
+
+            return {
+                productName: p.productType || p.productName,
+                unit: p.unit,
+                category: p.category,
+                category_display_order: p.category_display_order,
+                product_display_order: p.product_display_order,
+                sold_qty: soldQty,
+                price: sellingPrice,
+                total_sales: itemTotalSales,
+                total_profit: itemTotalProfit
+            };
+        }).filter(p => p.sold_qty !== 0 || p.total_sales !== 0)
+          .sort((a, b) => {
+              if (a.category_display_order !== b.category_display_order) return a.category_display_order - b.category_display_order;
+              return a.product_display_order - b.product_display_order;
+          });
+
+        return {
+            userId: user.userId,
+            username: user.username,
+            shift: user.shift,
+            products,
+            totalSales,
+            totalProfit
+        };
+    }).sort((a, b) => a.username.localeCompare(b.username));
+
+    const grandTotalSales = salespersons.reduce((s, u) => s + u.totalSales, 0);
+    const grandTotalProfit = salespersons.reduce((s, u) => s + u.totalProfit, 0);
+
+    return { salespersons, grandTotalSales, grandTotalProfit };
+};
+
+const getSalespersonReport = asyncHandler(async (req, res) => {
+    const { fromDate, toDate } = req.params;
+
+    validateDateParam(fromDate, 'fromDate');
+    validateDateParam(toDate, 'toDate');
+
+    const fromMs = new Date(fromDate).getTime();
+    const toMs = new Date(toDate).getTime();
+    if (fromMs > toMs) throw new AppError('fromDate must be before or equal to toDate', 400);
+
+    const days = Math.round((toMs - fromMs) / 86400000) + 1;
+    if (days > MAX_REPORT_DAYS) throw new AppError(`Date range cannot exceed ${MAX_REPORT_DAYS} days`, 400);
+
+    const data = await fetchSalespersonReportData({ fromDate, toDate });
+    res.status(200).json({ fromDate, toDate, days, ...data });
+});
+
+module.exports = { getDailyReport, getDateRangeReport, getSalespersonReport };

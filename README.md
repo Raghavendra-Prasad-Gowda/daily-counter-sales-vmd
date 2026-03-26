@@ -1,6 +1,6 @@
 # Daily Sales Counter
 
-A full-stack web application for managing daily sales inventory, tracking stock levels, and calculating profits for a dairy business. Built with React, Node.js, Express, and PostgreSQL (via Supabase).
+A full-stack web application for managing daily sales inventory, tracking stock levels, and calculating profits for a dairy business. Built with React, Node.js, Express, and PostgreSQL.
 
 ## 🚀 Features
 

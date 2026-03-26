@@ -4,4 +4,4 @@
  */
 
 // Minimum password length enforced by the server on registration, reset, and change flows.
-export const MIN_PASSWORD_LENGTH = 6;
+export const MIN_PASSWORD_LENGTH = 8;

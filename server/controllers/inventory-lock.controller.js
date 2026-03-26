@@ -1,71 +1,22 @@
 const prisma = require('../lib/prisma');
 const asyncHandler = require('../middleware/asyncHandler');
 const { SYSTEM_USER_ID, AUTO_LOCK_HOUR } = require('../utils/constants');
+const { propagateOpeningStockFromLastShift } = require('./inventory.controller');
 
 /**
  * Propagates opening stock for the day after lockDate.
- * Aggregates all users' night_stock for lockDate and writes the sum
- * as the next day's opening_stock in the system row (created_by = SYSTEM_USER_ID).
+ * Uses only the last-shift users' night_stock so that intermediate shift
+ * hand-over stocks are not incorrectly summed.
  *
- * Accepts an optional Prisma transaction client (tx). When provided, all
- * queries run inside the caller's transaction so the lock upsert and the
- * stock propagation are atomic — a crash between the two can never leave
- * the lock set with no opening stock written.
+ * Delegates to propagateOpeningStockFromLastShift defined in inventory.controller.js
+ * but always runs without a transaction so it works from both the auto-lock
+ * path and the manual-lock path.
+ *
+ * For callers that need the propagation inside a transaction (not currently used
+ * for the new shift-based flow), pass tx explicitly.
  */
 const propagateOpeningStock = async (lockDate, tx = prisma) => {
-    const nextDay = new Date(lockDate);
-    nextDay.setDate(nextDay.getDate() + 1);
-
-    // Sum night_stock across all real user rows (counters) for the locked date.
-    // Exclude the system row which always has night_stock=0.
-    const aggregatedData = await tx.dailyInventory.groupBy({
-        by: ['product_id'],
-        where: { date: lockDate, is_system_row: false },
-        _sum: { night_stock: true }
-    });
-
-    const aggregatedMap = {};
-    aggregatedData.forEach(row => {
-        aggregatedMap[row.product_id] = row._sum.night_stock ? parseFloat(row._sum.night_stock) : 0;
-    });
-
-    const products = await tx.product.findMany({
-        where: { is_active: true }
-    });
-
-    await Promise.all(
-        products.map(product => {
-            const openingStock = aggregatedMap[product.id] ?? 0;
-            return tx.dailyInventory.upsert({
-                where: {
-                    product_id_date_created_by_is_system_row: {
-                        product_id: product.id,
-                        date: nextDay,
-                        created_by: SYSTEM_USER_ID,
-                        is_system_row: true
-                    }
-                },
-                update: {
-                    opening_stock: openingStock,
-                    updated_at: new Date()
-                },
-                create: {
-                    product_id: product.id,
-                    date: nextDay,
-                    opening_stock: openingStock,
-                    stock_5am: 0,
-                    stock_12pm: 0,
-                    stock_3pm: 0,
-                    route_return: 0,
-                    night_stock: 0,
-                    total_stock: 0,
-                    remaining: 0,
-                    created_by: SYSTEM_USER_ID,
-                    is_system_row: true
-                }
-            });
-        })
-    );
+    await propagateOpeningStockFromLastShift(lockDate, tx);
 };
 
 const getLockStatus = asyncHandler(async (req, res) => {

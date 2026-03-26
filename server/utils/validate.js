@@ -11,29 +11,30 @@ const schemas = {
     }),
 
     register: z.object({
-        username: z.string().min(1, 'Username is required'),
+        username: z.string().min(1, 'Username is required').max(100, 'Username cannot exceed 100 characters'),
         password: z.string().min(MIN_PASSWORD_LENGTH, `Password must be at least ${MIN_PASSWORD_LENGTH} characters`),
-        mobile: z.string().optional(),
+        mobile: z.string().max(20, 'Mobile number cannot exceed 20 characters').optional(),
         role: z.enum(['admin', 'salesperson']).optional(),
+        shift_id: z.number().int().positive().nullable().optional(),
     }),
 
     createProduct: z.object({
-        name: z.string().min(1, 'Product name is required'),
+        name: z.string().min(1, 'Product name is required').max(255, 'Product name cannot exceed 255 characters'),
         category_id: z.number().int().positive().nullable().optional(),
-        type: z.string().optional(),
-        unit: z.string().min(1, 'Unit is required'),
+        type: z.string().max(100, 'Type cannot exceed 100 characters').optional(),
+        unit: z.string().min(1, 'Unit is required').max(50, 'Unit cannot exceed 50 characters'),
     }),
 
     updateProduct: z.object({
-        name: z.string().min(1).optional(),
+        name: z.string().min(1).max(255, 'Product name cannot exceed 255 characters').optional(),
         category_id: z.number().int().positive().nullable().optional(),
-        type: z.string().optional(),
-        unit: z.string().min(1).optional(),
+        type: z.string().max(100, 'Type cannot exceed 100 characters').optional(),
+        unit: z.string().min(1).max(50, 'Unit cannot exceed 50 characters').optional(),
         is_active: z.boolean().optional(),
     }),
 
     createCategory: z.object({
-        name: z.string().min(1, 'Category name is required'),
+        name: z.string().min(1, 'Category name is required').max(255, 'Category name cannot exceed 255 characters'),
         description: z.string().max(500, 'Description cannot exceed 500 characters').optional(),
     }),
 
@@ -59,17 +60,19 @@ const schemas = {
 
     upsertInventory: z.object({
         date: dateString,
+        finalize: z.boolean().optional().default(false),
         items: z.array(z.object({
             // product_id may arrive as a number or numeric string from the client
             product_id: z.union([
                 z.number().int().positive(),
                 z.string().regex(/^\d+$/, 'product_id must be numeric')
             ]),
-            stock_5am: z.union([z.number().min(0), z.string(), z.literal('')]).optional(),
-            stock_12pm: z.union([z.number().min(0), z.string(), z.literal('')]).optional(),
-            stock_3pm: z.union([z.number().min(0), z.string(), z.literal('')]).optional(),
-            route_return: z.union([z.number().min(0), z.string(), z.literal('')]).optional(),
-            night_stock: z.union([z.number().min(0), z.string(), z.literal('')]).optional(),
+            // Shift-based field: the user sends stock_received for their shift
+            stock_received: z.union([z.number(), z.string(), z.literal('')]).optional(),
+            // Midday shift also sends 3PM stock received (stored in stock_3pm column)
+            stock_3pm_received: z.union([z.number(), z.string(), z.literal('')]).optional(),
+            route_return: z.union([z.number(), z.string(), z.literal('')]).optional(),
+            night_stock: z.union([z.number(), z.string(), z.literal('')]).optional(),
         })).min(1, 'At least one item is required'),
     }),
 
@@ -83,15 +86,16 @@ const schemas = {
     }),
 
     updateUser: z.object({
-        username: z.string().min(1, 'Username cannot be empty').optional(),
-        mobile: z.string().optional(),
+        username: z.string().min(1, 'Username cannot be empty').max(100, 'Username cannot exceed 100 characters').optional(),
+        mobile: z.string().max(20, 'Mobile number cannot exceed 20 characters').optional(),
         role: z.enum(['admin', 'salesperson']).optional(),
+        shift_id: z.number().int().positive().nullable().optional(),
         is_active: z.boolean().optional(),
     }),
 
     updateProfile: z.object({
-        username: z.string().min(1, 'Username cannot be empty').optional(),
-        mobile: z.string().optional(),
+        username: z.string().min(1, 'Username cannot be empty').max(100, 'Username cannot exceed 100 characters').optional(),
+        mobile: z.string().max(20, 'Mobile number cannot exceed 20 characters').optional(),
     }),
 
     updateAppSettings: z.record(z.string(), z.unknown()),

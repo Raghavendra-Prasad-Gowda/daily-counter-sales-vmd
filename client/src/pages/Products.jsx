@@ -12,6 +12,7 @@ const Products = () => {
     const [editingProduct, setEditingProduct] = useState(null);
     const [notification, setNotification] = useState(null);
     const [confirmation, setConfirmation] = useState({ isOpen: false });
+    const [submitting, setSubmitting] = useState(false);
     const [searchTerm, setSearchTerm] = useState('');
     const [currentPage, setCurrentPage] = useState(1);
     const itemsPerPage = 10;
@@ -27,7 +28,6 @@ const Products = () => {
             const res = await api.get('/api/products');
             setProducts(res.data);
         } catch (error) {
-            console.error(error);
             setNotification({ type: 'error', message: 'Failed to load products. Please refresh.' });
         } finally {
             setLoading(false);
@@ -39,7 +39,6 @@ const Products = () => {
             const res = await api.get('/api/categories');
             setCategories(res.data.filter(c => c.is_active));
         } catch (error) {
-            console.error(error);
             setNotification({ type: 'error', message: 'Failed to load categories.' });
         }
     };
@@ -57,9 +56,8 @@ const Products = () => {
                 setCategories(categoriesRes.data.filter(c => c.is_active));
             })
             .catch(error => {
-                if (error.name !== 'CanceledError') {
-                    console.error(error);
-                    setNotification({ type: 'error', message: 'Failed to load data. Please refresh.' });
+                if (error.name !== 'CanceledError' && error.name !== 'AbortError') {
+                            setNotification({ type: 'error', message: 'Failed to load data. Please refresh.' });
                 }
             })
             .finally(() => setLoading(false));
@@ -74,20 +72,26 @@ const Products = () => {
 
     const handleSubmit = async (e) => {
         e.preventDefault();
+        setSubmitting(true);
         try {
+            const payload = {
+                ...formData,
+                category_id: formData.category_id ? parseInt(formData.category_id) : null,
+            };
             if (editingProduct) {
-                await api.put(`/api/products/${editingProduct.id}`, formData);
+                await api.put(`/api/products/${editingProduct.id}`, payload);
             } else {
-                await api.post('/api/products', formData);
+                await api.post('/api/products', payload);
             }
             setIsModalOpen(false);
             setEditingProduct(null);
             setFormData({ name: '', category_id: '', type: '', unit: 'Liters' });
             setNotification({ type: 'success', message: editingProduct ? 'Product updated successfully' : 'Product created successfully' });
-            fetchProducts(); // Refresh products after save
+            fetchProducts();
         } catch (error) {
-            console.error(error);
             setNotification({ type: 'error', message: error.response?.data?.message || 'Failed to save product' });
+        } finally {
+            setSubmitting(false);
         }
     };
 
@@ -114,13 +118,15 @@ const Products = () => {
     };
 
     const handleDelete = async (id) => {
+        setSubmitting(true);
         try {
             await api.delete(`/api/products/${id}`);
             setNotification({ type: 'success', message: 'Product archived successfully' });
             fetchProducts();
         } catch (error) {
-            console.error(error);
             setNotification({ type: 'error', message: 'Failed to delete product' });
+        } finally {
+            setSubmitting(false);
         }
     };
 
@@ -195,8 +201,16 @@ const Products = () => {
 
     return (
         <div className="space-y-6">
+            {submitting && (
+                <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/50 backdrop-blur-sm">
+                    <div className="bg-white rounded-2xl shadow-2xl px-10 py-8 flex flex-col items-center gap-4">
+                        <span className="text-5xl animate-bounce">🥛</span>
+                        <p className="text-blue-700 font-semibold text-base">Processing…</p>
+                    </div>
+                </div>
+            )}
             <div className="bg-slate-50/80 backdrop-blur-sm rounded-xl shadow-sm border border-slate-200 p-6 flex justify-between items-center">
-                <h2 className="text-3xl font-extrabold text-slate-800 tracking-tight">
+                <h2 className="text-3xl font-extrabold text-gray-900 tracking-tight">
                     Product Management
                 </h2>
                 <button
@@ -310,7 +324,7 @@ const Products = () => {
             </div>
 
             {isModalOpen && (
-                <div className="fixed inset-0 bg-gray-500 bg-opacity-75 flex items-center justify-center z-50">
+                <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50">
                     <div className="bg-white rounded-lg p-8 max-w-md w-full">
                         <h3 className="text-lg font-bold mb-4">{editingProduct ? 'Edit Product' : 'Add New Product'}</h3>
                         <form onSubmit={handleSubmit} className="space-y-4">
@@ -381,7 +395,8 @@ const Products = () => {
                                 </button>
                                 <button
                                     type="submit"
-                                    className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700"
+                                    disabled={submitting}
+                                    className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50"
                                 >
                                     Save
                                 </button>

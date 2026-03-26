@@ -8,12 +8,14 @@ import ConfirmationModal from '../components/ConfirmationModal';
 const Users = () => {
     const { user: currentUser } = useAuth();
     const [users, setUsers] = useState([]);
+    const [shifts, setShifts] = useState([]);
     const [loading, setLoading] = useState(true);
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [isResetModalOpen, setIsResetModalOpen] = useState(false);
     const [editingUser, setEditingUser] = useState(null);
     const [notification, setNotification] = useState(null);
     const [confirmation, setConfirmation] = useState({ isOpen: false });
+    const [submitting, setSubmitting] = useState(false);
     const [searchTerm, setSearchTerm] = useState('');
     const [currentPage, setCurrentPage] = useState(1);
     const itemsPerPage = 10;
@@ -22,7 +24,8 @@ const Users = () => {
         username: '',
         mobile: '',
         password: '',
-        role: 'user',
+        role: 'salesperson',
+        shift_id: '',
         is_active: true
     });
 
@@ -36,22 +39,24 @@ const Users = () => {
             const res = await api.get('/api/users');
             setUsers(res.data);
         } catch (error) {
-            console.error(error);
             setNotification({ type: 'error', message: error.response?.data?.message || 'Failed to fetch users' });
-        } finally {
-            setLoading(false);
         }
     };
 
     useEffect(() => {
         const controller = new AbortController();
 
-        api.get('/api/users', { signal: controller.signal })
-            .then(res => setUsers(res.data))
+        Promise.all([
+            api.get('/api/users', { signal: controller.signal }),
+            api.get('/api/shifts', { signal: controller.signal })
+        ])
+            .then(([usersRes, shiftsRes]) => {
+                setUsers(usersRes.data);
+                setShifts(shiftsRes.data);
+            })
             .catch(error => {
-                if (error.name !== 'CanceledError') {
-                    console.error(error);
-                    setNotification({ type: 'error', message: error.response?.data?.message || 'Failed to fetch users' });
+                if (error.name !== 'CanceledError' && error.name !== 'AbortError') {
+                            setNotification({ type: 'error', message: error.response?.data?.message || 'Failed to fetch data' });
                 }
             })
             .finally(() => setLoading(false));
@@ -66,7 +71,7 @@ const Users = () => {
 
     const handleOpenCreateModal = () => {
         setEditingUser(null);
-        setFormData({ username: '', mobile: '', password: '', role: 'salesperson', is_active: true });
+        setFormData({ username: '', mobile: '', password: '', role: 'salesperson', shift_id: '', is_active: true });
         setIsModalOpen(true);
     };
 
@@ -77,6 +82,7 @@ const Users = () => {
             mobile: user.mobile || '',
             password: '',
             role: user.role,
+            shift_id: user.shift_id ?? '',
             is_active: user.is_active
         });
         setIsModalOpen(true);
@@ -89,12 +95,15 @@ const Users = () => {
 
     const handleSubmit = async (e) => {
         e.preventDefault();
+        setSubmitting(true);
         try {
+            const shiftIdValue = formData.shift_id ? parseInt(formData.shift_id) : null;
             if (editingUser) {
                 await api.put(`/api/users/${editingUser.id}`, {
                     username: formData.username,
                     mobile: formData.mobile,
                     role: formData.role,
+                    shift_id: shiftIdValue,
                     is_active: formData.is_active
                 });
             } else {
@@ -102,22 +111,25 @@ const Users = () => {
                     username: formData.username,
                     mobile: formData.mobile,
                     password: formData.password,
-                    role: formData.role
+                    role: formData.role,
+                    shift_id: shiftIdValue
                 });
             }
             setIsModalOpen(false);
             setEditingUser(null);
-            setFormData({ username: '', mobile: '', password: '', role: 'user', is_active: true });
+            setFormData({ username: '', mobile: '', password: '', role: 'salesperson', shift_id: '', is_active: true });
             setNotification({ type: 'success', message: editingUser ? 'User updated successfully' : 'User created successfully' });
             fetchUsers();
         } catch (error) {
-            console.error(error);
             setNotification({ type: 'error', message: error.response?.data?.message || 'Operation failed' });
+        } finally {
+            setSubmitting(false);
         }
     };
 
     const handleResetPasswordSubmit = async (e) => {
         e.preventDefault();
+        setSubmitting(true);
         try {
             await api.post(`/api/users/${resetPasswordData.userId}/reset-password`, {
                 password: resetPasswordData.password
@@ -126,8 +138,9 @@ const Users = () => {
             setResetPasswordData({ userId: null, password: '' });
             setNotification({ type: 'success', message: 'Password reset successfully' });
         } catch (error) {
-            console.error(error);
             setNotification({ type: 'error', message: error.response?.data?.message || 'Failed to reset password' });
+        } finally {
+            setSubmitting(false);
         }
     };
 
@@ -142,16 +155,17 @@ const Users = () => {
     };
 
     const handleDelete = async (id) => {
+        setSubmitting(true);
         try {
             await api.delete(`/api/users/${id}`);
             setNotification({ type: 'success', message: 'User deleted successfully' });
             fetchUsers();
         } catch (error) {
-            console.error(error);
             const errorMessage = error.response?.data?.message || 'Failed to delete user';
             setNotification({ type: 'error', message: errorMessage });
         } finally {
             setConfirmation({ ...confirmation, isOpen: false });
+            setSubmitting(false);
         }
     };
 
@@ -172,8 +186,16 @@ const Users = () => {
 
     return (
         <div className="space-y-6">
+            {submitting && (
+                <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/50 backdrop-blur-sm">
+                    <div className="bg-white rounded-2xl shadow-2xl px-10 py-8 flex flex-col items-center gap-4">
+                        <span className="text-5xl animate-bounce">🥛</span>
+                        <p className="text-blue-700 font-semibold text-base">Processing…</p>
+                    </div>
+                </div>
+            )}
             <div className="bg-slate-50/80 backdrop-blur-sm rounded-xl shadow-sm border border-slate-200 p-6 flex justify-between items-center">
-                <h2 className="text-3xl font-extrabold text-slate-800 tracking-tight">
+                <h2 className="text-3xl font-extrabold text-gray-900 tracking-tight">
                     User Management
                 </h2>
                 <button
@@ -239,6 +261,7 @@ const Users = () => {
                             <th className="px-6 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide">Username</th>
                             <th className="px-6 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide">Mobile</th>
                             <th className="px-6 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide">Role</th>
+                            <th className="px-6 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide">Shift</th>
                             <th className="px-6 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide">Status</th>
                             <th className="px-6 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide">Created At</th>
                             <th className="px-6 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide">Actions</th>
@@ -263,6 +286,15 @@ const Users = () => {
                                             <Shield className="w-4 h-4 text-yellow-500" title="Super Admin" />
                                         )}
                                     </div>
+                                </td>
+                                <td className="px-6 py-4 whitespace-nowrap text-center">
+                                    {user.shift ? (
+                                        <span className="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-blue-100 text-blue-800">
+                                            {user.shift.name} ({user.shift.login_time})
+                                        </span>
+                                    ) : (
+                                        <span className="text-xs text-gray-400">—</span>
+                                    )}
                                 </td>
                                 <td className="px-6 py-4 whitespace-nowrap text-center">
                                     <span className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${user.is_active ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'
@@ -310,7 +342,7 @@ const Users = () => {
 
             {/* Create/Edit User Modal */}
             {isModalOpen && (
-                <div className="fixed inset-0 bg-gray-500 bg-opacity-75 flex items-center justify-center z-50">
+                <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50">
                     <div className="bg-white rounded-lg p-8 max-w-md w-full relative">
                         <button
                             onClick={() => setIsModalOpen(false)}
@@ -351,7 +383,7 @@ const Users = () => {
                                         onChange={e => setFormData({ ...formData, password: e.target.value })}
                                         className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2"
                                         required
-                                        minLength={6}
+                                        minLength={8}
                                     />
                                 </div>
                             )}
@@ -381,6 +413,23 @@ const Users = () => {
                                     </p>
                                 )}
                             </div>
+                            {formData.role === 'salesperson' && (
+                                <div>
+                                    <label className="block text-sm font-medium text-gray-700">Shift Assignment</label>
+                                    <select
+                                        value={formData.shift_id}
+                                        onChange={e => setFormData({ ...formData, shift_id: e.target.value })}
+                                        className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2"
+                                    >
+                                        <option value="">— No shift assigned —</option>
+                                        {shifts.map(shift => (
+                                            <option key={shift.id} value={shift.id}>
+                                                {shift.name} ({shift.login_time})
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+                            )}
                             {editingUser && (
                                 <div className="flex items-center">
                                     <input
@@ -405,7 +454,8 @@ const Users = () => {
                                 </button>
                                 <button
                                     type="submit"
-                                    className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700"
+                                    disabled={submitting}
+                                    className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50"
                                 >
                                     {editingUser ? 'Update User' : 'Create User'}
                                 </button>
@@ -417,7 +467,7 @@ const Users = () => {
 
             {/* Reset Password Modal */}
             {isResetModalOpen && (
-                <div className="fixed inset-0 bg-gray-500 bg-opacity-75 flex items-center justify-center z-50">
+                <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50">
                     <div className="bg-white rounded-lg p-8 max-w-md w-full relative">
                         <button
                             onClick={() => setIsResetModalOpen(false)}
@@ -438,7 +488,7 @@ const Users = () => {
                                     onChange={e => setResetPasswordData({ ...resetPasswordData, password: e.target.value })}
                                     className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2"
                                     required
-                                    minLength={6}
+                                    minLength={8}
                                     placeholder="Enter new password"
                                 />
                             </div>
@@ -452,7 +502,8 @@ const Users = () => {
                                 </button>
                                 <button
                                     type="submit"
-                                    className="px-4 py-2 bg-yellow-600 text-white rounded-md hover:bg-yellow-700"
+                                    disabled={submitting}
+                                    className="px-4 py-2 bg-yellow-600 text-white rounded-md hover:bg-yellow-700 disabled:opacity-50"
                                 >
                                     Reset Password
                                 </button>

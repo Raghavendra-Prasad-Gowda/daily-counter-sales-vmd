@@ -19,7 +19,7 @@ const register = asyncHandler(async (req, res) => {
     const data = validate(schemas.register, req, res);
     if (!data) return;
 
-    const { username, mobile, password, role } = data;
+    const { username, mobile, password, role, shift_id } = data;
 
     // Role creation permissions:
     // - Super admins can create 'admin' and 'salesperson' users
@@ -38,7 +38,7 @@ const register = asyncHandler(async (req, res) => {
 
     const passwordHash = await bcrypt.hash(password, 10);
     await prisma.user.create({
-        data: { username, mobile, password_hash: passwordHash, role: role || 'salesperson' }
+        data: { username, mobile, password_hash: passwordHash, role: role || 'salesperson', shift_id: shift_id ?? null }
     });
 
     res.status(201).send({ message: 'User registered successfully' });
@@ -49,7 +49,7 @@ const login = asyncHandler(async (req, res) => {
     if (!data) return;
 
     const { username, password } = data;
-    const user = await prisma.user.findUnique({ where: { username } });
+    const user = await prisma.user.findUnique({ where: { username }, include: { shift: true } });
 
     // Generic message for non-existent user — do not reveal whether the
     // username or the password was wrong (prevents username enumeration).
@@ -86,6 +86,13 @@ const login = asyncHandler(async (req, res) => {
         mobile: user.mobile,
         role: user.role,
         isSuperAdmin: user.is_super_admin,
+        shift: user.shift ? {
+            id: user.shift.id,
+            name: user.shift.name,
+            login_time: user.shift.login_time,
+            display_order: user.shift.display_order,
+            is_last_shift: user.shift.is_last_shift
+        } : null,
         accessToken: token
     });
 });

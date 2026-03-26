@@ -26,6 +26,36 @@
   }
 }
 
+/* iPad / Tablet touch optimisations */
+@media (min-width: 768px) and (max-width: 1023px) {
+  /* Ensure minimum touch target size (44px) for all interactive elements */
+  button, a, select, input[type="date"], input[type="checkbox"] {
+    min-height: 44px;
+  }
+
+  /* Prevent double-tap zoom on buttons */
+  button, a {
+    touch-action: manipulation;
+  }
+
+  /* Larger table cells for easier reading on tablet */
+  td, th {
+    padding-top: 10px !important;
+    padding-bottom: 10px !important;
+  }
+
+  /* Slightly larger base font for readability on tablet */
+  body {
+    font-size: 15px;
+  }
+
+  /* Improve scrollable table UX — show scrollbar hint on tablet */
+  .overflow-x-auto {
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: thin;
+  }
+}
+
 /* Print styles for Reports */
 @media print {
 
@@ -36,7 +66,7 @@
     color-adjust: exact !important;
   }
 
-  /* Hide sidebar, header, nav, top bar */
+  /* Hide sidebar, header, nav, top bar, and screen-only controls */
   aside,
   nav,
   #top-nav-bar,
@@ -45,12 +75,18 @@
     display: none !important;
   }
 
+  /* Show print-only elements */
+  .hidden.print\:block,
+  .print\:block {
+    display: block !important;
+  }
+
   /* Full width for main content */
   .lg\:ml-64 {
     margin-left: 0 !important;
   }
 
-  /* Remove overflow constraints so table is not clipped */
+  /* Remove overflow constraints so tables are not clipped */
   .overflow-x-auto,
   .overflow-y-auto,
   .overflow-auto,
@@ -61,6 +97,27 @@
   /* Remove max-height restrictions */
   [class*="max-h-"] {
     max-height: none !important;
+  }
+
+  /* Report tables: remove sticky positioning so columns flow naturally */
+  thead th,
+  tbody td {
+    position: static !important;
+  }
+
+  /* Ensure table is full width and all rows visible */
+  .print-table-container table {
+    width: 100% !important;
+    page-break-inside: auto;
+  }
+
+  .print-table-container tbody tr {
+    page-break-inside: avoid;
+  }
+
+  /* Category headers stay with their rows */
+  .print-table-container tbody tr.bg-gray-100 {
+    page-break-after: avoid;
   }
 
   /* Ensure table borders print */
@@ -78,6 +135,27 @@
   tr {
     break-inside: avoid !important;
     page-break-inside: avoid !important;
+  }
+
+  /* Keep each report section together where possible */
+  .print-table-container {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  /* Summary cards side by side on print */
+  .print-summary {
+    display: grid !important;
+    grid-template-columns: 1fr 1fr !important;
+    gap: 12px !important;
+    margin-bottom: 12px !important;
+  }
+
+  /* Print header spacing */
+  .print-header {
+    margin-bottom: 12px !important;
+    padding-bottom: 8px !important;
+    border-bottom: 2px solid #1e40af !important;
   }
 
   /* Remove shadows and rounded corners */

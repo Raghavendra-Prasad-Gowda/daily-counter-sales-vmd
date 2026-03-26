@@ -8,19 +8,35 @@ datasource db {
   directUrl = env("DIRECT_URL")
 }
 
+model Shift {
+  id            Int          @id @default(autoincrement())
+  name          String       @unique
+  login_time    String
+  display_order Int          @default(0)
+  is_last_shift Boolean      @default(false)
+  users         User[]
+  inventory     DailyInventory[]
+  shift_locks   ShiftLock[]
+
+  @@map("shifts")
+}
+
 model User {
   id                Int              @id @default(autoincrement())
   username          String           @unique
   password_hash     String
   mobile            String?
   role              String           @default("user")
+  shift_id          Int?
   is_super_admin    Boolean          @default(false)
   is_active         Boolean          @default(true)
   created_at        DateTime         @default(now())
   updated_at        DateTime         @updatedAt
+  shift             Shift?           @relation(fields: [shift_id], references: [id])
   audit_logs        AuditLog[]
   inventory_entries DailyInventory[]
   inventory_locks   InventoryLock[]
+  shift_locks       ShiftLock[]
 
   @@map("users")
 }
@@ -81,12 +97,14 @@ model DailyInventory {
   night_stock    Decimal  @default(0) @db.Decimal(10, 2)
   total_stock    Decimal  @default(0) @db.Decimal(10, 2)
   remaining      Decimal  @default(0) @db.Decimal(10, 2)
-  created_at    DateTime @default(now())
-  updated_at    DateTime @updatedAt
-  created_by    Int      @default(1)
-  is_system_row Boolean  @default(false)
-  user          User     @relation(fields: [created_by], references: [id])
-  product       Product  @relation(fields: [product_id], references: [id])
+  created_at     DateTime @default(now())
+  updated_at     DateTime @updatedAt
+  created_by     Int      @default(1)
+  is_system_row  Boolean  @default(false)
+  shift_id       Int?
+  user           User     @relation(fields: [created_by], references: [id])
+  product        Product  @relation(fields: [product_id], references: [id])
+  shift          Shift?   @relation(fields: [shift_id], references: [id])
 
   @@unique([product_id, date, created_by, is_system_row])
   @@index([date])
@@ -94,7 +112,25 @@ model DailyInventory {
   @@index([date, is_system_row])
   // Covers inventory aggregation and groupBy queries: WHERE product_id = ? AND date = ?
   @@index([product_id, date])
+  @@index([date, shift_id])
   @@map("daily_inventory")
+}
+
+model ShiftLock {
+  id         Int       @id @default(autoincrement())
+  date       DateTime  @db.Date
+  shift_id   Int
+  is_locked  Boolean   @default(false)
+  locked_by  Int?
+  locked_at  DateTime?
+  created_at DateTime  @default(now())
+  updated_at DateTime  @updatedAt
+  shift      Shift     @relation(fields: [shift_id], references: [id])
+  locker     User?     @relation(fields: [locked_by], references: [id])
+
+  @@unique([date, shift_id])
+  @@index([date])
+  @@map("shift_locks")
 }
 
 model InventoryLock {

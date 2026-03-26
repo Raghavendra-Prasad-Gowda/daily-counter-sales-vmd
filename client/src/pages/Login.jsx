@@ -34,7 +34,7 @@ const Login = () => {
         if (result.success) {
             navigate('/');
         } else {
-            setError('Incorrect credentials. Please try again.');
+            setError(result.message || 'Incorrect credentials. Please try again.');
             setPassword('');
             setShake(true);
             setTimeout(() => setShake(false), 600);

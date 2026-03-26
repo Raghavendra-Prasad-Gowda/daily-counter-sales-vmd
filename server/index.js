@@ -89,6 +89,7 @@ app.use('/api/reports', reportRoutes);
 app.use('/api/categories', categoryRoutes);
 app.use('/api/users', require('./routes/users.routes'));
 app.use('/api/settings', settingsRoutes);
+app.use('/api/shifts', require('./routes/shifts.routes'));
 
 app.get('/', (req, res) => {
     res.send('Dairy Sales Counter API is running');
@@ -146,7 +147,10 @@ app.use((err, req, res, next) => {
     }
 
     // 3. Unexpected errors — log internally, return generic response
-    logger.error(err.stack);
+    logger.error(`${req.method} ${req.originalUrl} - ${err.message}`, {
+        userId: req.user?.id,
+        stack: err.stack
+    });
     const isDev = process.env.NODE_ENV === 'development';
     res.status(500).json({
         message: 'Internal Server Error',

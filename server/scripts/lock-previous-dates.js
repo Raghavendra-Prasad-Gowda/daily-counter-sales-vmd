@@ -4,18 +4,30 @@ const logger = require('../config/logger');
 
 /**
  * Propagates opening stock for the day after lockDate.
- * Aggregates all real users' night_stock for lockDate and writes the sum
- * as the next day's opening_stock in the system row (is_system_row = true).
+ * Uses only the last-shift users' night_stock so that intermediate shift
+ * hand-over stocks are not incorrectly summed into the day's opening stock.
  */
 async function propagateOpeningStock(lockDate) {
     const nextDay = new Date(lockDate);
     nextDay.setDate(nextDay.getDate() + 1);
 
-    // Sum night_stock across all real user rows (counters) for the locked date.
-    // Exclude the system row (is_system_row=true) which always has night_stock=0.
+    // Find last shift to filter correctly
+    const lastShift = await prisma.shift.findFirst({ where: { is_last_shift: true } });
+
+    let whereClause = { date: lockDate, is_system_row: false };
+    if (lastShift) {
+        const lastShiftUsers = await prisma.user.findMany({
+            where: { shift_id: lastShift.id },
+            select: { id: true }
+        });
+        if (lastShiftUsers.length > 0) {
+            whereClause.created_by = { in: lastShiftUsers.map(u => u.id) };
+        }
+    }
+
     const aggregatedData = await prisma.dailyInventory.groupBy({
         by: ['product_id'],
-        where: { date: lockDate, is_system_row: false },
+        where: whereClause,
         _sum: { night_stock: true }
     });
 

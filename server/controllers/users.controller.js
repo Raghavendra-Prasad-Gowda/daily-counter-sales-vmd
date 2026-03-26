@@ -23,6 +23,8 @@ const getAllUsers = asyncHandler(async (req, res) => {
             username: true,
             mobile: true,
             role: true,
+            shift_id: true,
+            shift: { select: { id: true, name: true, login_time: true } },
             is_super_admin: true,
             is_active: true,
             created_at: true
@@ -37,7 +39,7 @@ const updateUser = asyncHandler(async (req, res) => {
 
     const data = validate(schemas.updateUser, req, res);
     if (!data) return;
-    const { username, mobile, role, is_active } = data;
+    const { username, mobile, role, shift_id, is_active } = data;
 
     // Get the user being updated to check if they're a super admin
     const userToUpdate = await prisma.user.findUnique({
@@ -72,12 +74,14 @@ const updateUser = asyncHandler(async (req, res) => {
 
     const updatedUser = await prisma.user.update({
         where: { id },
-        data: { username, mobile, role, is_active },
+        data: { username, mobile, role, shift_id: shift_id !== undefined ? shift_id : undefined, is_active },
         select: {
             id: true,
             username: true,
             mobile: true,
             role: true,
+            shift_id: true,
+            shift: { select: { id: true, name: true, login_time: true } },
             is_super_admin: true,
             is_active: true,
             created_at: true,

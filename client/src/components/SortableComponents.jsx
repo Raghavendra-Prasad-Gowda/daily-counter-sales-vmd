@@ -1,29 +1,16 @@
-import React, { useState, useEffect } from 'react';
-import { useAuth } from '../context/AuthContext';
-import api from '../api/axios';
+import React from 'react';
 import {
-    Save, AlertCircle, CheckCircle, ChevronDown, ChevronRight, ChevronsDown, ChevronsUp,
-    GripVertical
+    ChevronDown, ChevronRight, GripVertical
 } from 'lucide-react';
 import clsx from 'clsx';
 import {
-    DndContext,
-    closestCenter,
-    KeyboardSensor,
-    PointerSensor,
-    useSensor,
-    useSensors,
-} from '@dnd-kit/core';
-import {
-    arrayMove,
-    SortableContext,
-    sortableKeyboardCoordinates,
     useSortable,
-    verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 
-// Sortable Category Header Component
+// ---------------------------------------------------------------------------
+// SortableCategoryHeader
+// ---------------------------------------------------------------------------
 const SortableCategoryHeader = ({
     category,
     categoryProducts,
@@ -36,7 +23,8 @@ const SortableCategoryHeader = ({
     categoryTotalProfit,
     isAggregated,
     enableDragDrop = false,
-    sortableId
+    sortableId,
+    colSpan = 11        // passed from InventoryForm based on shift/aggregated mode
 }) => {
     const {
         attributes,
@@ -59,18 +47,17 @@ const SortableCategoryHeader = ({
             style={style}
             id={`category-${category}`}
             className={clsx(
-                "bg-gray-100 hover:bg-gray-200 scroll-mt-20",
-                isDragging && "ring-2 ring-blue-500"
+                'bg-gray-100 hover:bg-gray-200 scroll-mt-20',
+                isDragging && 'ring-2 ring-blue-500'
             )}
         >
             <td
-                colSpan={isAggregated ? 12 : 11}
+                colSpan={colSpan}
                 className="px-4 py-3 text-sm font-bold text-gray-800 uppercase tracking-wide sticky left-0 border-l-4 border-blue-500 bg-gray-100 hover:bg-gray-200 border-b border-gray-200"
             >
                 <div className="space-y-2">
                     <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2">
-                            {/* Drag Handle */}
                             {enableDragDrop && (
                                 <div
                                     {...attributes}
@@ -81,16 +68,11 @@ const SortableCategoryHeader = ({
                                     <GripVertical className="w-4 h-4 text-gray-500" />
                                 </div>
                             )}
-
-                            {/* Collapse/Expand Icon */}
                             <button onClick={onToggle} className="p-1">
-                                {isCollapsed ? (
-                                    <ChevronRight className="w-5 h-5 text-blue-600" />
-                                ) : (
-                                    <ChevronDown className="w-5 h-5 text-blue-600" />
-                                )}
+                                {isCollapsed
+                                    ? <ChevronRight className="w-5 h-5 text-blue-600" />
+                                    : <ChevronDown className="w-5 h-5 text-blue-600" />}
                             </button>
-
                             <span>{category}</span>
                             <span className="text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full ml-2">
                                 {categoryProducts.length} items
@@ -107,28 +89,24 @@ const SortableCategoryHeader = ({
                             )}
                         </div>
                     </div>
-
-                    {/* Progress Bar */}
                     {!isAggregated && (
                         <div className="flex items-center gap-3 px-7">
                             <div className="flex-1 bg-gray-200 rounded-full h-2 overflow-hidden">
                                 <div
                                     className={clsx(
-                                        "h-full transition-all duration-300 rounded-full",
-                                        completionPercentage === 100 ? "bg-green-500" :
-                                            completionPercentage >= 50 ? "bg-blue-500" :
-                                                completionPercentage > 0 ? "bg-yellow-500" :
-                                                    "bg-gray-300"
+                                        'h-full transition-all duration-300 rounded-full',
+                                        completionPercentage === 100 ? 'bg-green-500' :
+                                            completionPercentage >= 50 ? 'bg-blue-500' :
+                                                completionPercentage > 0 ? 'bg-yellow-500' : 'bg-gray-300'
                                     )}
                                     style={{ width: `${completionPercentage}%` }}
                                 />
                             </div>
                             <span className={clsx(
-                                "text-xs font-semibold whitespace-nowrap min-w-[80px]",
-                                completionPercentage === 100 ? "text-green-700" :
-                                    completionPercentage >= 50 ? "text-blue-700" :
-                                        completionPercentage > 0 ? "text-yellow-700" :
-                                            "text-gray-500"
+                                'text-xs font-semibold whitespace-nowrap min-w-[80px]',
+                                completionPercentage === 100 ? 'text-green-700' :
+                                    completionPercentage >= 50 ? 'text-blue-700' :
+                                        completionPercentage > 0 ? 'text-yellow-700' : 'text-gray-500'
                             )}>
                                 {filledCount}/{totalCount} filled ({Math.round(completionPercentage)}%)
                             </span>
@@ -140,7 +118,10 @@ const SortableCategoryHeader = ({
     );
 };
 
-// Sortable Product Row Component
+// ---------------------------------------------------------------------------
+// SortableProductRow
+// Renders either shift-based columns or aggregated columns depending on props.
+// ---------------------------------------------------------------------------
 const SortableProductRow = ({
     product,
     data,
@@ -149,8 +130,9 @@ const SortableProductRow = ({
     handleInputChange,
     isDisabled,
     isAggregated,
-    enableDragDrop = false, // New prop
-    sortableId // New prop for namespaced ID
+    hasRouteReturn = false,   // controls route_return column visibility in shift view
+    enableDragDrop = false,
+    sortableId
 }) => {
     const {
         attributes,
@@ -173,14 +155,11 @@ const SortableProductRow = ({
         <tr
             ref={setNodeRef}
             style={style}
-            className={clsx(
-                "hover:bg-gray-50",
-                isDragging && "ring-2 ring-blue-500"
-            )}
+            className={clsx('hover:bg-gray-50', isDragging && 'ring-2 ring-blue-500')}
         >
+            {/* Product name (sticky) */}
             <td className="px-2 py-2 whitespace-nowrap text-sm font-medium text-gray-900 sticky left-0 bg-white z-[1] text-center border-b border-gray-200">
                 <div className="flex items-center gap-2 justify-center">
-                    {/* Drag Handle */}
                     {enableDragDrop && (
                         <div
                             {...attributes}
@@ -197,65 +176,150 @@ const SortableProductRow = ({
                     </div>
                 </div>
             </td>
-            {/* Opening Stock - read-only, teal-tinted */}
+
+            {/* Opening Stock */}
             <td className="px-4 py-2 whitespace-nowrap text-sm font-bold text-teal-700 bg-teal-50 text-center border-b border-gray-200">
                 {openingStock !== null && openingStock !== undefined
                     ? openingStock.toFixed(2)
-                    : <span className="text-gray-300 font-normal">—</span>
-                }
+                    : <span className="text-gray-300 font-normal">—</span>}
             </td>
-            {['stock_5am', 'stock_12pm', 'stock_3pm', 'route_return'].map(field => {
-                const val = parseFloat(data[field]);
-                const isNegative = !isNaN(val) && val < 0;
-                return (
-                    <td key={field} className="px-2 py-2 whitespace-nowrap text-center border-b border-gray-200">
+
+            {isAggregated ? (
+                // ── Aggregated view: all four stock columns (read-only) ──────────────────
+                <>
+                    {['stock_5am', 'stock_12pm', 'stock_3pm', 'route_return'].map(field => {
+                        const val = parseFloat(data[field]);
+                        return (
+                            <td key={field} className="px-4 py-2 whitespace-nowrap text-sm text-gray-700 text-center border-b border-gray-200 bg-gray-50">
+                                {!isNaN(val) ? val.toFixed(2) : '—'}
+                            </td>
+                        );
+                    })}
+                </>
+            ) : (
+                // ── Shift-based view: single "stock received" column + optional 3PM + returns ──
+                <>
+                    {/* Stock Received */}
+                    <td className="px-2 py-2 whitespace-nowrap text-center border-b border-gray-200">
+                        {(() => {
+                            const val = parseFloat(data.stock_received);
+                            const isNeg = !isNaN(val) && val < 0;
+                            return (
+                                <input
+                                    type="number"
+                                    min="0"
+                                    step="0.01"
+                                    value={data.stock_received}
+                                    onChange={(e) => handleInputChange(product.id, 'stock_received', e.target.value)}
+                                    disabled={isDisabled}
+                                    className={clsx(
+                                        'w-16 px-1 py-1.5 border rounded-lg focus:ring-2 outline-none text-center transition-all shadow-sm text-sm',
+                                        isDisabled ? 'bg-gray-100 text-gray-500 border-none' : 'border-gray-200 focus:ring-blue-500 focus:border-blue-500',
+                                        isNeg && 'border-red-500 bg-red-50 text-red-600 ring-1 ring-red-500'
+                                    )}
+                                />
+                            );
+                        })()}
+                    </td>
+
+                    {/* 3PM Stock Received (midday shift only — same shifts that have route return) */}
+                    {hasRouteReturn && (
+                        <td className="px-2 py-2 whitespace-nowrap text-center border-b border-gray-200">
+                            {(() => {
+                                const val = parseFloat(data.stock_3pm_received);
+                                const isNeg = !isNaN(val) && val < 0;
+                                return (
+                                    <input
+                                        type="number"
+                                        min="0"
+                                        step="0.01"
+                                        value={data.stock_3pm_received ?? ''}
+                                        onChange={(e) => handleInputChange(product.id, 'stock_3pm_received', e.target.value)}
+                                        disabled={isDisabled}
+                                        className={clsx(
+                                            'w-16 px-1 py-1.5 border rounded-lg focus:ring-2 outline-none text-center transition-all shadow-sm text-sm',
+                                            isDisabled ? 'bg-gray-100 text-gray-500 border-none' : 'border-gray-200 focus:ring-blue-500 focus:border-blue-500',
+                                            isNeg && 'border-red-500 bg-red-50 text-red-600 ring-1 ring-red-500'
+                                        )}
+                                    />
+                                );
+                            })()}
+                        </td>
+                    )}
+
+                    {/* Route Returns (midday shift only) */}
+                    {hasRouteReturn && (
+                        <td className="px-2 py-2 whitespace-nowrap text-center border-b border-gray-200">
+                            {(() => {
+                                const val = parseFloat(data.route_return);
+                                const isNeg = !isNaN(val) && val < 0;
+                                return (
+                                    <input
+                                        type="number"
+                                        min="0"
+                                        step="0.01"
+                                        value={data.route_return}
+                                        onChange={(e) => handleInputChange(product.id, 'route_return', e.target.value)}
+                                        disabled={isDisabled}
+                                        className={clsx(
+                                            'w-16 px-1 py-1.5 border rounded-lg focus:ring-2 outline-none text-center transition-all shadow-sm text-sm',
+                                            isDisabled ? 'bg-gray-100 text-gray-500 border-none' : 'border-gray-200 focus:ring-blue-500 focus:border-blue-500',
+                                            isNeg && 'border-red-500 bg-red-50 text-red-600 ring-1 ring-red-500'
+                                        )}
+                                    />
+                                );
+                            })()}
+                        </td>
+                    )}
+                </>
+            )}
+
+            {/* Total Flow */}
+            <td className="px-4 py-2 whitespace-nowrap text-sm font-bold text-blue-600 bg-blue-50 text-center border-b border-gray-200">
+                {totalFlow.toFixed(2)}
+            </td>
+
+            {/* Night Stock */}
+            <td className="px-2 py-2 whitespace-nowrap text-center border-b border-gray-200">
+                {(() => {
+                    const isNeg = parseFloat(data.night_stock) < 0;
+                    return (
                         <input
                             type="number"
                             min="0"
                             step="0.01"
-                            value={data[field]}
-                            onChange={(e) => handleInputChange(product.id, field, e.target.value)}
+                            value={data.night_stock}
+                            onChange={(e) => handleInputChange(product.id, 'night_stock', e.target.value)}
                             disabled={isDisabled}
                             className={clsx(
-                                "w-16 px-1 py-1.5 border rounded-lg focus:ring-2 outline-none text-center transition-all shadow-sm text-sm",
-                                isDisabled ? "bg-gray-100 text-gray-500 border-none" : "border-gray-200 focus:ring-blue-500 focus:border-blue-500",
-                                isNegative && "border-red-500 bg-red-50 text-red-600 ring-1 ring-red-500 shadow-[0_0_8px_rgba(239,68,68,0.2)]"
+                                'w-16 px-1 py-1 border rounded focus:ring-1 outline-none text-center text-sm transition-all',
+                                isDisabled ? 'bg-gray-100 text-gray-500 border-none' : 'border-gray-300 focus:ring-blue-500',
+                                isNeg && 'border-red-500 bg-red-50 text-red-600 ring-1 ring-red-500'
                             )}
                         />
-                    </td>
-                );
-            })}
+                    );
+                })()}
+            </td>
 
-            <td className="px-4 py-2 whitespace-nowrap text-sm font-bold text-blue-600 bg-blue-50 text-center border-b border-gray-200">
-                {totalFlow.toFixed(2)}
-            </td>
-            <td className="px-2 py-2 whitespace-nowrap text-center border-b border-gray-200">
-                <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={data.night_stock}
-                    onChange={(e) => handleInputChange(product.id, 'night_stock', e.target.value)}
-                    disabled={isDisabled}
-                    className={clsx(
-                        "w-16 px-1 py-1 border rounded focus:ring-1 outline-none text-center text-sm transition-all",
-                        isDisabled ? "bg-gray-100 text-gray-500 border-none" : "border-gray-300 focus:ring-blue-500",
-                        parseFloat(data.night_stock) < 0 && "border-red-500 bg-red-50 text-red-600 ring-1 ring-red-500"
-                    )}
-                />
-            </td>
+            {/* Sold Qty */}
             <td className={clsx(
-                "px-4 py-2 whitespace-nowrap text-sm font-bold bg-orange-50 text-center border-b border-gray-200",
-                soldQty < 0 ? "text-red-600" : "text-orange-700"
+                'px-4 py-2 whitespace-nowrap text-sm font-bold bg-orange-50 text-center border-b border-gray-200',
+                soldQty < 0 ? 'text-red-600' : 'text-orange-700'
             )}>
                 {soldQty.toFixed(2)}
             </td>
+
+            {/* Price */}
             <td className="px-4 py-2 whitespace-nowrap text-sm font-bold text-gray-700 bg-purple-50 text-center border-b border-gray-200">
                 {sellingPrice.toFixed(2)}
             </td>
+
+            {/* Sales */}
             <td className="px-4 py-2 whitespace-nowrap text-sm font-bold text-gray-900 bg-yellow-50 text-center border-b border-gray-200">
                 {totalCost.toLocaleString('en-IN', { style: 'currency', currency: 'INR' })}
             </td>
+
+            {/* Profit (aggregated only) */}
             {isAggregated && (
                 <td className="px-4 py-2 whitespace-nowrap text-sm font-bold text-green-700 bg-green-50 text-center">
                     {totalProfit.toLocaleString('en-IN', { style: 'currency', currency: 'INR' })}

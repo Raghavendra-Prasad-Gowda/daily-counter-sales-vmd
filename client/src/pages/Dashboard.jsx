@@ -197,7 +197,7 @@ const Dashboard = () => {
                                     <div className="relative w-48 h-48 rounded-full shadow-inner" style={{ background: gradientString }}>
                                         <div className="absolute inset-0 m-6 bg-white/90 backdrop-blur rounded-full flex items-center justify-center flex-col">
                                             <span className="text-xs text-gray-400 font-medium">Total</span>
-                                            <span className="text-lg font-bold text-gray-900">₹{Math.round(total).toLocaleString('en-IN')}</span>
+                                            <span className="text-lg font-bold text-gray-900">₹{total.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</span>
                                         </div>
                                     </div>
 
