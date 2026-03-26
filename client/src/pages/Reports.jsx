@@ -136,8 +136,9 @@ const CategoryRow = ({ name, count, catSales, catProfit, colSpan }) => (
 // ─── Counter Sales Report ─────────────────────────────────────────────────────
 const CounterSalesReport = () => {
     const yesterday = getYesterday();
-    const [fromDate, setFromDate] = useState(yesterday);
-    const [toDate, setToDate] = useState(yesterday);
+    const today = getIndiaDate();
+    const [fromDate, setFromDate] = useState(today);
+    const [toDate, setToDate] = useState(today);
     const [data, setData] = useState(null);
     const [loading, setLoading] = useState(false);
     const [notification, setNotification] = useState(null);
@@ -202,7 +203,7 @@ const CounterSalesReport = () => {
             <div className="bg-slate-50/80 backdrop-blur-sm rounded-xl shadow-sm border border-slate-200 p-5 print:hidden">
                 <div className="flex flex-col md:flex-row md:items-center gap-4 flex-wrap">
                     <DateRangePicker
-                        fromDate={fromDate} toDate={toDate} maxDate={yesterday}
+                        fromDate={fromDate} toDate={toDate} maxDate={today}
                         onChange={(f, t) => { setFromDate(f); setToDate(t); }}
                     />
                     <div className="flex items-center gap-2 px-4 py-2 bg-amber-50 border border-amber-200 rounded-full text-amber-800 text-sm font-medium min-h-[44px]">
@@ -216,9 +217,6 @@ const CounterSalesReport = () => {
                         <Printer className="w-4 h-4" /> Print Report
                     </button>
                 </div>
-                <p className="text-xs text-amber-700 mt-3">
-                    ⚠ Today is excluded — data is only valid after all shifts are finalized.
-                </p>
             </div>
 
             {/* Print Header */}
