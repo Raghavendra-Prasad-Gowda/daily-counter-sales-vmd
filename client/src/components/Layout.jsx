@@ -50,6 +50,7 @@ const Layout = () => {
         { path: '/rates', label: 'Rate Sheet', icon: DollarSign, roles: ['admin'] },
         { path: '/reports', label: 'Reports', icon: FileText, roles: ['admin'] },
         { path: '/users', label: 'Users', icon: Users, roles: ['admin'] },
+        { path: '/settings', label: 'Settings', icon: SettingsIcon, roles: ['admin', 'user', 'salesperson'] },
     ];
 
     const filteredNavItems = navItems.filter(item => item.roles.includes(user?.role));
