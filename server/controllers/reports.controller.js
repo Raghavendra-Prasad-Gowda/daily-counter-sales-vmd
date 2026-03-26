@@ -30,6 +30,11 @@ const fetchReportData = async ({ fromDate, toDate, userId, userRole, isSuperAdmi
     const endDate = new Date(toDate);
     const toDateStr = endDate.toISOString().split('T')[0];
 
+    // Identify the last shift so we only use its night_stock when aggregating all shifts.
+    // Earlier shifts' night_stock values are hand-offs to the next shift, not unsold stock.
+    const lastShift = await prisma.shift.findFirst({ where: { is_last_shift: true } });
+    const lastShiftId = lastShift?.id ?? null;
+
     // 1. Fetch all inventory entries (excluding system rows; only active products)
     const whereClause = {
         date: { gte: startDate, lte: endDate },
@@ -90,9 +95,14 @@ const fetchReportData = async ({ fromDate, toDate, userId, userRole, isSuperAdmi
         aggregated[id].stock_3pm += parseFloat(item.stock_3pm || 0);
         aggregated[id].route_return += parseFloat(item.route_return || 0);
 
-        // Only capture night stock from the LAST day of the range
+        // Only capture night stock from the LAST day of the range, and only from the
+        // last shift when viewing all shifts together. Earlier shifts' night_stock is
+        // an intermediate hand-off quantity — summing it would over-subtract sold qty.
         if (itemDateStr === toDateStr) {
-            aggregated[id].night_stock += parseFloat(item.night_stock || 0);
+            const onlyLastShift = userRole === 'admin' && !filterUserId && lastShiftId;
+            if (!onlyLastShift || item.shift_id === lastShiftId) {
+                aggregated[id].night_stock += parseFloat(item.night_stock || 0);
+            }
         }
     });
 

@@ -243,7 +243,7 @@ const CounterSalesReport = () => {
 
             {loading && (
                 <div className="flex flex-col items-center justify-center py-16 gap-4 bg-white rounded-2xl border border-gray-200 shadow-md">
-                    <span className="text-5xl animate-bounce">📦</span>
+                    <span className="text-5xl animate-bounce">🥛</span>
                     <p className="text-blue-700 font-semibold">Loading report…</p>
                 </div>
             )}
@@ -469,7 +469,7 @@ const SalespersonReport = () => {
 
             {loading && (
                 <div className="flex flex-col items-center justify-center py-16 gap-4 bg-white rounded-2xl border border-gray-200 shadow-md">
-                    <span className="text-5xl animate-bounce">👤</span>
+                    <span className="text-5xl animate-bounce">🥛</span>
                     <p className="text-blue-700 font-semibold">Loading report…</p>
                 </div>
             )}
