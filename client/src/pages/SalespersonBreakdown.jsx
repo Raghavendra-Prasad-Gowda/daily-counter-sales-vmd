@@ -54,7 +54,34 @@ const SalespersonBreakdown = () => {
 
     useEffect(() => {
         api.get('/api/users')
-            .then(res => setUsers((res.data || []).filter(u => u.role !== 'admin')))
+            .then(res => {
+                const nonAdmins = (res.data || []).filter(u => u.role !== 'admin');
+                setUsers(nonAdmins);
+
+                // Auto-select salesperson based on current India time
+                const now = new Date();
+                const indiaStr = now.toLocaleString('en-US', {
+                    timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false
+                });
+                const [h, m] = indiaStr.split(':').map(Number);
+                const totalMins = h * 60 + m;
+
+                // 5:00 AM–10:00 AM → morning (index 0)
+                // 10:01 AM–3:00 PM → midday (index 1)
+                // 3:01 PM–4:59 AM  → evening/night (index 2)
+                let autoIdx;
+                if (totalMins >= 300 && totalMins <= 600) {
+                    autoIdx = 0;
+                } else if (totalMins >= 601 && totalMins <= 900) {
+                    autoIdx = 1;
+                } else {
+                    autoIdx = 2;
+                }
+
+                if (nonAdmins[autoIdx]) {
+                    setSelectedUserId(String(nonAdmins[autoIdx].id));
+                }
+            })
             .catch(() => setUsers([]));
     }, []);
 
@@ -156,13 +183,13 @@ const SalespersonBreakdown = () => {
                     <div className="flex items-center gap-3">
                         <Calendar className="w-4 h-4 text-gray-400" />
                         <span className="text-sm font-medium text-gray-600">Date:</span>
-                        <div className="flex items-center bg-white px-3 py-2 rounded-lg border border-gray-200 shadow-sm">
+                        <div className="flex items-center bg-white px-3 py-2 md:py-3 rounded-lg border border-gray-200 shadow-sm min-h-[44px]">
                             <input
                                 type="date"
                                 value={selectedDate}
                                 max={today}
                                 onChange={e => setSelectedDate(e.target.value)}
-                                className="outline-none text-gray-700 font-medium"
+                                className="outline-none text-gray-700 font-medium touch-manipulation"
                             />
                         </div>
                     </div>
@@ -171,11 +198,11 @@ const SalespersonBreakdown = () => {
                     <div className="flex items-center gap-3">
                         <User className="w-4 h-4 text-gray-400" />
                         <span className="text-sm font-medium text-gray-600">Salesperson:</span>
-                        <div className="flex items-center bg-white px-3 py-2 rounded-lg border border-gray-200 shadow-sm">
+                        <div className="flex items-center bg-white px-3 py-2 md:py-3 rounded-lg border border-gray-200 shadow-sm min-h-[44px]">
                             <select
                                 value={selectedUserId}
                                 onChange={e => setSelectedUserId(e.target.value)}
-                                className="outline-none text-gray-700 font-medium pr-2 bg-transparent"
+                                className="outline-none text-gray-700 font-medium pr-2 bg-transparent touch-manipulation"
                             >
                                 <option value="">All Salespersons</option>
                                 {users.map(u => (
@@ -186,7 +213,7 @@ const SalespersonBreakdown = () => {
                     </div>
 
                     {/* Active filter badge */}
-                    <div className="flex items-center gap-2 p-1.5 bg-blue-50/80 rounded-full px-4 border border-blue-100">
+                    <div className="flex items-center gap-2 p-1.5 bg-blue-50/80 rounded-full px-4 border border-blue-100 min-h-[44px]">
                         <span className="text-sm font-medium text-blue-600">
                             {selectedUserName ? `${selectedUserName} •` : 'All •'}
                         </span>
@@ -222,7 +249,8 @@ const SalespersonBreakdown = () => {
                         <h3 className="text-base font-bold mb-4 uppercase tracking-wide">
                             {selectedUserName ? `${selectedUserName} — ` : ''}Day Grand Total
                         </h3>
-                        <div className="flex flex-wrap gap-4">
+                        {/* Row 1: Sales Person Figures */}
+                        <div className="flex flex-wrap gap-3 md:gap-4 mb-4">
                             {visibleShiftEntries.map(([shift, shiftIdx]) => {
                                 let shiftSales = 0;
                                 products.forEach(p => {
@@ -230,18 +258,21 @@ const SalespersonBreakdown = () => {
                                     shiftSales += (parseFloat(sd?.sold_qty) || 0) * (parseFloat(p.selling_price) || 0);
                                 });
                                 return (
-                                    <div key={shift.shift_id} className="bg-white/20 rounded-xl px-5 py-3 min-w-[150px]">
+                                    <div key={shift.shift_id} className="bg-white/20 rounded-xl px-4 py-3 md:px-5 min-w-[140px] md:min-w-[150px]">
                                         <p className="text-sm text-blue-100 font-medium">{shift.shift_name}</p>
                                         <p className="text-xs text-blue-200 mb-1">{shift.user_names?.join(', ') || '—'}</p>
                                         <p className="text-xl font-bold">{currency(shiftSales)}</p>
                                     </div>
                                 );
                             })}
-                            <div className="bg-yellow-500 rounded-xl px-5 py-3 min-w-[150px]">
+                        </div>
+                        {/* Row 2: Total Sales and Profit */}
+                        <div className="flex flex-wrap gap-3 md:gap-4 pt-4 border-t border-white/20">
+                            <div className="bg-yellow-500 rounded-xl px-4 py-3 md:px-5 min-w-[140px] md:min-w-[150px]">
                                 <p className="text-sm text-yellow-100 font-medium">Total Sales</p>
                                 <p className="text-xl font-bold">{currency(totalSales)}</p>
                             </div>
-                            <div className="bg-green-600 rounded-xl px-5 py-3 min-w-[150px]">
+                            <div className="bg-green-600 rounded-xl px-4 py-3 md:px-5 min-w-[140px] md:min-w-[150px]">
                                 <p className="text-sm text-green-100 font-medium">Total Profit</p>
                                 <p className="text-xl font-bold">{currency(totalProfit)}</p>
                             </div>
@@ -281,7 +312,6 @@ const SalespersonBreakdown = () => {
                                         <div>
                                             <h3 className="text-white font-bold text-lg">
                                                 {shift.shift_name}
-                                                <span className="ml-2 text-sm font-normal opacity-80">({shift.login_time})</span>
                                             </h3>
                                             {shift.user_names?.length > 0 && (
                                                 <p className="text-white/80 text-sm flex items-center gap-1">
@@ -322,11 +352,11 @@ const SalespersonBreakdown = () => {
                                 {/* Expand / Collapse toolbar */}
                                 <div className="flex gap-2 px-4 py-3 border-b border-gray-200 bg-gray-50">
                                     <button onClick={() => expandAllTable(tableKey, catNames)}
-                                        className="flex items-center gap-2 px-3 py-1.5 bg-white text-gray-700 hover:bg-gray-100 rounded-lg text-xs font-medium border border-gray-200">
+                                        className="flex items-center gap-2 px-3 py-2 md:px-4 md:py-2.5 bg-white text-gray-700 hover:bg-gray-100 rounded-lg text-xs md:text-sm font-medium border border-gray-200 touch-manipulation min-h-[44px]">
                                         <ChevronsDown className="w-3.5 h-3.5" /> Expand All
                                     </button>
                                     <button onClick={() => collapseAllTable(tableKey, catNames)}
-                                        className="flex items-center gap-2 px-3 py-1.5 bg-white text-gray-700 hover:bg-gray-100 rounded-lg text-xs font-medium border border-gray-200">
+                                        className="flex items-center gap-2 px-3 py-2 md:px-4 md:py-2.5 bg-white text-gray-700 hover:bg-gray-100 rounded-lg text-xs md:text-sm font-medium border border-gray-200 touch-manipulation min-h-[44px]">
                                         <ChevronsUp className="w-3.5 h-3.5" /> Collapse All
                                     </button>
                                 </div>

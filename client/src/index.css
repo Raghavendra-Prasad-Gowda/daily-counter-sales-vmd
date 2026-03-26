@@ -26,6 +26,36 @@
   }
 }
 
+/* iPad / Tablet touch optimisations */
+@media (min-width: 768px) and (max-width: 1023px) {
+  /* Ensure minimum touch target size (44px) for all interactive elements */
+  button, a, select, input[type="date"], input[type="checkbox"] {
+    min-height: 44px;
+  }
+
+  /* Prevent double-tap zoom on buttons */
+  button, a {
+    touch-action: manipulation;
+  }
+
+  /* Larger table cells for easier reading on tablet */
+  td, th {
+    padding-top: 10px !important;
+    padding-bottom: 10px !important;
+  }
+
+  /* Slightly larger base font for readability on tablet */
+  body {
+    font-size: 15px;
+  }
+
+  /* Improve scrollable table UX — show scrollbar hint on tablet */
+  .overflow-x-auto {
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: thin;
+  }
+}
+
 /* Print styles for Reports */
 @media print {
 

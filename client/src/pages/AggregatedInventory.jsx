@@ -16,23 +16,33 @@ const fmt = (val) => {
 const currency = (val) =>
     (parseFloat(val) || 0).toLocaleString('en-IN', { style: 'currency', currency: 'INR' });
 
+const formatFinalizedAt = (ts) => {
+    if (!ts) return null;
+    const d = new Date(ts);
+    if (isNaN(d)) return null;
+    return d.toLocaleString('en-IN', {
+        day: '2-digit', month: 'short',
+        hour: '2-digit', minute: '2-digit', hour12: true
+    });
+};
+
 // ─────────────────────────────────────────────────────────────────────────────
 // ShiftStatusBar
 // ─────────────────────────────────────────────────────────────────────────────
 const ShiftStatusBar = ({ shifts }) => {
     if (!shifts || shifts.length === 0) return null;
     return (
-        <div className="flex flex-wrap gap-4 p-4 bg-white rounded-xl border border-gray-200 shadow-sm">
+        <div className="flex flex-wrap gap-3 p-4 bg-white rounded-xl border border-gray-200 shadow-sm">
             {shifts.map((shift) => (
                 <div
                     key={shift.shift_id}
                     className={clsx(
-                        'flex items-center gap-3 px-4 py-3 rounded-xl border flex-1 min-w-[200px]',
+                        'flex items-center gap-3 px-4 py-3 rounded-xl border flex-1 min-w-[160px] md:min-w-[200px]',
                         shift.is_finalized ? 'bg-green-50 border-green-200' : 'bg-amber-50 border-amber-200'
                     )}
                 >
                     <div className={clsx(
-                        'w-9 h-9 rounded-full flex items-center justify-center shrink-0',
+                        'w-10 h-10 md:w-9 md:h-9 rounded-full flex items-center justify-center shrink-0',
                         shift.is_finalized ? 'bg-green-100' : 'bg-amber-100'
                     )}>
                         {shift.is_finalized
@@ -45,7 +55,6 @@ const ShiftStatusBar = ({ shifts }) => {
                             shift.is_finalized ? 'text-green-800' : 'text-amber-800'
                         )}>
                             {shift.shift_name}
-                            <span className="font-normal text-xs ml-1 opacity-70">({shift.login_time})</span>
                         </p>
                         {shift.user_names && shift.user_names.length > 0 && (
                             <p className="text-xs text-gray-500 flex items-center gap-1 mt-0.5">
@@ -54,8 +63,11 @@ const ShiftStatusBar = ({ shifts }) => {
                             </p>
                         )}
                         {shift.is_finalized ? (
-                            <p className="text-xs text-green-700 mt-0.5">
-                                Finalized by {shift.finalized_by || 'system'}
+                            <p className="text-xs text-green-700 mt-0.5 flex items-center gap-1">
+                                <Clock className="w-3 h-3" />
+                                {formatFinalizedAt(shift.finalized_at)
+                                    ? `Finalized at ${formatFinalizedAt(shift.finalized_at)}`
+                                    : `Finalized by ${shift.finalized_by || 'system'}`}
                             </p>
                         ) : (
                             <p className="text-xs text-amber-700 mt-0.5">Pending finalization</p>
@@ -192,19 +204,23 @@ const AggregatedInventory = () => {
             {!loading && products.length > 0 && (
                 <div className="bg-gradient-to-r from-blue-700 to-blue-600 rounded-2xl p-6 text-white">
                     <h3 className="text-base font-bold mb-4 uppercase tracking-wide">Day Grand Total</h3>
-                    <div className="flex flex-wrap gap-4">
+                    {/* Row 1: Sales Person Figures */}
+                    <div className="flex flex-wrap gap-3 md:gap-4 mb-4">
                         {shiftSalesList.map(shift => (
-                            <div key={shift.shift_id} className="bg-white/20 rounded-xl px-5 py-3 min-w-[150px]">
+                            <div key={shift.shift_id} className="bg-white/20 rounded-xl px-4 py-3 md:px-5 min-w-[140px] md:min-w-[150px]">
                                 <p className="text-sm text-blue-100 font-medium">{shift.shift_name}</p>
                                 <p className="text-xs text-blue-200 mb-1">{shift.user_names?.join(', ') || '—'}</p>
                                 <p className="text-xl font-bold">{currency(shift.sales)}</p>
                             </div>
                         ))}
-                        <div className="bg-yellow-500 rounded-xl px-5 py-3 min-w-[150px]">
+                    </div>
+                    {/* Row 2: Total Sales and Profit */}
+                    <div className="flex flex-wrap gap-3 md:gap-4 pt-4 border-t border-white/20">
+                        <div className="bg-yellow-500 rounded-xl px-4 py-3 md:px-5 min-w-[140px] md:min-w-[150px]">
                             <p className="text-sm text-yellow-100 font-medium">Total Sales</p>
                             <p className="text-xl font-bold">{currency(totalSales)}</p>
                         </div>
-                        <div className="bg-green-600 rounded-xl px-5 py-3 min-w-[150px]">
+                        <div className="bg-green-600 rounded-xl px-4 py-3 md:px-5 min-w-[140px] md:min-w-[150px]">
                             <p className="text-sm text-green-100 font-medium">Total Profit</p>
                             <p className="text-xl font-bold">{currency(totalProfit)}</p>
                         </div>
@@ -241,13 +257,13 @@ const AggregatedInventory = () => {
                         <div className="flex gap-2 p-3 border-b border-gray-200 bg-gray-50">
                             <button
                                 onClick={expandAll}
-                                className="flex items-center gap-2 px-4 py-2 bg-white text-gray-700 hover:bg-gray-100 rounded-lg text-sm font-medium border border-gray-200"
+                                className="flex items-center gap-2 px-4 py-2 md:py-2.5 bg-white text-gray-700 hover:bg-gray-100 rounded-lg text-sm font-medium border border-gray-200 touch-manipulation min-h-[44px]"
                             >
                                 <ChevronsDown className="w-4 h-4" /> Expand All
                             </button>
                             <button
                                 onClick={collapseAll}
-                                className="flex items-center gap-2 px-4 py-2 bg-white text-gray-700 hover:bg-gray-100 rounded-lg text-sm font-medium border border-gray-200"
+                                className="flex items-center gap-2 px-4 py-2 md:py-2.5 bg-white text-gray-700 hover:bg-gray-100 rounded-lg text-sm font-medium border border-gray-200 touch-manipulation min-h-[44px]"
                             >
                                 <ChevronsUp className="w-4 h-4" /> Collapse All
                             </button>
