@@ -105,7 +105,7 @@ const InventoryForm = ({
                     setHasRouteReturn(inventoryData[0].has_route_return ?? false);
                     setIsLastShift(inventoryData[0].is_last_shift ?? false);
                 } else if (!isAggregated && userShift) {
-                    setHasRouteReturn(userShift.display_order > 1);
+                    setHasRouteReturn(userShift.display_order > 1 && !(userShift.is_last_shift ?? false));
                     setIsLastShift(userShift.is_last_shift ?? false);
                 }
 
@@ -254,8 +254,11 @@ const InventoryForm = ({
             setTimeout(() => setSuccess(''), 4000);
             if (onSave) onSave();
         } catch (error) {
-            const rawMsg = error.response?.data?.message || '';
-            setError(rawMsg || 'Failed to save entries');
+            const isTimeout = error.code === 'ECONNABORTED' || error.message?.includes('timeout');
+            const rawMsg = (typeof error.response?.data === 'object' && error.response.data?.message) || '';
+            setError(isTimeout
+                ? 'Server is waking up. Please wait a moment and try again.'
+                : (rawMsg || 'Failed to save entries. Please try again.'));
         } finally {
             setSaving(false);
         }
@@ -278,8 +281,11 @@ const InventoryForm = ({
             setTimeout(() => setSuccess(''), 6000);
             if (onSave) onSave();
         } catch (error) {
-            const rawMsg = error.response?.data?.message || '';
-            setError(rawMsg || 'Failed to finalize entries');
+            const isTimeout = error.code === 'ECONNABORTED' || error.message?.includes('timeout');
+            const rawMsg = (typeof error.response?.data === 'object' && error.response.data?.message) || '';
+            setError(isTimeout
+                ? 'Server is waking up. Please wait a moment and try again.'
+                : (rawMsg || 'Failed to finalize entries. Please try again.'));
         } finally {
             setFinalizing(false);
         }

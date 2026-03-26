@@ -284,7 +284,7 @@ const SalespersonBreakdown = () => {
                         const timeLabel = shift.is_last_shift ? '5PM' : formatShiftTime(shift.login_time);
                         const sortedCats = categor(products);
                         const catNames = sortedCats.map(([n]) => n);
-                        const colCount = 9 + (shift.has_route_return ? 1 : 0);
+                        const colCount = 9 + (shift.has_route_return ? 2 : 0);
                         const tableKey = shift.shift_id;
                         const finalizedLabel = formatFinalizedAt(shift.finalized_at);
 
@@ -372,13 +372,18 @@ const SalespersonBreakdown = () => {
                                                     {timeLabel ? `${timeLabel} Stock` : 'Stock'}<br />Received
                                                 </th>
                                                 {shift.has_route_return && (
-                                                    <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">Returns</th>
+                                                    <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">3PM Stock<br />Received</th>
+                                                )}
+                                                {shift.has_route_return && (
+                                                    <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">Route<br />Returns</th>
                                                 )}
                                                 <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">Total</th>
                                                 <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">
                                                     {shift.is_last_shift
                                                         ? <>Night<br />Stock</>
-                                                        : <>{timeLabel ? `${timeLabel} Stock` : 'Stock'}<br />Remaining</>}
+                                                        : shift.has_route_return
+                                                            ? <>Midday Stock<br />Remaining</>
+                                                            : <>Morning Shift<br />Stock Remaining</>}
                                                 </th>
                                                 <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">Sold<br />Qty</th>
                                                 <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">Price<br />(₹)</th>
@@ -420,6 +425,9 @@ const SalespersonBreakdown = () => {
                                                                     </td>
                                                                     <td className="px-4 py-2 text-center text-sm font-bold text-teal-700 bg-teal-50 border-b border-gray-200">{fmt(sd?.opening)}</td>
                                                                     <td className="px-4 py-2 text-center text-sm text-gray-700 border-b border-gray-200">{fmt(sd?.intake)}</td>
+                                                                    {shift.has_route_return && (
+                                                                        <td className="px-4 py-2 text-center text-sm text-gray-700 border-b border-gray-200">{fmt(sd?.intake_3pm)}</td>
+                                                                    )}
                                                                     {shift.has_route_return && (
                                                                         <td className="px-4 py-2 text-center text-sm text-gray-700 border-b border-gray-200">{fmt(sd?.route_return)}</td>
                                                                     )}

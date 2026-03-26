@@ -471,7 +471,7 @@ const getAggregatedInventory = asyncHandler(async (req, res) => {
         const chainUsers = chainUsersByShiftId[shift.id] || [];
         const chainUserIds = chainUsers.map(u => u.id);
         const stockField = shiftStockField(shift.display_order);
-        const hasRR = shift.display_order > 1;
+        const hasRR = shiftHasRouteReturn(shift);
 
         // Fetch rows for the filtered user (used for display: intake, sold qty)
         let rows = [];
@@ -491,14 +491,15 @@ const getAggregatedInventory = asyncHandler(async (req, res) => {
         }
 
         // Aggregate per product for this shift (display: filtered user only)
+        const isMidday = shift.display_order === 2;
         const byProduct = {};
         rows.forEach(row => {
             const pid = row.product_id;
-            if (!byProduct[pid]) byProduct[pid] = { intake: 0, route_return: 0, night_stock: 0 };
+            if (!byProduct[pid]) byProduct[pid] = { intake: 0, intake_3pm: 0, route_return: 0, night_stock: 0 };
             byProduct[pid].intake += parseFloat(row[stockField]) || 0;
-            // Midday shift (display_order === 2) also stores 3PM stock in stock_3pm
-            if (shift.display_order === 2) {
-                byProduct[pid].intake += parseFloat(row.stock_3pm) || 0;
+            // Midday shift stores 3PM stock separately so admin can see 12PM and 3PM split
+            if (isMidday) {
+                byProduct[pid].intake_3pm += parseFloat(row.stock_3pm) || 0;
             }
             byProduct[pid].route_return += parseFloat(row.route_return) || 0;
             byProduct[pid].night_stock += parseFloat(row.night_stock) || 0;
@@ -530,17 +531,19 @@ const getAggregatedInventory = asyncHandler(async (req, res) => {
         // Compute per-product sold qty and opening for this shift
         const productData = {};
         products.forEach(p => {
-            const agg = byProduct[p.id] || { intake: 0, route_return: 0, night_stock: 0 };
+            const agg = byProduct[p.id] || { intake: 0, intake_3pm: 0, route_return: 0, night_stock: 0 };
             // opening is null when previous shift hasn't finalized yet (shows as — in UI)
             const opening = prevShiftIsFinalized ? (prevNightStockByProduct[p.id] ?? 0) : null;
             const rr = hasRR ? agg.route_return : 0;
             const openingVal = opening !== null ? opening : 0;
-            const totalFlow = opening !== null ? (openingVal + agg.intake + rr) : null;
+            const totalIntake = agg.intake + (isMidday ? agg.intake_3pm : 0);
+            const totalFlow = opening !== null ? (openingVal + totalIntake + rr) : null;
             const sold = totalFlow !== null ? (totalFlow - agg.night_stock) : null;
 
             productData[p.id] = {
                 opening,
                 intake: agg.intake,
+                intake_3pm: isMidday ? agg.intake_3pm : undefined,
                 route_return: hasRR ? agg.route_return : undefined,
                 night_stock: agg.night_stock,
                 total_flow: totalFlow,
@@ -622,6 +625,7 @@ const getAggregatedInventory = asyncHandler(async (req, res) => {
                     is_finalized: sb.is_finalized,
                     opening: pd.opening,
                     intake: pd.intake,
+                    intake_3pm: pd.intake_3pm,
                     route_return: pd.route_return,
                     night_stock: pd.night_stock,
                     total_flow: pd.total_flow,
