@@ -30,10 +30,24 @@ const fetchReportData = async ({ fromDate, toDate, userId, userRole, isSuperAdmi
     const endDate = new Date(toDate);
     const toDateStr = endDate.toISOString().split('T')[0];
 
-    // Identify the last shift so we only use its night_stock when aggregating all shifts.
-    // Earlier shifts' night_stock values are hand-offs to the next shift, not unsold stock.
-    const lastShift = await prisma.shift.findFirst({ where: { is_last_shift: true } });
-    const lastShiftId = lastShift?.id ?? null;
+    // When an admin views all shifts together we must only count the LAST shift's
+    // night_stock as the end-of-day remainder. Earlier shifts' night_stock values are
+    // hand-offs to the next shift and must not be subtracted from total flow.
+    // We resolve last-shift rows via created_by (always set) rather than shift_id
+    // (optional and may be null in older rows).
+    let lastShiftUserIds = null; // null → no filtering; Set → filter to these user IDs
+    if (userRole === 'admin' && !filterUserId) {
+        const lastShift = await prisma.shift.findFirst({ where: { is_last_shift: true } });
+        if (lastShift) {
+            const lastShiftUsers = await prisma.user.findMany({
+                where: { shift_id: lastShift.id },
+                select: { id: true }
+            });
+            if (lastShiftUsers.length > 0) {
+                lastShiftUserIds = new Set(lastShiftUsers.map(u => u.id));
+            }
+        }
+    }
 
     // 1. Fetch all inventory entries (excluding system rows; only active products)
     const whereClause = {
@@ -95,12 +109,12 @@ const fetchReportData = async ({ fromDate, toDate, userId, userRole, isSuperAdmi
         aggregated[id].stock_3pm += parseFloat(item.stock_3pm || 0);
         aggregated[id].route_return += parseFloat(item.route_return || 0);
 
-        // Only capture night stock from the LAST day of the range, and only from the
-        // last shift when viewing all shifts together. Earlier shifts' night_stock is
-        // an intermediate hand-off quantity — summing it would over-subtract sold qty.
+        // Only capture night stock from the LAST day of the range.
+        // When viewing all shifts (admin, no user filter), also restrict to the last
+        // shift's users — intermediate shifts' night_stock values are hand-offs and
+        // must not be subtracted from the total flow.
         if (itemDateStr === toDateStr) {
-            const onlyLastShift = userRole === 'admin' && !filterUserId && lastShiftId;
-            if (!onlyLastShift || item.shift_id === lastShiftId) {
+            if (!lastShiftUserIds || lastShiftUserIds.has(item.created_by)) {
                 aggregated[id].night_stock += parseFloat(item.night_stock || 0);
             }
         }
