@@ -99,6 +99,27 @@
     max-height: none !important;
   }
 
+  /* Report tables: remove sticky positioning so columns flow naturally */
+  thead th,
+  tbody td {
+    position: static !important;
+  }
+
+  /* Ensure table is full width and all rows visible */
+  .print-table-container table {
+    width: 100% !important;
+    page-break-inside: auto;
+  }
+
+  .print-table-container tbody tr {
+    page-break-inside: avoid;
+  }
+
+  /* Category headers stay with their rows */
+  .print-table-container tbody tr.bg-gray-100 {
+    page-break-after: avoid;
+  }
+
   /* Ensure table borders print */
   table {
     border-collapse: collapse !important;

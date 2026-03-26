@@ -1,8 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import api from '../api/axios';
 import {
-    Calendar, Printer, BarChart3, Users, User, AlertCircle,
-    ChevronDown, ChevronRight, ChevronsDown, ChevronsUp
+    Calendar, Printer, BarChart3, Users, User, AlertCircle
 } from 'lucide-react';
 import clsx from 'clsx';
 import Notification from '../components/Notification';
@@ -23,7 +22,6 @@ const fmt = (v) => {
 const currency = (v) =>
     (parseFloat(v) || 0).toLocaleString('en-IN', { style: 'currency', currency: 'INR' });
 
-// ─── Shared date-label helper ─────────────────────────────────────────────────
 const buildDateLabel = (fromDate, toDate) => {
     if (fromDate === toDate) {
         return new Date(fromDate + 'T00:00:00').toLocaleDateString('en-IN', {
@@ -68,57 +66,7 @@ const DateRangePicker = ({ fromDate, toDate, maxDate, onChange }) => (
     </div>
 );
 
-// ─── Category row (shared between both reports) ───────────────────────────────
-const CategoryRow = ({ name, count, catSales, catProfit, collapsed, onToggle, colSpan }) => (
-    <tr className="bg-gray-100 hover:bg-gray-200">
-        <td
-            colSpan={colSpan}
-            className="px-4 py-3 text-sm font-bold text-gray-800 uppercase tracking-wide sticky left-0 border-l-4 border-blue-500 bg-gray-100 hover:bg-gray-200 border-b border-gray-200"
-        >
-            <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                    <button onClick={onToggle} className="p-1 touch-manipulation">
-                        {collapsed
-                            ? <ChevronRight className="w-5 h-5 text-blue-600" />
-                            : <ChevronDown className="w-5 h-5 text-blue-600" />}
-                    </button>
-                    <span>{name}</span>
-                    <span className="text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full font-normal normal-case ml-1">
-                        {count} items
-                    </span>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                    <span className="text-xs bg-yellow-100 text-yellow-800 px-3 py-1 rounded-full font-semibold normal-case">
-                        Sales: {currency(catSales)}
-                    </span>
-                    <span className="text-xs bg-green-100 text-green-800 px-3 py-1 rounded-full font-semibold normal-case">
-                        Profit: {currency(catProfit)}
-                    </span>
-                </div>
-            </div>
-        </td>
-    </tr>
-);
-
-// ─── Expand / Collapse toolbar ────────────────────────────────────────────────
-const CollapseToolbar = ({ onExpand, onCollapse }) => (
-    <div className="flex gap-2 p-3 border-b border-gray-200 bg-gray-50 print:hidden">
-        <button
-            onClick={onExpand}
-            className="flex items-center gap-2 px-4 py-2 md:py-2.5 bg-white text-gray-700 hover:bg-gray-100 rounded-lg text-sm font-medium border border-gray-200 touch-manipulation min-h-[44px]"
-        >
-            <ChevronsDown className="w-4 h-4" /> Expand All
-        </button>
-        <button
-            onClick={onCollapse}
-            className="flex items-center gap-2 px-4 py-2 md:py-2.5 bg-white text-gray-700 hover:bg-gray-100 rounded-lg text-sm font-medium border border-gray-200 touch-manipulation min-h-[44px]"
-        >
-            <ChevronsUp className="w-4 h-4" /> Collapse All
-        </button>
-    </div>
-);
-
-// ─── Summary card (matching Grand Total style from AggregatedInventory) ───────
+// ─── Summary banner (matches Grand Total style) ───────────────────────────────
 const SummaryBanner = ({ title, totalSales, totalProfit, meta }) => (
     <div className="bg-gradient-to-r from-blue-700 to-blue-600 rounded-2xl p-6 text-white print:hidden">
         <h3 className="text-base font-bold mb-4 uppercase tracking-wide">{title}</h3>
@@ -136,6 +84,55 @@ const SummaryBanner = ({ title, totalSales, totalProfit, meta }) => (
     </div>
 );
 
+// ─── Table Header (consistent across both reports) ────────────────────────────
+const TableHeader = ({ children }) => (
+    <thead className="sticky top-0 z-10">
+        <tr>{children}</tr>
+    </thead>
+);
+
+const Th = ({ children, sticky }) => (
+    <th className={clsx(
+        'px-2 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200',
+        sticky && 'sticky left-0 z-30 w-36'
+    )}>
+        {children}
+    </th>
+);
+
+const ThLast = ({ children }) => (
+    <th className="px-2 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-blue-200 w-24">
+        {children}
+    </th>
+);
+
+// ─── Category separator row ───────────────────────────────────────────────────
+const CategoryRow = ({ name, count, catSales, catProfit, colSpan }) => (
+    <tr className="bg-gray-100">
+        <td
+            colSpan={colSpan}
+            className="px-4 py-3 text-sm font-bold text-gray-800 uppercase tracking-wide sticky left-0 border-l-4 border-blue-500 bg-gray-100 border-b border-gray-200"
+        >
+            <div className="flex items-center justify-between flex-wrap gap-2">
+                <div className="flex items-center gap-2">
+                    <span>{name}</span>
+                    <span className="text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full font-normal normal-case">
+                        {count} items
+                    </span>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                    <span className="text-xs bg-yellow-100 text-yellow-800 px-3 py-1 rounded-full font-semibold normal-case">
+                        Sales: {currency(catSales)}
+                    </span>
+                    <span className="text-xs bg-green-100 text-green-800 px-3 py-1 rounded-full font-semibold normal-case">
+                        Profit: {currency(catProfit)}
+                    </span>
+                </div>
+            </div>
+        </td>
+    </tr>
+);
+
 // ─── Counter Sales Report ─────────────────────────────────────────────────────
 const CounterSalesReport = () => {
     const yesterday = getYesterday();
@@ -144,7 +141,6 @@ const CounterSalesReport = () => {
     const [data, setData] = useState(null);
     const [loading, setLoading] = useState(false);
     const [notification, setNotification] = useState(null);
-    const [collapsed, setCollapsed] = useState({});
     const abortRef = useRef(null);
 
     const isSingleDay = fromDate === toDate;
@@ -154,24 +150,14 @@ const CounterSalesReport = () => {
         if (abortRef.current) abortRef.current.abort();
         const ctrl = new AbortController();
         abortRef.current = ctrl;
-
         setLoading(true);
+
         const url = isSingleDay
             ? `/api/reports/daily/${fromDate}`
             : `/api/reports/daily/${fromDate}/${toDate}`;
 
         api.get(url, { signal: ctrl.signal })
-            .then(res => {
-                setData(res.data);
-                // First category expanded, rest collapsed
-                const cats = {};
-                let first = true;
-                (res.data?.items || []).forEach(item => {
-                    const cat = item.category || 'Uncategorised';
-                    if (!(cat in cats)) { cats[cat] = !first; first = false; }
-                });
-                setCollapsed(cats);
-            })
+            .then(res => setData(res.data))
             .catch(err => {
                 if (err.name !== 'CanceledError' && err.name !== 'AbortError') {
                     setData(null);
@@ -183,16 +169,12 @@ const CounterSalesReport = () => {
         return () => ctrl.abort();
     }, [fromDate, toDate]);
 
-    const toggle = name => setCollapsed(p => ({ ...p, [name]: !p[name] }));
-    const expandAll = () => setCollapsed(p => Object.fromEntries(Object.keys(p).map(k => [k, false])));
-    const collapseAll = () => setCollapsed(p => Object.fromEntries(Object.keys(p).map(k => [k, true])));
-
-    // Group and sort items by category
+    // Group and sort items by category — filter zero rows
     const grouped = (() => {
         if (!data?.items) return [];
         const map = {};
         data.items
-            .filter(i => parseFloat(i.sold_qty) !== 0 || parseFloat(i.total_sales) !== 0)
+            .filter(i => (parseFloat(i.sold_qty) || 0) !== 0 || (parseFloat(i.total_sales) || 0) !== 0)
             .forEach(item => {
                 const cat = item.category || 'Uncategorised';
                 if (!map[cat]) map[cat] = { order: item.category_display_order ?? 999, items: [] };
@@ -208,7 +190,6 @@ const CounterSalesReport = () => {
     })();
 
     const hasData = grouped.length > 0;
-    // columns: Product + Total Stock Received + Sold Qty + (Remaining only single day) + Price + Sales + Profit
     const colCount = isSingleDay ? 7 : 6;
 
     return (
@@ -244,6 +225,12 @@ const CounterSalesReport = () => {
             <div className="hidden print:block print-header">
                 <h1 className="text-2xl font-extrabold text-gray-900">Counter Sales Report</h1>
                 <p className="text-gray-600 text-sm mt-1">{dateLabel}</p>
+                {data && (
+                    <div className="flex gap-6 mt-2 text-sm font-semibold">
+                        <span>Total Sales: {currency(data.totalAmount)}</span>
+                        <span>Total Profit: {currency(data.totalProfit)}</span>
+                    </div>
+                )}
             </div>
 
             {/* Summary banner */}
@@ -254,20 +241,6 @@ const CounterSalesReport = () => {
                     totalProfit={data.totalProfit}
                     meta={isSingleDay ? '1 day' : `${data.days || ''} days`}
                 />
-            )}
-
-            {/* Print summary */}
-            {!loading && hasData && (
-                <div className="hidden print:grid print:grid-cols-2 print:gap-4 print-summary">
-                    <div className="border border-gray-300 rounded p-3">
-                        <p className="text-xs text-gray-600 uppercase">Total Sales</p>
-                        <p className="text-xl font-bold">{currency(data.totalAmount)}</p>
-                    </div>
-                    <div className="border border-gray-300 rounded p-3">
-                        <p className="text-xs text-gray-600 uppercase">Total Profit</p>
-                        <p className="text-xl font-bold">{currency(data.totalProfit)}</p>
-                    </div>
-                </div>
             )}
 
             {loading && (
@@ -284,43 +257,25 @@ const CounterSalesReport = () => {
                 </div>
             )}
 
-            {/* Table matching AggregatedInventory style */}
+            {/* Table — no collapse, all rows always visible */}
             {!loading && hasData && (
                 <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden print:shadow-none print:rounded-none print-table-container">
-                    <CollapseToolbar onExpand={expandAll} onCollapse={collapseAll} />
-
-                    <div className="overflow-x-auto overflow-y-auto max-h-[65vh]" style={{ WebkitOverflowScrolling: 'touch' }}>
+                    <div
+                        className="overflow-x-auto overflow-y-auto max-h-[65vh] print:overflow-visible print:max-h-none"
+                        style={{ WebkitOverflowScrolling: 'touch' }}
+                    >
                         <table className="min-w-full text-sm border-separate border-spacing-0">
-                            <thead className="sticky top-0 z-10">
-                                <tr>
-                                    <th className="px-2 py-2 text-center font-bold text-blue-800 bg-blue-50 w-36 text-xs uppercase tracking-wide sticky left-0 z-30 border-b-2 border-r border-blue-200">
-                                        Product
-                                    </th>
-                                    <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">
-                                        Total Stock<br />Received
-                                    </th>
-                                    <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">
-                                        Sold<br />Qty
-                                    </th>
-                                    {isSingleDay && (
-                                        <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">
-                                            Remaining<br />Stock
-                                        </th>
-                                    )}
-                                    <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">
-                                        Price<br />(₹)
-                                    </th>
-                                    <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 w-24 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">
-                                        Sales<br />(₹)
-                                    </th>
-                                    <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 w-24 text-xs uppercase tracking-wide border-b-2 border-blue-200">
-                                        Profit<br />(₹)
-                                    </th>
-                                </tr>
-                            </thead>
+                            <TableHeader>
+                                <Th sticky>Product</Th>
+                                <Th>Total Stock<br />Received</Th>
+                                <Th>Sold<br />Qty</Th>
+                                {isSingleDay && <Th>Remaining<br />Stock</Th>}
+                                <Th>Price<br />(₹)</Th>
+                                <Th>Sales<br />(₹)</Th>
+                                <ThLast>Profit<br />(₹)</ThLast>
+                            </TableHeader>
                             <tbody className="bg-white">
                                 {grouped.map(cat => {
-                                    const isCollapsed = !!collapsed[cat.name];
                                     const catSales = cat.items.reduce((s, i) => s + (parseFloat(i.total_sales) || 0), 0);
                                     const catProfit = cat.items.reduce((s, i) => s + (parseFloat(i.total_profit) || 0), 0);
                                     return (
@@ -330,11 +285,9 @@ const CounterSalesReport = () => {
                                                 count={cat.items.length}
                                                 catSales={catSales}
                                                 catProfit={catProfit}
-                                                collapsed={isCollapsed}
-                                                onToggle={() => toggle(cat.name)}
                                                 colSpan={colCount}
                                             />
-                                            {!isCollapsed && cat.items.map((item, idx) => {
+                                            {cat.items.map((item, idx) => {
                                                 const sold = parseFloat(item.sold_qty) || 0;
                                                 return (
                                                     <tr key={idx} className="hover:bg-gray-50">
@@ -390,7 +343,6 @@ const SalespersonReport = () => {
     const [data, setData] = useState(null);
     const [loading, setLoading] = useState(false);
     const [notification, setNotification] = useState(null);
-    const [collapsed, setCollapsed] = useState({});
     const abortRef = useRef(null);
 
     // Fetch non-admin users
@@ -413,22 +365,10 @@ const SalespersonReport = () => {
         if (abortRef.current) abortRef.current.abort();
         const ctrl = new AbortController();
         abortRef.current = ctrl;
-
         setLoading(true);
+
         api.get(`/api/reports/salespersons/${fromDate}/${toDate}`, { signal: ctrl.signal })
-            .then(res => {
-                setData(res.data);
-                const sp = (res.data?.salespersons || []).find(s => String(s.userId) === selectedUserId);
-                if (sp) {
-                    const cats = {};
-                    let first = true;
-                    sp.products.forEach(p => {
-                        const cat = p.category || 'Uncategorised';
-                        if (!(cat in cats)) { cats[cat] = !first; first = false; }
-                    });
-                    setCollapsed(cats);
-                }
-            })
+            .then(res => setData(res.data))
             .catch(err => {
                 if (err.name !== 'CanceledError' && err.name !== 'AbortError') {
                     setData(null);
@@ -440,23 +380,24 @@ const SalespersonReport = () => {
         return () => ctrl.abort();
     }, [fromDate, toDate, selectedUserId]);
 
-    const toggle = name => setCollapsed(p => ({ ...p, [name]: !p[name] }));
-    const expandAll = () => setCollapsed(p => Object.fromEntries(Object.keys(p).map(k => [k, false])));
-    const collapseAll = () => setCollapsed(p => Object.fromEntries(Object.keys(p).map(k => [k, true])));
-
-    // Find selected salesperson & group products by category
+    // Find selected salesperson and group their products by category
     const sp = data?.salespersons?.find(s => String(s.userId) === selectedUserId);
+
     const grouped = (() => {
         if (!sp?.products?.length) return [];
         const map = {};
+        // Backend already filters zero rows; extra guard here
         sp.products
-            .filter(p => parseFloat(p.sold_qty) !== 0 || parseFloat(p.total_sales) !== 0)
+            .filter(p => (parseFloat(p.sold_qty) || 0) !== 0 || (parseFloat(p.total_sales) || 0) !== 0)
             .forEach(p => {
                 const cat = p.category || 'Uncategorised';
-                if (!map[cat]) map[cat] = [];
-                map[cat].push(p);
+                if (!map[cat]) map[cat] = { order: p.category_display_order ?? 999, products: [] };
+                map[cat].products.push(p);
             });
-        return Object.entries(map);
+        return Object.entries(map)
+            .sort((a, b) => a[1].order - b[1].order)
+            .map(([name, val]) => ({ name, products: val.products }))
+            .filter(c => c.products.length > 0);
     })();
 
     const hasData = grouped.length > 0;
@@ -474,7 +415,6 @@ const SalespersonReport = () => {
                         fromDate={fromDate} toDate={toDate} maxDate={today}
                         onChange={(f, t) => { setFromDate(f); setToDate(t); }}
                     />
-                    {/* Salesperson dropdown */}
                     <div className="flex items-center gap-3">
                         <User className="w-4 h-4 text-gray-400" />
                         <span className="text-sm font-medium text-gray-600">Salesperson:</span>
@@ -511,6 +451,12 @@ const SalespersonReport = () => {
                     Salesperson Report — {selectedUser?.username}
                 </h1>
                 <p className="text-gray-600 text-sm mt-1">{dateLabel}</p>
+                {sp && (
+                    <div className="flex gap-6 mt-2 text-sm font-semibold">
+                        <span>Total Sales: {currency(sp.totalSales)}</span>
+                        <span>Total Profit: {currency(sp.totalProfit)}</span>
+                    </div>
+                )}
             </div>
 
             {/* Summary banner */}
@@ -523,20 +469,6 @@ const SalespersonReport = () => {
                 />
             )}
 
-            {/* Print summary */}
-            {!loading && hasData && (
-                <div className="hidden print:grid print:grid-cols-2 print:gap-4 print-summary">
-                    <div className="border border-gray-300 rounded p-3">
-                        <p className="text-xs text-gray-600 uppercase">Total Sales</p>
-                        <p className="text-xl font-bold">{currency(sp.totalSales)}</p>
-                    </div>
-                    <div className="border border-gray-300 rounded p-3">
-                        <p className="text-xs text-gray-600 uppercase">Total Profit</p>
-                        <p className="text-xl font-bold">{currency(sp.totalProfit)}</p>
-                    </div>
-                </div>
-            )}
-
             {loading && (
                 <div className="flex flex-col items-center justify-center py-16 gap-4 bg-white rounded-2xl border border-gray-200 shadow-md">
                     <span className="text-5xl animate-bounce">👤</span>
@@ -547,55 +479,39 @@ const SalespersonReport = () => {
             {!loading && !hasData && data !== null && selectedUserId && (
                 <div className="flex flex-col items-center justify-center py-16 text-gray-400 bg-white rounded-2xl border border-gray-200 shadow-md">
                     <AlertCircle className="w-10 h-10 mb-2" />
-                    <p className="text-lg font-medium">
-                        No sales data found for {selectedUser?.username}.
-                    </p>
+                    <p className="text-lg font-medium">No sales data for {selectedUser?.username}.</p>
                 </div>
             )}
 
-            {/* Table: Product | Sold Qty | Price | Sales | Profit */}
+            {/* Table — no collapse, all rows always visible */}
             {!loading && hasData && (
                 <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden print:shadow-none print:rounded-none print-table-container">
-                    <CollapseToolbar onExpand={expandAll} onCollapse={collapseAll} />
-
-                    <div className="overflow-x-auto overflow-y-auto max-h-[65vh]" style={{ WebkitOverflowScrolling: 'touch' }}>
+                    <div
+                        className="overflow-x-auto overflow-y-auto max-h-[65vh] print:overflow-visible print:max-h-none"
+                        style={{ WebkitOverflowScrolling: 'touch' }}
+                    >
                         <table className="min-w-full text-sm border-separate border-spacing-0">
-                            <thead className="sticky top-0 z-10">
-                                <tr>
-                                    <th className="px-2 py-2 text-center font-bold text-blue-800 bg-blue-50 w-36 text-xs uppercase tracking-wide sticky left-0 z-30 border-b-2 border-r border-blue-200">
-                                        Product
-                                    </th>
-                                    <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">
-                                        Sold<br />Qty
-                                    </th>
-                                    <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">
-                                        Price<br />(₹)
-                                    </th>
-                                    <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 w-24 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">
-                                        Sales<br />(₹)
-                                    </th>
-                                    <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 w-24 text-xs uppercase tracking-wide border-b-2 border-blue-200">
-                                        Profit<br />(₹)
-                                    </th>
-                                </tr>
-                            </thead>
+                            <TableHeader>
+                                <Th sticky>Product</Th>
+                                <Th>Sold<br />Qty</Th>
+                                <Th>Price<br />(₹)</Th>
+                                <Th>Sales<br />(₹)</Th>
+                                <ThLast>Profit<br />(₹)</ThLast>
+                            </TableHeader>
                             <tbody className="bg-white">
-                                {grouped.map(([catName, products]) => {
-                                    const isCollapsed = !!collapsed[catName];
-                                    const catSales = products.reduce((s, p) => s + (parseFloat(p.total_sales) || 0), 0);
-                                    const catProfit = products.reduce((s, p) => s + (parseFloat(p.total_profit) || 0), 0);
+                                {grouped.map(cat => {
+                                    const catSales = cat.products.reduce((s, p) => s + (parseFloat(p.total_sales) || 0), 0);
+                                    const catProfit = cat.products.reduce((s, p) => s + (parseFloat(p.total_profit) || 0), 0);
                                     return (
-                                        <React.Fragment key={catName}>
+                                        <React.Fragment key={cat.name}>
                                             <CategoryRow
-                                                name={catName}
-                                                count={products.length}
+                                                name={cat.name}
+                                                count={cat.products.length}
                                                 catSales={catSales}
                                                 catProfit={catProfit}
-                                                collapsed={isCollapsed}
-                                                onToggle={() => toggle(catName)}
                                                 colSpan={5}
                                             />
-                                            {!isCollapsed && products.map((p, idx) => {
+                                            {cat.products.map((p, idx) => {
                                                 const sold = parseFloat(p.sold_qty) || 0;
                                                 return (
                                                     <tr key={idx} className="hover:bg-gray-50">

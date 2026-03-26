@@ -247,24 +247,17 @@ const fetchSalespersonReportData = async ({ fromDate, toDate }) => {
                 category: item.product.category?.name || 'Uncategorized',
                 category_display_order: item.product.category?.display_order ?? 999,
                 product_display_order: item.product.display_order ?? 999,
-                stock_5am: 0,
-                stock_12pm: 0,
-                stock_3pm: 0,
-                route_return: 0,
-                opening_stock: 0,
-                night_stock: 0
+                // Use pre-computed values stored at save time (opening_stock already
+                // factored in): 'remaining' = soldQty, 'total_stock' = totalFlow
+                sold_qty_sum: 0,
+                total_flow_sum: 0
             };
         }
 
         const p = userEntry.products[productId];
-        p.stock_5am += parseFloat(item.stock_5am || 0);
-        p.stock_12pm += parseFloat(item.stock_12pm || 0);
-        p.stock_3pm += parseFloat(item.stock_3pm || 0);
-        p.route_return += parseFloat(item.route_return || 0);
-        // Only capture night stock from last day
-        if (itemDateStr === toDateStr) {
-            p.night_stock += parseFloat(item.night_stock || 0);
-        }
+        // item.remaining = soldQty (opening + received - night), computed correctly at save
+        p.sold_qty_sum += parseFloat(item.remaining || 0);
+        p.total_flow_sum += parseFloat(item.total_stock || 0);
     });
 
     // Calculate stats per user per product
@@ -276,10 +269,13 @@ const fetchSalespersonReportData = async ({ fromDate, toDate }) => {
             const rate = ratesMap[p.productId];
             const sellingPrice = parseFloat(rate?.selling_price || 0);
             const purchasePrice = parseFloat(rate?.purchase_price || 0);
-            const stats = calculateInventoryStats(p, sellingPrice, purchasePrice);
 
-            totalSales += stats.totalSales;
-            totalProfit += stats.totalProfit;
+            const soldQty = p.sold_qty_sum;
+            const itemTotalSales = soldQty * sellingPrice;
+            const itemTotalProfit = soldQty * (sellingPrice - purchasePrice);
+
+            totalSales += itemTotalSales;
+            totalProfit += itemTotalProfit;
 
             return {
                 productName: p.productType || p.productName,
@@ -287,10 +283,10 @@ const fetchSalespersonReportData = async ({ fromDate, toDate }) => {
                 category: p.category,
                 category_display_order: p.category_display_order,
                 product_display_order: p.product_display_order,
-                sold_qty: stats.soldQty,
+                sold_qty: soldQty,
                 price: sellingPrice,
-                total_sales: stats.totalSales,
-                total_profit: stats.totalProfit
+                total_sales: itemTotalSales,
+                total_profit: itemTotalProfit
             };
         }).filter(p => p.sold_qty !== 0 || p.total_sales !== 0)
           .sort((a, b) => {
