@@ -5,7 +5,6 @@
   "main": "index.js",
   "scripts": {
     "test": "playwright test",
-    "test:unit": "jest --testPathPatterns='tests/' --forceExit",
     "start": "node index.js",
     "build": "npx prisma generate",
     "deploy": "npx prisma migrate deploy",
@@ -34,9 +33,6 @@
     "zod": "^4.1.13"
   },
   "devDependencies": {
-    "@jest/globals": "^30.3.0",
-    "@playwright/test": "^1.58.2",
-    "jest": "^30.3.0",
-    "supertest": "^7.2.2"
+    "@playwright/test": "^1.58.2"
   }
 }
