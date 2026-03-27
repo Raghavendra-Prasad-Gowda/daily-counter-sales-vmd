@@ -7,38 +7,10 @@
  * Covers: GET /, GET /health
  */
 
-process.env.JWT_SECRET = 'test-secret-for-ci';
-process.env.NODE_ENV = 'test';
+const { expect } = require('@playwright/test');
+const { setupSuite } = require('../helpers/test-setup');
 
-const { test: base, expect } = require('@playwright/test');
-const { createMockPrisma } = require('../helpers/create-mock-prisma');
-const { createTestServer } = require('../helpers/create-test-server');
-
-let serverBaseURL;
-let stopServer;
-let mockPrisma;
-const mockBcrypt = { hash: async () => 'hashed_password', compare: async () => false };
-
-const test = base.extend({
-  request: async ({ playwright }, use) => {
-    const ctx = await playwright.request.newContext({ baseURL: serverBaseURL });
-    await use(ctx);
-    await ctx.dispose();
-  },
-});
-
-test.beforeAll(async () => {
-  mockPrisma = createMockPrisma();
-  ({ baseURL: serverBaseURL, stop: stopServer } = await createTestServer(mockPrisma, mockBcrypt));
-});
-
-test.afterAll(async () => {
-  await stopServer();
-});
-
-test.beforeEach(() => {
-  mockPrisma.reset();
-});
+const { test, ctx } = setupSuite();
 
 // ─── GET / ────────────────────────────────────────────────────────────────────
 
@@ -55,7 +27,7 @@ test.describe('GET /', () => {
 
 test.describe('GET /health', () => {
   test('returns 200 with healthy status when database is reachable', async ({ request }) => {
-    mockPrisma.$queryRaw.mockResolvedValue([{ '?column?': 1 }]);
+    ctx.mockPrisma.$queryRaw.mockResolvedValue([{ '?column?': 1 }]);
 
     const res = await request.get('/health');
     expect(res.status()).toBe(200);
@@ -65,7 +37,7 @@ test.describe('GET /health', () => {
   });
 
   test('returns 503 with unhealthy status when database is unreachable', async ({ request }) => {
-    mockPrisma.$queryRaw.mockRejectedValue(new Error('Connection refused'));
+    ctx.mockPrisma.$queryRaw.mockRejectedValue(new Error('Connection refused'));
 
     const res = await request.get('/health');
     expect(res.status()).toBe(503);

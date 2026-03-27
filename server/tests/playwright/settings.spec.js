@@ -8,48 +8,11 @@
  *         GET/PUT /api/settings/app
  */
 
-process.env.JWT_SECRET = 'test-secret-for-ci';
-process.env.NODE_ENV = 'test';
+const { expect } = require('@playwright/test');
+const { setupSuite } = require('../helpers/test-setup');
 
-const { test: base, expect } = require('@playwright/test');
-const jwt = require('jsonwebtoken');
-const { createMockPrisma } = require('../helpers/create-mock-prisma');
-const { createTestServer } = require('../helpers/create-test-server');
-
-const SECRET = 'test-secret-for-ci';
-
-const makeAdminToken = () =>
-  jwt.sign({ id: 1, role: 'admin', isSuperAdmin: false }, SECRET, { expiresIn: '1h' });
-
-const makeSalespersonToken = () =>
-  jwt.sign({ id: 2, role: 'salesperson', isSuperAdmin: false }, SECRET, { expiresIn: '1h' });
-
-let serverBaseURL;
-let stopServer;
-let mockPrisma;
-const mockBcrypt = { hash: async () => 'hashed_password', compare: async () => true };
-
-const test = base.extend({
-  request: async ({ playwright }, use) => {
-    const ctx = await playwright.request.newContext({ baseURL: serverBaseURL });
-    await use(ctx);
-    await ctx.dispose();
-  },
-});
-
-test.beforeAll(async () => {
-  mockPrisma = createMockPrisma();
-  ({ baseURL: serverBaseURL, stop: stopServer } = await createTestServer(mockPrisma, mockBcrypt));
-});
-
-test.afterAll(async () => {
-  await stopServer();
-});
-
-test.beforeEach(() => {
-  mockPrisma.reset();
-  mockBcrypt.compare = async () => true;
-  mockBcrypt.hash = async () => 'hashed_password';
+const { test, ctx, makeAdminToken, makeSalespersonToken } = setupSuite({
+  compare: async () => true,
 });
 
 // ─── GET /api/settings/profile ────────────────────────────────────────────────
@@ -62,7 +25,7 @@ test.describe('GET /api/settings/profile', () => {
 
   test('returns 200 with profile for an authenticated admin', async ({ request }) => {
     const user = { id: 1, username: 'alice', role: 'admin' };
-    mockPrisma.user.findUnique.mockResolvedValue(user);
+    ctx.mockPrisma.user.findUnique.mockResolvedValue(user);
 
     const res = await request.get('/api/settings/profile', {
       headers: { Authorization: `Bearer ${makeAdminToken()}` },
@@ -75,7 +38,7 @@ test.describe('GET /api/settings/profile', () => {
 
   test('salesperson can access their own profile', async ({ request }) => {
     const user = { id: 2, username: 'bob', role: 'salesperson' };
-    mockPrisma.user.findUnique.mockResolvedValue(user);
+    ctx.mockPrisma.user.findUnique.mockResolvedValue(user);
 
     const res = await request.get('/api/settings/profile', {
       headers: { Authorization: `Bearer ${makeSalespersonToken()}` },
@@ -95,9 +58,9 @@ test.describe('PUT /api/settings/profile', () => {
     expect(res.status()).toBe(403);
   });
 
-  test('returns 200 when authenticated user updates their profile', async ({ request }) => {
-    mockPrisma.user.findUnique.mockResolvedValue({ id: 1, role: 'admin', username: 'alice' });
-    mockPrisma.user.update.mockResolvedValue({ id: 1, mobile: '1234567890' });
+  test('returns 200 when admin updates their profile', async ({ request }) => {
+    ctx.mockPrisma.user.findUnique.mockResolvedValue({ id: 1, role: 'admin', username: 'alice' });
+    ctx.mockPrisma.user.update.mockResolvedValue({ id: 1, mobile: '1234567890' });
 
     const res = await request.put('/api/settings/profile', {
       headers: { Authorization: `Bearer ${makeAdminToken()}` },
@@ -105,6 +68,19 @@ test.describe('PUT /api/settings/profile', () => {
     });
 
     expect(res.status()).toBe(200);
+  });
+
+  test('returns 403 when salesperson tries to change their username', async ({ request }) => {
+    ctx.mockPrisma.user.findUnique.mockResolvedValue({ id: 2, role: 'salesperson', username: 'bob' });
+
+    const res = await request.put('/api/settings/profile', {
+      headers: { Authorization: `Bearer ${makeSalespersonToken()}` },
+      data: { username: 'newname' },
+    });
+
+    expect(res.status()).toBe(403);
+    const body = await res.json();
+    expect(body.message).toMatch(/cannot change.*username/i);
   });
 });
 
@@ -119,13 +95,13 @@ test.describe('POST /api/settings/change-password', () => {
   });
 
   test('returns 200 when authenticated user changes password successfully', async ({ request }) => {
-    mockPrisma.user.findUnique.mockResolvedValue({
+    ctx.mockPrisma.user.findUnique.mockResolvedValue({
       id: 1,
       username: 'alice',
       password_hash: 'hashed',
     });
-    mockPrisma.user.update.mockResolvedValue({ id: 1 });
-    mockBcrypt.compare = async () => true;
+    ctx.mockPrisma.user.update.mockResolvedValue({ id: 1 });
+    ctx.mockBcrypt.compare = async () => true;
 
     const res = await request.post('/api/settings/change-password', {
       headers: { Authorization: `Bearer ${makeAdminToken()}` },
@@ -143,6 +119,24 @@ test.describe('POST /api/settings/change-password', () => {
 
     expect(res.status()).toBe(400);
   });
+
+  test('returns 400 when current password is wrong', async ({ request }) => {
+    ctx.mockPrisma.user.findUnique.mockResolvedValue({
+      id: 1,
+      username: 'alice',
+      password_hash: 'hashed',
+    });
+    ctx.mockBcrypt.compare = async () => false;
+
+    const res = await request.post('/api/settings/change-password', {
+      headers: { Authorization: `Bearer ${makeAdminToken()}` },
+      data: { currentPassword: 'wrongold', newPassword: 'newpass123' },
+    });
+
+    expect(res.status()).toBe(400);
+    const body = await res.json();
+    expect(body.message).toMatch(/incorrect/i);
+  });
 });
 
 // ─── GET /api/settings/app ────────────────────────────────────────────────────
@@ -154,7 +148,7 @@ test.describe('GET /api/settings/app', () => {
   });
 
   test('returns 200 with app settings for an authenticated admin', async ({ request }) => {
-    mockPrisma.appSettings.findMany.mockResolvedValue([]);
+    ctx.mockPrisma.appSettings.findMany.mockResolvedValue([]);
 
     const res = await request.get('/api/settings/app', {
       headers: { Authorization: `Bearer ${makeAdminToken()}` },
@@ -164,7 +158,7 @@ test.describe('GET /api/settings/app', () => {
   });
 
   test('salesperson can read app settings', async ({ request }) => {
-    mockPrisma.appSettings.findMany.mockResolvedValue([]);
+    ctx.mockPrisma.appSettings.findMany.mockResolvedValue([]);
 
     const res = await request.get('/api/settings/app', {
       headers: { Authorization: `Bearer ${makeSalespersonToken()}` },
@@ -196,11 +190,11 @@ test.describe('PUT /api/settings/app', () => {
   });
 
   test('returns 200 when admin updates app settings', async ({ request }) => {
-    mockPrisma.appSettings.upsert.mockResolvedValue({
+    ctx.mockPrisma.appSettings.upsert.mockResolvedValue({
       setting_key: 'shop_name',
       setting_value: 'New Shop',
     });
-    mockPrisma.$transaction.mockResolvedValue([]);
+    ctx.mockPrisma.$transaction.mockResolvedValue([]);
 
     const res = await request.put('/api/settings/app', {
       headers: { Authorization: `Bearer ${makeAdminToken()}` },

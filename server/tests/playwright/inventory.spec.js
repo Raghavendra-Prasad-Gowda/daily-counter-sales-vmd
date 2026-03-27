@@ -9,58 +9,24 @@
  *         GET /api/inventory/range/aggregate, POST /api/inventory/daily
  */
 
-process.env.JWT_SECRET = 'test-secret-for-ci';
-process.env.NODE_ENV = 'test';
+const { expect } = require('@playwright/test');
+const { setupSuite } = require('../helpers/test-setup');
 
-const { test: base, expect } = require('@playwright/test');
-const jwt = require('jsonwebtoken');
-const { createMockPrisma } = require('../helpers/create-mock-prisma');
-const { createTestServer } = require('../helpers/create-test-server');
-
-const SECRET = 'test-secret-for-ci';
-
-const makeAdminToken = () =>
-  jwt.sign({ id: 1, role: 'admin', isSuperAdmin: false }, SECRET, { expiresIn: '1h' });
-
-const makeSalespersonToken = () =>
-  jwt.sign({ id: 2, role: 'salesperson', isSuperAdmin: false }, SECRET, { expiresIn: '1h' });
-
-let serverBaseURL;
-let stopServer;
-let mockPrisma;
-const mockBcrypt = { hash: async () => 'hashed_password', compare: async () => false };
-
-const test = base.extend({
-  request: async ({ playwright }, use) => {
-    const ctx = await playwright.request.newContext({ baseURL: serverBaseURL });
-    await use(ctx);
-    await ctx.dispose();
-  },
-});
-
-test.beforeAll(async () => {
-  mockPrisma = createMockPrisma();
-  ({ baseURL: serverBaseURL, stop: stopServer } = await createTestServer(mockPrisma, mockBcrypt));
-});
-
-test.afterAll(async () => {
-  await stopServer();
-});
+const { test, ctx, makeAdminToken, makeSalespersonToken } = setupSuite();
 
 test.beforeEach(() => {
-  mockPrisma.reset();
-  mockPrisma.rateSheet.findMany.mockResolvedValue([]);
-  mockPrisma.shift.findMany.mockResolvedValue([]);
-  mockPrisma.shift.findFirst.mockResolvedValue(null);
-  mockPrisma.user.findUnique.mockResolvedValue({ id: 1, shift: null });
-  mockPrisma.user.findMany.mockResolvedValue([]);
-  mockPrisma.product.findMany.mockResolvedValue([]);
-  mockPrisma.dailyInventory.findMany.mockResolvedValue([]);
-  mockPrisma.dailyInventory.groupBy.mockResolvedValue([]);
-  mockPrisma.shiftLock.findUnique.mockResolvedValue(null);
-  mockPrisma.shiftLock.findMany.mockResolvedValue([]);
-  mockPrisma.inventoryLock.findUnique.mockResolvedValue(null);
-  mockPrisma.$transaction.mockResolvedValue([]);
+  ctx.mockPrisma.rateSheet.findMany.mockResolvedValue([]);
+  ctx.mockPrisma.shift.findMany.mockResolvedValue([]);
+  ctx.mockPrisma.shift.findFirst.mockResolvedValue(null);
+  ctx.mockPrisma.user.findUnique.mockResolvedValue({ id: 1, shift: null });
+  ctx.mockPrisma.user.findMany.mockResolvedValue([]);
+  ctx.mockPrisma.product.findMany.mockResolvedValue([]);
+  ctx.mockPrisma.dailyInventory.findMany.mockResolvedValue([]);
+  ctx.mockPrisma.dailyInventory.groupBy.mockResolvedValue([]);
+  ctx.mockPrisma.shiftLock.findUnique.mockResolvedValue(null);
+  ctx.mockPrisma.shiftLock.findMany.mockResolvedValue([]);
+  ctx.mockPrisma.inventoryLock.findUnique.mockResolvedValue(null);
+  ctx.mockPrisma.$transaction.mockResolvedValue([]);
 });
 
 // ─── GET /api/inventory/daily/:date ──────────────────────────────────────────
@@ -85,6 +51,14 @@ test.describe('GET /api/inventory/daily/:date', () => {
     });
 
     expect(res.status()).toBe(200);
+  });
+
+  test('returns 400 for an invalid date format', async ({ request }) => {
+    const res = await request.get('/api/inventory/daily/not-a-date', {
+      headers: { Authorization: `Bearer ${makeAdminToken()}` },
+    });
+
+    expect(res.status()).toBe(400);
   });
 });
 
@@ -153,21 +127,56 @@ test.describe('POST /api/inventory/daily', () => {
   test('returns 400 when date is missing', async ({ request }) => {
     const res = await request.post('/api/inventory/daily', {
       headers: { Authorization: `Bearer ${makeAdminToken()}` },
-      data: { items: [] },
+      data: { items: [{ product_id: 1 }] },
+    });
+
+    expect(res.status()).toBe(400);
+  });
+
+  test('returns 400 when items array is empty', async ({ request }) => {
+    const res = await request.post('/api/inventory/daily', {
+      headers: { Authorization: `Bearer ${makeAdminToken()}` },
+      data: { date: '2025-01-01', items: [] },
+    });
+
+    expect(res.status()).toBe(400);
+  });
+
+  test('returns 400 when date format is invalid', async ({ request }) => {
+    const res = await request.post('/api/inventory/daily', {
+      headers: { Authorization: `Bearer ${makeAdminToken()}` },
+      data: { date: 'not-a-date', items: [{ product_id: 1 }] },
     });
 
     expect(res.status()).toBe(400);
   });
 
   test('salesperson can upsert inventory entries', async ({ request }) => {
-    mockPrisma.inventoryLock.findUnique.mockResolvedValue(null);
-    mockPrisma.$transaction.mockResolvedValue([]);
+    ctx.mockPrisma.inventoryLock.findUnique.mockResolvedValue(null);
+    ctx.mockPrisma.$transaction.mockResolvedValue([]);
 
     const res = await request.post('/api/inventory/daily', {
       headers: { Authorization: `Bearer ${makeSalespersonToken()}` },
-      data: { date: '2025-01-01', items: [], shift_id: 1 },
+      data: { date: '2025-01-01', items: [{ product_id: 1, stock_received: 10 }] },
     });
 
     expect(res.status()).not.toBe(403);
+  });
+
+  test('returns 403 when salesperson shift is locked', async ({ request }) => {
+    ctx.mockPrisma.user.findUnique.mockResolvedValue({
+      id: 2,
+      shift: { id: 1, display_order: 1, is_last_shift: false },
+    });
+    ctx.mockPrisma.shiftLock.findUnique.mockResolvedValue({ is_locked: true });
+
+    const res = await request.post('/api/inventory/daily', {
+      headers: { Authorization: `Bearer ${makeSalespersonToken()}` },
+      data: { date: '2025-01-01', items: [{ product_id: 1, stock_received: 10 }] },
+    });
+
+    expect(res.status()).toBe(403);
+    const body = await res.json();
+    expect(body.message).toMatch(/locked/i);
   });
 });

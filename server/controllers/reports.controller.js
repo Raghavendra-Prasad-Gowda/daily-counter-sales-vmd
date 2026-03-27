@@ -22,6 +22,29 @@ const validateDateParam = (value, name) => {
 };
 
 /**
+ * Validates a fromDate/toDate range and returns { fromMs, toMs, days }.
+ * Throws AppError 400 if dates are invalid, inverted, or exceed MAX_REPORT_DAYS.
+ */
+const validateDateRange = (fromDate, toDate) => {
+    validateDateParam(fromDate, 'fromDate');
+    validateDateParam(toDate, 'toDate');
+
+    const fromMs = new Date(fromDate).getTime();
+    const toMs = new Date(toDate).getTime();
+
+    if (fromMs > toMs) {
+        throw new AppError('fromDate must be before or equal to toDate', 400);
+    }
+
+    const days = Math.round((toMs - fromMs) / 86400000) + 1;
+    if (days > MAX_REPORT_DAYS) {
+        throw new AppError(`Date range cannot exceed ${MAX_REPORT_DAYS} days`, 400);
+    }
+
+    return { fromMs, toMs, days };
+};
+
+/**
  * Shared logic to fetch report data for any date range (1 day or many days).
  * filterUserId: optional — when set by admin, restricts data to that salesperson.
  */
@@ -188,21 +211,7 @@ const getDailyReport = asyncHandler(async (req, res) => {
 
 const getDateRangeReport = asyncHandler(async (req, res) => {
     const { fromDate, toDate } = req.params;
-
-    validateDateParam(fromDate, 'fromDate');
-    validateDateParam(toDate, 'toDate');
-
-    const fromMs = new Date(fromDate).getTime();
-    const toMs = new Date(toDate).getTime();
-
-    if (fromMs > toMs) {
-        throw new AppError('fromDate must be before or equal to toDate', 400);
-    }
-
-    const days = Math.round((toMs - fromMs) / 86400000) + 1;
-    if (days > MAX_REPORT_DAYS) {
-        throw new AppError(`Date range cannot exceed ${MAX_REPORT_DAYS} days`, 400);
-    }
+    const { days } = validateDateRange(fromDate, toDate);
 
     const filterUserId = req.user.role === 'admin' && req.query.userId
         ? parseInt(req.query.userId, 10)
@@ -336,16 +345,7 @@ const fetchSalespersonReportData = async ({ fromDate, toDate }) => {
 
 const getSalespersonReport = asyncHandler(async (req, res) => {
     const { fromDate, toDate } = req.params;
-
-    validateDateParam(fromDate, 'fromDate');
-    validateDateParam(toDate, 'toDate');
-
-    const fromMs = new Date(fromDate).getTime();
-    const toMs = new Date(toDate).getTime();
-    if (fromMs > toMs) throw new AppError('fromDate must be before or equal to toDate', 400);
-
-    const days = Math.round((toMs - fromMs) / 86400000) + 1;
-    if (days > MAX_REPORT_DAYS) throw new AppError(`Date range cannot exceed ${MAX_REPORT_DAYS} days`, 400);
+    const { days } = validateDateRange(fromDate, toDate);
 
     const data = await fetchSalespersonReportData({ fromDate, toDate });
     res.status(200).json({ fromDate, toDate, days, ...data });

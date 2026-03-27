@@ -73,9 +73,10 @@ const createRate = asyncHandler(async (req, res) => {
     if (!data) return;
 
     const { product_id, purchase_price, selling_price, effective_date } = data;
+    const productId = parseInt(product_id, 10);
 
     // Verify product exists before proceeding
-    const product = await prisma.product.findUnique({ where: { id: parseInt(product_id, 10) } });
+    const product = await prisma.product.findUnique({ where: { id: productId } });
     if (!product) throw new AppError('Product not found', 404);
 
     // Validate effective date — only super admin can backdate
@@ -91,13 +92,13 @@ const createRate = asyncHandler(async (req, res) => {
     // Both writes are atomic: if the create fails the old rate stays current.
     const rate = await prisma.$transaction(async (tx) => {
         await tx.rateSheet.updateMany({
-            where: { product_id: parseInt(product_id, 10), is_current: true },
+            where: { product_id: productId, is_current: true },
             data: { is_current: false }
         });
 
         return tx.rateSheet.create({
             data: {
-                product_id: parseInt(product_id, 10),
+                product_id: productId,
                 purchase_price,
                 selling_price,
                 effective_date: effectiveDate,

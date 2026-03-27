@@ -3,6 +3,28 @@ const asyncHandler = require('../middleware/asyncHandler');
 const AppError = require('../utils/AppError');
 const { schemas, validate, parseId } = require('../utils/validate');
 
+/**
+ * Deactivates all products belonging to a category and marks their rates as not current.
+ * Used by both updateCategory (is_active=false) and deleteCategory.
+ */
+const deactivateCategoryProducts = async (tx, categoryId) => {
+    const products = await tx.product.findMany({
+        where: { category_id: categoryId },
+        select: { id: true }
+    });
+    const productIds = products.map(p => p.id);
+    if (productIds.length > 0) {
+        await tx.product.updateMany({
+            where: { category_id: categoryId },
+            data: { is_active: false }
+        });
+        await tx.rateSheet.updateMany({
+            where: { product_id: { in: productIds } },
+            data: { is_current: false }
+        });
+    }
+};
+
 const getCategories = asyncHandler(async (req, res) => {
     const { active } = req.query;
     const where = active === 'true' ? { is_active: true } : {};
@@ -57,24 +79,7 @@ const updateCategory = asyncHandler(async (req, res) => {
 
         // If category is being deactivated, cascade to products and rates
         if (is_active === false) {
-            const products = await tx.product.findMany({
-                where: { category_id: id },
-                select: { id: true }
-            });
-
-            const productIds = products.map(p => p.id);
-
-            if (productIds.length > 0) {
-                await tx.product.updateMany({
-                    where: { category_id: id },
-                    data: { is_active: false }
-                });
-
-                await tx.rateSheet.updateMany({
-                    where: { product_id: { in: productIds } },
-                    data: { is_current: false }
-                });
-            }
+            await deactivateCategoryProducts(tx, id);
         }
 
         return category;
@@ -96,24 +101,7 @@ const deleteCategory = asyncHandler(async (req, res) => {
             data: { is_active: false }
         });
 
-        const products = await tx.product.findMany({
-            where: { category_id: id },
-            select: { id: true }
-        });
-
-        const productIds = products.map(p => p.id);
-
-        if (productIds.length > 0) {
-            await tx.product.updateMany({
-                where: { category_id: id },
-                data: { is_active: false }
-            });
-
-            await tx.rateSheet.updateMany({
-                where: { product_id: { in: productIds } },
-                data: { is_current: false }
-            });
-        }
+        await deactivateCategoryProducts(tx, id);
 
         return category;
     }).catch(error => {

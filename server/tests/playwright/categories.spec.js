@@ -7,49 +7,14 @@
  * Covers: GET, POST, PUT, DELETE /api/categories, PATCH /api/categories/reorder
  */
 
-process.env.JWT_SECRET = 'test-secret-for-ci';
-process.env.NODE_ENV = 'test';
+const { expect } = require('@playwright/test');
+const { setupSuite } = require('../helpers/test-setup');
 
-const { test: base, expect } = require('@playwright/test');
-const jwt = require('jsonwebtoken');
-const { createMockPrisma } = require('../helpers/create-mock-prisma');
-const { createTestServer } = require('../helpers/create-test-server');
-
-const SECRET = 'test-secret-for-ci';
-
-const makeAdminToken = () =>
-  jwt.sign({ id: 1, role: 'admin', isSuperAdmin: false }, SECRET, { expiresIn: '1h' });
-
-const makeSalespersonToken = () =>
-  jwt.sign({ id: 2, role: 'salesperson', isSuperAdmin: false }, SECRET, { expiresIn: '1h' });
-
-let serverBaseURL;
-let stopServer;
-let mockPrisma;
-const mockBcrypt = { hash: async () => 'hashed_password', compare: async () => false };
-
-const test = base.extend({
-  request: async ({ playwright }, use) => {
-    const ctx = await playwright.request.newContext({ baseURL: serverBaseURL });
-    await use(ctx);
-    await ctx.dispose();
-  },
-});
-
-test.beforeAll(async () => {
-  mockPrisma = createMockPrisma();
-  ({ baseURL: serverBaseURL, stop: stopServer } = await createTestServer(mockPrisma, mockBcrypt));
-});
-
-test.afterAll(async () => {
-  await stopServer();
-});
+const { test, ctx, makeAdminToken, makeSalespersonToken } = setupSuite();
 
 test.beforeEach(() => {
-  mockPrisma.reset();
-
   // Default $transaction runs callbacks through a mock tx
-  mockPrisma.$transaction.mockImplementation(async (cbOrArray) => {
+  ctx.mockPrisma.$transaction.mockImplementation(async (cbOrArray) => {
     if (typeof cbOrArray === 'function') {
       const tx = {
         category: { update: async () => ({ id: 1, name: 'Updated', is_active: true }) },
@@ -72,7 +37,7 @@ test.describe('GET /api/categories', () => {
 
   test('returns 200 with category list for an authenticated user', async ({ request }) => {
     const categories = [{ id: 1, name: 'Dairy', is_active: true }];
-    mockPrisma.category.findMany.mockResolvedValue(categories);
+    ctx.mockPrisma.category.findMany.mockResolvedValue(categories);
 
     const res = await request.get('/api/categories', {
       headers: { Authorization: `Bearer ${makeSalespersonToken()}` },
@@ -83,7 +48,7 @@ test.describe('GET /api/categories', () => {
   });
 
   test('salesperson can access categories', async ({ request }) => {
-    mockPrisma.category.findMany.mockResolvedValue([]);
+    ctx.mockPrisma.category.findMany.mockResolvedValue([]);
 
     const res = await request.get('/api/categories', {
       headers: { Authorization: `Bearer ${makeSalespersonToken()}` },
@@ -114,8 +79,8 @@ test.describe('POST /api/categories', () => {
 
   test('returns 201 when admin creates a category', async ({ request }) => {
     const created = { id: 3, name: 'Snacks', is_active: true };
-    mockPrisma.category.aggregate.mockResolvedValue({ _max: { display_order: 2 } });
-    mockPrisma.category.create.mockResolvedValue(created);
+    ctx.mockPrisma.category.aggregate.mockResolvedValue({ _max: { display_order: 2 } });
+    ctx.mockPrisma.category.create.mockResolvedValue(created);
 
     const res = await request.post('/api/categories', {
       headers: { Authorization: `Bearer ${makeAdminToken()}` },
@@ -134,6 +99,21 @@ test.describe('POST /api/categories', () => {
     });
 
     expect(res.status()).toBe(400);
+  });
+
+  test('returns 400 when category name already exists (P2002)', async ({ request }) => {
+    ctx.mockPrisma.category.aggregate.mockResolvedValue({ _max: { display_order: 0 } });
+    const dupError = Object.assign(new Error('Duplicate'), { code: 'P2002' });
+    ctx.mockPrisma.category.create.mockRejectedValue(dupError);
+
+    const res = await request.post('/api/categories', {
+      headers: { Authorization: `Bearer ${makeAdminToken()}` },
+      data: { name: 'Dairy' },
+    });
+
+    expect(res.status()).toBe(400);
+    const body = await res.json();
+    expect(body.message).toMatch(/already exists/i);
   });
 });
 
@@ -156,7 +136,7 @@ test.describe('PUT /api/categories/:id', () => {
 
   test('returns 200 when admin updates a category', async ({ request }) => {
     const updated = { id: 1, name: 'Updated Dairy', is_active: true };
-    mockPrisma.$transaction.mockImplementation(async (cbOrArray) => {
+    ctx.mockPrisma.$transaction.mockImplementation(async (cbOrArray) => {
       if (typeof cbOrArray === 'function') {
         const tx = {
           category: { update: async () => updated },
@@ -176,6 +156,18 @@ test.describe('PUT /api/categories/:id', () => {
     expect(res.status()).toBe(200);
     const body = await res.json();
     expect(body.name).toBe('Updated Dairy');
+  });
+
+  test('returns 404 when category is not found', async ({ request }) => {
+    const notFound = Object.assign(new Error('Not found'), { code: 'P2025' });
+    ctx.mockPrisma.$transaction.mockRejectedValue(notFound);
+
+    const res = await request.put('/api/categories/999', {
+      headers: { Authorization: `Bearer ${makeAdminToken()}` },
+      data: { name: 'X' },
+    });
+
+    expect(res.status()).toBe(404);
   });
 });
 
@@ -197,7 +189,7 @@ test.describe('DELETE /api/categories/:id', () => {
 
   test('returns 200 when admin archives a category', async ({ request }) => {
     const archived = { id: 1, name: 'Dairy', is_active: false };
-    mockPrisma.$transaction.mockImplementation(async (cbOrArray) => {
+    ctx.mockPrisma.$transaction.mockImplementation(async (cbOrArray) => {
       if (typeof cbOrArray === 'function') {
         const tx = {
           category: { update: async () => archived },
@@ -214,6 +206,17 @@ test.describe('DELETE /api/categories/:id', () => {
     });
 
     expect(res.status()).toBe(200);
+  });
+
+  test('returns 404 when category is not found', async ({ request }) => {
+    const notFound = Object.assign(new Error('Not found'), { code: 'P2025' });
+    ctx.mockPrisma.$transaction.mockRejectedValue(notFound);
+
+    const res = await request.delete('/api/categories/999', {
+      headers: { Authorization: `Bearer ${makeAdminToken()}` },
+    });
+
+    expect(res.status()).toBe(404);
   });
 });
 
@@ -237,7 +240,7 @@ test.describe('PATCH /api/categories/reorder', () => {
   });
 
   test('returns 200 when admin reorders categories', async ({ request }) => {
-    mockPrisma.$transaction.mockResolvedValue([]);
+    ctx.mockPrisma.$transaction.mockResolvedValue([]);
 
     const res = await request.patch('/api/categories/reorder', {
       headers: { Authorization: `Bearer ${makeAdminToken()}` },
@@ -245,5 +248,14 @@ test.describe('PATCH /api/categories/reorder', () => {
     });
 
     expect(res.status()).toBe(200);
+  });
+
+  test('returns 400 when categoryOrders is empty', async ({ request }) => {
+    const res = await request.patch('/api/categories/reorder', {
+      headers: { Authorization: `Bearer ${makeAdminToken()}` },
+      data: { categoryOrders: [] },
+    });
+
+    expect(res.status()).toBe(400);
   });
 });

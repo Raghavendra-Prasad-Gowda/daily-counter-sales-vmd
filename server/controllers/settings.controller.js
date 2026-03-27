@@ -3,6 +3,7 @@ const prisma = require('../lib/prisma');
 const asyncHandler = require('../middleware/asyncHandler');
 const AppError = require('../utils/AppError');
 const { schemas, validate } = require('../utils/validate');
+const { BCRYPT_ROUNDS } = require('../utils/constants');
 
 // Get current user profile
 const getProfile = asyncHandler(async (req, res) => {
@@ -77,7 +78,7 @@ const changePassword = asyncHandler(async (req, res) => {
         throw new AppError('Current password is incorrect', 400);
     }
 
-    const hashedPassword = await bcrypt.hash(newPassword, 10);
+    const hashedPassword = await bcrypt.hash(newPassword, BCRYPT_ROUNDS);
     await prisma.user.update({
         where: { id: req.user.id },
         data: { password_hash: hashedPassword }

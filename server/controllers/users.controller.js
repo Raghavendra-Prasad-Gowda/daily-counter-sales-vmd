@@ -3,6 +3,7 @@ const prisma = require('../lib/prisma');
 const asyncHandler = require('../middleware/asyncHandler');
 const AppError = require('../utils/AppError');
 const { schemas, validate, parseId } = require('../utils/validate');
+const { BCRYPT_ROUNDS } = require('../utils/constants');
 
 const getAllUsers = asyncHandler(async (req, res) => {
     // Build filter criteria based on user role
@@ -99,7 +100,7 @@ const resetPassword = asyncHandler(async (req, res) => {
     if (!data) return;
     const { password } = data;
 
-    const passwordHash = await bcrypt.hash(password, 10);
+    const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
 
     await prisma.user.update({
         where: { id },

@@ -7,47 +7,10 @@
  * Covers: GET /api/shifts
  */
 
-process.env.JWT_SECRET = 'test-secret-for-ci';
-process.env.NODE_ENV = 'test';
+const { expect } = require('@playwright/test');
+const { setupSuite } = require('../helpers/test-setup');
 
-const { test: base, expect } = require('@playwright/test');
-const jwt = require('jsonwebtoken');
-const { createMockPrisma } = require('../helpers/create-mock-prisma');
-const { createTestServer } = require('../helpers/create-test-server');
-
-const SECRET = 'test-secret-for-ci';
-
-const makeAdminToken = () =>
-  jwt.sign({ id: 1, role: 'admin', isSuperAdmin: false }, SECRET, { expiresIn: '1h' });
-
-const makeSalespersonToken = () =>
-  jwt.sign({ id: 2, role: 'salesperson', isSuperAdmin: false }, SECRET, { expiresIn: '1h' });
-
-let serverBaseURL;
-let stopServer;
-let mockPrisma;
-const mockBcrypt = { hash: async () => 'hashed_password', compare: async () => false };
-
-const test = base.extend({
-  request: async ({ playwright }, use) => {
-    const ctx = await playwright.request.newContext({ baseURL: serverBaseURL });
-    await use(ctx);
-    await ctx.dispose();
-  },
-});
-
-test.beforeAll(async () => {
-  mockPrisma = createMockPrisma();
-  ({ baseURL: serverBaseURL, stop: stopServer } = await createTestServer(mockPrisma, mockBcrypt));
-});
-
-test.afterAll(async () => {
-  await stopServer();
-});
-
-test.beforeEach(() => {
-  mockPrisma.reset();
-});
+const { test, ctx, makeAdminToken, makeSalespersonToken } = setupSuite();
 
 // ─── GET /api/shifts ──────────────────────────────────────────────────────────
 
@@ -69,7 +32,7 @@ test.describe('GET /api/shifts', () => {
       { id: 1, name: 'Morning', display_order: 1 },
       { id: 2, name: 'Evening', display_order: 2 },
     ];
-    mockPrisma.shift.findMany.mockResolvedValue(shifts);
+    ctx.mockPrisma.shift.findMany.mockResolvedValue(shifts);
 
     const res = await request.get('/api/shifts', {
       headers: { Authorization: `Bearer ${makeAdminToken()}` },
@@ -80,7 +43,7 @@ test.describe('GET /api/shifts', () => {
   });
 
   test('salesperson can access shifts', async ({ request }) => {
-    mockPrisma.shift.findMany.mockResolvedValue([]);
+    ctx.mockPrisma.shift.findMany.mockResolvedValue([]);
 
     const res = await request.get('/api/shifts', {
       headers: { Authorization: `Bearer ${makeSalespersonToken()}` },
@@ -90,7 +53,7 @@ test.describe('GET /api/shifts', () => {
   });
 
   test('token passed via cookie is accepted', async ({ request }) => {
-    mockPrisma.shift.findMany.mockResolvedValue([]);
+    ctx.mockPrisma.shift.findMany.mockResolvedValue([]);
     const token = makeAdminToken();
 
     const res = await request.get('/api/shifts', {

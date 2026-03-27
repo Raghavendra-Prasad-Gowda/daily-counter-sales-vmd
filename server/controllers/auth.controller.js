@@ -4,7 +4,7 @@ const prisma = require('../lib/prisma');
 const asyncHandler = require('../middleware/asyncHandler');
 const AppError = require('../utils/AppError');
 const { schemas, validate } = require('../utils/validate');
-const { JWT_EXPIRES_IN } = require('../utils/constants');
+const { JWT_EXPIRES_IN, BCRYPT_ROUNDS } = require('../utils/constants');
 
 // Cookie is SameSite=None + Secure in production (cross-origin: Vercel → Render),
 // SameSite=Lax in development (same-host localhost).
@@ -36,7 +36,7 @@ const register = asyncHandler(async (req, res) => {
         throw new AppError('Username already exists', 400);
     }
 
-    const passwordHash = await bcrypt.hash(password, 10);
+    const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
     await prisma.user.create({
         data: { username, mobile, password_hash: passwordHash, role: role || 'salesperson', shift_id: shift_id ?? null }
     });

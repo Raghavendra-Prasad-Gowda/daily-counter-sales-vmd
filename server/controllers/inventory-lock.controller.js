@@ -1,23 +1,7 @@
 const prisma = require('../lib/prisma');
 const asyncHandler = require('../middleware/asyncHandler');
-const { SYSTEM_USER_ID, AUTO_LOCK_HOUR } = require('../utils/constants');
+const { AUTO_LOCK_HOUR } = require('../utils/constants');
 const { propagateOpeningStockFromLastShift } = require('./inventory.controller');
-
-/**
- * Propagates opening stock for the day after lockDate.
- * Uses only the last-shift users' night_stock so that intermediate shift
- * hand-over stocks are not incorrectly summed.
- *
- * Delegates to propagateOpeningStockFromLastShift defined in inventory.controller.js
- * but always runs without a transaction so it works from both the auto-lock
- * path and the manual-lock path.
- *
- * For callers that need the propagation inside a transaction (not currently used
- * for the new shift-based flow), pass tx explicitly.
- */
-const propagateOpeningStock = async (lockDate, tx = prisma) => {
-    await propagateOpeningStockFromLastShift(lockDate, tx);
-};
 
 const getLockStatus = asyncHandler(async (req, res) => {
     const { date } = req.params;
@@ -71,7 +55,7 @@ const getLockStatus = asyncHandler(async (req, res) => {
                 }
             });
 
-            await propagateOpeningStock(lockDate, tx);
+            await propagateOpeningStockFromLastShift(lockDate, tx);
             return updatedLock;
         });
     }
@@ -108,7 +92,7 @@ const lockInventory = asyncHandler(async (req, res) => {
             }
         });
 
-        await propagateOpeningStock(lockDate, tx);
+        await propagateOpeningStockFromLastShift(lockDate, tx);
         return updatedLock;
     });
 

@@ -9,50 +9,16 @@
  *         GET /api/reports/salespersons/:fromDate/:toDate
  */
 
-process.env.JWT_SECRET = 'test-secret-for-ci';
-process.env.NODE_ENV = 'test';
+const { expect } = require('@playwright/test');
+const { setupSuite } = require('../helpers/test-setup');
 
-const { test: base, expect } = require('@playwright/test');
-const jwt = require('jsonwebtoken');
-const { createMockPrisma } = require('../helpers/create-mock-prisma');
-const { createTestServer } = require('../helpers/create-test-server');
-
-const SECRET = 'test-secret-for-ci';
-
-const makeAdminToken = () =>
-  jwt.sign({ id: 1, role: 'admin', isSuperAdmin: false }, SECRET, { expiresIn: '1h' });
-
-const makeSalespersonToken = () =>
-  jwt.sign({ id: 2, role: 'salesperson', isSuperAdmin: false }, SECRET, { expiresIn: '1h' });
-
-let serverBaseURL;
-let stopServer;
-let mockPrisma;
-const mockBcrypt = { hash: async () => 'hashed_password', compare: async () => false };
-
-const test = base.extend({
-  request: async ({ playwright }, use) => {
-    const ctx = await playwright.request.newContext({ baseURL: serverBaseURL });
-    await use(ctx);
-    await ctx.dispose();
-  },
-});
-
-test.beforeAll(async () => {
-  mockPrisma = createMockPrisma();
-  ({ baseURL: serverBaseURL, stop: stopServer } = await createTestServer(mockPrisma, mockBcrypt));
-});
-
-test.afterAll(async () => {
-  await stopServer();
-});
+const { test, ctx, makeAdminToken, makeSalespersonToken } = setupSuite();
 
 test.beforeEach(() => {
-  mockPrisma.reset();
-  mockPrisma.shift.findFirst.mockResolvedValue(null);
-  mockPrisma.user.findMany.mockResolvedValue([]);
-  mockPrisma.dailyInventory.findMany.mockResolvedValue([]);
-  mockPrisma.rateSheet.findMany.mockResolvedValue([]);
+  ctx.mockPrisma.shift.findFirst.mockResolvedValue(null);
+  ctx.mockPrisma.user.findMany.mockResolvedValue([]);
+  ctx.mockPrisma.dailyInventory.findMany.mockResolvedValue([]);
+  ctx.mockPrisma.rateSheet.findMany.mockResolvedValue([]);
 });
 
 // ─── GET /api/reports/daily/:date ─────────────────────────────────────────────
@@ -119,6 +85,26 @@ test.describe('GET /api/reports/daily/:fromDate/:toDate', () => {
 
     expect(res.status()).toBe(400);
   });
+
+  test('returns 400 when fromDate is after toDate', async ({ request }) => {
+    const res = await request.get('/api/reports/daily/2025-01-31/2025-01-01', {
+      headers: { Authorization: `Bearer ${makeAdminToken()}` },
+    });
+
+    expect(res.status()).toBe(400);
+    const body = await res.json();
+    expect(body.message).toMatch(/before or equal/i);
+  });
+
+  test('returns 400 when date range exceeds 366 days', async ({ request }) => {
+    const res = await request.get('/api/reports/daily/2020-01-01/2021-12-31', {
+      headers: { Authorization: `Bearer ${makeAdminToken()}` },
+    });
+
+    expect(res.status()).toBe(400);
+    const body = await res.json();
+    expect(body.message).toMatch(/366 days/i);
+  });
 });
 
 // ─── GET /api/reports/salespersons/:fromDate/:toDate ──────────────────────────
@@ -143,5 +129,25 @@ test.describe('GET /api/reports/salespersons/:fromDate/:toDate', () => {
     });
 
     expect(res.status()).toBe(200);
+  });
+
+  test('returns 400 when fromDate is after toDate', async ({ request }) => {
+    const res = await request.get('/api/reports/salespersons/2025-01-31/2025-01-01', {
+      headers: { Authorization: `Bearer ${makeAdminToken()}` },
+    });
+
+    expect(res.status()).toBe(400);
+    const body = await res.json();
+    expect(body.message).toMatch(/before or equal/i);
+  });
+
+  test('returns 400 when date range exceeds 366 days', async ({ request }) => {
+    const res = await request.get('/api/reports/salespersons/2020-01-01/2021-12-31', {
+      headers: { Authorization: `Bearer ${makeAdminToken()}` },
+    });
+
+    expect(res.status()).toBe(400);
+    const body = await res.json();
+    expect(body.message).toMatch(/366 days/i);
   });
 });
