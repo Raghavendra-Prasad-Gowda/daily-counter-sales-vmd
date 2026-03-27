@@ -25,7 +25,7 @@ jobs:
         working-directory: server
         run: npm ci
 
-      - name: Run API tests
+      - name: Run Playwright API tests
         working-directory: server
         run: npm test
         env:
