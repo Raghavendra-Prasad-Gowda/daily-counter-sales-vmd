@@ -13,6 +13,16 @@ export const getIndiaDate = () => {
 };
 
 /**
+ * Returns yesterday's date in India timezone as a YYYY-MM-DD string.
+ */
+export const getYesterday = () => {
+    const today = getIndiaDate();
+    const d = new Date(today + 'T12:00:00');
+    d.setDate(d.getDate() - 1);
+    return d.toLocaleDateString('en-CA');
+};
+
+/**
  * Formats a date string for display in the UI.
  */
 export const formatDateDisplay = (dateString, options = {}) => {

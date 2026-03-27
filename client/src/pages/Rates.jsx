@@ -374,6 +374,7 @@ const Rates = () => {
                                     value={formData.effective_date}
                                     onChange={e => setFormData({ ...formData, effective_date: e.target.value })}
                                     min={user?.isSuperAdmin ? undefined : getIndiaDate()}
+                                    max={getIndiaDate()}
                                     className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2"
                                     required
                                 />
