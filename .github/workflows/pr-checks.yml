@@ -1,4 +1,4 @@
-name: PR Checks
+name: PR Checks # CI: run tests on every pull request
 
 on:
   pull_request:
