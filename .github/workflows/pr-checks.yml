@@ -3,7 +3,7 @@ name: PR Checks # CI: run tests on every pull request
 on:
   pull_request:
     branches:
-      - master
+      - main
 
 jobs:
   test:
