@@ -1,9 +1,9 @@
-name: PR Checks
+name: PR Checks # CI: run tests on every pull request
 
 on:
   pull_request:
     branches:
-      - master
+      - main
 
 jobs:
   test:
@@ -25,7 +25,7 @@ jobs:
         working-directory: server
         run: npm ci
 
-      - name: Run API tests
+      - name: Run Playwright API tests
         working-directory: server
         run: npm test
         env:

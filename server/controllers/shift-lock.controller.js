@@ -1,6 +1,17 @@
 const prisma = require('../lib/prisma');
 const asyncHandler = require('../middleware/asyncHandler');
 const AppError = require('../utils/AppError');
+const { parseId } = require('../utils/validate');
+
+/**
+ * Parses and validates the :date and :shiftId route params shared by lockShift/unlockShift.
+ */
+const parseDateAndShiftId = (date, shiftId) => {
+    const targetDate = new Date(date);
+    if (isNaN(targetDate.getTime())) throw new AppError('Invalid date format. Use YYYY-MM-DD', 400);
+    const shiftIdNum = parseId(shiftId, 'Shift ID');
+    return { targetDate, shiftIdNum };
+};
 
 /**
  * GET /api/inventory/shift-lock/:date
@@ -45,13 +56,7 @@ const getShiftLockStatus = asyncHandler(async (req, res) => {
  */
 const unlockShift = asyncHandler(async (req, res) => {
     const { date, shiftId } = req.params;
-    const targetDate = new Date(date);
-    if (isNaN(targetDate.getTime())) throw new AppError('Invalid date format. Use YYYY-MM-DD', 400);
-    const shiftIdNum = parseInt(shiftId, 10);
-
-    if (!Number.isInteger(shiftIdNum) || shiftIdNum < 1) {
-        throw new AppError('Invalid shift ID', 400);
-    }
+    const { targetDate, shiftIdNum } = parseDateAndShiftId(date, shiftId);
 
     const lock = await prisma.shiftLock.upsert({
         where: { date_shift_id: { date: targetDate, shift_id: shiftIdNum } },
@@ -78,13 +83,7 @@ const unlockShift = asyncHandler(async (req, res) => {
  */
 const lockShift = asyncHandler(async (req, res) => {
     const { date, shiftId } = req.params;
-    const targetDate = new Date(date);
-    if (isNaN(targetDate.getTime())) throw new AppError('Invalid date format. Use YYYY-MM-DD', 400);
-    const shiftIdNum = parseInt(shiftId, 10);
-
-    if (!Number.isInteger(shiftIdNum) || shiftIdNum < 1) {
-        throw new AppError('Invalid shift ID', 400);
-    }
+    const { targetDate, shiftIdNum } = parseDateAndShiftId(date, shiftId);
 
     const lock = await prisma.shiftLock.upsert({
         where: { date_shift_id: { date: targetDate, shift_id: shiftIdNum } },
