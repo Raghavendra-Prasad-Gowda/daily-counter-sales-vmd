@@ -162,7 +162,7 @@ describe('register', () => {
 
     test('throws 403 when a non-super-admin tries to create an admin', async () => {
         const { req, res, next } = makeCtx(
-            { username: 'hacker', password: 'pass123', role: 'admin' },
+            { username: 'hacker', password: 'pass1234', role: 'admin' },
             { id: 2, role: 'admin', is_super_admin: false }
         );
         await register(req, res, next);
@@ -176,7 +176,7 @@ describe('register', () => {
         prisma.user.findUnique.mockResolvedValue({ id: 99 }); // username taken
 
         const { req, res, next } = makeCtx(
-            { username: 'existing', password: 'pass123', role: 'salesperson' },
+            { username: 'existing', password: 'pass1234', role: 'salesperson' },
             { id: 1, role: 'admin', is_super_admin: true }
         );
         await register(req, res, next);

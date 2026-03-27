@@ -9,6 +9,12 @@ process.env.JWT_SECRET = 'test-secret-for-unit-tests';
 jest.mock('../lib/prisma', () => ({
     dailyInventory: {
         findMany: jest.fn()
+    },
+    shift: {
+        findFirst: jest.fn()
+    },
+    user: {
+        findMany: jest.fn()
     }
 }));
 
@@ -18,10 +24,11 @@ jest.mock('../utils/ratesHelper', () => ({
 
 const prisma = require('../lib/prisma');
 const { getRatesMapForDate } = require('../utils/ratesHelper');
-const { getDailyReport, getDateRangeReport } = require('../controllers/reports.controller');
+const { getDailyReport, getDateRangeReport, getSalespersonReport } = require('../controllers/reports.controller');
 
 const makeReq = (overrides = {}) => ({
     params: {},
+    query: {},
     user: { id: 1, role: 'admin', is_super_admin: false },
     ...overrides
 });
@@ -217,11 +224,6 @@ describe('fetchReportData — business logic', () => {
     });
 
     test('salesperson does not see purchase_price or total_profit', async () => {
-        // Re-mock for salesperson role (findMany returns same data)
-        prisma.dailyInventory.findMany
-            .mockResolvedValueOnce([inventoryRow])
-            .mockResolvedValueOnce([openingStockRow]);
-
         const req = makeReq({
             params: { date: '2025-01-10' },
             user: { id: 2, role: 'salesperson', is_super_admin: false }
@@ -243,5 +245,222 @@ describe('fetchReportData — business logic', () => {
 
         const json = res.json.mock.calls[0][0];
         expect(json.topProduct).toBe('Milk');
+    });
+});
+
+// ─── getDailyReport — admin userId filter ─────────────────────────────────────
+
+describe('getDailyReport — admin userId filter', () => {
+    const inventoryRow = {
+        product_id: 1,
+        date: new Date('2025-01-10'),
+        stock_5am: '10', stock_12pm: '0', stock_3pm: '0',
+        route_return: '0', night_stock: '2',
+        created_by: 5,
+        product: {
+            id: 1, name: 'Milk', type: 'FC', unit: 'L', display_order: 1,
+            category: { name: 'Dairy', display_order: 1 }
+        }
+    };
+
+    beforeEach(() => {
+        prisma.shift.findFirst.mockResolvedValue(null);
+        prisma.user.findMany.mockResolvedValue([]);
+        prisma.dailyInventory.findMany
+            .mockResolvedValueOnce([inventoryRow])
+            .mockResolvedValueOnce([{ product_id: 1, opening_stock: '5' }]);
+        getRatesMapForDate.mockResolvedValue({
+            1: { selling_price: '50', purchase_price: '30', product_id: 1 }
+        });
+    });
+
+    test('admin with userId filter restricts data to that salesperson', async () => {
+        const req = makeReq({
+            params: { date: '2025-01-10' },
+            query: { userId: '5' },
+            user: { id: 1, role: 'admin', is_super_admin: false }
+        });
+        const res = makeRes();
+        await getDailyReport(req, res, jest.fn());
+
+        expect(res.status).toHaveBeenCalledWith(200);
+        // The findMany where clause should include created_by: 5
+        const findManyArg = prisma.dailyInventory.findMany.mock.calls[0][0];
+        expect(findManyArg.where.created_by).toBe(5);
+    });
+
+    test('non-admin userId query param is ignored (salesperson sees own data)', async () => {
+        const req = makeReq({
+            params: { date: '2025-01-10' },
+            query: { userId: '99' }, // should be ignored for salesperson
+            user: { id: 2, role: 'salesperson', is_super_admin: false }
+        });
+        const res = makeRes();
+        await getDailyReport(req, res, jest.fn());
+
+        const findManyArg = prisma.dailyInventory.findMany.mock.calls[0][0];
+        expect(findManyArg.where.created_by).toBe(2); // own ID, not 99
+    });
+});
+
+// ─── getSalespersonReport ─────────────────────────────────────────────────────
+
+describe('getSalespersonReport — date validation', () => {
+    test('throws 400 for invalid fromDate format', async () => {
+        const req = makeReq({ params: { fromDate: '01/01/2025', toDate: '2025-01-31' } });
+        const res = makeRes();
+        const next = jest.fn();
+        await getSalespersonReport(req, res, next);
+
+        const err = next.mock.calls[0][0];
+        expect(err.statusCode).toBe(400);
+        expect(err.message).toMatch(/fromDate/);
+    });
+
+    test('throws 400 for invalid toDate format', async () => {
+        const req = makeReq({ params: { fromDate: '2025-01-01', toDate: 'bad' } });
+        const res = makeRes();
+        const next = jest.fn();
+        await getSalespersonReport(req, res, next);
+
+        const err = next.mock.calls[0][0];
+        expect(err.statusCode).toBe(400);
+        expect(err.message).toMatch(/toDate/);
+    });
+
+    test('throws 400 when fromDate is after toDate', async () => {
+        const req = makeReq({ params: { fromDate: '2025-03-01', toDate: '2025-01-01' } });
+        const res = makeRes();
+        const next = jest.fn();
+        await getSalespersonReport(req, res, next);
+
+        const err = next.mock.calls[0][0];
+        expect(err.statusCode).toBe(400);
+        expect(err.message).toMatch(/fromDate/);
+    });
+
+    test('throws 400 when range exceeds 366 days', async () => {
+        const req = makeReq({ params: { fromDate: '2022-01-01', toDate: '2023-06-01' } });
+        const res = makeRes();
+        const next = jest.fn();
+        await getSalespersonReport(req, res, next);
+
+        const err = next.mock.calls[0][0];
+        expect(err.statusCode).toBe(400);
+        expect(err.message).toMatch(/366/);
+    });
+});
+
+describe('getSalespersonReport — business logic', () => {
+    const inventoryItem = {
+        product_id: 1,
+        date: new Date('2025-01-10'),
+        remaining: '8',
+        total_stock: '10',
+        created_by: 5,
+        user: { username: 'bob', shift: { name: 'Morning' } },
+        product: {
+            id: 1, name: 'Milk', type: 'FC', unit: 'L',
+            display_order: 1,
+            category: { name: 'Dairy', display_order: 1 }
+        }
+    };
+
+    beforeEach(() => {
+        prisma.dailyInventory.findMany.mockResolvedValue([inventoryItem]);
+        getRatesMapForDate.mockResolvedValue({
+            1: { selling_price: '50', purchase_price: '30', product_id: 1 }
+        });
+    });
+
+    test('returns 200 with salesperson breakdown for valid range', async () => {
+        const req = makeReq({
+            params: { fromDate: '2025-01-01', toDate: '2025-01-31' },
+            user: { id: 1, role: 'admin', is_super_admin: false }
+        });
+        const res = makeRes();
+        await getSalespersonReport(req, res, jest.fn());
+
+        expect(res.status).toHaveBeenCalledWith(200);
+        const result = res.json.mock.calls[0][0];
+        expect(result).toHaveProperty('salespersons');
+        expect(result).toHaveProperty('grandTotalSales');
+        expect(result).toHaveProperty('grandTotalProfit');
+        expect(result.days).toBe(31);
+    });
+
+    test('aggregates sold qty and calculates revenue per salesperson', async () => {
+        const req = makeReq({
+            params: { fromDate: '2025-01-10', toDate: '2025-01-10' },
+            user: { id: 1, role: 'admin' }
+        });
+        const res = makeRes();
+        await getSalespersonReport(req, res, jest.fn());
+
+        const result = res.json.mock.calls[0][0];
+        const bob = result.salespersons.find(s => s.username === 'bob');
+        expect(bob).toBeDefined();
+        // sold_qty = 8 (from remaining field), price = 50
+        expect(bob.totalSales).toBe(8 * 50);
+        expect(bob.totalProfit).toBe(8 * (50 - 30));
+    });
+
+    test('returns empty salespersons array when no inventory data', async () => {
+        prisma.dailyInventory.findMany.mockResolvedValue([]);
+
+        const req = makeReq({
+            params: { fromDate: '2025-02-01', toDate: '2025-02-28' },
+            user: { id: 1, role: 'admin' }
+        });
+        const res = makeRes();
+        await getSalespersonReport(req, res, jest.fn());
+
+        const result = res.json.mock.calls[0][0];
+        expect(result.salespersons).toHaveLength(0);
+        expect(result.grandTotalSales).toBe(0);
+        expect(result.grandTotalProfit).toBe(0);
+    });
+
+    test('includes fromDate, toDate and days in response', async () => {
+        prisma.dailyInventory.findMany.mockResolvedValue([]);
+
+        const req = makeReq({
+            params: { fromDate: '2025-01-01', toDate: '2025-01-07' },
+            user: { id: 1, role: 'admin' }
+        });
+        const res = makeRes();
+        await getSalespersonReport(req, res, jest.fn());
+
+        const result = res.json.mock.calls[0][0];
+        expect(result.fromDate).toBe('2025-01-01');
+        expect(result.toDate).toBe('2025-01-07');
+        expect(result.days).toBe(7);
+    });
+
+    test('sorts salespersons alphabetically by username', async () => {
+        const items = [
+            {
+                ...inventoryItem,
+                created_by: 10,
+                user: { username: 'zack', shift: null }
+            },
+            {
+                ...inventoryItem,
+                created_by: 11,
+                user: { username: 'alice', shift: null }
+            }
+        ];
+        prisma.dailyInventory.findMany.mockResolvedValue(items);
+
+        const req = makeReq({
+            params: { fromDate: '2025-01-01', toDate: '2025-01-10' },
+            user: { id: 1, role: 'admin' }
+        });
+        const res = makeRes();
+        await getSalespersonReport(req, res, jest.fn());
+
+        const result = res.json.mock.calls[0][0];
+        expect(result.salespersons[0].username).toBe('alice');
+        expect(result.salespersons[1].username).toBe('zack');
     });
 });

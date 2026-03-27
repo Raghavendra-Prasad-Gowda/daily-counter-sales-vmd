@@ -6,7 +6,8 @@ process.env.JWT_SECRET = 'test-secret-for-unit-tests';
 
 const makeRes = () => ({
     status: jest.fn().mockReturnThis(),
-    send: jest.fn().mockReturnThis()
+    send: jest.fn().mockReturnThis(),
+    json: jest.fn().mockReturnThis()
 });
 
 describe('verifyToken', () => {

@@ -26,7 +26,9 @@ const {
     getAllProducts,
     getProductById,
     createProduct,
-    deleteProduct
+    updateProduct,
+    deleteProduct,
+    updateProductOrder
 } = require('../controllers/products.controller');
 
 // Minimal req/res/next helpers
@@ -181,6 +183,180 @@ describe('createProduct', () => {
         const err = next.mock.calls[0][0];
         expect(err.statusCode).toBe(400);
         expect(err.message).toMatch(/already exists/i);
+    });
+});
+
+// ─── updateProduct ────────────────────────────────────────────────────────────
+
+describe('updateProduct', () => {
+    test('updates product name and unit', async () => {
+        const updated = { id: 5, name: 'Butter Deluxe', unit: 'Kg', is_active: true, category: null };
+        prisma.$transaction.mockImplementation(async (callback) => {
+            const tx = {
+                product: { update: jest.fn().mockResolvedValue(updated) },
+                rateSheet: { updateMany: jest.fn() }
+            };
+            return callback(tx);
+        });
+
+        const req = makeReq({
+            params: { id: '5' },
+            body: { name: 'Butter Deluxe', unit: 'Kg' }
+        });
+        const res = makeRes();
+        await updateProduct(req, res, jest.fn());
+
+        expect(res.status).toHaveBeenCalledWith(200);
+        expect(res.json).toHaveBeenCalledWith(updated);
+    });
+
+    test('deactivates rates when product is set is_active=false', async () => {
+        let capturedTx = null;
+        prisma.$transaction.mockImplementation(async (callback) => {
+            const tx = {
+                product: { update: jest.fn().mockResolvedValue({ id: 5, is_active: false }) },
+                rateSheet: { updateMany: jest.fn().mockResolvedValue({ count: 2 }) }
+            };
+            capturedTx = tx;
+            return callback(tx);
+        });
+
+        const req = makeReq({
+            params: { id: '5' },
+            body: { is_active: false }
+        });
+        const res = makeRes();
+        await updateProduct(req, res, jest.fn());
+
+        expect(capturedTx.rateSheet.updateMany).toHaveBeenCalledWith(
+            expect.objectContaining({
+                where: { product_id: 5 },
+                data: { is_current: false }
+            })
+        );
+        expect(res.status).toHaveBeenCalledWith(200);
+    });
+
+    test('does NOT deactivate rates when product remains active', async () => {
+        let capturedTx = null;
+        prisma.$transaction.mockImplementation(async (callback) => {
+            const tx = {
+                product: { update: jest.fn().mockResolvedValue({ id: 5, is_active: true }) },
+                rateSheet: { updateMany: jest.fn() }
+            };
+            capturedTx = tx;
+            return callback(tx);
+        });
+
+        const req = makeReq({
+            params: { id: '5' },
+            body: { name: 'New Name' }
+        });
+        const res = makeRes();
+        await updateProduct(req, res, jest.fn());
+
+        expect(capturedTx.rateSheet.updateMany).not.toHaveBeenCalled();
+    });
+
+    test('throws 400 for non-numeric ID', async () => {
+        const req = makeReq({ params: { id: 'xyz' }, body: { name: 'X' } });
+        const res = makeRes();
+        const next = jest.fn();
+        await updateProduct(req, res, next);
+
+        const err = next.mock.calls[0][0];
+        expect(err.statusCode).toBe(400);
+        expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    test('throws 404 when product not found (P2025)', async () => {
+        const notFound = new Error('Not found');
+        notFound.code = 'P2025';
+        prisma.$transaction.mockRejectedValue(notFound);
+
+        const req = makeReq({ params: { id: '999' }, body: { name: 'X' } });
+        const res = makeRes();
+        const next = jest.fn();
+        await updateProduct(req, res, next);
+
+        const err = next.mock.calls[0][0];
+        expect(err.statusCode).toBe(404);
+    });
+
+    test('returns 400 when name is empty string', async () => {
+        const req = makeReq({ params: { id: '5' }, body: { name: '' } });
+        const res = makeRes();
+        const next = jest.fn();
+        await updateProduct(req, res, next);
+
+        expect(res.status).toHaveBeenCalledWith(400);
+        expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+});
+
+// ─── updateProductOrder ────────────────────────────────────────────────────────
+
+describe('updateProductOrder', () => {
+    test('reorders products and returns success message', async () => {
+        prisma.$transaction.mockResolvedValue([]);
+
+        const req = makeReq({
+            body: {
+                productOrders: [
+                    { id: 1, display_order: 2 },
+                    { id: 2, display_order: 1 }
+                ]
+            }
+        });
+        const res = makeRes();
+        await updateProductOrder(req, res, jest.fn());
+
+        expect(prisma.$transaction).toHaveBeenCalled();
+        expect(res.status).toHaveBeenCalledWith(200);
+        expect(res.json).toHaveBeenCalledWith(
+            expect.objectContaining({ message: expect.stringMatching(/updated/i) })
+        );
+    });
+
+    test('returns 400 when productOrders is empty', async () => {
+        const req = makeReq({ body: { productOrders: [] } });
+        const res = makeRes();
+        const next = jest.fn();
+        await updateProductOrder(req, res, next);
+
+        expect(res.status).toHaveBeenCalledWith(400);
+        expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    test('returns 400 when productOrders is missing', async () => {
+        const req = makeReq({ body: {} });
+        const res = makeRes();
+        const next = jest.fn();
+        await updateProductOrder(req, res, next);
+
+        expect(res.status).toHaveBeenCalledWith(400);
+    });
+
+    test('returns 400 when an item has non-positive product id', async () => {
+        const req = makeReq({
+            body: { productOrders: [{ id: 0, display_order: 1 }] }
+        });
+        const res = makeRes();
+        const next = jest.fn();
+        await updateProductOrder(req, res, next);
+
+        expect(res.status).toHaveBeenCalledWith(400);
+    });
+
+    test('returns 400 when display_order is negative', async () => {
+        const req = makeReq({
+            body: { productOrders: [{ id: 1, display_order: -1 }] }
+        });
+        const res = makeRes();
+        const next = jest.fn();
+        await updateProductOrder(req, res, next);
+
+        expect(res.status).toHaveBeenCalledWith(400);
     });
 });
 
