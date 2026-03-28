@@ -5,13 +5,7 @@ import {
 } from 'lucide-react';
 import clsx from 'clsx';
 import Notification from '../components/Notification';
-import { getIndiaDate } from '../utils/dateUtils';
-
-const getYesterday = () => {
-    const d = new Date();
-    d.setDate(d.getDate() - 1);
-    return d.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
-};
+import { getIndiaDate, getYesterday } from '../utils/dateUtils';
 
 const fmt = (v) => {
     if (v === null || v === undefined) return '—';
@@ -136,9 +130,8 @@ const CategoryRow = ({ name, count, catSales, catProfit, colSpan }) => (
 // ─── Counter Sales Report ─────────────────────────────────────────────────────
 const CounterSalesReport = () => {
     const yesterday = getYesterday();
-    const today = getIndiaDate();
-    const [fromDate, setFromDate] = useState(today);
-    const [toDate, setToDate] = useState(today);
+    const [fromDate, setFromDate] = useState(yesterday);
+    const [toDate, setToDate] = useState(yesterday);
     const [data, setData] = useState(null);
     const [loading, setLoading] = useState(false);
     const [notification, setNotification] = useState(null);
@@ -203,7 +196,7 @@ const CounterSalesReport = () => {
             <div className="bg-slate-50/80 backdrop-blur-sm rounded-xl shadow-sm border border-slate-200 p-5 print:hidden">
                 <div className="flex flex-col md:flex-row md:items-center gap-4 flex-wrap">
                     <DateRangePicker
-                        fromDate={fromDate} toDate={toDate} maxDate={today}
+                        fromDate={fromDate} toDate={toDate} maxDate={yesterday}
                         onChange={(f, t) => { setFromDate(f); setToDate(t); }}
                     />
                     <div className="flex items-center gap-2 px-4 py-2 bg-amber-50 border border-amber-200 rounded-full text-amber-800 text-sm font-medium min-h-[44px]">
@@ -333,9 +326,9 @@ const CounterSalesReport = () => {
 
 // ─── Salesperson Report ───────────────────────────────────────────────────────
 const SalespersonReport = () => {
-    const today = getIndiaDate();
-    const [fromDate, setFromDate] = useState(today);
-    const [toDate, setToDate] = useState(today);
+    const yesterday = getYesterday();
+    const [fromDate, setFromDate] = useState(yesterday);
+    const [toDate, setToDate] = useState(yesterday);
     const [users, setUsers] = useState([]);
     const [selectedUserId, setSelectedUserId] = useState('');
     const [data, setData] = useState(null);
@@ -410,7 +403,7 @@ const SalespersonReport = () => {
             <div className="bg-slate-50/80 backdrop-blur-sm rounded-xl shadow-sm border border-slate-200 p-5 print:hidden">
                 <div className="flex flex-col md:flex-row md:items-center gap-4 flex-wrap">
                     <DateRangePicker
-                        fromDate={fromDate} toDate={toDate} maxDate={today}
+                        fromDate={fromDate} toDate={toDate} maxDate={yesterday}
                         onChange={(f, t) => { setFromDate(f); setToDate(t); }}
                     />
                     <div className="flex items-center gap-3">
