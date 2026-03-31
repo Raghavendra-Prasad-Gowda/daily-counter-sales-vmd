@@ -214,7 +214,7 @@ const SortableProductRow = ({
                                     disabled={isDisabled}
                                     className={clsx(
                                         'w-16 px-1 py-1.5 border rounded-lg focus:ring-2 outline-none text-center transition-all shadow-sm text-sm',
-                                        isDisabled ? 'bg-gray-100 text-gray-500 border-none' : 'border-gray-200 focus:ring-blue-500 focus:border-blue-500',
+                                        isDisabled ? 'bg-gray-100 text-gray-700 border-none font-bold' : 'border-gray-200 focus:ring-blue-500 focus:border-blue-500',
                                         isNeg && 'border-red-500 bg-red-50 text-red-600 ring-1 ring-red-500'
                                     )}
                                 />
@@ -238,7 +238,7 @@ const SortableProductRow = ({
                                         disabled={isDisabled}
                                         className={clsx(
                                             'w-16 px-1 py-1.5 border rounded-lg focus:ring-2 outline-none text-center transition-all shadow-sm text-sm',
-                                            isDisabled ? 'bg-gray-100 text-gray-500 border-none' : 'border-gray-200 focus:ring-blue-500 focus:border-blue-500',
+                                            isDisabled ? 'bg-gray-100 text-gray-700 border-none font-bold' : 'border-gray-200 focus:ring-blue-500 focus:border-blue-500',
                                             isNeg && 'border-red-500 bg-red-50 text-red-600 ring-1 ring-red-500'
                                         )}
                                     />
@@ -263,7 +263,7 @@ const SortableProductRow = ({
                                         disabled={isDisabled}
                                         className={clsx(
                                             'w-16 px-1 py-1.5 border rounded-lg focus:ring-2 outline-none text-center transition-all shadow-sm text-sm',
-                                            isDisabled ? 'bg-gray-100 text-gray-500 border-none' : 'border-gray-200 focus:ring-blue-500 focus:border-blue-500',
+                                            isDisabled ? 'bg-gray-100 text-gray-700 border-none font-bold' : 'border-gray-200 focus:ring-blue-500 focus:border-blue-500',
                                             isNeg && 'border-red-500 bg-red-50 text-red-600 ring-1 ring-red-500'
                                         )}
                                     />
@@ -293,7 +293,7 @@ const SortableProductRow = ({
                             disabled={isDisabled}
                             className={clsx(
                                 'w-16 px-1 py-1 border rounded focus:ring-1 outline-none text-center text-sm transition-all',
-                                isDisabled ? 'bg-gray-100 text-gray-500 border-none' : 'border-gray-300 focus:ring-blue-500',
+                                isDisabled ? 'bg-gray-100 text-gray-700 border-none font-bold' : 'border-gray-300 focus:ring-blue-500',
                                 isNeg && 'border-red-500 bg-red-50 text-red-600 ring-1 ring-red-500'
                             )}
                         />
