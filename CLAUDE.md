@@ -1,59 +1,364 @@
-# CLAUDE.md — Daily Sales Counter
+# CLAUDE.md — Daily Counter Sales VMD
 
-## What This App Does
-A full-stack dairy inventory management system for tracking daily stock levels across multiple shifts (5 AM, 12 PM, 3 PM). Manages products (milk, ghee, paneer, dairy byproducts), pricing, salesperson routes, shift locking, and financial reports.
+> **Engineering Standard:** This document defines the authoritative engineering contract for this codebase.
+> All code changes, refactors, and new features MUST comply with every section below.
+> When in doubt, ask — do not guess, do not deviate.
 
-## Tech Stack
-| Layer | Technology |
-|-------|-----------|
-| Frontend | React 19, Vite, Tailwind CSS, React Router, Axios |
-| Backend | Node.js, Express 5, Prisma ORM |
-| Database | PostgreSQL (Supabase in production) |
-| Auth | JWT (httpOnly cookies + localStorage) |
-| Validation | Zod schemas |
-| Testing | Playwright (e2e, API-level) |
-| Deployment | Backend → Render, Frontend → Vercel |
+---
 
-## Project Structure
+## 1. System Overview
+
+**Daily Counter Sales VMD** is a production dairy inventory management system used by salespersons and administrators to track stock levels across three daily shifts (Morning 5 AM, Midday 12 PM, Evening). The system manages product master data, purchase/selling rates with full history, daily stock entries per salesperson, shift finalization workflows, financial reporting, and a full audit trail.
+
+**Live deployment:**
+- Frontend → Vercel (React 19 + Vite)
+- Backend → Render (Node.js/Express 5)
+- Database → Supabase (PostgreSQL)
+
+---
+
+## 2. Tech Stack
+
+| Layer | Technology | Version |
+|-------|-----------|---------|
+| Frontend | React | 19 |
+| Build Tool | Vite | Latest |
+| Styling | Tailwind CSS | Latest |
+| Routing | React Router | v6 |
+| HTTP Client | Axios | Latest |
+| Backend | Node.js + Express | Express 5 |
+| ORM | Prisma | Latest |
+| Database | PostgreSQL | (Supabase) |
+| Authentication | JWT (httpOnly cookies + Bearer header) | — |
+| Input Validation | Zod | Latest |
+| Testing | Playwright | e2e / API-level |
+| Logging | Winston + Morgan | — |
+| Drag-and-drop | @dnd-kit/core, @dnd-kit/sortable | — |
+
+---
+
+## 3. Repository Structure
+
 ```
 daily-counter-sales-vmd/
-├── client/                  # React frontend
-│   └── src/
-│       ├── pages/           # Route-level page components
-│       ├── components/      # Reusable UI components
-│       ├── context/         # AuthContext (global auth state)
-│       ├── api/axios.js     # Axios instance with JWT interceptors
-│       └── utils/dateUtils.js # India timezone helpers
-├── server/                  # Node.js/Express backend
-│   ├── controllers/         # Business logic handlers
-│   ├── routes/              # Express route definitions (thin, no logic)
-│   ├── middleware/          # auth.middleware.js (verifyToken, isAdmin, isSuperAdmin)
-│   ├── utils/               # validate.js (Zod), calculations.js, AppError.js
-│   ├── lib/prisma.js        # Singleton Prisma client
-│   ├── prisma/schema.prisma # DB models
-│   ├── scripts/             # seed-super-admin.js, lock-previous-dates.js
-│   ├── tests/playwright/    # Playwright e2e test specs
-│   ├── app.js               # Express setup (CORS, rate limiting, routes, error handler)
-│   └── index.js             # Server entry point
+├── CLAUDE.md                          # This file — root engineering contract
+├── README.md
+├── docker-compose.yml
+│
+├── server/                            # Node.js/Express 5 backend (port 5001)
+│   ├── CLAUDE.md                      # Backend engineering contract
+│   ├── app.js                         # Express setup, middleware stack, global error handler
+│   ├── index.js                       # Server entry point, graceful shutdown
+│   ├── controllers/                   # Business logic (11 files)
+│   │   ├── auth.controller.js
+│   │   ├── products.controller.js
+│   │   ├── categories.controller.js
+│   │   ├── rates.controller.js
+│   │   ├── inventory.controller.js    # Core domain logic — 907 lines
+│   │   ├── inventory-lock.controller.js
+│   │   ├── shift-lock.controller.js
+│   │   ├── shift.controller.js
+│   │   ├── users.controller.js
+│   │   ├── reports.controller.js
+│   │   └── settings.controller.js
+│   ├── routes/                        # Thin route definitions (10 files)
+│   ├── middleware/
+│   │   ├── auth.middleware.js         # verifyToken, isAdmin, isSuperAdmin
+│   │   └── asyncHandler.js            # Async error propagation wrapper
+│   ├── utils/
+│   │   ├── validate.js                # All Zod schemas + validate() + parseId()
+│   │   ├── AppError.js                # Operational error class
+│   │   ├── calculations.js            # Inventory stats computation
+│   │   ├── ratesHelper.js             # Historical rate resolution
+│   │   └── constants.js              # App-wide constants
+│   ├── lib/
+│   │   └── prisma.js                  # Singleton Prisma client — ALWAYS use this
+│   ├── config/
+│   │   └── logger.js                  # Winston logger configuration
+│   ├── prisma/
+│   │   ├── schema.prisma              # All 13 DB models, indexes, relations
+│   │   ├── migrations/                # 11 migration files — never edit manually
+│   │   └── seed.js                    # Seeds 44 dairy products
+│   ├── scripts/
+│   │   ├── seed-super-admin.js        # Idempotent super-admin seed on startup
+│   │   ├── lock-previous-dates.js     # Runs at startup to auto-lock past dates
+│   │   └── copy-prod-data.js          # Dev utility to copy production data
+│   ├── tests/
+│   │   └── playwright/                # 11 e2e API-level test specs
+│   └── package.json
+│
+└── client/                            # React 19 frontend (port 5173)
+    ├── CLAUDE.md                      # Frontend engineering contract
+    ├── src/
+    │   ├── App.jsx                    # Route tree, ProtectedRoute, AdminRoute
+    │   ├── main.jsx                   # React entry point
+    │   ├── context/
+    │   │   └── AuthContext.jsx        # Global auth state — useAuth() hook
+    │   ├── api/
+    │   │   └── axios.js               # Shared Axios instance with JWT interceptors
+    │   ├── pages/                     # Route-level page components (11 files)
+    │   ├── components/                # Reusable UI components (8 files)
+    │   └── utils/
+    │       ├── dateUtils.js           # India timezone helpers — ALWAYS use these
+    │       └── constants.js           # Client-side constants
+    ├── vite.config.js
+    ├── tailwind.config.js
+    └── package.json
 ```
 
-## Key Domain Concepts
-- **Shifts**: Morning / Midday / Evening — each shift has its own users and stock columns
-- **Shift Locking**: Admin can lock a shift to prevent further edits
-- **Opening Stock Propagation**: Previous day's `night_stock` auto-carries as next shift's opening stock
-- **Roles**: `salesperson` → view/edit own shift; `admin` → full access; `super_admin` → override everything
-- **Rate Sheets**: Purchase and selling prices per product with effective dates
+---
 
-## Local Development
+## 4. Domain Model — Critical Concepts
+
+Understanding these concepts is mandatory before modifying any code.
+
+### 4.1 Shifts
+Three shifts run daily. Each shift has a `display_order` (1 = Morning, 2 = Midday, 3+ = Evening) and an `is_last_shift` flag (only Evening = `true`). Each salesperson belongs to exactly one shift.
+
+| Shift | display_order | is_last_shift | Writes DB Column | Special Behavior |
+|-------|:---:|:---:|---|---|
+| Morning (5 AM) | 1 | false | `stock_5am` | First shift; opening stock from previous night |
+| Midday (12 PM) | 2 | false | `stock_12pm` + `stock_3pm` | Also records 3PM received + route returns |
+| Evening | 3+ | true | `night_stock` | Final shift; `night_stock` propagates to next day |
+
+### 4.2 Stock Flow per Day
+```
+total_stock = opening_stock + stock_5am + stock_12pm + stock_3pm + route_return
+remaining   = total_stock - night_stock   (quantity sold)
+```
+
+### 4.3 Opening Stock Propagation
+When a day is locked (`POST /api/inventory/lock/:date`), the system:
+1. Reads each last-shift user's `night_stock` per product
+2. Sums them up per product
+3. Creates system rows (`is_system_row = true`, `created_by = SYSTEM_USER_ID = 1`) for the **next day** with `opening_stock = sum`
+
+This is atomic with the lock operation — both succeed or both roll back.
+
+### 4.4 Shift Finalization Chain
+- A salesperson can only finalize their shift if all previous shifts are locked first
+- `is_last_shift = true` shift finalizing also triggers opening stock propagation
+- Shift locks (`ShiftLock`) and day locks (`InventoryLock`) are separate concerns
+
+### 4.5 Roles
+| Role | Access |
+|------|--------|
+| `salesperson` | View/edit own shift data only |
+| `admin` | Full access to all shifts, users, reports, settings |
+| `super_admin` | `admin` + can create other admins, backdate rates, override protected records |
+
+`is_super_admin` is a boolean flag on the User model, used alongside `role`. Only `admin + is_super_admin = true` gets super-admin privileges.
+
+### 4.6 Rate History
+`RateSheet` records are **immutable historical records**. Changing an `effective_date` creates a new entry rather than updating in place. `is_current = true` marks the active rate. Use `getRatesMapForDate(date)` from `server/utils/ratesHelper.js` — never query rates directly in reports/aggregation.
+
+---
+
+## 5. Engineering Principles
+
+All contributors — human or AI — MUST apply these principles to every change.
+
+### 5.1 SOLID Principles
+
+**Single Responsibility Principle**
+- Each controller handles one resource domain. Do not add inventory logic to the rates controller.
+- Each utility function does one thing. `calculateInventoryStats()` computes stats — it does not fetch data.
+- Routes define HTTP endpoints only — no business logic in route files.
+
+**Open/Closed Principle**
+- Extend behavior via new functions/modules, not by patching existing ones in place.
+- Add new Zod schemas to `schemas` object in `validate.js` — do not restructure existing schemas.
+- New shift behaviors should extend the shift column mapping logic, not rewrite it.
+
+**Liskov Substitution Principle**
+- All controllers must follow the `asyncHandler(async (req, res) => {...})` contract.
+- All operational errors must be thrown as `AppError(message, statusCode)` — never throw raw `Error` objects in controllers.
+
+**Interface Segregation Principle**
+- Middleware is composable: `[verifyToken, isAdmin]` on routes that need both checks. Never merge them.
+- API endpoints should not return data beyond what the caller needs. Non-admins must not receive `purchase_price`.
+
+**Dependency Inversion Principle**
+- Controllers depend on the `prisma` singleton abstraction — never on a concrete DB connection.
+- Always import from `../lib/prisma` — never `new PrismaClient()`.
+- The `getRatesMapForDate()` helper abstracts rate lookup — depend on this, not on raw queries.
+
+### 5.2 Enterprise Coding Standards
+
+**Correctness over cleverness.** Write code that is obviously correct to the next engineer.
+
+**Atomicity for multi-step operations.** Any operation that modifies more than one table MUST use `prisma.$transaction([...])`. Examples: lock + propagate, product + rate, category deactivate + cascade products.
+
+**Fail fast.** Validate all inputs at the boundary before any business logic executes. If `validate()` returns null, `return` immediately.
+
+**No silent failures.** Every error that is not explicitly handled must propagate to the global handler via `asyncHandler`. Never swallow errors with empty `catch` blocks.
+
+**Idempotency.** Write-then-read operations (upserts, propagation) must be safe to run multiple times. System rows use `upsert` — never `create` — to prevent duplicate-key failures.
+
+**Least privilege.** Middleware guards must be applied at the route level. Never check `req.user.role` inside a controller to decide if an operation is allowed — that logic belongs in route-level middleware.
+
+**No partial states.** If a lock operation fails mid-way, the day must remain unlocked and the next day must remain unchanged. Transactions enforce this.
+
+---
+
+## 6. Code Patterns — Required
+
+These patterns are **non-negotiable**. Deviating from them introduces bugs and breaks the error handling contract.
+
+### 6.1 Controller Pattern (Backend)
+
+```js
+const asyncHandler = require('../middleware/asyncHandler');
+const { validate, parseId, schemas } = require('../utils/validate');
+const AppError = require('../utils/AppError');
+const prisma = require('../lib/prisma');
+
+// ✅ CORRECT
+module.exports.getProduct = asyncHandler(async (req, res) => {
+    const id = parseId(req.params.id, 'Product ID');    // throws AppError(400) on invalid
+    const product = await prisma.product.findUnique({
+        where: { id },
+        include: { category: true }
+    });
+    if (!product) throw new AppError('Product not found', 404);
+    res.json(product);
+});
+
+// ✅ CORRECT — with body validation
+module.exports.createProduct = asyncHandler(async (req, res) => {
+    const data = validate(schemas.createProduct, req, res);
+    if (!data) return;   // validate() already sent 400 — exit immediately
+    const product = await prisma.product.create({ data });
+    res.status(201).json(product);
+});
+
+// ❌ WRONG — never use try/catch in controllers
+module.exports.badController = async (req, res) => {
+    try {
+        const result = await prisma.product.findMany();
+        res.json(result);
+    } catch (err) {
+        res.status(500).json({ error: err.message });  // bypasses global handler
+    }
+};
+```
+
+### 6.2 Atomic Transactions (Backend)
+
+```js
+// ✅ CORRECT — lock + propagate in one transaction
+const [lock, propagation] = await prisma.$transaction([
+    prisma.inventoryLock.upsert({ ... }),
+    prisma.dailyInventory.createMany({ ... }),
+]);
+
+// ❌ WRONG — two separate awaits that can leave partial state
+await prisma.inventoryLock.upsert({ ... });
+await prisma.dailyInventory.createMany({ ... });
+```
+
+### 6.3 Rate Resolution (Backend)
+
+```js
+// ✅ CORRECT — always use the helper
+const { getRatesMapForDate } = require('../utils/ratesHelper');
+const ratesMap = await getRatesMapForDate(date);  // { [product_id]: rateRow }
+
+// ❌ WRONG — direct query bypasses historical rate logic
+const rates = await prisma.rateSheet.findMany({ where: { is_current: true } });
+```
+
+### 6.4 Date Handling (Frontend)
+
+```js
+// ✅ CORRECT
+import { getIndiaDate, getYesterday, formatDateDisplay } from '../utils/dateUtils';
+const today = getIndiaDate();              // "2026-04-03"
+const yesterday = getYesterday();          // "2026-04-02"
+const display = formatDateDisplay(today);  // "Friday, April 3, 2026"
+
+// ❌ WRONG — new Date() gives local machine timezone, not India time
+const today = new Date().toISOString().slice(0, 10);
+```
+
+### 6.5 API Calls (Frontend)
+
+```js
+// ✅ CORRECT — always use the shared instance
+import api from '../api/axios';
+const res = await api.get('/api/products');
+
+// ❌ WRONG — bypasses JWT interceptors and auth error handling
+import axios from 'axios';
+const res = await axios.get('http://localhost:5001/api/products');
+```
+
+### 6.6 Error Display (Frontend)
+
+```js
+// ✅ CORRECT — read server message, fall back gracefully
+setNotification({
+    message: err.response?.data?.message || 'Operation failed. Please try again.',
+    type: 'error'
+});
+
+// ❌ WRONG — exposing raw error objects or full stack traces to users
+console.error(err);
+alert(err.message);
+```
+
+---
+
+## 7. What NOT to Do
+
+These are common mistakes that break existing contracts. Never do these.
+
+| Do NOT | Reason |
+|--------|--------|
+| `new PrismaClient()` in any file | Leaks database connections; use `lib/prisma.js` singleton |
+| `new Date()` in frontend code | Returns local machine timezone; always use `dateUtils.js` |
+| Create new axios instances | Bypasses JWT auth interceptors; use `src/api/axios.js` |
+| Try/catch blocks in controllers | Bypasses global error handler; use `asyncHandler` |
+| Throw raw `new Error()` in controllers | Bypasses `isOperational` check; use `AppError` |
+| Return 500 for validation errors | Misleads callers; validation failures are always 400 |
+| Query rates directly in reports | Breaks historical rate lookup; use `getRatesMapForDate()` |
+| Store `purchase_price` in frontend state for non-admins | Data leakage; server already filters this |
+| Skip `finalize` chain check for non-first shifts | Allows entries without settled opening stock |
+| Use `display_order` directly to identify Morning/Evening shifts | Use `is_last_shift` and `display_order` semantics together |
+| Edit migration files | Migrations are immutable; create a new migration |
+| Commit `.env` files | Credentials must never be in version control |
+| Use `console.log` in server code | Use the Winston logger from `config/logger.js` |
+| Hardcode `shift_id` values | Shift IDs are DB-seeded and may differ between environments |
+
+---
+
+## 8. Security Requirements
+
+The following security controls are always required:
+
+1. **JWT Validation**: Every protected route must have `verifyToken` in the route definition. Never skip it even for "convenience" endpoints.
+2. **Role Enforcement**: Admin routes must have `[verifyToken, isAdmin]`. Super-admin operations must check `req.user.is_super_admin` explicitly in the controller.
+3. **Input Validation**: All mutation endpoints (`POST`, `PUT`, `PATCH`) MUST call `validate(schemas.xxx, req, res)` before any DB access.
+4. **Password Security**: Bcrypt with `BCRYPT_ROUNDS = 10`. Never store or log plain-text passwords.
+5. **No Purchase Price Leakage**: The `purchase_price` field must be removed from responses for non-admin users. This is enforced in `rates.controller.js` — never bypass.
+6. **Rate Limiting**: Do not remove or weaken the existing rate limiters in `app.js`. The login endpoint has a 20/hr strict limit to prevent brute force.
+7. **CORS**: Only origins listed in `CLIENT_URL` env var are allowed. Never set `origin: '*'` in production.
+8. **Audit Trail**: Destructive operations (delete user, lock day) should produce audit records in `AuditLog`.
+9. **Super-admin Protection**: No code path may delete or demote a `is_super_admin = true` user, including via cascade.
+10. **SQL Injection**: All DB access is through Prisma ORM. Never use raw `prisma.$queryRaw` with user input without parameterized bindings.
+
+---
+
+## 9. Local Development Setup
 
 ### Backend
 ```bash
 cd server
 npm install
-# Set up .env (see server/.env.example)
+cp .env.example .env          # fill in DATABASE_URL, JWT_SECRET, etc.
 npx prisma migrate deploy
-node prisma/seed.js   # seeds 44 dairy products
-npm start             # runs on http://localhost:5001
+node prisma/seed.js            # seeds 44 dairy products
+npm start                      # http://localhost:5001
 ```
 
 ### Frontend
@@ -61,51 +366,97 @@ npm start             # runs on http://localhost:5001
 cd client
 npm install
 # .env: VITE_API_URL=http://localhost:5001
-npm run dev           # runs on http://localhost:5173
+npm run dev                    # http://localhost:5173
 ```
 
 ### Run Tests
 ```bash
 cd server
-npm test   # Playwright e2e tests
+npm test                       # Playwright e2e, sequential, single worker
 ```
 
-## Environment Variables
+---
 
-### Server
-| Variable | Purpose |
-|----------|---------|
-| `DATABASE_URL` | Prisma DB connection (with pooling) |
-| `DIRECT_URL` | Direct DB connection (for migrations) |
-| `JWT_SECRET` | JWT signing key |
-| `CLIENT_URL` | CORS whitelist (comma-separated origins) |
-| `SUPER_ADMIN_USERNAME` | Seeded on startup |
-| `SUPER_ADMIN_PASSWORD` | Min 8 chars |
-| `NODE_ENV` | `development` or `production` |
+## 10. Environment Variables
 
-### Client
-| Variable | Purpose |
-|----------|---------|
-| `VITE_API_URL` | Backend base URL |
+### Server (`server/.env`)
+| Variable | Required | Purpose |
+|----------|:---:|---------|
+| `DATABASE_URL` | Yes | Prisma DB connection string (with connection pooling) |
+| `DIRECT_URL` | Yes | Prisma direct connection (for migrations, no pooling) |
+| `JWT_SECRET` | Yes | JWT signing key — minimum 20 characters |
+| `CLIENT_URL` | Yes | Comma-separated CORS-allowed origins |
+| `NODE_ENV` | Yes | `development` or `production` |
+| `SUPER_ADMIN_USERNAME` | Yes | Username seeded on startup |
+| `SUPER_ADMIN_PASSWORD` | Yes | Min 8 chars |
+| `PORT` | No | Default: 5001 |
 
-## Architecture Conventions
-- **MVC pattern**: Thin routes → controllers handle logic → Prisma for DB
-- **Error handling**: `AppError` class + `asyncHandler` wrapper + global error handler in `app.js`
-- **Validation**: All inputs validated via Zod schemas in `server/utils/validate.js`
-- **Auth flow**: JWT attached via Axios interceptor; 401 triggers logout in `AuthContext`
-- **DB access**: Always use the singleton `lib/prisma.js` — never create a new Prisma client
-- **Dates**: Always use `getIndiaDate()` from `client/src/utils/dateUtils.js` — never `new Date()` directly
-- **Naming**: snake_case in DB, camelCase in JS
-- **Security**: Bcrypt (10 rounds), Helmet headers, rate limiting (5000 req/15min on API, 20/hr on login)
+### Client (`client/.env`)
+| Variable | Required | Purpose |
+|----------|:---:|---------|
+| `VITE_API_URL` | Yes | Backend base URL |
 
-## Important Files
-| File | Role |
-|------|------|
-| `server/prisma/schema.prisma` | All DB models |
-| `server/app.js` | Express config, middleware stack, global error handler |
-| `server/middleware/auth.middleware.js` | JWT verification and role guards |
-| `server/utils/validate.js` | All Zod schemas + `validate()` and `parseId()` helpers |
-| `server/utils/calculations.js` | Inventory calculation logic |
-| `client/src/context/AuthContext.jsx` | Global auth state |
-| `client/src/api/axios.js` | Axios instance with interceptors |
-| `client/src/App.jsx` | Route definitions, `ProtectedRoute`, `AdminRoute` |
+---
+
+## 11. Deployment Architecture
+
+```
+User Browser
+    │
+    ▼
+Vercel CDN (client/)
+    │  REST API calls
+    ▼
+Render (server/) ← NODE_ENV=production
+    │  Prisma ORM
+    ▼
+Supabase (PostgreSQL)
+```
+
+**Cold-start tolerance:** The Axios instance has a 90-second timeout (`client/src/api/axios.js`) to handle Render free-tier cold starts. Do not reduce this.
+
+**Auto-lock on startup:** `server/scripts/lock-previous-dates.js` runs at server startup to lock all past unlocked dates. This is idempotent.
+
+---
+
+## 12. Key File Index
+
+| File | Purpose |
+|------|---------|
+| `server/prisma/schema.prisma` | Single source of truth for all DB models (13 models) |
+| `server/app.js` | Express config, full middleware stack, global error handler |
+| `server/index.js` | Server startup, graceful shutdown, startup scripts |
+| `server/middleware/auth.middleware.js` | `verifyToken`, `isAdmin`, `isSuperAdmin` |
+| `server/middleware/asyncHandler.js` | Async controller wrapper |
+| `server/utils/validate.js` | All Zod schemas, `validate()`, `parseId()` |
+| `server/utils/AppError.js` | Operational error class |
+| `server/utils/calculations.js` | `calculateInventoryStats()` |
+| `server/utils/ratesHelper.js` | `getRatesMapForDate()` — historical rate lookup |
+| `server/utils/constants.js` | `SYSTEM_USER_ID`, `JWT_EXPIRES_IN`, `AUTO_LOCK_HOUR`, etc. |
+| `server/lib/prisma.js` | Prisma singleton — always import this |
+| `server/config/logger.js` | Winston logger — use instead of `console.log` |
+| `server/controllers/inventory.controller.js` | Core domain logic (907 lines) |
+| `server/controllers/inventory-lock.controller.js` | Day-level lock + auto-lock logic |
+| `client/src/App.jsx` | Route tree, `ProtectedRoute`, `AdminRoute` |
+| `client/src/context/AuthContext.jsx` | Global auth state, `useAuth()` hook |
+| `client/src/api/axios.js` | Shared Axios instance with JWT interceptors |
+| `client/src/utils/dateUtils.js` | India timezone date helpers |
+| `client/src/components/Layout.jsx` | App shell, sidebar nav, role-based menu |
+| `client/src/components/InventoryForm.jsx` | Core stock entry form |
+
+---
+
+## 13. Git & Branching Standards
+
+- **Main branch is protected.** Never force-push to `main`.
+- **Feature branches:** `feature/<short-description>` — e.g., `feature/shift-summary-export`
+- **Bug fixes:** `fix/<short-description>` — e.g., `fix/propagation-race-condition`
+- **Commit messages:** Imperative mood, present tense. Max 72 chars subject line.
+  - Good: `Add opening stock auto-propagation on day lock`
+  - Bad: `fixed the thing`, `WIP`, `changes`
+- **Never commit:** `.env`, `node_modules/`, `logs/`, `prisma/migrations/*.sql` (only commit auto-generated migration files, never hand-edit them)
+- **Test before pushing:** Run `npm test` in `server/` and verify no failures.
+
+---
+
+*This document is the engineering contract for this codebase. Keep it current whenever architecture changes.*

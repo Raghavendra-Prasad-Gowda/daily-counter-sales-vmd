@@ -1,426 +1,498 @@
-# CLAUDE.md — Server
+# CLAUDE.md — Server (Backend)
 
-Node.js / Express 5 backend for the Daily Sales Counter. Runs on port 5001.
-
----
-
-## Middleware Stack (in order, defined in `app.js`)
-
-1. `helmet()` — sets secure HTTP headers
-2. `cors(corsOptions)` — whitelist from `CLIENT_URL` env var (comma-separated), `credentials: true`
-3. `morgan('combined')` — HTTP request logging piped into Winston
-4. `rateLimit` — 5000 req / 15 min on all `/api/*` routes
-5. `rateLimit` (stricter) — 20 req / hr on `/api/auth/login` only
-6. `cookieParser()` — parses httpOnly cookies
-7. `express.json()` — parses JSON body
-
-**Global error handler** (end of `app.js`):
-- `err.isOperational === true` → send `err.statusCode` + `err.message` to client
-- Prisma error codes: `P2002` → 400 "already exists", `P2025` → 404 "not found", `P2003` → 400 "has associated data"
-- Everything else → log internally, return generic 500 (stack trace included in `development`)
+> **Scope:** This document governs all engineering decisions for the `server/` directory.
+> It supplements the root `CLAUDE.md`. Both documents apply simultaneously.
+> Always read the root CLAUDE.md first.
 
 ---
 
-## API Routes Reference
+## 1. Runtime & Entry Points
 
-### Auth — `/api/auth`
-| Method | Path | Auth | Role | Description |
-|--------|------|------|------|-------------|
-| POST | `/register` | verifyToken | admin | Create a new user |
-| POST | `/login` | — | — | Authenticate; sets httpOnly cookie + returns `accessToken` |
-| POST | `/logout` | — | — | Clears httpOnly cookie |
-
-### Products — `/api/products`
-| Method | Path | Auth | Role | Description |
-|--------|------|------|------|-------------|
-| GET | `/` | verifyToken | any | List all products (with category) |
-| GET | `/:id` | verifyToken | any | Get single product |
-| POST | `/` | verifyToken | admin | Create product |
-| PUT | `/:id` | verifyToken | admin | Update product |
-| DELETE | `/:id` | verifyToken | admin | Soft-delete (sets `is_active = false`) |
-| PATCH | `/reorder` | verifyToken | admin | Bulk update `display_order` (atomic transaction) |
-
-### Categories — `/api/categories`
-| Method | Path | Auth | Role | Description |
-|--------|------|------|------|-------------|
-| GET | `/` | verifyToken | any | List all categories |
-| POST | `/` | verifyToken | admin | Create category |
-| PUT | `/:id` | verifyToken | admin | Update category |
-| DELETE | `/:id` | verifyToken | admin | Delete / deactivate; cascades to products |
-| PATCH | `/reorder` | verifyToken | admin | Bulk update `display_order` |
-
-### Rates — `/api/rates`
-| Method | Path | Auth | Role | Description |
-|--------|------|------|------|-------------|
-| GET | `/` | verifyToken | any | List rates (non-admins see current only) |
-| POST | `/` | verifyToken | admin | Create rate entry with `effective_date` |
-| PUT | `/:id` | verifyToken | admin | Update rate (backdating allowed for admins) |
-| DELETE | `/:id` | verifyToken | admin | Deactivate rate (`is_current = false`) |
-
-### Inventory — `/api/inventory`
-| Method | Path | Auth | Role | Description |
-|--------|------|------|------|-------------|
-| GET | `/daily/:date` | verifyToken | any | Shift-aware daily inventory for current user |
-| GET | `/daily/:date/aggregate` | verifyToken | any | Admin aggregated view across all shifts |
-| GET | `/daily/:date/shifts-summary` | verifyToken | any | Per-shift summary for a date |
-| GET | `/range/aggregate` | verifyToken | any | Aggregated inventory across a date range (`?from=&to=`) |
-| POST | `/daily` | verifyToken | any | Upsert inventory entries for a date/shift |
-
-### Inventory Locks — `/api/inventory/lock`
-| Method | Path | Auth | Role | Description |
-|--------|------|------|------|-------------|
-| GET | `/:date` | verifyToken | any | Get day-level lock status |
-| POST | `/:date` | verifyToken | admin | Lock entire day; triggers opening stock propagation |
-| DELETE | `/:date` | verifyToken | admin | Unlock entire day |
-| GET | `/shift-lock/:date` | verifyToken | any | Get shift-lock status for all shifts on a date |
-| POST | `/shift-lock/:date/:shiftId` | verifyToken | admin | Lock a specific shift |
-| DELETE | `/shift-lock/:date/:shiftId` | verifyToken | admin | Unlock a specific shift |
-
-### Reports — `/api/reports`
-| Method | Path | Auth | Role | Description |
-|--------|------|------|------|-------------|
-| GET | `/daily/:date` | verifyToken | any | Daily financial summary (sales, profit, stock) |
-| GET | `/daily/:fromDate/:toDate` | verifyToken | any | Date-range financial report |
-| GET | `/salespersons/:fromDate/:toDate` | verifyToken | any | Per-salesperson breakdown over date range |
-
-### Users — `/api/users`
-| Method | Path | Auth | Role | Description |
-|--------|------|------|------|-------------|
-| GET | `/` | verifyToken | admin | List all users |
-| PUT | `/:id` | verifyToken | admin | Update user (role, shift, active status) |
-| POST | `/:id/reset-password` | verifyToken | admin | Reset user password (20 req/hr limiter) |
-| DELETE | `/:id` | verifyToken | admin | Delete user (cannot delete super-admin) |
-
-### Settings — `/api/settings`
-| Method | Path | Auth | Role | Description |
-|--------|------|------|------|-------------|
-| GET | `/profile` | verifyToken | any | Get current user's profile |
-| PUT | `/profile` | verifyToken | any | Update username / mobile |
-| POST | `/change-password` | verifyToken | any | Change own password (requires current password) |
-| GET | `/app` | verifyToken | any | Get all app settings (key-value pairs) |
-| PUT | `/app` | verifyToken | admin | Update app settings |
-
-### Shifts — `/api/shifts`
-| Method | Path | Auth | Role | Description |
-|--------|------|------|------|-------------|
-| GET | `/` | verifyToken | any | List all shifts ordered by `display_order` |
-
-### Health
-| Method | Path | Description |
-|--------|------|-------------|
-| GET | `/health` | Returns `{ status, uptime }`; queries `SELECT 1` to verify DB |
+- **Runtime:** Node.js, Express 5
+- **Port:** 5001 (configurable via `PORT` env var)
+- **Entry point:** `server/index.js` — starts server, runs startup scripts (super-admin seed, lock past dates), handles graceful shutdown on `SIGTERM`/`SIGINT`
+- **App setup:** `server/app.js` — middleware stack, route mounting, global error handler
 
 ---
 
-## Prisma Schema (`prisma/schema.prisma`)
+## 2. Middleware Stack (in order, `app.js`)
 
-### `Shift`
-```
-id            Int      PK autoincrement
-name          String   unique
-login_time    String
-display_order Int      default 0
-is_last_shift Boolean  default false
-```
-Relations: `users[]`, `inventory[]`, `shift_locks[]`
+| # | Middleware | Scope | Purpose |
+|---|-----------|-------|---------|
+| 1 | `helmet()` | All routes | Sets secure HTTP headers (X-Content-Type-Options, X-Frame-Options, etc.) |
+| 2 | `cors(corsOptions)` | All routes | Whitelist from `CLIENT_URL` env var (comma-separated); `credentials: true` |
+| 3 | `morgan('combined')` | All routes | HTTP access logging piped to Winston `http` level |
+| 4 | `rateLimit` (global) | `/api/*` | 5000 req / 15 min — prevents API abuse |
+| 5 | `rateLimit` (strict) | `/api/auth/login` only | 20 req / hr — prevents brute-force |
+| 6 | `cookieParser()` | All routes | Parses httpOnly cookies |
+| 7 | `express.json()` | All routes | Parses JSON request body |
 
-### `User`
-```
-id             Int      PK autoincrement
-username       String   unique
-password_hash  String
-mobile         String?
-role           String   default "user"   -- values: 'admin' | 'salesperson'
-shift_id       Int?     FK → Shift
-is_super_admin Boolean  default false
-is_active      Boolean  default true
-created_at     DateTime
-updated_at     DateTime @updatedAt
-```
-Relations: `shift?`, `audit_logs[]`, `inventory_entries[]`, `inventory_locks[]`, `shift_locks[]`
-
-### `Category`
-```
-id            Int      PK autoincrement
-name          String   unique
-description   String?
-is_active     Boolean  default true
-display_order Int      default 0
-created_at    DateTime
-updated_at    DateTime @updatedAt
-```
-Relations: `products[]`
-
-### `Product`
-```
-id            Int      PK autoincrement
-name          String
-type          String?
-unit          String?
-is_active     Boolean  default true
-display_order Int      default 0
-created_at    DateTime
-updated_at    DateTime @updatedAt
-category_id   Int?     FK → Category
-```
-Relations: `inventory[]`, `category?`, `rates[]`
-
-### `RateSheet`
-```
-id             Int      PK autoincrement
-product_id     Int      FK → Product
-purchase_price Decimal(10,2)
-selling_price  Decimal(10,2)
-effective_date DateTime
-is_current     Boolean  default true
-created_at     DateTime
-```
-Index: `[product_id, effective_date]`
-
-### `DailyInventory`
-```
-id            Int      PK autoincrement
-product_id    Int      FK → Product
-date          DateTime @db.Date
-opening_stock Decimal(10,2)?
-stock_5am     Decimal(10,2)  default 0   -- morning shift received
-stock_12pm    Decimal(10,2)  default 0   -- midday shift received
-stock_3pm     Decimal(10,2)  default 0   -- 3PM stock (sent by midday shift)
-route_return  Decimal(10,2)  default 0
-night_stock   Decimal(10,2)  default 0   -- closing stock
-total_stock   Decimal(10,2)  default 0
-remaining     Decimal(10,2)  default 0
-created_at    DateTime
-updated_at    DateTime @updatedAt
-created_by    Int      default 1   FK → User
-is_system_row Boolean  default false   -- true = propagated by system
-shift_id      Int?     FK → Shift
-```
-Unique: `[product_id, date, created_by, is_system_row]`
-Indexes: `[date]`, `[date, is_system_row]`, `[product_id, date]`, `[date, shift_id]`
-
-### `ShiftLock`
-```
-id         Int      PK autoincrement
-date       DateTime @db.Date
-shift_id   Int      FK → Shift
-is_locked  Boolean  default false
-locked_by  Int?     FK → User
-locked_at  DateTime?
-created_at DateTime
-updated_at DateTime @updatedAt
-```
-Unique: `[date, shift_id]`; Index: `[date]`
-
-### `InventoryLock`
-```
-id         Int      PK autoincrement
-date       DateTime unique
-is_locked  Boolean  default false
-locked_by  Int?     FK → User
-locked_at  DateTime?
-created_at DateTime
-updated_at DateTime @updatedAt
-```
-
-### `AuditLog`
-```
-id         Int      PK autoincrement
-user_id    Int      FK → User
-action     String
-table_name String
-record_id  Int?
-old_values String?
-new_values String?
-timestamp  DateTime default now()
-```
-Indexes: `[user_id]`, `[timestamp]`
-
-### `AppSettings`
-```
-id            Int      PK autoincrement
-setting_key   String   unique
-setting_value String
-description   String?
-updated_by    Int?
-created_at    DateTime
-updated_at    DateTime @updatedAt
-```
+**Do not reorder these.** `helmet` must be first. Rate limiters must precede route handlers.
 
 ---
 
-## Auth Middleware (`middleware/auth.middleware.js`)
+## 3. Global Error Handler (`app.js`)
+
+The global error handler is the last middleware in `app.js`. It handles all errors forwarded via `next(err)` (from `asyncHandler`) and thrown errors.
+
+| Condition | HTTP Status | Response |
+|-----------|:-----------:|---------|
+| `err.isOperational === true` | `err.statusCode` | `{ message: err.message }` |
+| Prisma `P2002` (unique constraint) | 400 | "A record with those values already exists" |
+| Prisma `P2025` (record not found) | 404 | "Record not found" |
+| Prisma `P2003` (FK constraint) | 400 | "Cannot delete: this record has associated data" |
+| Any other error | 500 | Generic message in prod; stack trace in dev |
+
+**Rule:** Non-operational errors (unexpected crashes) are logged internally via Winston. The client always receives a generic 500 message — never a stack trace — in production.
+
+---
+
+## 4. Authentication & Authorization Middleware (`middleware/auth.middleware.js`)
 
 ### `verifyToken`
-Extracts JWT from (in priority order):
+Extracts JWT from one of (priority order):
 1. `req.cookies.token` — httpOnly cookie set at login
-2. `Authorization: Bearer <token>` header
-3. `x-access-token` header (legacy)
+2. `Authorization: Bearer <token>` header — primary method for API calls
+3. `x-access-token` header — legacy fallback
 
-Sets `req.user = { id, role, is_super_admin }`. Returns 403 if missing, 401 if invalid/expired.
+Sets `req.user = { id, role, is_super_admin }` on success.
+
+| Failure Condition | HTTP Status | Message |
+|-------------------|:-----------:|---------|
+| No token present | 403 | "No token provided!" |
+| Invalid or expired token | 401 | "Unauthorized!" |
 
 ### `isAdmin`
-Checks `req.user.role === 'admin'`. Returns 403 if not.
+Requires `req.user.role === 'admin'`. Returns 403 "Require Admin Role!" otherwise.
 
 ### `isSuperAdmin`
-Checks `req.user.role === 'admin' && req.user.is_super_admin === true`. Returns 403 if not.
+Requires `req.user.role === 'admin' && req.user.is_super_admin === true`. Returns 403 otherwise.
 
----
-
-## Zod Validation Schemas (`utils/validate.js`)
-
-All schemas live in the `schemas` object. Use `validate(schemas.xxx, req, res)` — returns parsed data or sends 400 and returns `null` (caller must `return` immediately).
-
-| Schema | Fields |
-|--------|--------|
-| `login` | `username` (min 1), `password` (min 1) |
-| `register` | `username` (1–100), `password` (min 8), `mobile?` (max 20), `role?` enum('admin','salesperson'), `shift_id?` int nullable |
-| `createProduct` | `name` (1–255), `category_id?` int nullable, `type?` (max 100), `unit` (1–50) |
-| `updateProduct` | all optional: `name`, `category_id`, `type`, `unit`, `is_active` bool |
-| `createCategory` | `name` (1–255), `description?` (max 500) |
-| `updateCategory` | all optional: `name`, `description`, `is_active` bool |
-| `createRate` | `product_id` int positive, `purchase_price` ≥0, `selling_price` ≥0, `effective_date` string |
-| `updateRate` | all optional: `purchase_price`, `selling_price`, `effective_date`, `is_current` bool |
-| `upsertInventory` | `date` (YYYY-MM-DD), `finalize?` bool default false, `items[]` min 1 — each: `product_id` (int or numeric string), `stock_received?`, `stock_3pm_received?`, `route_return?`, `night_stock?` |
-| `resetPassword` | `password` (min 8) |
-| `changePassword` | `currentPassword` (min 1), `newPassword` (min 8) |
-| `updateUser` | all optional: `username` (1–100), `mobile` (max 20), `role` enum, `shift_id` nullable, `is_active` bool |
-| `updateProfile` | all optional: `username` (1–100), `mobile` (max 20) |
-| `updateAppSettings` | `z.record(string, unknown)` — any key/value pairs |
-| `reorderProducts` | `productOrders[]` min 1 — each: `id` int positive, `display_order` int ≥0 |
-| `reorderCategories` | `categoryOrders[]` min 1 — each: `id` int positive, `display_order` int ≥0 |
-
-### `parseId(value, name?)`
-Parses a route param string to a positive integer. Throws `AppError(400)` if invalid. Always use instead of raw `parseInt` on route params.
-
----
-
-## Utility Functions
-
-### `utils/calculations.js` — `calculateInventoryStats(item, sellingPrice, purchasePrice)`
-Computes derived inventory fields from a `DailyInventory` row:
-```
-totalFlow  = opening_stock + stock_5am + stock_12pm + stock_3pm + route_return
-soldQty    = totalFlow - night_stock
-totalSales = soldQty * sellingPrice
-totalProfit = soldQty * (sellingPrice - purchasePrice)
-```
-
-### `utils/ratesHelper.js` — `getRatesMapForDate(date)`
-Returns `{ [product_id]: rateRow }` — the most recent rate effective on or before `date`.
-- Fetches all rates with `effective_date <= date` (end of day)
-- Sorts in-memory normalizing to calendar day (removes time-of-day noise)
-- Deduplicates: first entry per `product_id` wins (highest date → `is_current` → highest `id`)
-
-### `utils/AppError.js`
+### Applying Guards on Routes
 ```js
-throw new AppError('message', statusCode);  // sets isOperational = true
-```
-Operational errors (404, 400, 403) are sent directly to client. Non-operational errors are logged and return generic 500.
+// ✅ CORRECT — guards live on route definitions, not inside controllers
+router.get('/', verifyToken, controller.list);
+router.post('/', verifyToken, isAdmin, controller.create);
+router.post('/:id/reset-password', verifyToken, isAdmin, controller.resetPassword);
 
-### `utils/constants.js`
-| Constant | Value | Purpose |
-|----------|-------|---------|
-| `SYSTEM_USER_ID` | 1 | Reserved ID for system-generated inventory rows |
-| `MIN_PASSWORD_LENGTH` | 8 | Enforced on register/reset/change |
-| `BCRYPT_ROUNDS` | 10 | Password hashing cost |
-| `JWT_EXPIRES_IN` | 7200 | Token lifetime in seconds (2 hrs) |
-| `AUTO_LOCK_HOUR` | 1 | Hour (India time) after which previous day auto-locks |
-
----
-
-## Key Business Logic
-
-### Shift → Stock Column Mapping
-Each shift writes to a specific column in `DailyInventory`:
-- `is_last_shift = false`, `display_order = 0` (Morning) → `stock_5am`
-- `is_last_shift = false`, `display_order = 1` (Midday) → `stock_12pm` (+ `stock_3pm` for 3PM received)
-- `is_last_shift = true` (Evening) → `night_stock` column is the primary field
-
-The controller function `shiftStockField(shift)` resolves which column to write based on the user's assigned shift.
-
-### Opening Stock Propagation
-When a day is locked (`POST /api/inventory/lock/:date`):
-1. Identifies which shift has `is_last_shift = true`
-2. Finds all users belonging to that shift
-3. Groups `night_stock` by `product_id` for those users (excludes `is_system_row = true`)
-4. Creates/updates `DailyInventory` rows for the next day with `opening_stock = sum(night_stock)` and `is_system_row = true`, `created_by = SYSTEM_USER_ID`
-
-### Shift Locking vs Day Locking
-- **Shift lock** (`ShiftLock`): Prevents editing a specific shift for a date. Checked per-salesperson.
-- **Day lock** (`InventoryLock`): Locks entire day. Triggers opening stock propagation to next day.
-- **Auto-lock**: On server startup and at `AUTO_LOCK_HOUR` (1 AM India time), previous dates are automatically locked via `scripts/lock-previous-dates.js`.
-
-### Rate Resolution
-`getRatesMapForDate(date)` is used in reports and inventory aggregation to get prices effective on a given day. Never use raw DB queries — always use this helper to ensure correct historical rate lookup.
-
----
-
-## Error Handling Pattern
-
-```js
-// In controllers — always use asyncHandler wrapper
-const asyncHandler = require('../middleware/asyncHandler');
-
-module.exports.myAction = asyncHandler(async (req, res) => {
-    const id = parseId(req.params.id, 'Product ID');     // throws AppError on invalid
-    const data = validate(schemas.createProduct, req, res);
-    if (!data) return;                                    // validate() already sent 400
-
-    const result = await prisma.product.findUnique({ where: { id } });
-    if (!result) throw new AppError('Product not found', 404);  // operational error
-
-    res.json(result);
+// ❌ WRONG — role checks inside controller bypass middleware composability
+module.exports.create = asyncHandler(async (req, res) => {
+    if (req.user.role !== 'admin') throw new AppError('Forbidden', 403);
+    // ...
 });
 ```
 
-Never use `try/catch` in controllers — `asyncHandler` catches all errors and forwards them to the global error handler.
+---
+
+## 5. Controller Pattern
+
+All controllers MUST follow this exact pattern:
+
+```js
+const asyncHandler = require('../middleware/asyncHandler');
+const { validate, parseId, schemas } = require('../utils/validate');
+const AppError = require('../utils/AppError');
+const prisma = require('../lib/prisma');
+
+// Pattern A — Read with ID param
+module.exports.getById = asyncHandler(async (req, res) => {
+    const id = parseId(req.params.id, 'Resource ID');
+    const record = await prisma.resource.findUnique({ where: { id } });
+    if (!record) throw new AppError('Resource not found', 404);
+    res.json(record);
+});
+
+// Pattern B — Create with body validation
+module.exports.create = asyncHandler(async (req, res) => {
+    const data = validate(schemas.createResource, req, res);
+    if (!data) return;   // validate() sent 400; return immediately
+    const record = await prisma.resource.create({ data });
+    res.status(201).json(record);
+});
+
+// Pattern C — Atomic multi-table operation
+module.exports.lockDay = asyncHandler(async (req, res) => {
+    const date = req.params.date;
+    const [lock, systemRows] = await prisma.$transaction([
+        prisma.inventoryLock.upsert({ where: { date }, create: {...}, update: {...} }),
+        prisma.dailyInventory.createMany({ data: [...] }),
+    ]);
+    res.json({ lock, propagated: systemRows.count });
+});
+```
+
+**Rules:**
+- Never use `try/catch` — `asyncHandler` catches all rejections
+- Never throw `new Error()` — always `new AppError(message, statusCode)`
+- Never call `res.status(500)` directly
+- Always `return` after `if (!data) return` following `validate()`
+- Always `return` after sending a response — never write after `res.json()`
 
 ---
 
-## Logger (`config/logger.js`)
+## 6. Validation (`utils/validate.js`)
 
-Winston instance with custom levels:
-| Level | Color | Use |
-|-------|-------|-----|
-| `error` | red | Unhandled errors, crashes |
-| `warn` | yellow | Unexpected but recoverable |
-| `info` | green | Server startup, important events |
-| `http` | magenta | HTTP requests (via Morgan) |
-| `debug` | blue | Dev-only verbose logging |
+### `validate(schema, req, res)`
+Validates `req.body` against the given Zod schema.
+- **Returns:** Parsed + coerced data object on success
+- **On failure:** Sends `400 { message: "..." }` response, **returns `null`**
+- **Caller must immediately `return` when `null`** — the response is already sent
 
-Transports:
-- Console: `debug` level in dev, `info` in production (colorized)
-- File `logs/error.log`: `error` level only (5MB rotation, 5 files max)
-- File `logs/combined.log`: all levels (5MB rotation, 5 files max)
+### `parseId(value, name?)`
+Parses a route param string to a positive integer.
+- **Throws:** `AppError(400, "Invalid <name>")` on non-numeric or negative input
+- **Use:** Always use instead of raw `parseInt(req.params.id)`
 
-Morgan is piped into `logger.stream` → logs at `http` level.
+### Full Schema Reference
+
+| Schema Key | Used In | Required Fields | Optional Fields |
+|-----------|---------|-----------------|-----------------|
+| `login` | POST /api/auth/login | `username`, `password` | — |
+| `register` | POST /api/auth/register | `username`, `password` | `mobile`, `role`, `shift_id` |
+| `createProduct` | POST /api/products | `name`, `unit` | `category_id`, `type` |
+| `updateProduct` | PUT /api/products/:id | — | `name`, `category_id`, `type`, `unit`, `is_active` |
+| `createCategory` | POST /api/categories | `name` | `description` |
+| `updateCategory` | PUT /api/categories/:id | — | `name`, `description`, `is_active` |
+| `createRate` | POST /api/rates | `product_id`, `purchase_price`, `selling_price`, `effective_date` | — |
+| `updateRate` | PUT /api/rates/:id | — | `purchase_price`, `selling_price`, `effective_date`, `is_current` |
+| `upsertInventory` | POST /api/inventory/daily | `date`, `items[]` | `finalize` |
+| `resetPassword` | POST /api/users/:id/reset-password | `password` (min 8) | — |
+| `changePassword` | POST /api/settings/change-password | `currentPassword`, `newPassword` | — |
+| `updateUser` | PUT /api/users/:id | — | `username`, `mobile`, `role`, `shift_id`, `is_active` |
+| `updateProfile` | PUT /api/settings/profile | — | `username`, `mobile` |
+| `updateAppSettings` | PUT /api/settings/app | `{ key: value }` map | — |
+| `reorderProducts` | PATCH /api/products/reorder | `productOrders[]` | — |
+| `reorderCategories` | PATCH /api/categories/reorder | `categoryOrders[]` | — |
+
+Adding new schemas: append to the `schemas` object in `validate.js`. Never rename or restructure existing schemas.
 
 ---
 
-## Test Structure (`tests/playwright/`)
+## 7. Database Schema (`prisma/schema.prisma`)
 
-11 spec files, run with `npm test` (single worker, sequential):
+13 models. Key relationships:
 
-| Spec | What it tests |
-|------|---------------|
-| `health.spec.js` | `/health` endpoint DB connectivity |
+```
+Shift ──< User ──< DailyInventory >── Product >── RateSheet
+                                              └── Category
+Shift ──< ShiftLock
+InventoryLock (1 per date)
+User ──< AuditLog
+AppSettings (key-value store)
+```
+
+### Critical Model Rules
+
+**`DailyInventory`** — core transaction table
+- Unique constraint: `[product_id, date, created_by, is_system_row]`
+- `created_by = 1` (`SYSTEM_USER_ID`) + `is_system_row = true` = auto-propagated row from previous night
+- `shift_id` tracks which shift entered the row (nullable for system rows)
+- All stock fields default to `0` — `opening_stock` is nullable (may not exist yet)
+- Upsert on this table MUST use the unique constraint, never find-then-create
+
+**`RateSheet`** — immutable rate history
+- `is_current = true` = currently active rate for that product
+- Historical records are never deleted — only `is_current` is set to `false`
+- `effective_date` change → new record created, old one marked `is_current = false`
+- No cascade delete on `product_id` FK — rates survive product deactivation
+
+**`User`**
+- `is_active = false` = soft-delete (records are retained)
+- `is_super_admin` is a standalone boolean, not a role value
+- `role` enum values: `'admin'`, `'salesperson'`
+- `SYSTEM_USER_ID = 1` is reserved; never assign to a real person
+
+**`InventoryLock` vs `ShiftLock`**
+- `InventoryLock`: one record per day; locking triggers opening stock propagation
+- `ShiftLock`: one record per `(date, shift_id)` pair; controls per-shift editing
+
+### DB Access Rules
+```js
+// ✅ CORRECT — always the singleton
+const prisma = require('../lib/prisma');
+
+// ❌ WRONG — leaks connections
+const { PrismaClient } = require('@prisma/client');
+const prisma = new PrismaClient();
+```
+
+**Never edit migration files.** Run `npx prisma migrate dev --name <description>` to generate new ones.
+
+---
+
+## 8. API Routes Reference
+
+All routes are under `/api/`. All routes require `verifyToken` unless explicitly marked public.
+
+### Auth — `/api/auth`
+| Method | Path | Middleware | Description |
+|--------|------|-----------|-------------|
+| POST | `/login` | — | Authenticate; sets httpOnly cookie + returns `accessToken` in body |
+| POST | `/logout` | — | Clears httpOnly cookie |
+| POST | `/register` | verifyToken, isAdmin | Create new user; only super-admins can create admins |
+
+### Products — `/api/products`
+| Method | Path | Middleware | Description |
+|--------|------|-----------|-------------|
+| GET | `/` | verifyToken | List products; `?active=all` includes inactive |
+| GET | `/:id` | verifyToken | Single product |
+| POST | `/` | verifyToken, isAdmin | Create product (atomically creates default rate entry) |
+| PUT | `/:id` | verifyToken, isAdmin | Update; deactivating cascades to rates (atomic) |
+| DELETE | `/:id` | verifyToken, isAdmin | Soft-delete (`is_active = false`); atomic with rate deactivation |
+| PATCH | `/reorder` | verifyToken, isAdmin | Bulk `display_order` update (atomic transaction) |
+
+### Categories — `/api/categories`
+| Method | Path | Middleware | Description |
+|--------|------|-----------|-------------|
+| GET | `/` | verifyToken | List; `?active=true/false` filter |
+| POST | `/` | verifyToken, isAdmin | Create category |
+| PUT | `/:id` | verifyToken, isAdmin | Update; deactivating cascades to products + rates |
+| DELETE | `/:id` | verifyToken, isAdmin | Soft-delete; cascades to products |
+| PATCH | `/reorder` | verifyToken, isAdmin | Bulk `display_order` update |
+
+### Rates — `/api/rates`
+| Method | Path | Middleware | Notes |
+|--------|------|-----------|-------|
+| GET | `/` | verifyToken | Non-admins: `purchase_price` is hidden. `?date=YYYY-MM-DD` for historical. |
+| POST | `/` | verifyToken, isAdmin | Super-admins can backdate `effective_date` |
+| PUT | `/:id` | verifyToken, isAdmin | Changing `effective_date` creates new entry |
+| DELETE | `/:id` | verifyToken, isAdmin | Sets `is_current = false` only |
+
+### Inventory — `/api/inventory`
+| Method | Path | Middleware | Notes |
+|--------|------|-----------|-------|
+| GET | `/daily/:date` | verifyToken | Shift-aware; salespersons see own shift only |
+| GET | `/daily/:date/aggregate` | verifyToken | Admin view; all shifts side-by-side with finalization status |
+| GET | `/daily/:date/shifts-summary` | verifyToken | Per-shift named breakdown |
+| GET | `/range/aggregate` | verifyToken | `?startDate=&endDate=[&userId=]` |
+| POST | `/daily` | verifyToken | Upsert; `finalize=true` triggers shift finalization chain |
+
+### Inventory Locks — `/api/inventory/lock`
+| Method | Path | Middleware | Notes |
+|--------|------|-----------|-------|
+| GET | `/:date` | verifyToken | Returns lock status; auto-locks past dates at 1 AM India time |
+| POST | `/:date` | verifyToken, isAdmin | Lock day + propagate opening stock to next day (atomic) |
+| DELETE | `/:date` | verifyToken, isAdmin | Unlock day + clear next day's system rows (atomic) |
+| GET | `/shift-lock/:date` | verifyToken | All shifts' lock status for a date |
+| POST | `/shift-lock/:date/:shiftId` | verifyToken, isAdmin | Lock specific shift |
+| DELETE | `/shift-lock/:date/:shiftId` | verifyToken, isAdmin | Unlock specific shift |
+
+### Reports — `/api/reports`
+| Method | Path | Middleware | Notes |
+|--------|------|-----------|-------|
+| GET | `/daily/:date` | verifyToken | `?userId=` filter for admins |
+| GET | `/daily/:fromDate/:toDate` | verifyToken | Date range financial summary |
+| GET | `/salespersons/:fromDate/:toDate` | verifyToken | Per-salesperson breakdown |
+
+### Users — `/api/users`
+| Method | Path | Middleware | Notes |
+|--------|------|-----------|-------|
+| GET | `/` | verifyToken, isAdmin | Excludes current user; super-admins hidden from non-super-admins |
+| PUT | `/:id` | verifyToken, isAdmin | Only super-admins can modify super-admins |
+| POST | `/:id/reset-password` | verifyToken, isAdmin | Rate limited to 20 req/hr |
+| DELETE | `/:id` | verifyToken, isAdmin | Cannot delete if has related records; cannot delete super-admins |
+
+### Settings — `/api/settings`
+| Method | Path | Middleware | Notes |
+|--------|------|-----------|-------|
+| GET | `/profile` | verifyToken | Current user's profile |
+| PUT | `/profile` | verifyToken | Salespersons cannot change username |
+| POST | `/change-password` | verifyToken | Requires `currentPassword` |
+| GET | `/app` | verifyToken | All key-value app settings |
+| PUT | `/app` | verifyToken, isAdmin | Bulk update app settings |
+
+### Shifts & Health
+| Method | Path | Middleware | Notes |
+|--------|------|-----------|-------|
+| GET | `/api/shifts` | verifyToken | All shifts ordered by `display_order` |
+| GET | `/health` | — | Returns `{ status, uptime }`; queries `SELECT 1` to verify DB |
+
+---
+
+## 9. Core Business Logic
+
+### 9.1 Shift → Column Mapping (`inventory.controller.js`)
+```js
+function shiftStockField(displayOrder) {
+    if (displayOrder === 1) return 'stock_5am';     // Morning
+    if (displayOrder === 2) return 'stock_12pm';    // Midday
+    return 'night_stock';                           // Evening (is_last_shift)
+}
+```
+- Midday shift (display_order 2) also writes `stock_3pm` for the 3PM received quantity
+- Only midday shift (`display_order > 1 && !is_last_shift`) can record `route_return`
+- Evening shift's `night_stock` is the closing stock that propagates to next day
+
+### 9.2 Opening Stock Propagation
+Function: `propagateOpeningStockFromLastShift(date)` in `inventory.controller.js`
+
+Trigger: Called when `POST /api/inventory/lock/:date` OR when last shift submits with `finalize=true`
+
+Algorithm:
+1. Find shift where `is_last_shift = true`
+2. Find all users in that shift
+3. Fetch their `DailyInventory` rows for `date` where `is_system_row = false`
+4. Sum `night_stock` per `product_id`
+5. Upsert `DailyInventory` rows for **next day** with:
+   - `opening_stock = sum`
+   - `created_by = SYSTEM_USER_ID` (1)
+   - `is_system_row = true`
+   - All stock fields = 0
+
+**Atomicity:** The lock upsert + propagation upserts run in a single `prisma.$transaction`. Failure rolls back entirely.
+
+### 9.3 Opening Stock Computation for Earlier Shifts
+Function: `computeOpeningStockMap(targetDate, shift)` in `inventory.controller.js`
+
+- **Morning shift (display_order = 1):** Opening stock from system row (previous day's propagation)
+- **Later shifts:** Opening stock = previous shift's `night_stock` (only if previous shift is locked/finalized)
+- **Previous shift not finalized:** Opening stock is null — UI shows "—", calculations are blocked
+
+### 9.4 Finalization Chain Validation
+Before allowing `finalize=true` from a non-first-shift user:
+1. Check `ShiftLock` for `(date, previousShiftId)` — must be `is_locked = true`
+2. If not locked → throw `AppError('Previous shift not yet finalized', 400)`
+
+### 9.5 Rate Resolution (`utils/ratesHelper.js`)
+Function: `getRatesMapForDate(date)` → `{ [product_id]: rateRow }`
+
+Algorithm:
+1. Fetch all rates where `effective_date <= end of day`
+2. Sort by `effective_date DESC`, `is_current DESC`, `id DESC`
+3. Normalize dates to calendar day
+4. Deduplicate: first entry per `product_id` wins
+
+**Always use this function.** Never build custom rate lookup logic in controllers.
+
+### 9.6 Inventory Stats (`utils/calculations.js`)
+Function: `calculateInventoryStats(item, sellingPrice, purchasePrice)`
+
+```
+totalFlow    = opening_stock + stock_5am + stock_12pm + stock_3pm + route_return
+soldQty      = totalFlow - night_stock
+totalSales   = soldQty × sellingPrice
+totalProfit  = soldQty × (sellingPrice - purchasePrice)
+```
+
+### 9.7 Auto-Lock Mechanism
+- Trigger: Every `GET /api/inventory/lock/:date` checks India time
+- Condition: India time ≥ `AUTO_LOCK_HOUR` (1 AM) AND date < today AND not already locked
+- Action: Lock day + propagate opening stock (same as manual lock)
+- Also runs at server startup via `scripts/lock-previous-dates.js`
+
+---
+
+## 10. Constants (`utils/constants.js`)
+
+| Constant | Value | Do NOT Change Without Migration |
+|----------|:-----:|:---:|
+| `SYSTEM_USER_ID` | 1 | Yes — hardcoded FK in DB rows |
+| `MIN_PASSWORD_LENGTH` | 8 | No |
+| `BCRYPT_ROUNDS` | 10 | No |
+| `JWT_EXPIRES_IN` | 7200 (2 hrs) | No |
+| `AUTO_LOCK_HOUR` | 1 (1 AM India) | No |
+
+---
+
+## 11. Auth Cookie Configuration (`auth.controller.js`)
+
+```js
+const cookieOptions = {
+    httpOnly: true,
+    secure: NODE_ENV === 'production',         // HTTPS only in prod
+    sameSite: NODE_ENV === 'production' ? 'none' : 'lax',  // cross-origin in prod
+    maxAge: JWT_EXPIRES_IN * 1000             // milliseconds
+};
+```
+
+The JWT is also returned in the response body as `accessToken` for the frontend to store in localStorage and attach via the `Authorization` header. Both channels are supported; the header takes precedence in `verifyToken`.
+
+---
+
+## 12. Logging (`config/logger.js`)
+
+**Always use the Winston logger. Never `console.log` in server code.**
+
+```js
+const logger = require('../config/logger');
+
+logger.info('Server started on port 5001');
+logger.warn('Rate limit approaching for user', { userId: req.user.id });
+logger.error('Unexpected DB failure', { error: err.message, stack: err.stack });
+logger.debug('Propagating stock for date', { date });   // dev only
+// HTTP requests: logged automatically via Morgan
+```
+
+| Level | When to Use |
+|-------|------------|
+| `error` | Unexpected errors, crashes, unhandled Prisma failures |
+| `warn` | Recoverable issues, approaching limits, deprecated usage |
+| `info` | Server lifecycle events, important state transitions |
+| `http` | HTTP requests (Morgan handles this automatically) |
+| `debug` | Development verbose output, intermediate values |
+
+Log files rotate at 5 MB, keep 5 files max:
+- `logs/error.log` — errors only
+- `logs/combined.log` — all levels
+
+---
+
+## 13. Testing (`tests/playwright/`)
+
+**Run:** `npm test` (sequential, single worker — tests share DB state)
+
+| Spec File | Coverage Domain |
+|-----------|----------------|
+| `health.spec.js` | DB connectivity via `/health` |
 | `auth.spec.js` | Login, register, logout, role enforcement |
 | `products.spec.js` | CRUD, reorder, soft-delete, auth guards |
 | `categories.spec.js` | CRUD, reorder, cascade deactivation |
 | `rates.spec.js` | Create, update, deactivate, historical lookup |
 | `inventory.spec.js` | Upsert, daily view, aggregate, range, finalization |
-| `inventory-lock.spec.js` | Day lock/unlock, shift lock/unlock, propagation |
-| `users.spec.js` | List, update, reset password, delete, super-admin protection |
-| `settings.spec.js` | Profile update, change password, app settings |
-| `shifts.spec.js` | List shifts |
-| `reports.spec.js` | Daily report, date range, salesperson report |
+| `inventory-lock.spec.js` | Day lock/unlock, shift lock/unlock, stock propagation |
+| `users.spec.js` | List, update, reset-password, delete, super-admin protection |
+| `settings.spec.js` | Profile update, change-password, app settings |
+| `shifts.spec.js` | List shifts endpoint |
+| `reports.spec.js` | Daily, date-range, salesperson reports |
 
-Test helpers in `tests/helpers/`: mock Prisma client + test server setup.
+**When modifying business logic, the corresponding spec MUST be updated.** New endpoints MUST have test coverage before merging.
+
+**Test helpers:** `tests/helpers/` contains mock Prisma client and test server setup. Use these instead of real DB connections in unit tests.
 
 ---
 
-## DB Access Rule
+## 14. Scripts (`scripts/`)
 
-Always import the singleton: `const prisma = require('../lib/prisma');`
-Never `new PrismaClient()` — that leaks connections.
+| Script | When It Runs | What It Does |
+|--------|:---:|---------|
+| `seed-super-admin.js` | Server startup (`index.js`) | Idempotently creates super-admin from env vars |
+| `lock-previous-dates.js` | Server startup (`index.js`) | Locks all past unlocked dates + propagates stock |
+| `copy-prod-data.js` | Manual (dev only) | Copies production data for local debugging |
+
+`lock-previous-dates.js` is idempotent. Running it multiple times is safe.
+
+---
+
+## 15. Error Handling Decision Tree
+
+```
+Is this an invalid input from the user/client?
+  → throw new AppError('message', 400)
+
+Is this a resource the user requested that doesn't exist?
+  → throw new AppError('Resource not found', 404)
+
+Is this a permission violation?
+  → throw new AppError('message', 403)   [or let middleware handle it]
+
+Is this a business rule violation (e.g., previous shift not locked)?
+  → throw new AppError('message', 400)
+
+Is this an unexpected infrastructure failure (DB down, etc.)?
+  → do NOT throw AppError; let the error propagate naturally
+  → asyncHandler catches it → global handler logs it → 500 returned to client
+```
+
+---
+
+*Keep this document current. If you change any controller, route, schema, or business rule, update this file in the same commit.*
