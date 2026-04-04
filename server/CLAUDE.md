@@ -228,7 +228,7 @@ All routes are under `/api/`. All routes require `verifyToken` unless explicitly
 | Method | Path | Middleware | Description |
 |--------|------|-----------|-------------|
 | POST | `/login` | — | Authenticate; sets httpOnly cookie + returns `accessToken` in body |
-| POST | `/logout` | — | Clears httpOnly cookie |
+| POST | `/logout` | verifyToken | Clears httpOnly cookie; logs LOGOUT audit event |
 | POST | `/register` | verifyToken, isAdmin | Create new user; only super-admins can create admins |
 
 ### Products — `/api/products`
@@ -262,9 +262,9 @@ All routes are under `/api/`. All routes require `verifyToken` unless explicitly
 | Method | Path | Middleware | Notes |
 |--------|------|-----------|-------|
 | GET | `/daily/:date` | verifyToken | Shift-aware; salespersons see own shift only |
-| GET | `/daily/:date/aggregate` | verifyToken | Admin view; all shifts side-by-side with finalization status |
-| GET | `/daily/:date/shifts-summary` | verifyToken | Per-shift named breakdown |
-| GET | `/range/aggregate` | verifyToken | `?startDate=&endDate=[&userId=]` |
+| GET | `/daily/:date/aggregate` | verifyToken, isAdmin | All shifts side-by-side with purchase price + profit |
+| GET | `/daily/:date/shifts-summary` | verifyToken, isAdmin | Per-shift named breakdown; exposes all salesperson stock |
+| GET | `/range/aggregate` | verifyToken, isAdmin | `?startDate=&endDate=[&userId=]`; includes purchase price + profit |
 | POST | `/daily` | verifyToken | Upsert; `finalize=true` triggers shift finalization chain |
 
 ### Inventory Locks — `/api/inventory/lock`
@@ -280,9 +280,11 @@ All routes are under `/api/`. All routes require `verifyToken` unless explicitly
 ### Reports — `/api/reports`
 | Method | Path | Middleware | Notes |
 |--------|------|-----------|-------|
-| GET | `/daily/:date` | verifyToken | `?userId=` filter for admins |
-| GET | `/daily/:fromDate/:toDate` | verifyToken | Date range financial summary |
-| GET | `/salespersons/:fromDate/:toDate` | verifyToken | Per-salesperson breakdown |
+| GET | `/daily/:date` | verifyToken | Salespersons see own data only; admins can pass `?userId=` to filter |
+| GET | `/daily/:fromDate/:toDate` | verifyToken | Same role-based filtering as above |
+| GET | `/salespersons/:fromDate/:toDate` | verifyToken, isAdmin | Per-salesperson profit breakdown; admin only |
+
+> **Role filtering in reports:** `fetchReportData` always strips `purchase_price` and `total_profit` from responses when `req.user.role !== 'admin'`. The middleware guard is the outer fence; the controller filter is defence-in-depth.
 
 ### Users — `/api/users`
 | Method | Path | Middleware | Notes |
@@ -300,6 +302,12 @@ All routes are under `/api/`. All routes require `verifyToken` unless explicitly
 | POST | `/change-password` | verifyToken | Requires `currentPassword` |
 | GET | `/app` | verifyToken | All key-value app settings |
 | PUT | `/app` | verifyToken, isAdmin | Bulk update app settings |
+
+### Audit Logs — `/api/audit-logs`
+| Method | Path | Middleware | Notes |
+|--------|------|-----------|-------|
+| GET | `/` | verifyToken, isSuperAdmin | Paginated log; filterable by userId, action, tableName, date range |
+| GET | `/filters` | verifyToken, isSuperAdmin | Distinct values for filter dropdowns |
 
 ### Shifts & Health
 | Method | Path | Middleware | Notes |
