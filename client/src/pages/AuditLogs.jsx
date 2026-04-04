@@ -1,8 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Fragment } from 'react';
 import api from '../api/axios';
-import { getIndiaDate, getYesterday } from '../utils/dateUtils';
-import PageLoader from '../components/PageLoader';
+import { getIndiaDate } from '../utils/dateUtils';
 import Notification from '../components/Notification';
 import { ShieldCheck, ChevronDown, ChevronUp, Search, RefreshCw } from 'lucide-react';
 
@@ -119,7 +118,7 @@ const AuditLogs = () => {
     const [filterOptions, setFilterOptions] = useState({ actions: [], tableNames: [], users: [] });
 
     const [filters, setFilters] = useState({
-        startDate: '',           // empty = no lower bound (shows all history)
+        startDate: getIndiaDate(),
         endDate: getIndiaDate(),
         userId: '',
         action: '',
@@ -304,7 +303,10 @@ const AuditLogs = () => {
 
             {/* ── Table ────────────────────────────────────────────────── */}
             {loading ? (
-                <PageLoader />
+                <div className="flex flex-col items-center justify-center py-16 gap-4">
+                    <span className="text-5xl animate-bounce">🥛</span>
+                    <p className="text-blue-700 font-semibold tracking-wide">Loading audit logs…</p>
+                </div>
             ) : error ? (
                 <div className="bg-red-50 border border-red-200 rounded-lg p-4 text-red-700 text-sm">{error}</div>
             ) : logs.length === 0 ? (
