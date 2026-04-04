@@ -70,12 +70,21 @@ test.describe('GET /api/inventory/daily/:date/aggregate', () => {
     expect(res.status()).toBe(403);
   });
 
-  test('returns 200 for an authenticated user', async ({ request }) => {
+  test('returns 200 for an authenticated admin', async ({ request }) => {
     const res = await request.get('/api/inventory/daily/2025-01-01/aggregate', {
       headers: { Authorization: `Bearer ${makeAdminToken()}` },
     });
-
     expect(res.status()).toBe(200);
+  });
+
+  test('returns 403 when salesperson tries to access aggregate view', async ({ request }) => {
+    // aggregate exposes purchase_price and profit — salesperson must be blocked
+    const res = await request.get('/api/inventory/daily/2025-01-01/aggregate', {
+      headers: { Authorization: `Bearer ${makeSalespersonToken()}` },
+    });
+    expect(res.status()).toBe(403);
+    const body = await res.json();
+    expect(body.message).toMatch(/require admin/i);
   });
 });
 
@@ -87,12 +96,21 @@ test.describe('GET /api/inventory/daily/:date/shifts-summary', () => {
     expect(res.status()).toBe(403);
   });
 
-  test('returns 200 for an authenticated user', async ({ request }) => {
+  test('returns 200 for an authenticated admin', async ({ request }) => {
     const res = await request.get('/api/inventory/daily/2025-01-01/shifts-summary', {
       headers: { Authorization: `Bearer ${makeAdminToken()}` },
     });
-
     expect(res.status()).toBe(200);
+  });
+
+  test('returns 403 when salesperson tries to access shifts summary', async ({ request }) => {
+    // shifts-summary exposes all salespersons' stock movements
+    const res = await request.get('/api/inventory/daily/2025-01-01/shifts-summary', {
+      headers: { Authorization: `Bearer ${makeSalespersonToken()}` },
+    });
+    expect(res.status()).toBe(403);
+    const body = await res.json();
+    expect(body.message).toMatch(/require admin/i);
   });
 });
 
@@ -104,13 +122,23 @@ test.describe('GET /api/inventory/range/aggregate', () => {
     expect(res.status()).toBe(403);
   });
 
-  test('returns 200 for an authenticated user with a valid date range', async ({ request }) => {
+  test('returns 200 for an authenticated admin with a valid date range', async ({ request }) => {
     const res = await request.get(
       '/api/inventory/range/aggregate?startDate=2025-01-01&endDate=2025-01-31',
       { headers: { Authorization: `Bearer ${makeAdminToken()}` } }
     );
-
     expect(res.status()).toBe(200);
+  });
+
+  test('returns 403 when salesperson tries to access range aggregate', async ({ request }) => {
+    // range aggregate exposes purchase_price and multi-day profit — salesperson blocked
+    const res = await request.get(
+      '/api/inventory/range/aggregate?startDate=2025-01-01&endDate=2025-01-31',
+      { headers: { Authorization: `Bearer ${makeSalespersonToken()}` } }
+    );
+    expect(res.status()).toBe(403);
+    const body = await res.json();
+    expect(body.message).toMatch(/require admin/i);
   });
 });
 

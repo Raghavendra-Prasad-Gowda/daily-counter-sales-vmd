@@ -64,6 +64,11 @@ function createMockPrisma() {
       findMany: mockFn(),
       findFirst: mockFn(),
     },
+    auditLog: {
+      create: mockFn(),
+      findMany: mockFn(),
+      count: mockFn(),
+    },
     $transaction: mockFn(),
     $queryRaw: mockFn(),
   };

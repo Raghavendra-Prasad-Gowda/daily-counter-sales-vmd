@@ -190,9 +190,32 @@ test.describe('POST /api/auth/register', () => {
 // ─── POST /api/auth/logout ────────────────────────────────────────────────────
 
 test.describe('POST /api/auth/logout', () => {
-  test('returns 200 and clears the auth cookie', async ({ request }) => {
+  test('returns 403 when no token is provided', async ({ request }) => {
+    // logout now requires verifyToken so the session can be audit-logged
     const res = await request.post('/api/auth/logout');
+    expect(res.status()).toBe(403);
+  });
 
+  test('returns 200 and clears the cookie with a valid token', async ({ request }) => {
+    const res = await request.post('/api/auth/logout', {
+      headers: { Authorization: `Bearer ${makeAdminToken()}` },
+    });
     expect(res.status()).toBe(200);
+    const body = await res.json();
+    expect(body).toHaveProperty('message');
+  });
+
+  test('salesperson can log out with a valid token', async ({ request }) => {
+    const res = await request.post('/api/auth/logout', {
+      headers: { Authorization: `Bearer ${makeSalespersonToken()}` },
+    });
+    expect(res.status()).toBe(200);
+  });
+
+  test('returns 401 when token is expired or invalid', async ({ request }) => {
+    const res = await request.post('/api/auth/logout', {
+      headers: { Authorization: 'Bearer invalid.token.here' },
+    });
+    expect(res.status()).toBe(401);
   });
 });

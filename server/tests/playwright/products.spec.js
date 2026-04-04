@@ -197,10 +197,12 @@ test.describe('PUT /api/products/:id', () => {
 
   test('returns 200 when admin updates a product', async ({ request }) => {
     const updated = { id: 1, name: 'Milk Updated', unit: 'Liters', is_active: true, category: null };
+    ctx.mockPrisma.product.findUnique.mockResolvedValue({ id: 1, name: 'Milk', unit: 'Liters', category_id: null, is_active: true });
     ctx.mockPrisma.$transaction.mockImplementation(async (cb) => {
       const tx = {
         product: { update: async () => updated },
         rateSheet: { updateMany: async () => {} },
+        auditLog: { create: async () => ({}) },
       };
       return cb(tx);
     });
@@ -245,7 +247,8 @@ test.describe('DELETE /api/products/:id', () => {
   });
 
   test('returns 200 when admin archives a product', async ({ request }) => {
-    ctx.mockPrisma.$transaction.mockResolvedValue([{ id: 1 }, { count: 1 }]);
+    ctx.mockPrisma.product.findUnique.mockResolvedValue({ id: 1, name: 'Milk', unit: 'Liters', category_id: null, is_active: true });
+    ctx.mockPrisma.$transaction.mockResolvedValue([{ id: 1, is_active: false }, { count: 1 }]);
 
     const res = await request.delete('/api/products/1', {
       headers: { Authorization: `Bearer ${makeAdminToken()}` },

@@ -136,12 +136,14 @@ test.describe('PUT /api/categories/:id', () => {
 
   test('returns 200 when admin updates a category', async ({ request }) => {
     const updated = { id: 1, name: 'Updated Dairy', is_active: true };
+    ctx.mockPrisma.category.findUnique.mockResolvedValue({ id: 1, name: 'Dairy', description: null, is_active: true });
     ctx.mockPrisma.$transaction.mockImplementation(async (cbOrArray) => {
       if (typeof cbOrArray === 'function') {
         const tx = {
           category: { update: async () => updated },
           product: { findMany: async () => [], updateMany: async () => ({ count: 0 }) },
           rateSheet: { updateMany: async () => ({ count: 0 }) },
+          auditLog: { create: async () => ({}) },
         };
         return cbOrArray(tx);
       }
@@ -189,12 +191,14 @@ test.describe('DELETE /api/categories/:id', () => {
 
   test('returns 200 when admin archives a category', async ({ request }) => {
     const archived = { id: 1, name: 'Dairy', is_active: false };
+    ctx.mockPrisma.category.findUnique.mockResolvedValue({ id: 1, name: 'Dairy', description: null, is_active: true });
     ctx.mockPrisma.$transaction.mockImplementation(async (cbOrArray) => {
       if (typeof cbOrArray === 'function') {
         const tx = {
           category: { update: async () => archived },
           product: { findMany: async () => [], updateMany: async () => ({ count: 0 }) },
           rateSheet: { updateMany: async () => ({ count: 0 }) },
+          auditLog: { create: async () => ({}) },
         };
         return cbOrArray(tx);
       }
