@@ -59,14 +59,13 @@
 /* Print styles for Reports */
 @media print {
 
-  /* Force background colors to print */
-  * {
-    -webkit-print-color-adjust: exact !important;
-    print-color-adjust: exact !important;
-    color-adjust: exact !important;
+  /* Page setup — A4 landscape, tight margins */
+  @page {
+    margin: 8mm 12mm;
+    size: A4 landscape;
   }
 
-  /* Hide sidebar, header, nav, top bar, and screen-only controls */
+  /* Hide sidebar, header, nav, and screen-only controls */
   aside,
   nav,
   #top-nav-bar,
@@ -81,12 +80,12 @@
     display: block !important;
   }
 
-  /* Full width for main content */
+  /* Full width — no sidebar margin */
   .lg\:ml-64 {
     margin-left: 0 !important;
   }
 
-  /* Remove overflow constraints so tables are not clipped */
+  /* Remove overflow constraints so table is never clipped */
   .overflow-x-auto,
   .overflow-y-auto,
   .overflow-auto,
@@ -94,85 +93,89 @@
     overflow: visible !important;
   }
 
-  /* Remove max-height restrictions */
   [class*="max-h-"] {
     max-height: none !important;
   }
 
-  /* Report tables: remove sticky positioning so columns flow naturally */
-  thead th,
-  tbody td {
-    position: static !important;
+  /* Base — compact font, white page */
+  body {
+    font-size: 10px !important;
+    background: white !important;
+    color: #111 !important;
   }
 
-  /* Ensure table is full width and all rows visible */
-  .print-table-container table {
+  /* Remove all decoration */
+  * {
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    text-shadow: none !important;
+  }
+
+  /* ── Table reset ─────────────────────────────────────── */
+  table {
     width: 100% !important;
+    border-collapse: collapse !important;
+    font-size: 10px !important;
     page-break-inside: auto;
   }
 
-  .print-table-container tbody tr {
-    page-break-inside: avoid;
+  /* All cells: white bg, compact, thin border, black text */
+  th, td {
+    background: white !important;
+    color: #111 !important;
+    border: 1px solid #bbb !important;
+    padding: 2px 5px !important;
+    position: static !important;
   }
 
-  /* Category headers stay with their rows */
-  .print-table-container tbody tr.bg-gray-100 {
-    page-break-after: avoid;
+  /* Header row: light gray so it reads as a header */
+  thead th {
+    background: #e5e7eb !important;
+    font-weight: 700 !important;
+    text-align: center !important;
+    font-size: 9px !important;
+    text-transform: uppercase !important;
+    letter-spacing: 0.03em !important;
   }
 
-  /* Ensure table borders print */
-  table {
-    border-collapse: collapse !important;
-    width: 100% !important;
+  /* Category separator rows: slightly shaded, bold left accent */
+  .print-table-container tbody tr.bg-gray-100 td {
+    background: #f3f4f6 !important;
+    font-weight: 700 !important;
+    border-left: 3px solid #374151 !important;
+    padding: 3px 5px !important;
   }
 
-  th,
-  td {
-    border: 1px solid #d1d5db !important;
-  }
-
-  /* Prevent rows from being split across pages */
+  /* Prevent rows splitting across pages */
   tr {
     break-inside: avoid !important;
     page-break-inside: avoid !important;
   }
 
-  /* Keep each report section together where possible */
+  .print-table-container tbody tr.bg-gray-100 {
+    page-break-after: avoid !important;
+  }
+
   .print-table-container {
     break-inside: avoid !important;
-    page-break-inside: avoid !important;
   }
 
-  /* Summary cards side by side on print */
-  .print-summary {
-    display: grid !important;
-    grid-template-columns: 1fr 1fr !important;
-    gap: 12px !important;
-    margin-bottom: 12px !important;
-  }
-
-  /* Print header spacing */
+  /* ── Print header ────────────────────────────────────── */
   .print-header {
-    margin-bottom: 12px !important;
-    padding-bottom: 8px !important;
-    border-bottom: 2px solid #1e40af !important;
+    margin-bottom: 8px !important;
+    padding-bottom: 6px !important;
+    border-bottom: 2px solid #111 !important;
   }
 
-  /* Remove shadows and rounded corners */
-  .shadow-md,
-  .shadow-sm,
-  .shadow-lg {
-    box-shadow: none !important;
+  .print-header h1 {
+    font-size: 13px !important;
+    font-weight: 700 !important;
+    margin: 0 !important;
   }
 
-  .rounded-2xl,
-  .rounded-xl {
-    border-radius: 0 !important;
-  }
-
-  /* Page setup */
-  @page {
-    margin: 10mm;
-    size: landscape;
+  .print-header p,
+  .print-header div,
+  .print-header span {
+    font-size: 10px !important;
   }
 }

@@ -107,7 +107,8 @@ const CategoryRow = ({ name, count, catSales, catProfit, colSpan }) => (
             colSpan={colSpan}
             className="px-4 py-3 text-sm font-bold text-gray-800 uppercase tracking-wide sticky left-0 border-l-4 border-blue-500 bg-gray-100 border-b border-gray-200"
         >
-            <div className="flex items-center justify-between flex-wrap gap-2">
+            {/* Screen: fancy pills */}
+            <div className="flex items-center justify-between flex-wrap gap-2 print:hidden">
                 <div className="flex items-center gap-2">
                     <span>{name}</span>
                     <span className="text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full font-normal normal-case">
@@ -122,6 +123,13 @@ const CategoryRow = ({ name, count, catSales, catProfit, colSpan }) => (
                         Profit: {currency(catProfit)}
                     </span>
                 </div>
+            </div>
+            {/* Print: single compact line, no boxes */}
+            <div className="hidden print:flex items-center justify-between">
+                <span>{name} &nbsp;({count} items)</span>
+                <span className="font-semibold normal-case text-xs">
+                    Sales: {currency(catSales)}&nbsp;&nbsp;|&nbsp;&nbsp;Profit: {currency(catProfit)}
+                </span>
             </div>
         </td>
     </tr>
