@@ -69,6 +69,8 @@ const createAuditLog = async ({
 const AUDIT_ACTIONS = {
     // Auth
     LOGIN:               'LOGIN',
+    FAILED_LOGIN:        'FAILED_LOGIN',
+    LOGOUT:              'LOGOUT',
     USER_REGISTERED:     'USER_REGISTERED',
 
     // User management

@@ -8,6 +8,8 @@ import { ShieldCheck, ChevronDown, ChevronUp, Search, RefreshCw } from 'lucide-r
 // ─── Action badge config ──────────────────────────────────────────────────────
 const ACTION_META = {
     LOGIN:              { label: 'Login',              color: 'bg-blue-100 text-blue-700' },
+    FAILED_LOGIN:       { label: 'Failed Login',       color: 'bg-red-100 text-red-700' },
+    LOGOUT:             { label: 'Logout',             color: 'bg-gray-100 text-gray-600' },
     USER_REGISTERED:    { label: 'User Registered',    color: 'bg-green-100 text-green-700' },
     USER_UPDATED:       { label: 'User Updated',       color: 'bg-yellow-100 text-yellow-700' },
     USER_DELETED:       { label: 'User Deleted',       color: 'bg-red-100 text-red-700' },
