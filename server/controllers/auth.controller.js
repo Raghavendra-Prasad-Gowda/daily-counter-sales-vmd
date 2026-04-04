@@ -5,6 +5,7 @@ const asyncHandler = require('../middleware/asyncHandler');
 const AppError = require('../utils/AppError');
 const { schemas, validate } = require('../utils/validate');
 const { JWT_EXPIRES_IN, BCRYPT_ROUNDS } = require('../utils/constants');
+const { createAuditLog, AUDIT_ACTIONS } = require('../utils/auditLog');
 
 // Cookie is SameSite=None + Secure in production (cross-origin: Vercel → Render),
 // SameSite=Lax in development (same-host localhost).
@@ -37,8 +38,17 @@ const register = asyncHandler(async (req, res) => {
     }
 
     const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
-    await prisma.user.create({
+    const newUser = await prisma.user.create({
         data: { username, mobile, password_hash: passwordHash, role: role || 'salesperson', shift_id: shift_id ?? null }
+    });
+
+    await createAuditLog({
+        userId: req.user.id,
+        action: AUDIT_ACTIONS.USER_REGISTERED,
+        tableName: 'users',
+        recordId: newUser.id,
+        newValues: { username, role: newUser.role, shift_id: newUser.shift_id },
+        ipAddress: req.ip
     });
 
     res.status(201).send({ message: 'User registered successfully' });
@@ -74,6 +84,14 @@ const login = asyncHandler(async (req, res) => {
 
     // Set token as httpOnly cookie (defence-in-depth for browsers that honour it).
     res.cookie('token', token, cookieOptions);
+
+    await createAuditLog({
+        userId: user.id,
+        action: AUDIT_ACTIONS.LOGIN,
+        tableName: 'users',
+        recordId: user.id,
+        ipAddress: req.ip
+    });
 
     // Also return the token in the body so the client can send it as an
     // Authorization header. Cross-origin cookie policies (Safari ITP, Chrome

@@ -17,6 +17,7 @@ import Rates from './pages/Rates';
 import Reports from './pages/Reports';
 import Users from './pages/Users';
 import Settings from './pages/Settings';
+import AuditLogs from './pages/AuditLogs';
 
 
 const ProtectedRoute = ({ children }) => {
@@ -33,6 +34,15 @@ const AdminRoute = ({ children }) => {
 
   if (loading) return <PageLoader />;
   if (!user || user.role !== 'admin') return <Navigate to="/" />;
+
+  return children;
+};
+
+const SuperAdminRoute = ({ children }) => {
+  const { user, loading } = useAuth();
+
+  if (loading) return <PageLoader />;
+  if (!user || user.role !== 'admin' || !user.isSuperAdmin) return <Navigate to="/" />;
 
   return children;
 };
@@ -89,6 +99,11 @@ function App() {
               </AdminRoute>
             } />
             <Route path="settings" element={<Settings />} />
+            <Route path="audit-logs" element={
+              <SuperAdminRoute>
+                <AuditLogs />
+              </SuperAdminRoute>
+            } />
           </Route>
         </Routes>
       </AuthProvider>

@@ -15,7 +15,8 @@ import {
     Settings as SettingsIcon,
     ChevronDown,
     User as UserIcon,
-    LayoutList
+    LayoutList,
+    ShieldCheck
 } from 'lucide-react';
 import { useState } from 'react';
 import clsx from 'clsx';
@@ -51,9 +52,14 @@ const Layout = () => {
         { path: '/reports', label: 'Reports', icon: FileText, roles: ['admin'] },
         { path: '/users', label: 'Users', icon: Users, roles: ['admin'] },
         { path: '/settings', label: 'Settings', icon: SettingsIcon, roles: ['admin', 'user', 'salesperson'] },
+        { path: '/audit-logs', label: 'Audit Logs', icon: ShieldCheck, roles: ['admin'], superAdminOnly: true },
     ];
 
-    const filteredNavItems = navItems.filter(item => item.roles.includes(user?.role));
+    const filteredNavItems = navItems.filter(item => {
+        if (!item.roles.includes(user?.role)) return false;
+        if (item.superAdminOnly && !user?.isSuperAdmin) return false;
+        return true;
+    });
 
     return (
         <div className="min-h-screen bg-[#FEFDFB] flex">

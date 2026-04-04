@@ -2,6 +2,7 @@ const prisma = require('../lib/prisma');
 const asyncHandler = require('../middleware/asyncHandler');
 const AppError = require('../utils/AppError');
 const { schemas, validate, parseId } = require('../utils/validate');
+const { createAuditLog, AUDIT_ACTIONS } = require('../utils/auditLog');
 
 const getRates = asyncHandler(async (req, res) => {
     const { date } = req.query;
@@ -107,6 +108,20 @@ const createRate = asyncHandler(async (req, res) => {
         });
     });
 
+    await createAuditLog({
+        userId: req.user.id,
+        action: AUDIT_ACTIONS.RATE_CREATED,
+        tableName: 'rate_sheet',
+        recordId: rate.id,
+        newValues: {
+            product_id: rate.product_id,
+            selling_price: rate.selling_price.toString(),
+            purchase_price: rate.purchase_price.toString(),
+            effective_date: rate.effective_date
+        },
+        ipAddress: req.ip
+    });
+
     res.status(201).json(rate);
 });
 
@@ -155,6 +170,24 @@ const updateRate = asyncHandler(async (req, res) => {
             });
         });
 
+        await createAuditLog({
+            userId: req.user.id,
+            action: AUDIT_ACTIONS.RATE_UPDATED,
+            tableName: 'rate_sheet',
+            recordId: newRate.id,
+            oldValues: {
+                selling_price: existingRate.selling_price.toString(),
+                purchase_price: existingRate.purchase_price.toString(),
+                effective_date: existingRate.effective_date
+            },
+            newValues: {
+                selling_price: newRate.selling_price.toString(),
+                purchase_price: newRate.purchase_price.toString(),
+                effective_date: newRate.effective_date
+            },
+            ipAddress: req.ip
+        });
+
         return res.status(200).json(newRate);
     }
 
@@ -166,18 +199,46 @@ const updateRate = asyncHandler(async (req, res) => {
         throw error;
     });
 
+    await createAuditLog({
+        userId: req.user.id,
+        action: AUDIT_ACTIONS.RATE_UPDATED,
+        tableName: 'rate_sheet',
+        recordId: rate.id,
+        oldValues: {
+            selling_price: existingRate.selling_price.toString(),
+            purchase_price: existingRate.purchase_price.toString(),
+            is_current: existingRate.is_current
+        },
+        newValues: {
+            selling_price: rate.selling_price.toString(),
+            purchase_price: rate.purchase_price.toString(),
+            is_current: rate.is_current
+        },
+        ipAddress: req.ip
+    });
+
     res.status(200).json(rate);
 });
 
 const deactivateRate = asyncHandler(async (req, res) => {
     const id = parseId(req.params.id, 'Rate ID');
 
-    await prisma.rateSheet.update({
+    const deactivated = await prisma.rateSheet.update({
         where: { id },
         data: { is_current: false }
     }).catch(error => {
         if (error.code === 'P2025') throw new AppError('Rate not found', 404);
         throw error;
+    });
+
+    await createAuditLog({
+        userId: req.user.id,
+        action: AUDIT_ACTIONS.RATE_DEACTIVATED,
+        tableName: 'rate_sheet',
+        recordId: id,
+        oldValues: { is_current: true },
+        newValues: { is_current: false, product_id: deactivated.product_id },
+        ipAddress: req.ip
     });
 
     res.status(200).json({ message: 'Rate removed from current sheet' });

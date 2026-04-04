@@ -2,6 +2,7 @@ const prisma = require('../lib/prisma');
 const asyncHandler = require('../middleware/asyncHandler');
 const AppError = require('../utils/AppError');
 const { schemas, validate, parseId } = require('../utils/validate');
+const { createAuditLog, AUDIT_ACTIONS } = require('../utils/auditLog');
 
 /**
  * Deactivates all products belonging to a category and marks their rates as not current.
@@ -61,6 +62,15 @@ const createCategory = asyncHandler(async (req, res) => {
         throw error;
     });
 
+    await createAuditLog({
+        userId: req.user.id,
+        action: AUDIT_ACTIONS.CATEGORY_CREATED,
+        tableName: 'categories',
+        recordId: category.id,
+        newValues: { name: category.name, description: category.description },
+        ipAddress: req.ip
+    });
+
     res.status(201).json(category);
 });
 
@@ -70,6 +80,12 @@ const updateCategory = asyncHandler(async (req, res) => {
 
     const id = parseId(req.params.id, 'Category ID');
     const { name, description, is_active } = data;
+
+    const oldCategory = await prisma.category.findUnique({
+        where: { id },
+        select: { name: true, description: true, is_active: true }
+    });
+    if (!oldCategory) throw new AppError('Category not found', 404);
 
     const result = await prisma.$transaction(async (tx) => {
         const category = await tx.category.update({
@@ -89,11 +105,27 @@ const updateCategory = asyncHandler(async (req, res) => {
         throw error;
     });
 
+    await createAuditLog({
+        userId: req.user.id,
+        action: AUDIT_ACTIONS.CATEGORY_UPDATED,
+        tableName: 'categories',
+        recordId: id,
+        oldValues: { name: oldCategory.name, description: oldCategory.description, is_active: oldCategory.is_active },
+        newValues: { name: result.name, description: result.description, is_active: result.is_active },
+        ipAddress: req.ip
+    });
+
     res.status(200).json(result);
 });
 
 const deleteCategory = asyncHandler(async (req, res) => {
     const id = parseId(req.params.id, 'Category ID');
+
+    const categoryToDelete = await prisma.category.findUnique({
+        where: { id },
+        select: { name: true }
+    });
+    if (!categoryToDelete) throw new AppError('Category not found', 404);
 
     const result = await prisma.$transaction(async (tx) => {
         const category = await tx.category.update({
@@ -107,6 +139,15 @@ const deleteCategory = asyncHandler(async (req, res) => {
     }).catch(error => {
         if (error.code === 'P2025') throw new AppError('Category not found', 404);
         throw error;
+    });
+
+    await createAuditLog({
+        userId: req.user.id,
+        action: AUDIT_ACTIONS.CATEGORY_DELETED,
+        tableName: 'categories',
+        recordId: id,
+        oldValues: { name: categoryToDelete.name },
+        ipAddress: req.ip
     });
 
     res.status(200).json(result);
@@ -124,6 +165,14 @@ const updateCategoryOrder = asyncHandler(async (req, res) => {
             })
         )
     );
+
+    await createAuditLog({
+        userId: req.user.id,
+        action: AUDIT_ACTIONS.CATEGORY_REORDERED,
+        tableName: 'categories',
+        newValues: { affected_count: data.categoryOrders.length },
+        ipAddress: req.ip
+    });
 
     res.status(200).json({ message: 'Category order updated successfully' });
 });

@@ -2,6 +2,7 @@ const prisma = require('../lib/prisma');
 const asyncHandler = require('../middleware/asyncHandler');
 const AppError = require('../utils/AppError');
 const { schemas, validate, parseId } = require('../utils/validate');
+const { createAuditLog, AUDIT_ACTIONS } = require('../utils/auditLog');
 
 const getAllProducts = asyncHandler(async (req, res) => {
     const { active } = req.query;
@@ -75,6 +76,15 @@ const createProduct = asyncHandler(async (req, res) => {
         throw error;
     });
 
+    await createAuditLog({
+        userId: req.user.id,
+        action: AUDIT_ACTIONS.PRODUCT_CREATED,
+        tableName: 'products',
+        recordId: product.id,
+        newValues: { name: product.name, type: product.type, unit: product.unit, category_id: product.category_id },
+        ipAddress: req.ip
+    });
+
     res.status(201).json(product);
 });
 
@@ -84,6 +94,12 @@ const updateProduct = asyncHandler(async (req, res) => {
 
     const id = parseId(req.params.id, 'Product ID');
     const { name, category_id, type, unit, is_active } = data;
+
+    const oldProduct = await prisma.product.findUnique({
+        where: { id },
+        select: { name: true, type: true, unit: true, category_id: true, is_active: true }
+    });
+    if (!oldProduct) throw new AppError('Product not found', 404);
 
     // Wrap both writes in a transaction so they succeed or fail together.
     // Without this, the product could be deactivated while its rates remain
@@ -114,11 +130,27 @@ const updateProduct = asyncHandler(async (req, res) => {
         throw error;
     });
 
+    await createAuditLog({
+        userId: req.user.id,
+        action: AUDIT_ACTIONS.PRODUCT_UPDATED,
+        tableName: 'products',
+        recordId: id,
+        oldValues: { name: oldProduct.name, type: oldProduct.type, unit: oldProduct.unit, category_id: oldProduct.category_id, is_active: oldProduct.is_active },
+        newValues: { name: product.name, type: product.type, unit: product.unit, category_id: product.category_id, is_active: product.is_active },
+        ipAddress: req.ip
+    });
+
     res.status(200).json(product);
 });
 
 const deleteProduct = asyncHandler(async (req, res) => {
     const id = parseId(req.params.id, 'Product ID');
+
+    const productToDelete = await prisma.product.findUnique({
+        where: { id },
+        select: { name: true, unit: true, category_id: true }
+    });
+    if (!productToDelete) throw new AppError('Product not found', 404);
 
     // Both writes are atomic: either both succeed or neither does.
     await prisma.$transaction([
@@ -133,6 +165,15 @@ const deleteProduct = asyncHandler(async (req, res) => {
     ]).catch(error => {
         if (error.code === 'P2025') throw new AppError('Product not found', 404);
         throw error;
+    });
+
+    await createAuditLog({
+        userId: req.user.id,
+        action: AUDIT_ACTIONS.PRODUCT_DELETED,
+        tableName: 'products',
+        recordId: id,
+        oldValues: { name: productToDelete.name, unit: productToDelete.unit, category_id: productToDelete.category_id },
+        ipAddress: req.ip
     });
 
     res.status(200).json({ message: 'Product archived successfully' });
@@ -150,6 +191,14 @@ const updateProductOrder = asyncHandler(async (req, res) => {
             })
         )
     );
+
+    await createAuditLog({
+        userId: req.user.id,
+        action: AUDIT_ACTIONS.PRODUCT_REORDERED,
+        tableName: 'products',
+        newValues: { affected_count: data.productOrders.length },
+        ipAddress: req.ip
+    });
 
     res.status(200).json({ message: 'Product order updated successfully' });
 });

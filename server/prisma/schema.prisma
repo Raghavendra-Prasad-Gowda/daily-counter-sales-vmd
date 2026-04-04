@@ -154,11 +154,15 @@ model AuditLog {
   record_id  Int?
   old_values String?
   new_values String?
+  ip_address String?
+  outcome    String   @default("SUCCESS")
   timestamp  DateTime @default(now())
   user       User     @relation(fields: [user_id], references: [id])
 
   @@index([user_id])
   @@index([timestamp])
+  @@index([table_name, record_id, timestamp])
+  @@index([timestamp, action])
   @@map("audit_log")
 }
 
