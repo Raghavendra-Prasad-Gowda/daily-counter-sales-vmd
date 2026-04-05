@@ -56,126 +56,39 @@
   }
 }
 
-/* Print styles for Reports */
+/* ── Print-only elements: hidden on screen, shown in print ── */
+.print-only {
+  display: none;
+}
+
 @media print {
 
-  /* Page setup — A4 landscape, tight margins */
   @page {
-    margin: 8mm 12mm;
+    margin: 10mm 14mm;
     size: A4 landscape;
   }
 
-  /* Hide sidebar, header, nav, and screen-only controls */
+  /* Hide navigation, sidebar, and all screen-only controls */
   aside,
   nav,
   #top-nav-bar,
-  .print\:hidden,
+  .no-print,
   [class*="lg\:hidden"][class*="fixed"] {
     display: none !important;
   }
 
-  /* Show print-only elements */
-  .hidden.print\:block,
-  .print\:block {
-    display: block !important;
-  }
-
-  /* Full width — no sidebar margin */
+  /* Remove sidebar offset */
   .lg\:ml-64 {
     margin-left: 0 !important;
   }
 
-  /* Remove overflow constraints so table is never clipped */
-  .overflow-x-auto,
-  .overflow-y-auto,
-  .overflow-auto,
-  .overflow-hidden {
-    overflow: visible !important;
-  }
-
-  [class*="max-h-"] {
-    max-height: none !important;
-  }
-
-  /* Base — compact font, white page */
   body {
-    font-size: 10px !important;
     background: white !important;
-    color: #111 !important;
   }
 
-  /* Remove all decoration */
-  * {
-    box-shadow: none !important;
-    border-radius: 0 !important;
-    text-shadow: none !important;
+  /* Show print-only content */
+  .print-only {
+    display: block !important;
   }
 
-  /* ── Table reset ─────────────────────────────────────── */
-  table {
-    width: 100% !important;
-    border-collapse: collapse !important;
-    font-size: 10px !important;
-    page-break-inside: auto;
-  }
-
-  /* All cells: white bg, compact, thin border, black text */
-  th, td {
-    background: white !important;
-    color: #111 !important;
-    border: 1px solid #bbb !important;
-    padding: 2px 5px !important;
-    position: static !important;
-  }
-
-  /* Header row: light gray so it reads as a header */
-  thead th {
-    background: #e5e7eb !important;
-    font-weight: 700 !important;
-    text-align: center !important;
-    font-size: 9px !important;
-    text-transform: uppercase !important;
-    letter-spacing: 0.03em !important;
-  }
-
-  /* Category separator rows: slightly shaded, bold left accent */
-  .print-table-container tbody tr.bg-gray-100 td {
-    background: #f3f4f6 !important;
-    font-weight: 700 !important;
-    border-left: 3px solid #374151 !important;
-    padding: 3px 5px !important;
-  }
-
-  /* Prevent rows splitting across pages */
-  tr {
-    break-inside: avoid !important;
-    page-break-inside: avoid !important;
-  }
-
-  .print-table-container tbody tr.bg-gray-100 {
-    page-break-after: avoid !important;
-  }
-
-  .print-table-container {
-    break-inside: avoid !important;
-  }
-
-  /* ── Print header ────────────────────────────────────── */
-  .print-header {
-    margin-bottom: 8px !important;
-    padding-bottom: 6px !important;
-    border-bottom: 2px solid #111 !important;
-  }
-
-  .print-header h1 {
-    font-size: 13px !important;
-    font-weight: 700 !important;
-    margin: 0 !important;
-  }
-
-  .print-header p,
-  .print-header div,
-  .print-header span {
-    font-size: 10px !important;
-  }
 }
