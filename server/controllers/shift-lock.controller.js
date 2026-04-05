@@ -3,6 +3,7 @@ const asyncHandler = require('../middleware/asyncHandler');
 const AppError = require('../utils/AppError');
 const { parseId } = require('../utils/validate');
 const { createAuditLog, AUDIT_ACTIONS } = require('../utils/auditLog');
+const { notifySlack, SLACK_EVENTS } = require('../utils/slack');
 
 /**
  * Parses and validates the :date and :shiftId route params shared by lockShift/unlockShift.
@@ -82,6 +83,12 @@ const unlockShift = asyncHandler(async (req, res) => {
         recordId: lock.id,
         newValues: { date, shift_id: shiftIdNum },
         ipAddress: req.ip
+    });
+
+    void notifySlack(SLACK_EVENTS.SHIFT_UNLOCKED, {
+        date,
+        shiftId: shiftIdNum,
+        userId: req.user.id
     });
 
     res.status(200).json(lock);

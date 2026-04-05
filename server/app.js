@@ -11,6 +11,7 @@ if (!process.env.JWT_SECRET) {
 
 const logger = require('./config/logger');
 const prisma = require('./lib/prisma');
+const { notifySlack, SLACK_EVENTS } = require('./utils/slack');
 
 const app = express();
 app.set('trust proxy', 1);
@@ -110,6 +111,12 @@ app.use((err, req, res, next) => {
     logger.error(`${req.method} ${req.originalUrl} - ${err.message}`, {
         userId: req.user?.id,
         stack: err.stack
+    });
+    void notifySlack(SLACK_EVENTS.SERVER_ERROR, {
+        method: req.method,
+        path: req.originalUrl,
+        message: err.message,
+        userId: req.user?.id
     });
     const isDev = process.env.NODE_ENV === 'development';
     res.status(500).json({
