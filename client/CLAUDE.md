@@ -1,0 +1,564 @@
+# CLAUDE.md — Client (Frontend)
+
+> **Scope:** This document governs all engineering decisions for the `client/` directory.
+> It supplements the root `CLAUDE.md`. Both documents apply simultaneously.
+> Always read the root CLAUDE.md first.
+
+---
+
+## 1. Runtime & Dev Server
+
+- **Framework:** React 19
+- **Build tool:** Vite
+- **Dev server:** `http://localhost:5173`
+- **Production:** Vercel (static hosting, SPA routing via `vercel.json`)
+- **Entry point:** `src/main.jsx` → mounts `<App />` into `#root`
+
+---
+
+## 2. Application Architecture
+
+```
+src/
+├── App.jsx                 # Route tree, ProtectedRoute, AdminRoute
+├── main.jsx                # React entry point
+│
+├── context/
+│   └── AuthContext.jsx     # Global auth state — the ONLY auth state source
+│
+├── api/
+│   └── axios.js            # Shared Axios instance — the ONLY HTTP client
+│
+├── pages/                  # Route-level components (one per route)
+│   ├── Login.jsx
+│   ├── Dashboard.jsx
+│   ├── DailyInventory.jsx
+│   ├── AggregatedInventory.jsx
+│   ├── SalespersonBreakdown.jsx
+│   ├── Products.jsx
+│   ├── Categories.jsx
+│   ├── Rates.jsx
+│   ├── Users.jsx
+│   ├── Reports.jsx
+│   └── Settings.jsx
+│
+├── components/             # Reusable UI components
+│   ├── Layout.jsx          # App shell — sidebar, nav, Outlet
+│   ├── InventoryForm.jsx   # Core stock entry form
+│   ├── Notification.jsx    # Toast notifications
+│   ├── ConfirmationModal.jsx
+│   ├── PageLoader.jsx      # Full-page spinner
+│   ├── ErrorBoundary.jsx   # React error boundary
+│   ├── SortableComponents.jsx  # dnd-kit drag-drop reorder
+│   └── CategoryNavigator.jsx   # Category sidebar nav
+│
+└── utils/
+    ├── dateUtils.js        # India timezone helpers — ALWAYS use these
+    └── constants.js        # Client-side constants (MIN_PASSWORD_LENGTH = 8)
+```
+
+---
+
+## 3. Route Tree (`src/App.jsx`)
+
+```
+/login                         — Public, Login page (no layout wrapper)
+/                              — ProtectedRoute → Layout (sidebar + Outlet)
+  index                        → Dashboard
+  /inventory                   → DailyInventory      (salesperson + admin)
+  /aggregated                  → AdminRoute → AggregatedInventory
+  /breakdown                   → AdminRoute → SalespersonBreakdown
+  /products                    → AdminRoute → Products
+  /categories                  → AdminRoute → Categories
+  /rates                       → AdminRoute → Rates
+  /users                       → AdminRoute → Users
+  /reports                     → AdminRoute → Reports
+  /settings                    → ProtectedRoute → Settings  (any logged-in user)
+```
+
+### Route Guards
+
+**`ProtectedRoute`** — any authenticated user
+- `loading = true` → renders `<PageLoader />`
+- `user = null` → redirects to `/login`
+- Otherwise → renders `{children}`
+
+**`AdminRoute`** — admin users only
+- `loading = true` → renders `<PageLoader />`
+- `user = null || user.role !== 'admin'` → redirects to `/`
+- Otherwise → renders `{children}`
+
+**Rule:** Never add inline auth checks (`if (!user) return ...`) inside page components. All access control lives in route guards in `App.jsx`.
+
+---
+
+## 4. Authentication System
+
+### 4.1 AuthContext (`src/context/AuthContext.jsx`)
+
+Single source of truth for auth state. Access via the `useAuth()` hook.
+
+```js
+const { user, login, logout, loading } = useAuth();
+```
+
+| Property | Type | Description |
+|----------|------|-------------|
+| `user` | `object \| null` | `{ id, username, role, is_super_admin, shift_id, ... }` |
+| `loading` | `boolean` | `true` while restoring session from localStorage on mount |
+| `login(username, password)` | `async fn` | Authenticates, stores token + user in localStorage, sets `user` state |
+| `logout()` | `async fn` | Calls `POST /api/auth/logout`, clears localStorage, sets `user = null` |
+
+**Session Restore on Reload:**
+1. Read `token` from localStorage
+2. Decode JWT payload via `atob(token.split('.')[1])`
+3. If `payload.exp * 1000 < Date.now()` → expired, clear localStorage, stay logged out
+4. If valid → set `user` from localStorage without a network round-trip
+
+**Never access localStorage for auth data directly in components.** Always use `useAuth()`.
+
+### 4.2 Axios Instance (`src/api/axios.js`)
+
+```js
+import api from '../api/axios';  // always this import — never create new instances
+```
+
+| Config | Value | Reason |
+|--------|-------|--------|
+| `baseURL` | `VITE_API_URL` | Configurable per environment |
+| `timeout` | 90,000 ms | Handles Render cold-start delays |
+| `withCredentials` | `true` | Sends httpOnly cookie cross-origin |
+
+**Request interceptor:** Reads `localStorage.getItem('token')` and sets `Authorization: Bearer <token>`.
+
+**Response interceptor:**
+- HTTP `401` → clears localStorage, redirects to `/login`
+- HTTP `403` with message `"No token provided!"` → same (session expired)
+- HTTP `403` with message `"Require Admin Role!"` → **does NOT redirect** (valid user hitting admin route)
+
+### 4.3 Login Response Shape
+```js
+{
+    accessToken: "eyJ...",    // stored as localStorage.getItem('token')
+    id: 5,
+    username: "salesperson1",
+    role: "salesperson",       // "admin" | "salesperson"
+    is_super_admin: false,
+    shift_id: 2
+}
+```
+
+`accessToken` is stored separately from the `user` object in localStorage.
+
+---
+
+## 5. Date Utilities (`src/utils/dateUtils.js`)
+
+**Mandatory rule:** Never use `new Date()` or `Date.now()` directly for date defaults or display. This app is India-specific; machine timezone may differ.
+
+```js
+import { getIndiaDate, getYesterday, formatDateDisplay } from '../utils/dateUtils';
+
+getIndiaDate()               // → "2026-04-03"  (Asia/Kolkata timezone)
+getYesterday()               // → "2026-04-02"
+formatDateDisplay('2026-04-03')  // → "Friday, April 3, 2026"
+```
+
+**When to use each:**
+- Default selected date in DailyInventory → `getIndiaDate()`
+- Default date range start in Reports → `getYesterday()` to yesterday
+- Human-readable date in table headers → `formatDateDisplay(dateString)`
+
+---
+
+## 6. Component Patterns
+
+### 6.1 Page-Level Loading & Error Pattern
+
+Every page component that fetches data MUST implement this pattern:
+
+```jsx
+const [data, setData] = useState([]);
+const [loading, setLoading] = useState(true);
+const [error, setError] = useState(null);
+const [notification, setNotification] = useState(null);
+
+useEffect(() => {
+    const fetchData = async () => {
+        try {
+            setLoading(true);
+            setError(null);
+            const res = await api.get('/api/resource');
+            setData(res.data);
+        } catch (err) {
+            setError(err.response?.data?.message || 'Failed to load data');
+        } finally {
+            setLoading(false);
+        }
+    };
+    fetchData();
+}, [dependency]);
+
+// In JSX:
+if (loading) return <PageLoader />;
+if (error) return (
+    <div className="p-6">
+        <div className="text-red-600 bg-red-50 border border-red-200 rounded-md p-4">{error}</div>
+    </div>
+);
+```
+
+### 6.2 Form Submission Pattern
+
+```jsx
+const [submitting, setSubmitting] = useState(false);
+
+const handleSubmit = async (e) => {
+    e.preventDefault();
+    try {
+        setSubmitting(true);
+        await api.post('/api/resource', formData);
+        setNotification({ message: 'Saved successfully', type: 'success' });
+        // reset form or navigate
+    } catch (err) {
+        setNotification({
+            message: err.response?.data?.message || 'Save failed. Please try again.',
+            type: 'error'
+        });
+    } finally {
+        setSubmitting(false);
+    }
+};
+```
+
+Disable submit button while `submitting = true` to prevent double-submission.
+
+### 6.3 Destructive Action Pattern
+
+Always require confirmation before delete, lock, or password reset:
+
+```jsx
+const [confirmModal, setConfirmModal] = useState(null);
+
+// Trigger:
+const handleDeleteClick = (id, name) => {
+    setConfirmModal({
+        title: 'Delete Product',
+        message: `Are you sure you want to delete "${name}"? This cannot be undone.`,
+        onConfirm: () => {
+            setConfirmModal(null);
+            handleDelete(id);
+        }
+    });
+};
+
+// Render:
+{confirmModal && (
+    <ConfirmationModal
+        {...confirmModal}
+        onCancel={() => setConfirmModal(null)}
+    />
+)}
+```
+
+### 6.4 Notification Pattern
+
+```jsx
+const [notification, setNotification] = useState(null);
+
+// Show:
+setNotification({ message: 'Product updated successfully', type: 'success' });
+// Types: 'success' | 'error' | 'warning' | 'info'
+
+// Render (always in JSX):
+{notification && (
+    <Notification
+        message={notification.message}
+        type={notification.type}
+        onClose={() => setNotification(null)}
+    />
+)}
+```
+
+### 6.5 Role-Based Rendering
+
+```jsx
+const { user } = useAuth();
+
+// Show admin-only UI elements:
+{user?.role === 'admin' && (
+    <button onClick={handleLock}>Lock Shift</button>
+)}
+
+// Super-admin-only:
+{user?.role === 'admin' && user?.is_super_admin && (
+    <button onClick={handleBackdate}>Set Historical Rate</button>
+)}
+```
+
+---
+
+## 7. Page Components Reference
+
+### `Login.jsx` — `/login`
+- Public route (no auth required)
+- Calls `useAuth().login(username, password)` on submit
+- Handles Render cold-start: shows "Server is waking up..." message if request takes >5s
+- Redirects to `/` on success
+- Do NOT add any auth checks here — already handled by `ProtectedRoute` in App.jsx
+
+### `Dashboard.jsx` — `/`
+- Entry point after login
+- Accessible to all authenticated users
+- Shows overview/summary stats
+
+### `DailyInventory.jsx` — `/inventory`
+- Core data entry page for salespersons and admins
+- Uses `getIndiaDate()` as default selected date
+- Date picker: today and past only — no future dates
+- Polls shift lock status every 60 seconds (`setInterval` in `useEffect`)
+- **Salespersons:** See only their own shift's inventory
+- **Admins:** Can view any shift/user data
+- Renders `<InventoryForm />` for data entry
+- Disables form when shift is locked
+
+### `AggregatedInventory.jsx` — `/aggregated`
+- Admin only
+- Calls `GET /api/inventory/daily/:date/aggregate`
+- Shows all shifts side-by-side per product
+- Includes per-shift lock/unlock controls
+
+### `SalespersonBreakdown.jsx` — `/breakdown`
+- Admin only
+- Calls `GET /api/inventory/daily/:date/shifts-summary`
+- Filterable by salesperson
+- Hides 3PM and route-return columns for Evening shift rows
+
+### `Products.jsx` — `/products`
+- Admin only — full CRUD
+- Drag-and-drop reordering via `<SortableComponents />`
+- Category-aware navigation via `<CategoryNavigator />`
+- Create/edit via inline modals
+- Calls: `GET /api/products`, `POST`, `PUT /:id`, `DELETE /:id`, `PATCH /reorder`
+
+### `Categories.jsx` — `/categories`
+- Admin only — full CRUD
+- Drag-and-drop reordering
+- Deactivating a category cascades to its products (server enforces; show warning to user)
+- Calls: `GET /api/categories`, `POST`, `PUT /:id`, `DELETE /:id`, `PATCH /reorder`
+
+### `Rates.jsx` — `/rates`
+- Admin only
+- Shows `purchase_price` only to admins (server hides it for others — do not try to show it)
+- Historical rate entries are viewable (sorted by `effective_date`)
+- Calls: `GET /api/rates`, `POST`, `PUT /:id`, `DELETE /:id`
+
+### `Users.jsx` — `/users`
+- Admin only
+- Cannot delete `is_super_admin = true` users (show informative error if attempted)
+- Reset password action requires `<ConfirmationModal />`
+- Calls: `GET /api/users`, `PUT /:id`, `POST /:id/reset-password`, `DELETE /:id`
+
+### `Reports.jsx` — `/reports`
+- Admin only
+- Two views: **Counter Sales Report** and **Salesperson Report**
+- Default date range: yesterday to yesterday
+- No future date selection
+- Print support via `window.print()`
+- Calls: `GET /api/reports/daily/:date`, `GET /api/reports/daily/:from/:to`, `GET /api/reports/salespersons/:from/:to`
+
+### `Settings.jsx` — `/settings`
+- All authenticated users
+- Salespersons cannot change their own username (server enforces; disable the field in UI)
+- Password change requires current password
+- Admin section (app settings) only renders when `user.role === 'admin'`
+- Calls: `GET/PUT /api/settings/profile`, `POST /api/settings/change-password`, `GET/PUT /api/settings/app`
+
+---
+
+## 8. Components Reference
+
+### `Layout.jsx`
+App shell. Wraps all authenticated routes via `<Outlet />`.
+
+**Sidebar navigation items by role:**
+| Link | Admin | Salesperson |
+|------|:---:|:---:|
+| Dashboard | ✓ | ✓ |
+| Inventory | ✓ | ✓ |
+| Aggregated | ✓ | — |
+| Breakdown | ✓ | — |
+| Products | ✓ | — |
+| Categories | ✓ | — |
+| Rates | ✓ | — |
+| Users | ✓ | — |
+| Reports | ✓ | — |
+| Settings | ✓ | ✓ |
+
+Responsive: hamburger menu on mobile, expanded sidebar on desktop.
+
+### `InventoryForm.jsx`
+Core stock entry form. Rendered inside `DailyInventory.jsx`.
+
+**Shift-aware field visibility:**
+- Morning: shows `stock_5am` (stock received)
+- Midday: shows `stock_12pm`, `stock_3pm`, `route_return`
+- Evening: shows `night_stock` (closing stock)
+
+**Behaviour:**
+- Tracks unsaved changes via `isDirty` state
+- Warns on navigation with unsaved changes (`beforeunload` event)
+- Submit calls `POST /api/inventory/daily`
+- Entire form is disabled when `isLocked = true`
+
+### `Notification.jsx`
+Toast notification. Always auto-dismisses after a timeout.
+
+Props: `message` (string), `type` ('success' | 'error' | 'warning' | 'info'), `onClose` (callback)
+
+Color mapping:
+- `success` → green-100 bg, green-600 text, green border
+- `error` → red-100 bg, red-600 text, red border
+- `warning` → yellow-100 bg, yellow-600 text, yellow border
+- `info` → blue-100 bg, blue-600 text, blue border
+
+### `ConfirmationModal.jsx`
+Confirm/cancel dialog for destructive actions.
+
+Props: `title`, `message`, `onConfirm`, `onCancel`, `confirmText?` (default "Confirm"), `cancelText?` (default "Cancel")
+
+Always render conditionally: `{confirmModal && <ConfirmationModal ... />}`
+
+### `SortableComponents.jsx`
+Drag-and-drop reordering using `@dnd-kit/core` + `@dnd-kit/sortable`.
+- Used in `Products.jsx` and `Categories.jsx`
+- Emits reordered array on drag end → parent calls `PATCH /reorder`
+- Do not add other drag-and-drop libraries
+
+### `CategoryNavigator.jsx`
+Sidebar tab component for product list navigation.
+- Highlights active category
+- Clicking a category scrolls/filters the product list
+
+### `ErrorBoundary.jsx`
+React error boundary wrapping the full app.
+- Catches uncaught render errors
+- Shows a fallback UI instead of blank screen
+- Do not remove — prevents white-screen-of-death in production
+
+### `PageLoader.jsx`
+Full-page centered spinner. Use for:
+- `AuthContext.loading = true` (initial session restore)
+- Page-level data fetch in progress
+- Route transitions
+
+---
+
+## 9. Styling Conventions (Tailwind CSS)
+
+### Color Palette
+| Use Case | Tailwind Classes |
+|----------|-----------------|
+| Primary actions (buttons, links) | `bg-blue-600 hover:bg-blue-700 text-white` |
+| Success states | `text-green-600 bg-green-50 border-green-200` |
+| Error states | `text-red-600 bg-red-50 border-red-200` |
+| Warning states | `text-yellow-600 bg-yellow-50 border-yellow-200` |
+| Info states | `text-blue-600 bg-blue-50 border-blue-200` |
+| Page background | `bg-gray-50` |
+| Card background | `bg-white` |
+| Body text | `text-gray-700` |
+| Muted text | `text-gray-500` |
+| Borders | `border-gray-200` |
+
+### Component Base Classes
+| Component | Base Classes |
+|-----------|-------------|
+| Primary button | `px-4 py-2 rounded-md font-medium text-sm bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50` |
+| Secondary button | `px-4 py-2 rounded-md font-medium text-sm border border-gray-300 text-gray-700 hover:bg-gray-50` |
+| Danger button | `px-4 py-2 rounded-md font-medium text-sm bg-red-600 text-white hover:bg-red-700` |
+| Text input | `border border-gray-300 rounded-md px-3 py-2 text-sm focus:ring-blue-500 focus:border-blue-500 w-full` |
+| Card | `bg-white rounded-lg shadow p-6` |
+| Table wrapper | `overflow-hidden shadow ring-1 ring-black ring-opacity-5 rounded-lg` |
+| Table | `min-w-full divide-y divide-gray-200` |
+| Table head | `bg-gray-50` |
+| Table body | `bg-white divide-y divide-gray-200` |
+| Table header cell | `px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider` |
+| Table data cell | `px-6 py-4 whitespace-nowrap text-sm text-gray-900` |
+
+### Responsive Design
+- **Mobile-first.** Default styles are for small screens.
+- Expand layouts at `md:` (768px+) and `lg:` (1024px+).
+- Sidebar is hidden on mobile, shown on `md:` and above.
+- Tables use horizontal scroll on mobile: wrap in `<div className="overflow-x-auto">`.
+
+---
+
+## 10. State Management Rules
+
+This app uses **local component state only** (no Redux, no Zustand, no MobX).
+
+| State Type | Where It Lives |
+|-----------|---------------|
+| Authentication | `AuthContext` (global, context) |
+| Page data (products list, inventory rows) | Local `useState` in page component |
+| UI state (modals, notifications, form values) | Local `useState` in the component using it |
+| Cross-page shared data | Re-fetch on mount — do not try to share via prop drilling |
+
+**Rules:**
+- Do not lift state up beyond what is strictly necessary
+- Do not create new contexts — `AuthContext` is the only one
+- Do not cache API responses in state across page navigations — always re-fetch on mount
+
+---
+
+## 11. Performance Rules
+
+- Use `useCallback` for event handlers passed as props to memoized children
+- Use `useMemo` only when computing expensive derived data from large arrays
+- Do not prematurely memoize — profile first
+- Images: none currently; if added, use `loading="lazy"` on `<img>` tags
+- Avoid `useEffect` chains (effect triggers state → triggers another effect) — compute derived state inline instead
+- The shift lock polling interval (60 seconds in `DailyInventory.jsx`) must always be cleared in the cleanup function: `return () => clearInterval(intervalId)`
+
+---
+
+## 12. Accessibility Rules
+
+- All `<button>` elements must have a visible label or `aria-label`
+- All form inputs must have an associated `<label>` (use `htmlFor` + `id`)
+- Modal dialogs must trap focus and support `Escape` to close
+- Color alone must not convey meaning — pair colors with icons or text labels
+- Use semantic HTML (`<table>`, `<th>`, `<nav>`, `<main>`, `<header>`)
+
+---
+
+## 13. What NOT to Do (Frontend)
+
+| Do NOT | Reason |
+|--------|--------|
+| `new Date()` for date defaults | Machine timezone ≠ India; use `dateUtils.js` |
+| `import axios from 'axios'` | Bypasses JWT interceptors; use `src/api/axios.js` |
+| Create new React contexts | `AuthContext` is the only context; avoid global state proliferation |
+| Access `localStorage` for auth data directly in components | Use `useAuth()` |
+| Show `purchase_price` for non-admin users | Server-side data access control; do not try to display it |
+| Add `try/catch` to every API call without user-facing feedback | Silent failures confuse users |
+| Use inline styles | Use Tailwind classes |
+| Hardcode `shift_id` values | IDs are DB-seeded and differ between environments |
+| Disable the `ErrorBoundary` | Prevents white-screen crashes in production |
+| Reduce the 90-second Axios timeout | Render cold starts need this tolerance |
+| Navigate programmatically after `window.location.href = '/login'` | Axios interceptor already handles forced logout |
+| Show stack traces to users | Security risk; show `err.response?.data?.message` only |
+
+---
+
+## 14. Environment Variables
+
+| Variable | Required | Default | Purpose |
+|----------|:---:|---------|---------|
+| `VITE_API_URL` | Yes | `http://localhost:5001` | Backend base URL for Axios |
+
+Access in code: `import.meta.env.VITE_API_URL` (never `process.env` in Vite projects).
+
+---
+
+*Keep this document current. If you add a page, change auth flow, add a utility, or change a UI pattern, update this file in the same commit.*

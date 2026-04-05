@@ -1,6 +1,7 @@
-const { PrismaClient } = require('@prisma/client');
-const prisma = new PrismaClient();
+const prisma = require('../lib/prisma');
 const logger = require('../config/logger');
+const { createAuditLog, AUDIT_ACTIONS } = require('../utils/auditLog');
+const { SYSTEM_USER_ID } = require('../utils/constants');
 
 /**
  * Propagates opening stock for the day after lockDate.
@@ -147,6 +148,14 @@ async function lockPreviousDates() {
                 });
 
                 await propagateOpeningStock(entryDate);
+
+                await createAuditLog({
+                    userId: SYSTEM_USER_ID,
+                    action: AUDIT_ACTIONS.AUTO_LOCKED,
+                    tableName: 'inventory_locks',
+                    newValues: { date: entry.date.toISOString().split('T')[0], triggered_by: 'server_startup' }
+                });
+
                 logger.info(`Auto-lock: locked and propagated ${entry.date.toISOString().split('T')[0]}`);
                 lockedCount++;
             }
@@ -156,10 +165,9 @@ async function lockPreviousDates() {
 
     } catch (error) {
         logger.error('Auto-lock error:', error);
-        if (require.main === module) process.exit(1);
-    } finally {
         if (require.main === module) {
             await prisma.$disconnect();
+            process.exit(1);
         }
     }
 }

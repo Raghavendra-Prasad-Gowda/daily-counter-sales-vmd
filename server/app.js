@@ -76,6 +76,7 @@ app.use('/api/categories', categoryRoutes);
 app.use('/api/users', require('./routes/users.routes'));
 app.use('/api/settings', settingsRoutes);
 app.use('/api/shifts', require('./routes/shifts.routes'));
+app.use('/api/audit-logs', require('./routes/audit-logs.routes'));
 
 app.get('/', (req, res) => {
     res.send('Dairy Sales Counter API is running');

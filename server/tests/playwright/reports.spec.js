@@ -123,12 +123,15 @@ test.describe('GET /api/reports/salespersons/:fromDate/:toDate', () => {
     expect(res.status()).toBe(200);
   });
 
-  test('salesperson can access the salesperson report', async ({ request }) => {
+  test('returns 403 when salesperson tries to access salesperson report', async ({ request }) => {
+    // salesperson report exposes all users' profit — admin only
     const res = await request.get('/api/reports/salespersons/2025-01-01/2025-01-31', {
       headers: { Authorization: `Bearer ${makeSalespersonToken()}` },
     });
 
-    expect(res.status()).toBe(200);
+    expect(res.status()).toBe(403);
+    const body = await res.json();
+    expect(body.message).toMatch(/require admin/i);
   });
 
   test('returns 400 when fromDate is after toDate', async ({ request }) => {

@@ -2,6 +2,7 @@ const prisma = require('../lib/prisma');
 const asyncHandler = require('../middleware/asyncHandler');
 const AppError = require('../utils/AppError');
 const { parseId } = require('../utils/validate');
+const { createAuditLog, AUDIT_ACTIONS } = require('../utils/auditLog');
 
 /**
  * Parses and validates the :date and :shiftId route params shared by lockShift/unlockShift.
@@ -74,6 +75,15 @@ const unlockShift = asyncHandler(async (req, res) => {
         }
     });
 
+    await createAuditLog({
+        userId: req.user.id,
+        action: AUDIT_ACTIONS.SHIFT_UNLOCKED,
+        tableName: 'shift_locks',
+        recordId: lock.id,
+        newValues: { date, shift_id: shiftIdNum },
+        ipAddress: req.ip
+    });
+
     res.status(200).json(lock);
 });
 
@@ -100,6 +110,15 @@ const lockShift = asyncHandler(async (req, res) => {
             locked_by: req.user.id,
             locked_at: new Date()
         }
+    });
+
+    await createAuditLog({
+        userId: req.user.id,
+        action: AUDIT_ACTIONS.SHIFT_LOCKED,
+        tableName: 'shift_locks',
+        recordId: lock.id,
+        newValues: { date, shift_id: shiftIdNum },
+        ipAddress: req.ip
     });
 
     res.status(200).json(lock);

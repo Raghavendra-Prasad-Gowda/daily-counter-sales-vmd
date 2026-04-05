@@ -4,6 +4,7 @@ const asyncHandler = require('../middleware/asyncHandler');
 const AppError = require('../utils/AppError');
 const { schemas, validate, parseId } = require('../utils/validate');
 const { BCRYPT_ROUNDS } = require('../utils/constants');
+const { createAuditLog, AUDIT_ACTIONS } = require('../utils/auditLog');
 
 const getAllUsers = asyncHandler(async (req, res) => {
     // Build filter criteria based on user role
@@ -45,7 +46,7 @@ const updateUser = asyncHandler(async (req, res) => {
     // Get the user being updated to check if they're a super admin
     const userToUpdate = await prisma.user.findUnique({
         where: { id },
-        select: { is_super_admin: true, role: true }
+        select: { is_super_admin: true, role: true, username: true, mobile: true, shift_id: true, is_active: true }
     });
 
     if (!userToUpdate) throw new AppError('User not found', 404);
@@ -90,6 +91,28 @@ const updateUser = asyncHandler(async (req, res) => {
         }
     });
 
+    await createAuditLog({
+        userId: req.user.id,
+        action: AUDIT_ACTIONS.USER_UPDATED,
+        tableName: 'users',
+        recordId: id,
+        oldValues: {
+            username: userToUpdate.username,
+            mobile: userToUpdate.mobile,
+            role: userToUpdate.role,
+            shift_id: userToUpdate.shift_id,
+            is_active: userToUpdate.is_active
+        },
+        newValues: {
+            username: updatedUser.username,
+            mobile: updatedUser.mobile,
+            role: updatedUser.role,
+            shift_id: updatedUser.shift_id,
+            is_active: updatedUser.is_active
+        },
+        ipAddress: req.ip
+    });
+
     res.status(200).send({ message: 'User updated successfully', user: updatedUser });
 });
 
@@ -108,6 +131,14 @@ const resetPassword = asyncHandler(async (req, res) => {
     }).catch(error => {
         if (error.code === 'P2025') throw new AppError('User not found', 404);
         throw error;
+    });
+
+    await createAuditLog({
+        userId: req.user.id,
+        action: AUDIT_ACTIONS.PASSWORD_RESET,
+        tableName: 'users',
+        recordId: id,
+        ipAddress: req.ip
     });
 
     res.status(200).send({ message: 'Password reset successfully' });
@@ -154,6 +185,15 @@ const deleteUser = asyncHandler(async (req, res) => {
     }
 
     await prisma.user.delete({ where: { id } });
+
+    await createAuditLog({
+        userId: req.user.id,
+        action: AUDIT_ACTIONS.USER_DELETED,
+        tableName: 'users',
+        recordId: id,
+        oldValues: { username: userToDelete.username },
+        ipAddress: req.ip
+    });
 
     res.status(200).send({ message: 'User deleted successfully' });
 });

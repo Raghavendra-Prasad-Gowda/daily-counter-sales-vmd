@@ -6,6 +6,6 @@ const router = express.Router();
 
 router.post('/register', [verifyToken, isAdmin], controller.register);
 router.post('/login', controller.login);
-router.post('/logout', controller.logout);
+router.post('/logout', verifyToken, controller.logout);
 
 module.exports = router;

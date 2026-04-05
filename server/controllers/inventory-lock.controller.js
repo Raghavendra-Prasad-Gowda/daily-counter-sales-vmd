@@ -1,7 +1,8 @@
 const prisma = require('../lib/prisma');
 const asyncHandler = require('../middleware/asyncHandler');
-const { AUTO_LOCK_HOUR } = require('../utils/constants');
+const { AUTO_LOCK_HOUR, SYSTEM_USER_ID } = require('../utils/constants');
 const { propagateOpeningStockFromLastShift } = require('./inventory.controller');
+const { createAuditLog, AUDIT_ACTIONS } = require('../utils/auditLog');
 
 const getLockStatus = asyncHandler(async (req, res) => {
     const { date } = req.params;
@@ -56,6 +57,16 @@ const getLockStatus = asyncHandler(async (req, res) => {
             });
 
             await propagateOpeningStockFromLastShift(lockDate, tx);
+
+            await createAuditLog({
+                userId: SYSTEM_USER_ID,
+                action: AUDIT_ACTIONS.AUTO_LOCKED,
+                tableName: 'inventory_locks',
+                recordId: updatedLock.id,
+                newValues: { date: date, locked_by: 'system' },
+                tx
+            });
+
             return updatedLock;
         });
     }
@@ -93,6 +104,17 @@ const lockInventory = asyncHandler(async (req, res) => {
         });
 
         await propagateOpeningStockFromLastShift(lockDate, tx);
+
+        await createAuditLog({
+            userId: req.user.id,
+            action: AUDIT_ACTIONS.DAY_LOCKED,
+            tableName: 'inventory_locks',
+            recordId: updatedLock.id,
+            newValues: { date },
+            ipAddress: req.ip,
+            tx
+        });
+
         return updatedLock;
     });
 
@@ -139,6 +161,17 @@ const unlockInventory = asyncHandler(async (req, res) => {
         });
 
         await clearNextDayOpeningStock(lockDate, tx);
+
+        await createAuditLog({
+            userId: req.user.id,
+            action: AUDIT_ACTIONS.DAY_UNLOCKED,
+            tableName: 'inventory_locks',
+            recordId: updatedLock.id,
+            newValues: { date },
+            ipAddress: req.ip,
+            tx
+        });
+
         return updatedLock;
     });
 

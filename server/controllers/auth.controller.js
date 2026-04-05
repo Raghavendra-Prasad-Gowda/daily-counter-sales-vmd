@@ -4,7 +4,8 @@ const prisma = require('../lib/prisma');
 const asyncHandler = require('../middleware/asyncHandler');
 const AppError = require('../utils/AppError');
 const { schemas, validate } = require('../utils/validate');
-const { JWT_EXPIRES_IN, BCRYPT_ROUNDS } = require('../utils/constants');
+const { JWT_EXPIRES_IN, BCRYPT_ROUNDS, SYSTEM_USER_ID } = require('../utils/constants');
+const { createAuditLog, AUDIT_ACTIONS } = require('../utils/auditLog');
 
 // Cookie is SameSite=None + Secure in production (cross-origin: Vercel → Render),
 // SameSite=Lax in development (same-host localhost).
@@ -37,8 +38,17 @@ const register = asyncHandler(async (req, res) => {
     }
 
     const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
-    await prisma.user.create({
+    const newUser = await prisma.user.create({
         data: { username, mobile, password_hash: passwordHash, role: role || 'salesperson', shift_id: shift_id ?? null }
+    });
+
+    await createAuditLog({
+        userId: req.user.id,
+        action: AUDIT_ACTIONS.USER_REGISTERED,
+        tableName: 'users',
+        recordId: newUser.id,
+        newValues: { username, role: newUser.role, shift_id: newUser.shift_id },
+        ipAddress: req.ip
     });
 
     res.status(201).send({ message: 'User registered successfully' });
@@ -54,15 +64,41 @@ const login = asyncHandler(async (req, res) => {
     // Generic message for non-existent user — do not reveal whether the
     // username or the password was wrong (prevents username enumeration).
     if (!user) {
+        await createAuditLog({
+            userId: SYSTEM_USER_ID,
+            action: AUDIT_ACTIONS.FAILED_LOGIN,
+            tableName: 'users',
+            newValues: { attempted_username: username },
+            ipAddress: req.ip,
+            outcome: 'FAILURE'
+        });
         throw new AppError('Invalid username or password', 401);
     }
 
     if (!user.is_active) {
+        await createAuditLog({
+            userId: user.id,
+            action: AUDIT_ACTIONS.FAILED_LOGIN,
+            tableName: 'users',
+            recordId: user.id,
+            newValues: { reason: 'account_inactive' },
+            ipAddress: req.ip,
+            outcome: 'FAILURE'
+        });
         throw new AppError('Account is inactive', 401);
     }
 
     const passwordIsValid = await bcrypt.compare(password, user.password_hash);
     if (!passwordIsValid) {
+        await createAuditLog({
+            userId: user.id,
+            action: AUDIT_ACTIONS.FAILED_LOGIN,
+            tableName: 'users',
+            recordId: user.id,
+            newValues: { reason: 'wrong_password' },
+            ipAddress: req.ip,
+            outcome: 'FAILURE'
+        });
         throw new AppError('Invalid username or password', 401);
     }
 
@@ -74,6 +110,14 @@ const login = asyncHandler(async (req, res) => {
 
     // Set token as httpOnly cookie (defence-in-depth for browsers that honour it).
     res.cookie('token', token, cookieOptions);
+
+    await createAuditLog({
+        userId: user.id,
+        action: AUDIT_ACTIONS.LOGIN,
+        tableName: 'users',
+        recordId: user.id,
+        ipAddress: req.ip
+    });
 
     // Also return the token in the body so the client can send it as an
     // Authorization header. Cross-origin cookie policies (Safari ITP, Chrome
@@ -97,7 +141,14 @@ const login = asyncHandler(async (req, res) => {
     });
 });
 
-const logout = (req, res) => {
+const logout = asyncHandler(async (req, res) => {
+    await createAuditLog({
+        userId: req.user.id,
+        action: AUDIT_ACTIONS.LOGOUT,
+        tableName: 'users',
+        recordId: req.user.id,
+        ipAddress: req.ip
+    });
     // Clear the cookie by overwriting it with an already-expired one
     res.clearCookie('token', {
         httpOnly: true,
@@ -105,6 +156,6 @@ const logout = (req, res) => {
         sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax'
     });
     res.status(200).send({ message: 'Logged out successfully' });
-};
+});
 
 module.exports = { register, login, logout };

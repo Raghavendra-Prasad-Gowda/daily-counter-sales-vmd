@@ -60,9 +60,9 @@ const DateRangePicker = ({ fromDate, toDate, maxDate, onChange }) => (
     </div>
 );
 
-// ─── Summary banner (matches Grand Total style) ───────────────────────────────
+// ─── Summary banner ───────────────────────────────────────────────────────────
 const SummaryBanner = ({ title, totalSales, totalProfit, meta }) => (
-    <div className="bg-gradient-to-r from-blue-700 to-blue-600 rounded-2xl p-6 text-white print:hidden">
+    <div className="bg-gradient-to-r from-blue-700 to-blue-600 rounded-2xl p-6 text-white">
         <h3 className="text-base font-bold mb-4 uppercase tracking-wide">{title}</h3>
         <div className="flex flex-wrap gap-3 md:gap-4">
             <div className="bg-yellow-500 rounded-xl px-4 py-3 md:px-5 min-w-[140px] md:min-w-[150px]">
@@ -78,7 +78,7 @@ const SummaryBanner = ({ title, totalSales, totalProfit, meta }) => (
     </div>
 );
 
-// ─── Table Header (consistent across both reports) ────────────────────────────
+// ─── Table components (screen only) ──────────────────────────────────────────
 const TableHeader = ({ children }) => (
     <thead className="sticky top-0 z-10">
         <tr>{children}</tr>
@@ -100,7 +100,6 @@ const ThLast = ({ children }) => (
     </th>
 );
 
-// ─── Category separator row ───────────────────────────────────────────────────
 const CategoryRow = ({ name, count, catSales, catProfit, colSpan }) => (
     <tr className="bg-gray-100">
         <td
@@ -126,6 +125,171 @@ const CategoryRow = ({ name, count, catSales, catProfit, colSpan }) => (
         </td>
     </tr>
 );
+
+// ─── Print-only styles (inline — fully isolated from Tailwind) ────────────────
+const P = {
+    wrap: { fontFamily: 'Arial, Helvetica, sans-serif', fontSize: '11px', color: '#000', lineHeight: '1.4' },
+    hdr: { borderBottom: '2px solid #000', paddingBottom: '7px', marginBottom: '10px', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end' },
+    title: { fontSize: '15px', fontWeight: '700', margin: '0 0 3px 0' },
+    sub: { fontSize: '10px', color: '#444', margin: '0' },
+    totals: { textAlign: 'right', fontSize: '11px' },
+    tbl: { width: '100%', borderCollapse: 'collapse', fontSize: '10px' },
+    th: (align = 'center') => ({ padding: '4px 7px', textAlign: align, fontWeight: '700', fontSize: '9px', textTransform: 'uppercase', letterSpacing: '0.04em', background: '#e8e8e8', border: '1px solid #aaa' }),
+    td: (align = 'center') => ({ padding: '3px 7px', textAlign: align, border: '1px solid #ccc', verticalAlign: 'middle' }),
+    catRow: { background: '#f0f0f0', borderTop: '2px solid #555', borderBottom: '1px solid #999' },
+    catTd: { padding: '4px 8px', fontWeight: '700', fontSize: '10px', border: '1px solid #aaa', borderLeft: '3px solid #333' },
+    foot: { background: '#e8e8e8', borderTop: '2px solid #333', fontWeight: '700' },
+    footTd: (align = 'center') => ({ padding: '4px 8px', border: '1px solid #aaa', fontWeight: '700', textAlign: align }),
+};
+
+// ─── Print Counter Sales Table ────────────────────────────────────────────────
+const PrintCounterReport = ({ data, grouped, dateLabel, isSingleDay }) => {
+    if (!data || !grouped.length) return null;
+    const cols = isSingleDay ? 7 : 6;
+    return (
+        <div className="print-only">
+            <div style={P.wrap}>
+                {/* Header */}
+                <div style={P.hdr}>
+                    <div>
+                        <h1 style={P.title}>Counter Sales Report</h1>
+                        <p style={P.sub}>{dateLabel}</p>
+                    </div>
+                    <div style={P.totals}>
+                        <div><strong>Total Sales:</strong> {currency(data.totalAmount)}</div>
+                        <div><strong>Total Profit:</strong> {currency(data.totalProfit)}</div>
+                    </div>
+                </div>
+
+                {/* Table */}
+                <table style={P.tbl}>
+                    <thead>
+                        <tr>
+                            <th style={P.th('left')}>Product</th>
+                            <th style={P.th()}>Stock Received</th>
+                            <th style={P.th()}>Sold Qty</th>
+                            {isSingleDay && <th style={P.th()}>Remaining</th>}
+                            <th style={P.th()}>Price (₹)</th>
+                            <th style={P.th()}>Sales (₹)</th>
+                            <th style={P.th()}>Profit (₹)</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {grouped.map(cat => {
+                            const catSales = cat.items.reduce((s, i) => s + (parseFloat(i.total_sales) || 0), 0);
+                            const catProfit = cat.items.reduce((s, i) => s + (parseFloat(i.total_profit) || 0), 0);
+                            return (
+                                <React.Fragment key={cat.name}>
+                                    <tr style={P.catRow}>
+                                        <td colSpan={cols} style={P.catTd}>
+                                            {cat.name} &nbsp;({cat.items.length} items)
+                                            <span style={{ float: 'right', fontWeight: '600', fontSize: '10px' }}>
+                                                Sales: {currency(catSales)} &nbsp;|&nbsp; Profit: {currency(catProfit)}
+                                            </span>
+                                        </td>
+                                    </tr>
+                                    {cat.items.map((item, idx) => (
+                                        <tr key={idx} style={{ background: idx % 2 ? '#fafafa' : '#fff' }}>
+                                            <td style={P.td('left')}>
+                                                <strong>{item.productType || item.productName}</strong>
+                                                {item.unit && <span style={{ color: '#666', fontSize: '9px' }}> ({item.unit})</span>}
+                                            </td>
+                                            <td style={P.td()}>{fmt(item.total_flow)}</td>
+                                            <td style={{ ...P.td(), fontWeight: '700' }}>{fmt(item.sold_qty)}</td>
+                                            {isSingleDay && <td style={P.td()}>{fmt(item.night_stock)}</td>}
+                                            <td style={P.td()}>{fmt(item.price)}</td>
+                                            <td style={{ ...P.td(), fontWeight: '700' }}>{currency(item.total_sales)}</td>
+                                            <td style={P.td()}>{currency(item.total_profit)}</td>
+                                        </tr>
+                                    ))}
+                                </React.Fragment>
+                            );
+                        })}
+                    </tbody>
+                    <tfoot>
+                        <tr style={P.foot}>
+                            <td colSpan={isSingleDay ? 5 : 4} style={P.footTd('right')}>GRAND TOTAL</td>
+                            <td style={P.footTd()}>{currency(data.totalAmount)}</td>
+                            <td style={P.footTd()}>{currency(data.totalProfit)}</td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+        </div>
+    );
+};
+
+// ─── Print Salesperson Table ──────────────────────────────────────────────────
+const PrintSalespersonReport = ({ sp, grouped, dateLabel, username }) => {
+    if (!sp || !grouped.length) return null;
+    return (
+        <div className="print-only">
+            <div style={P.wrap}>
+                {/* Header */}
+                <div style={P.hdr}>
+                    <div>
+                        <h1 style={P.title}>Salesperson Report — {username}</h1>
+                        <p style={P.sub}>{dateLabel}</p>
+                    </div>
+                    <div style={P.totals}>
+                        <div><strong>Total Sales:</strong> {currency(sp.totalSales)}</div>
+                        <div><strong>Total Profit:</strong> {currency(sp.totalProfit)}</div>
+                    </div>
+                </div>
+
+                {/* Table */}
+                <table style={P.tbl}>
+                    <thead>
+                        <tr>
+                            <th style={P.th('left')}>Product</th>
+                            <th style={P.th()}>Sold Qty</th>
+                            <th style={P.th()}>Price (₹)</th>
+                            <th style={P.th()}>Sales (₹)</th>
+                            <th style={P.th()}>Profit (₹)</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {grouped.map(cat => {
+                            const catSales = cat.products.reduce((s, p) => s + (parseFloat(p.total_sales) || 0), 0);
+                            const catProfit = cat.products.reduce((s, p) => s + (parseFloat(p.total_profit) || 0), 0);
+                            return (
+                                <React.Fragment key={cat.name}>
+                                    <tr style={P.catRow}>
+                                        <td colSpan={5} style={P.catTd}>
+                                            {cat.name} &nbsp;({cat.products.length} items)
+                                            <span style={{ float: 'right', fontWeight: '600', fontSize: '10px' }}>
+                                                Sales: {currency(catSales)} &nbsp;|&nbsp; Profit: {currency(catProfit)}
+                                            </span>
+                                        </td>
+                                    </tr>
+                                    {cat.products.map((p, idx) => (
+                                        <tr key={idx} style={{ background: idx % 2 ? '#fafafa' : '#fff' }}>
+                                            <td style={P.td('left')}>
+                                                <strong>{p.productName}</strong>
+                                                {p.unit && <span style={{ color: '#666', fontSize: '9px' }}> ({p.unit})</span>}
+                                            </td>
+                                            <td style={{ ...P.td(), fontWeight: '700' }}>{fmt(p.sold_qty)}</td>
+                                            <td style={P.td()}>{fmt(p.price)}</td>
+                                            <td style={{ ...P.td(), fontWeight: '700' }}>{currency(p.total_sales)}</td>
+                                            <td style={P.td()}>{currency(p.total_profit)}</td>
+                                        </tr>
+                                    ))}
+                                </React.Fragment>
+                            );
+                        })}
+                    </tbody>
+                    <tfoot>
+                        <tr style={P.foot}>
+                            <td colSpan={3} style={P.footTd('right')}>GRAND TOTAL</td>
+                            <td style={P.footTd()}>{currency(sp.totalSales)}</td>
+                            <td style={P.footTd()}>{currency(sp.totalProfit)}</td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+        </div>
+    );
+};
 
 // ─── Counter Sales Report ─────────────────────────────────────────────────────
 const CounterSalesReport = () => {
@@ -163,7 +327,6 @@ const CounterSalesReport = () => {
         return () => ctrl.abort();
     }, [fromDate, toDate]);
 
-    // Group and sort items by category — filter zero rows
     const grouped = (() => {
         if (!data?.items) return [];
         const map = {};
@@ -192,133 +355,132 @@ const CounterSalesReport = () => {
                 <Notification type={notification.type} message={notification.message} onClose={() => setNotification(null)} />
             )}
 
-            {/* Controls */}
-            <div className="bg-slate-50/80 backdrop-blur-sm rounded-xl shadow-sm border border-slate-200 p-5 print:hidden">
-                <div className="flex flex-col md:flex-row md:items-center gap-4 flex-wrap">
-                    <DateRangePicker
-                        fromDate={fromDate} toDate={toDate} maxDate={yesterday}
-                        onChange={(f, t) => { setFromDate(f); setToDate(t); }}
-                    />
-                    <div className="flex items-center gap-2 px-4 py-2 bg-amber-50 border border-amber-200 rounded-full text-amber-800 text-sm font-medium min-h-[44px]">
-                        <Calendar className="w-4 h-4" />
-                        {dateLabel}
+            {/* ── Screen UI (hidden in print) ── */}
+            <div className="no-print space-y-5">
+                {/* Controls */}
+                <div className="bg-slate-50/80 backdrop-blur-sm rounded-xl shadow-sm border border-slate-200 p-5">
+                    <div className="flex flex-col md:flex-row md:items-center gap-4 flex-wrap">
+                        <DateRangePicker
+                            fromDate={fromDate} toDate={toDate} maxDate={yesterday}
+                            onChange={(f, t) => { setFromDate(f); setToDate(t); }}
+                        />
+                        <div className="flex items-center gap-2 px-4 py-2 bg-amber-50 border border-amber-200 rounded-full text-amber-800 text-sm font-medium min-h-[44px]">
+                            <Calendar className="w-4 h-4" />
+                            {dateLabel}
+                        </div>
+                        <button
+                            onClick={() => window.print()}
+                            className="flex items-center gap-2 px-4 py-2 md:py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors font-medium text-sm touch-manipulation min-h-[44px] md:ml-auto"
+                        >
+                            <Printer className="w-4 h-4" /> Print Report
+                        </button>
                     </div>
-                    <button
-                        onClick={() => window.print()}
-                        className="flex items-center gap-2 px-4 py-2 md:py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors font-medium text-sm touch-manipulation min-h-[44px] md:ml-auto"
-                    >
-                        <Printer className="w-4 h-4" /> Print Report
-                    </button>
                 </div>
-            </div>
 
-            {/* Print Header */}
-            <div className="hidden print:block print-header">
-                <h1 className="text-2xl font-extrabold text-gray-900">Counter Sales Report</h1>
-                <p className="text-gray-600 text-sm mt-1">{dateLabel}</p>
-                {data && (
-                    <div className="flex gap-6 mt-2 text-sm font-semibold">
-                        <span>Total Sales: {currency(data.totalAmount)}</span>
-                        <span>Total Profit: {currency(data.totalProfit)}</span>
+                {!loading && hasData && (
+                    <SummaryBanner
+                        title="Period Summary"
+                        totalSales={data.totalAmount}
+                        totalProfit={data.totalProfit}
+                        meta={isSingleDay ? '1 day' : `${data.days || ''} days`}
+                    />
+                )}
+
+                {loading && (
+                    <div className="flex flex-col items-center justify-center py-16 gap-4 bg-white rounded-2xl border border-gray-200 shadow-md">
+                        <span className="text-5xl animate-bounce">🥛</span>
+                        <p className="text-blue-700 font-semibold">Loading report…</p>
+                    </div>
+                )}
+
+                {!loading && !hasData && data !== null && (
+                    <div className="flex flex-col items-center justify-center py-16 text-gray-400 bg-white rounded-2xl border border-gray-200 shadow-md">
+                        <AlertCircle className="w-10 h-10 mb-2" />
+                        <p className="text-lg font-medium">No data found for this period.</p>
+                    </div>
+                )}
+
+                {!loading && hasData && (
+                    <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+                        <div
+                            className="overflow-x-auto overflow-y-auto max-h-[65vh]"
+                            style={{ WebkitOverflowScrolling: 'touch' }}
+                        >
+                            <table className="min-w-full text-sm border-separate border-spacing-0">
+                                <TableHeader>
+                                    <Th sticky>Product</Th>
+                                    <Th>Total Stock<br />Received</Th>
+                                    <Th>Sold<br />Qty</Th>
+                                    {isSingleDay && <Th>Remaining<br />Stock</Th>}
+                                    <Th>Price<br />(₹)</Th>
+                                    <Th>Sales<br />(₹)</Th>
+                                    <ThLast>Profit<br />(₹)</ThLast>
+                                </TableHeader>
+                                <tbody className="bg-white">
+                                    {grouped.map(cat => {
+                                        const catSales = cat.items.reduce((s, i) => s + (parseFloat(i.total_sales) || 0), 0);
+                                        const catProfit = cat.items.reduce((s, i) => s + (parseFloat(i.total_profit) || 0), 0);
+                                        return (
+                                            <React.Fragment key={cat.name}>
+                                                <CategoryRow
+                                                    name={cat.name}
+                                                    count={cat.items.length}
+                                                    catSales={catSales}
+                                                    catProfit={catProfit}
+                                                    colSpan={colCount}
+                                                />
+                                                {cat.items.map((item, idx) => {
+                                                    const sold = parseFloat(item.sold_qty) || 0;
+                                                    return (
+                                                        <tr key={idx} className="hover:bg-gray-50">
+                                                            <td className="px-2 py-2 text-sm font-medium text-gray-900 sticky left-0 bg-white z-[1] border-b border-gray-200 text-center">
+                                                                <span className="block">{item.productType || item.productName}</span>
+                                                                {item.unit && <span className="block text-xs text-gray-500">{item.unit}</span>}
+                                                            </td>
+                                                            <td className="px-4 py-2 text-center text-sm text-gray-700 border-b border-gray-200">
+                                                                {fmt(item.total_flow)}
+                                                            </td>
+                                                            <td className={clsx(
+                                                                'px-4 py-2 text-center text-sm font-bold bg-orange-50 border-b border-gray-200',
+                                                                sold < 0 ? 'text-red-600' : 'text-orange-700'
+                                                            )}>
+                                                                {fmt(item.sold_qty)}
+                                                            </td>
+                                                            {isSingleDay && (
+                                                                <td className="px-4 py-2 text-center text-sm font-bold text-teal-700 bg-teal-50 border-b border-gray-200">
+                                                                    {fmt(item.night_stock)}
+                                                                </td>
+                                                            )}
+                                                            <td className="px-4 py-2 text-center text-sm font-bold text-gray-700 bg-purple-50 border-b border-gray-200">
+                                                                {fmt(item.price)}
+                                                            </td>
+                                                            <td className="px-4 py-2 text-center text-sm font-bold text-gray-900 bg-yellow-50 border-b border-gray-200 whitespace-nowrap">
+                                                                {currency(item.total_sales)}
+                                                            </td>
+                                                            <td className="px-4 py-2 text-center text-sm font-bold text-green-700 bg-green-50 border-b border-gray-200 whitespace-nowrap">
+                                                                {currency(item.total_profit)}
+                                                            </td>
+                                                        </tr>
+                                                    );
+                                                })}
+                                            </React.Fragment>
+                                        );
+                                    })}
+                                </tbody>
+                            </table>
+                        </div>
                     </div>
                 )}
             </div>
 
-            {/* Summary banner */}
+            {/* ── Print-only clean report ── */}
             {!loading && hasData && (
-                <SummaryBanner
-                    title="Period Summary"
-                    totalSales={data.totalAmount}
-                    totalProfit={data.totalProfit}
-                    meta={isSingleDay ? '1 day' : `${data.days || ''} days`}
+                <PrintCounterReport
+                    data={data}
+                    grouped={grouped}
+                    dateLabel={dateLabel}
+                    isSingleDay={isSingleDay}
                 />
-            )}
-
-            {loading && (
-                <div className="flex flex-col items-center justify-center py-16 gap-4 bg-white rounded-2xl border border-gray-200 shadow-md">
-                    <span className="text-5xl animate-bounce">🥛</span>
-                    <p className="text-blue-700 font-semibold">Loading report…</p>
-                </div>
-            )}
-
-            {!loading && !hasData && data !== null && (
-                <div className="flex flex-col items-center justify-center py-16 text-gray-400 bg-white rounded-2xl border border-gray-200 shadow-md">
-                    <AlertCircle className="w-10 h-10 mb-2" />
-                    <p className="text-lg font-medium">No data found for this period.</p>
-                </div>
-            )}
-
-            {/* Table — no collapse, all rows always visible */}
-            {!loading && hasData && (
-                <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden print:shadow-none print:rounded-none print-table-container">
-                    <div
-                        className="overflow-x-auto overflow-y-auto max-h-[65vh] print:overflow-visible print:max-h-none"
-                        style={{ WebkitOverflowScrolling: 'touch' }}
-                    >
-                        <table className="min-w-full text-sm border-separate border-spacing-0">
-                            <TableHeader>
-                                <Th sticky>Product</Th>
-                                <Th>Total Stock<br />Received</Th>
-                                <Th>Sold<br />Qty</Th>
-                                {isSingleDay && <Th>Remaining<br />Stock</Th>}
-                                <Th>Price<br />(₹)</Th>
-                                <Th>Sales<br />(₹)</Th>
-                                <ThLast>Profit<br />(₹)</ThLast>
-                            </TableHeader>
-                            <tbody className="bg-white">
-                                {grouped.map(cat => {
-                                    const catSales = cat.items.reduce((s, i) => s + (parseFloat(i.total_sales) || 0), 0);
-                                    const catProfit = cat.items.reduce((s, i) => s + (parseFloat(i.total_profit) || 0), 0);
-                                    return (
-                                        <React.Fragment key={cat.name}>
-                                            <CategoryRow
-                                                name={cat.name}
-                                                count={cat.items.length}
-                                                catSales={catSales}
-                                                catProfit={catProfit}
-                                                colSpan={colCount}
-                                            />
-                                            {cat.items.map((item, idx) => {
-                                                const sold = parseFloat(item.sold_qty) || 0;
-                                                return (
-                                                    <tr key={idx} className="hover:bg-gray-50">
-                                                        <td className="px-2 py-2 text-sm font-medium text-gray-900 sticky left-0 bg-white z-[1] border-b border-gray-200 text-center">
-                                                            <span className="block">{item.productType || item.productName}</span>
-                                                            {item.unit && <span className="block text-xs text-gray-500">{item.unit}</span>}
-                                                        </td>
-                                                        <td className="px-4 py-2 text-center text-sm text-gray-700 border-b border-gray-200">
-                                                            {fmt(item.total_flow)}
-                                                        </td>
-                                                        <td className={clsx(
-                                                            'px-4 py-2 text-center text-sm font-bold bg-orange-50 border-b border-gray-200',
-                                                            sold < 0 ? 'text-red-600' : 'text-orange-700'
-                                                        )}>
-                                                            {fmt(item.sold_qty)}
-                                                        </td>
-                                                        {isSingleDay && (
-                                                            <td className="px-4 py-2 text-center text-sm font-bold text-teal-700 bg-teal-50 border-b border-gray-200">
-                                                                {fmt(item.night_stock)}
-                                                            </td>
-                                                        )}
-                                                        <td className="px-4 py-2 text-center text-sm font-bold text-gray-700 bg-purple-50 border-b border-gray-200">
-                                                            {fmt(item.price)}
-                                                        </td>
-                                                        <td className="px-4 py-2 text-center text-sm font-bold text-gray-900 bg-yellow-50 border-b border-gray-200 whitespace-nowrap">
-                                                            {currency(item.total_sales)}
-                                                        </td>
-                                                        <td className="px-4 py-2 text-center text-sm font-bold text-green-700 bg-green-50 border-b border-gray-200 whitespace-nowrap">
-                                                            {currency(item.total_profit)}
-                                                        </td>
-                                                    </tr>
-                                                );
-                                            })}
-                                        </React.Fragment>
-                                    );
-                                })}
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
             )}
         </div>
     );
@@ -336,7 +498,6 @@ const SalespersonReport = () => {
     const [notification, setNotification] = useState(null);
     const abortRef = useRef(null);
 
-    // Fetch non-admin users
     useEffect(() => {
         api.get('/api/users')
             .then(res => {
@@ -371,13 +532,11 @@ const SalespersonReport = () => {
         return () => ctrl.abort();
     }, [fromDate, toDate, selectedUserId]);
 
-    // Find selected salesperson and group their products by category
     const sp = data?.salespersons?.find(s => String(s.userId) === selectedUserId);
 
     const grouped = (() => {
         if (!sp?.products?.length) return [];
         const map = {};
-        // Backend already filters zero rows; extra guard here
         sp.products
             .filter(p => (parseFloat(p.sold_qty) || 0) !== 0 || (parseFloat(p.total_sales) || 0) !== 0)
             .forEach(p => {
@@ -399,142 +558,139 @@ const SalespersonReport = () => {
                 <Notification type={notification.type} message={notification.message} onClose={() => setNotification(null)} />
             )}
 
-            {/* Controls */}
-            <div className="bg-slate-50/80 backdrop-blur-sm rounded-xl shadow-sm border border-slate-200 p-5 print:hidden">
-                <div className="flex flex-col md:flex-row md:items-center gap-4 flex-wrap">
-                    <DateRangePicker
-                        fromDate={fromDate} toDate={toDate} maxDate={yesterday}
-                        onChange={(f, t) => { setFromDate(f); setToDate(t); }}
-                    />
-                    <div className="flex items-center gap-3">
-                        <User className="w-4 h-4 text-gray-400" />
-                        <span className="text-sm font-medium text-gray-600">Salesperson:</span>
-                        <div className="flex items-center bg-white px-3 py-2 md:py-3 rounded-lg border border-gray-200 shadow-sm min-h-[44px]">
-                            <select
-                                value={selectedUserId}
-                                onChange={e => setSelectedUserId(e.target.value)}
-                                className="outline-none text-gray-700 font-medium pr-2 bg-transparent touch-manipulation"
-                            >
-                                {users.map(u => (
-                                    <option key={u.id} value={u.id}>{u.username}</option>
-                                ))}
-                            </select>
+            {/* ── Screen UI (hidden in print) ── */}
+            <div className="no-print space-y-5">
+                {/* Controls */}
+                <div className="bg-slate-50/80 backdrop-blur-sm rounded-xl shadow-sm border border-slate-200 p-5">
+                    <div className="flex flex-col md:flex-row md:items-center gap-4 flex-wrap">
+                        <DateRangePicker
+                            fromDate={fromDate} toDate={toDate} maxDate={yesterday}
+                            onChange={(f, t) => { setFromDate(f); setToDate(t); }}
+                        />
+                        <div className="flex items-center gap-3">
+                            <User className="w-4 h-4 text-gray-400" />
+                            <span className="text-sm font-medium text-gray-600">Salesperson:</span>
+                            <div className="flex items-center bg-white px-3 py-2 md:py-3 rounded-lg border border-gray-200 shadow-sm min-h-[44px]">
+                                <select
+                                    value={selectedUserId}
+                                    onChange={e => setSelectedUserId(e.target.value)}
+                                    className="outline-none text-gray-700 font-medium pr-2 bg-transparent touch-manipulation"
+                                >
+                                    {users.map(u => (
+                                        <option key={u.id} value={u.id}>{u.username}</option>
+                                    ))}
+                                </select>
+                            </div>
                         </div>
+                        {selectedUser && (
+                            <div className="flex items-center gap-2 px-4 py-2 bg-blue-50/80 rounded-full border border-blue-100 min-h-[44px]">
+                                <span className="text-sm font-medium text-blue-600">{selectedUser.username} •</span>
+                                <span className="text-sm font-bold text-blue-800">{dateLabel}</span>
+                            </div>
+                        )}
+                        <button
+                            onClick={() => window.print()}
+                            className="flex items-center gap-2 px-4 py-2 md:py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors font-medium text-sm touch-manipulation min-h-[44px] md:ml-auto"
+                        >
+                            <Printer className="w-4 h-4" /> Print Report
+                        </button>
                     </div>
-                    {selectedUser && (
-                        <div className="flex items-center gap-2 px-4 py-2 bg-blue-50/80 rounded-full border border-blue-100 min-h-[44px]">
-                            <span className="text-sm font-medium text-blue-600">{selectedUser.username} •</span>
-                            <span className="text-sm font-bold text-blue-800">{dateLabel}</span>
-                        </div>
-                    )}
-                    <button
-                        onClick={() => window.print()}
-                        className="flex items-center gap-2 px-4 py-2 md:py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors font-medium text-sm touch-manipulation min-h-[44px] md:ml-auto"
-                    >
-                        <Printer className="w-4 h-4" /> Print Report
-                    </button>
                 </div>
-            </div>
 
-            {/* Print Header */}
-            <div className="hidden print:block print-header">
-                <h1 className="text-2xl font-extrabold text-gray-900">
-                    Salesperson Report — {selectedUser?.username}
-                </h1>
-                <p className="text-gray-600 text-sm mt-1">{dateLabel}</p>
-                {sp && (
-                    <div className="flex gap-6 mt-2 text-sm font-semibold">
-                        <span>Total Sales: {currency(sp.totalSales)}</span>
-                        <span>Total Profit: {currency(sp.totalProfit)}</span>
+                {!loading && hasData && (
+                    <SummaryBanner
+                        title={`${selectedUser?.username} — Summary`}
+                        totalSales={sp.totalSales}
+                        totalProfit={sp.totalProfit}
+                        meta={isSingleDay ? '1 day' : `${data?.days || ''} days`}
+                    />
+                )}
+
+                {loading && (
+                    <div className="flex flex-col items-center justify-center py-16 gap-4 bg-white rounded-2xl border border-gray-200 shadow-md">
+                        <span className="text-5xl animate-bounce">🥛</span>
+                        <p className="text-blue-700 font-semibold">Loading report…</p>
+                    </div>
+                )}
+
+                {!loading && !hasData && data !== null && selectedUserId && (
+                    <div className="flex flex-col items-center justify-center py-16 text-gray-400 bg-white rounded-2xl border border-gray-200 shadow-md">
+                        <AlertCircle className="w-10 h-10 mb-2" />
+                        <p className="text-lg font-medium">No sales data for {selectedUser?.username}.</p>
+                    </div>
+                )}
+
+                {!loading && hasData && (
+                    <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+                        <div
+                            className="overflow-x-auto overflow-y-auto max-h-[65vh]"
+                            style={{ WebkitOverflowScrolling: 'touch' }}
+                        >
+                            <table className="min-w-full text-sm border-separate border-spacing-0">
+                                <TableHeader>
+                                    <Th sticky>Product</Th>
+                                    <Th>Sold<br />Qty</Th>
+                                    <Th>Price<br />(₹)</Th>
+                                    <Th>Sales<br />(₹)</Th>
+                                    <ThLast>Profit<br />(₹)</ThLast>
+                                </TableHeader>
+                                <tbody className="bg-white">
+                                    {grouped.map(cat => {
+                                        const catSales = cat.products.reduce((s, p) => s + (parseFloat(p.total_sales) || 0), 0);
+                                        const catProfit = cat.products.reduce((s, p) => s + (parseFloat(p.total_profit) || 0), 0);
+                                        return (
+                                            <React.Fragment key={cat.name}>
+                                                <CategoryRow
+                                                    name={cat.name}
+                                                    count={cat.products.length}
+                                                    catSales={catSales}
+                                                    catProfit={catProfit}
+                                                    colSpan={5}
+                                                />
+                                                {cat.products.map((p, idx) => {
+                                                    const sold = parseFloat(p.sold_qty) || 0;
+                                                    return (
+                                                        <tr key={idx} className="hover:bg-gray-50">
+                                                            <td className="px-2 py-2 text-sm font-medium text-gray-900 sticky left-0 bg-white z-[1] border-b border-gray-200 text-center">
+                                                                <span className="block">{p.productName}</span>
+                                                                {p.unit && <span className="block text-xs text-gray-500">{p.unit}</span>}
+                                                            </td>
+                                                            <td className={clsx(
+                                                                'px-4 py-2 text-center text-sm font-bold bg-orange-50 border-b border-gray-200',
+                                                                sold < 0 ? 'text-red-600' : 'text-orange-700'
+                                                            )}>
+                                                                {fmt(p.sold_qty)}
+                                                            </td>
+                                                            <td className="px-4 py-2 text-center text-sm font-bold text-gray-700 bg-purple-50 border-b border-gray-200">
+                                                                {fmt(p.price)}
+                                                            </td>
+                                                            <td className="px-4 py-2 text-center text-sm font-bold text-gray-900 bg-yellow-50 border-b border-gray-200 whitespace-nowrap">
+                                                                {currency(p.total_sales)}
+                                                            </td>
+                                                            <td className="px-4 py-2 text-center text-sm font-bold text-green-700 bg-green-50 border-b border-gray-200 whitespace-nowrap">
+                                                                {currency(p.total_profit)}
+                                                            </td>
+                                                        </tr>
+                                                    );
+                                                })}
+                                            </React.Fragment>
+                                        );
+                                    })}
+                                </tbody>
+                            </table>
+                        </div>
                     </div>
                 )}
             </div>
 
-            {/* Summary banner */}
+            {/* ── Print-only clean report ── */}
             {!loading && hasData && (
-                <SummaryBanner
-                    title={`${selectedUser?.username} — Summary`}
-                    totalSales={sp.totalSales}
-                    totalProfit={sp.totalProfit}
-                    meta={isSingleDay ? '1 day' : `${data?.days || ''} days`}
+                <PrintSalespersonReport
+                    sp={sp}
+                    grouped={grouped}
+                    dateLabel={dateLabel}
+                    username={selectedUser?.username}
                 />
-            )}
-
-            {loading && (
-                <div className="flex flex-col items-center justify-center py-16 gap-4 bg-white rounded-2xl border border-gray-200 shadow-md">
-                    <span className="text-5xl animate-bounce">🥛</span>
-                    <p className="text-blue-700 font-semibold">Loading report…</p>
-                </div>
-            )}
-
-            {!loading && !hasData && data !== null && selectedUserId && (
-                <div className="flex flex-col items-center justify-center py-16 text-gray-400 bg-white rounded-2xl border border-gray-200 shadow-md">
-                    <AlertCircle className="w-10 h-10 mb-2" />
-                    <p className="text-lg font-medium">No sales data for {selectedUser?.username}.</p>
-                </div>
-            )}
-
-            {/* Table — no collapse, all rows always visible */}
-            {!loading && hasData && (
-                <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden print:shadow-none print:rounded-none print-table-container">
-                    <div
-                        className="overflow-x-auto overflow-y-auto max-h-[65vh] print:overflow-visible print:max-h-none"
-                        style={{ WebkitOverflowScrolling: 'touch' }}
-                    >
-                        <table className="min-w-full text-sm border-separate border-spacing-0">
-                            <TableHeader>
-                                <Th sticky>Product</Th>
-                                <Th>Sold<br />Qty</Th>
-                                <Th>Price<br />(₹)</Th>
-                                <Th>Sales<br />(₹)</Th>
-                                <ThLast>Profit<br />(₹)</ThLast>
-                            </TableHeader>
-                            <tbody className="bg-white">
-                                {grouped.map(cat => {
-                                    const catSales = cat.products.reduce((s, p) => s + (parseFloat(p.total_sales) || 0), 0);
-                                    const catProfit = cat.products.reduce((s, p) => s + (parseFloat(p.total_profit) || 0), 0);
-                                    return (
-                                        <React.Fragment key={cat.name}>
-                                            <CategoryRow
-                                                name={cat.name}
-                                                count={cat.products.length}
-                                                catSales={catSales}
-                                                catProfit={catProfit}
-                                                colSpan={5}
-                                            />
-                                            {cat.products.map((p, idx) => {
-                                                const sold = parseFloat(p.sold_qty) || 0;
-                                                return (
-                                                    <tr key={idx} className="hover:bg-gray-50">
-                                                        <td className="px-2 py-2 text-sm font-medium text-gray-900 sticky left-0 bg-white z-[1] border-b border-gray-200 text-center">
-                                                            <span className="block">{p.productName}</span>
-                                                            {p.unit && <span className="block text-xs text-gray-500">{p.unit}</span>}
-                                                        </td>
-                                                        <td className={clsx(
-                                                            'px-4 py-2 text-center text-sm font-bold bg-orange-50 border-b border-gray-200',
-                                                            sold < 0 ? 'text-red-600' : 'text-orange-700'
-                                                        )}>
-                                                            {fmt(p.sold_qty)}
-                                                        </td>
-                                                        <td className="px-4 py-2 text-center text-sm font-bold text-gray-700 bg-purple-50 border-b border-gray-200">
-                                                            {fmt(p.price)}
-                                                        </td>
-                                                        <td className="px-4 py-2 text-center text-sm font-bold text-gray-900 bg-yellow-50 border-b border-gray-200 whitespace-nowrap">
-                                                            {currency(p.total_sales)}
-                                                        </td>
-                                                        <td className="px-4 py-2 text-center text-sm font-bold text-green-700 bg-green-50 border-b border-gray-200 whitespace-nowrap">
-                                                            {currency(p.total_profit)}
-                                                        </td>
-                                                    </tr>
-                                                );
-                                            })}
-                                        </React.Fragment>
-                                    );
-                                })}
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
             )}
         </div>
     );
@@ -552,13 +708,13 @@ const Reports = () => {
     return (
         <div className="space-y-6">
             {/* Page Header */}
-            <div className="bg-slate-50/80 backdrop-blur-sm rounded-xl shadow-sm border border-slate-200 p-6 flex flex-col items-center gap-2 print:hidden">
+            <div className="no-print bg-slate-50/80 backdrop-blur-sm rounded-xl shadow-sm border border-slate-200 p-6 flex flex-col items-center gap-2">
                 <h2 className="text-3xl font-extrabold text-gray-900">Reports</h2>
                 <p className="text-sm text-gray-500">Generate and print sales reports for any date range</p>
             </div>
 
             {/* Tab Switcher */}
-            <div className="print:hidden">
+            <div className="no-print">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     {TABS.map(tab => {
                         const Icon = tab.icon;

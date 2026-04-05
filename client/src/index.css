@@ -56,123 +56,39 @@
   }
 }
 
-/* Print styles for Reports */
+/* ── Print-only elements: hidden on screen, shown in print ── */
+.print-only {
+  display: none;
+}
+
 @media print {
 
-  /* Force background colors to print */
-  * {
-    -webkit-print-color-adjust: exact !important;
-    print-color-adjust: exact !important;
-    color-adjust: exact !important;
+  @page {
+    margin: 10mm 14mm;
+    size: A4 landscape;
   }
 
-  /* Hide sidebar, header, nav, top bar, and screen-only controls */
+  /* Hide navigation, sidebar, and all screen-only controls */
   aside,
   nav,
   #top-nav-bar,
-  .print\:hidden,
+  .no-print,
   [class*="lg\:hidden"][class*="fixed"] {
     display: none !important;
   }
 
-  /* Show print-only elements */
-  .hidden.print\:block,
-  .print\:block {
-    display: block !important;
-  }
-
-  /* Full width for main content */
+  /* Remove sidebar offset */
   .lg\:ml-64 {
     margin-left: 0 !important;
   }
 
-  /* Remove overflow constraints so tables are not clipped */
-  .overflow-x-auto,
-  .overflow-y-auto,
-  .overflow-auto,
-  .overflow-hidden {
-    overflow: visible !important;
+  body {
+    background: white !important;
   }
 
-  /* Remove max-height restrictions */
-  [class*="max-h-"] {
-    max-height: none !important;
+  /* Show print-only content */
+  .print-only {
+    display: block !important;
   }
 
-  /* Report tables: remove sticky positioning so columns flow naturally */
-  thead th,
-  tbody td {
-    position: static !important;
-  }
-
-  /* Ensure table is full width and all rows visible */
-  .print-table-container table {
-    width: 100% !important;
-    page-break-inside: auto;
-  }
-
-  .print-table-container tbody tr {
-    page-break-inside: avoid;
-  }
-
-  /* Category headers stay with their rows */
-  .print-table-container tbody tr.bg-gray-100 {
-    page-break-after: avoid;
-  }
-
-  /* Ensure table borders print */
-  table {
-    border-collapse: collapse !important;
-    width: 100% !important;
-  }
-
-  th,
-  td {
-    border: 1px solid #d1d5db !important;
-  }
-
-  /* Prevent rows from being split across pages */
-  tr {
-    break-inside: avoid !important;
-    page-break-inside: avoid !important;
-  }
-
-  /* Keep each report section together where possible */
-  .print-table-container {
-    break-inside: avoid !important;
-    page-break-inside: avoid !important;
-  }
-
-  /* Summary cards side by side on print */
-  .print-summary {
-    display: grid !important;
-    grid-template-columns: 1fr 1fr !important;
-    gap: 12px !important;
-    margin-bottom: 12px !important;
-  }
-
-  /* Print header spacing */
-  .print-header {
-    margin-bottom: 12px !important;
-    padding-bottom: 8px !important;
-    border-bottom: 2px solid #1e40af !important;
-  }
-
-  /* Remove shadows and rounded corners */
-  .shadow-md,
-  .shadow-sm,
-  .shadow-lg {
-    box-shadow: none !important;
-  }
-
-  .rounded-2xl,
-  .rounded-xl {
-    border-radius: 0 !important;
-  }
-
-  /* Page setup */
-  @page {
-    margin: 10mm;
-    size: landscape;
-  }
 }

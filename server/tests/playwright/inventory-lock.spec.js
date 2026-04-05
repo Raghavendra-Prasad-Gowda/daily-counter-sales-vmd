@@ -25,6 +25,7 @@ const mockTx = {
   product: { findMany: async () => [] },
   shift: { findFirst: async () => null },
   user: { findMany: async () => [] },
+  auditLog: { create: async () => ({}) },
 };
 
 test.beforeEach(() => {

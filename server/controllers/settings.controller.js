@@ -4,6 +4,7 @@ const asyncHandler = require('../middleware/asyncHandler');
 const AppError = require('../utils/AppError');
 const { schemas, validate } = require('../utils/validate');
 const { BCRYPT_ROUNDS } = require('../utils/constants');
+const { createAuditLog, AUDIT_ACTIONS } = require('../utils/auditLog');
 
 // Get current user profile
 const getProfile = asyncHandler(async (req, res) => {
@@ -61,6 +62,16 @@ const updateProfile = asyncHandler(async (req, res) => {
         throw error;
     });
 
+    await createAuditLog({
+        userId: req.user.id,
+        action: AUDIT_ACTIONS.PROFILE_UPDATED,
+        tableName: 'users',
+        recordId: req.user.id,
+        oldValues: { username: currentUser.username },
+        newValues: { username: user.username, mobile: user.mobile },
+        ipAddress: req.ip
+    });
+
     res.status(200).json(user);
 });
 
@@ -82,6 +93,14 @@ const changePassword = asyncHandler(async (req, res) => {
     await prisma.user.update({
         where: { id: req.user.id },
         data: { password_hash: hashedPassword }
+    });
+
+    await createAuditLog({
+        userId: req.user.id,
+        action: AUDIT_ACTIONS.PASSWORD_CHANGED,
+        tableName: 'users',
+        recordId: req.user.id,
+        ipAddress: req.ip
     });
 
     res.status(200).json({ message: 'Password changed successfully' });
@@ -122,6 +141,14 @@ const updateAppSettings = asyncHandler(async (req, res) => {
     }
 
     await prisma.$transaction(updates);
+
+    await createAuditLog({
+        userId: req.user.id,
+        action: AUDIT_ACTIONS.SETTINGS_UPDATED,
+        tableName: 'app_settings',
+        newValues: { keys_updated: Object.keys(settings) },
+        ipAddress: req.ip
+    });
 
     res.status(200).json({ message: 'Settings updated successfully' });
 });

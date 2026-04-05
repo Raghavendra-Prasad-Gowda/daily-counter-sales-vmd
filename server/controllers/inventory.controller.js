@@ -4,6 +4,7 @@ const AppError = require('../utils/AppError');
 const { getRatesMapForDate } = require('../utils/ratesHelper');
 const { schemas, validate } = require('../utils/validate');
 const { SYSTEM_USER_ID } = require('../utils/constants');
+const { createAuditLog, AUDIT_ACTIONS } = require('../utils/auditLog');
 
 /**
  * Maps a shift's display_order to the DB stock column it "owns".
@@ -312,6 +313,23 @@ const upsertInventory = asyncHandler(async (req, res) => {
     // The function uses only upserts (idempotent), so it is safe to re-run if needed.
     if (req.user.role !== 'admin' && isLastShift && finalize) {
         await propagateOpeningStockFromLastShift(inventoryDate);
+    }
+
+    // Audit log — written only on actual finalization (not on regular saves)
+    if (req.user.role !== 'admin' && shift && finalize) {
+        await createAuditLog({
+            userId: req.user.id,
+            action: AUDIT_ACTIONS.SHIFT_FINALIZED,
+            tableName: 'shift_locks',
+            recordId: shift.id,
+            newValues: {
+                date,
+                shift_name: shift.name,
+                is_last_shift: isLastShift,
+                products_saved: results.length
+            },
+            ipAddress: req.ip
+        });
     }
 
     res.status(200).json({ saved: results.length, finalized: finalize });
