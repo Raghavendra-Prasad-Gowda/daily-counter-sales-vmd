@@ -128,7 +128,7 @@ const createRate = asyncHandler(async (req, res) => {
         productName: product.name,
         sellingPrice: rate.selling_price.toString(),
         purchasePrice: rate.purchase_price.toString(),
-        effectiveDate: rate.effective_date.toISOString().split('T')[0],
+        effectiveDate: rate.effective_date instanceof Date ? rate.effective_date.toISOString().split('T')[0] : rate.effective_date,
         actorId: req.user.id
     });
 
@@ -202,7 +202,7 @@ const updateRate = asyncHandler(async (req, res) => {
             productId: existingRate.product_id,
             sellingPrice: newRate.selling_price.toString(),
             purchasePrice: newRate.purchase_price.toString(),
-            effectiveDate: newRate.effective_date.toISOString().split('T')[0],
+            effectiveDate: newRate.effective_date instanceof Date ? newRate.effective_date.toISOString().split('T')[0] : newRate.effective_date,
             actorId: req.user.id
         });
 
