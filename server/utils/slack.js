@@ -184,19 +184,45 @@ async function buildDaySummary(date) {
     const openingMap = {};
     sysRows.forEach(r => { openingMap[r.product_id] = r.opening_stock !== null ? parseFloat(r.opening_stock) : 0; });
 
+    // Resolve salesperson names for per-user breakdown
+    const userIds = [...new Set(rows.map(r => r.created_by))];
+    const users = await prisma.user.findMany({
+        where: { id: { in: userIds } },
+        select: { id: true, username: true }
+    });
+    const userMap = {};
+    users.forEach(u => { userMap[u.id] = u.username; });
+
     const agg = {};
+    const userAgg = {}; // { userId: { name, products: { pid: stock fields } } }
+
     for (const row of rows) {
         const pid = row.product_id;
+        const uid = row.created_by;
+
+        // Product-level aggregate (for totals)
         if (!agg[pid]) {
             agg[pid] = { name: row.product?.name || `#${pid}`, opening_stock: openingMap[pid] ?? 0, stock_5am: 0, stock_12pm: 0, stock_3pm: 0, route_return: 0, night_stock: 0 };
         }
-        agg[pid].stock_5am  += parseFloat(row.stock_5am  || 0);
-        agg[pid].stock_12pm += parseFloat(row.stock_12pm || 0);
-        agg[pid].stock_3pm  += parseFloat(row.stock_3pm  || 0);
+        agg[pid].stock_5am    += parseFloat(row.stock_5am    || 0);
+        agg[pid].stock_12pm   += parseFloat(row.stock_12pm   || 0);
+        agg[pid].stock_3pm    += parseFloat(row.stock_3pm    || 0);
         agg[pid].route_return += parseFloat(row.route_return || 0);
-        if (!lastShiftUserIds || lastShiftUserIds.has(row.created_by)) {
+        if (!lastShiftUserIds || lastShiftUserIds.has(uid)) {
             agg[pid].night_stock += parseFloat(row.night_stock || 0);
         }
+
+        // Per-user aggregate (received - unsold, excludes shared opening stock)
+        if (!userAgg[uid]) userAgg[uid] = { name: userMap[uid] || `User #${uid}`, products: {} };
+        if (!userAgg[uid].products[pid]) {
+            userAgg[uid].products[pid] = { stock_5am: 0, stock_12pm: 0, stock_3pm: 0, route_return: 0, night_stock: 0 };
+        }
+        const up = userAgg[uid].products[pid];
+        up.stock_5am    += parseFloat(row.stock_5am    || 0);
+        up.stock_12pm   += parseFloat(row.stock_12pm   || 0);
+        up.stock_3pm    += parseFloat(row.stock_3pm    || 0);
+        up.route_return += parseFloat(row.route_return || 0);
+        up.night_stock  += parseFloat(row.night_stock  || 0);
     }
 
     const ratesMap = await getRatesMapForDate(date);
@@ -210,9 +236,26 @@ async function buildDaySummary(date) {
         totalSales += s.totalSales; totalProfit += s.totalProfit; totalUnits += s.soldQty;
         if (s.soldQty > 0) stats.push({ name: item.name, soldQty: s.soldQty, totalSales: s.totalSales });
     }
-
     stats.sort((a, b) => b.totalSales - a.totalSales);
-    return { totalSales, totalProfit, totalUnits, top3: stats.slice(0, 3) };
+
+    // Per-salesperson sales: received stock - unsold (night_stock)
+    const byUser = [];
+    for (const [uid, udata] of Object.entries(userAgg)) {
+        let userSales = 0, userUnits = 0;
+        for (const [pid, p] of Object.entries(udata.products)) {
+            const rate = ratesMap[pid];
+            if (!rate) continue;
+            const sold = p.stock_5am + p.stock_12pm + p.stock_3pm + p.route_return - p.night_stock;
+            if (sold > 0) {
+                userSales += sold * parseFloat(rate.selling_price);
+                userUnits += sold;
+            }
+        }
+        byUser.push({ name: udata.name, soldQty: userUnits, totalSales: userSales });
+    }
+    byUser.sort((a, b) => b.totalSales - a.totalSales);
+
+    return { totalSales, totalProfit, totalUnits, top3: stats.slice(0, 3), byUser };
 }
 
 // ─── Data enrichment ──────────────────────────────────────────────────────────
@@ -288,6 +331,9 @@ function buildCard(event, data) {
             const top3 = (s.top3 || [])
                 .map(p => `\u2022 *${p.name}* \u2014 ${Math.round(p.soldQty)} units \u2014 ${formatINR(p.totalSales)}`)
                 .join('\n');
+            const byUser = (s.byUser || [])
+                .map(u => `\u2022 *${u.name}* \u2014 ${Math.round(u.soldQty)} units \u2014 ${formatINR(u.totalSales)}`)
+                .join('\n');
             const blocks = [
                 headerBlock(`\uD83C\uDFC1 Day Complete \u2014 ${formatDate(data.date)}`),
                 fieldsBlock([
@@ -295,7 +341,8 @@ function buildCard(event, data) {
                     ['\uD83D\uDCC8 Total Profit',  formatINR(s.totalProfit || 0)],
                     ['\uD83D\uDCE6 Units Sold',    Math.round(s.totalUnits || 0).toLocaleString('en-IN')]
                 ]),
-                ...(top3 ? [textBlock(`*\uD83C\uDFC6 Top Products*\n${top3}`)] : []),
+                ...(byUser ? [dividerBlock(), textBlock(`*\uD83D\uDC65 Salesperson Breakdown*\n${byUser}`)] : []),
+                ...(top3    ? [dividerBlock(), textBlock(`*\uD83C\uDFC6 Top Products*\n${top3}`)]           : []),
                 { type: 'context', elements: [{ type: 'mrkdwn', text: `${data.shiftName} finalized by ${actor}` }] }
             ];
             return card(event, blocks, `Day Complete \u2014 ${formatDate(data.date)}`);
