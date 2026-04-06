@@ -3,6 +3,7 @@ const asyncHandler = require('../middleware/asyncHandler');
 const AppError = require('../utils/AppError');
 const { schemas, validate, parseId } = require('../utils/validate');
 const { createAuditLog, AUDIT_ACTIONS } = require('../utils/auditLog');
+const { notifySlack, SLACK_EVENTS } = require('../utils/slack');
 
 const getRates = asyncHandler(async (req, res) => {
     const { date } = req.query;
@@ -122,6 +123,15 @@ const createRate = asyncHandler(async (req, res) => {
         ipAddress: req.ip
     });
 
+    void notifySlack(SLACK_EVENTS.RATE_CREATED, {
+        productId: productId,
+        productName: product.name,
+        sellingPrice: rate.selling_price.toString(),
+        purchasePrice: rate.purchase_price.toString(),
+        effectiveDate: rate.effective_date.toISOString().split('T')[0],
+        actorId: req.user.id
+    });
+
     res.status(201).json(rate);
 });
 
@@ -188,6 +198,14 @@ const updateRate = asyncHandler(async (req, res) => {
             ipAddress: req.ip
         });
 
+        void notifySlack(SLACK_EVENTS.RATE_UPDATED, {
+            productId: existingRate.product_id,
+            sellingPrice: newRate.selling_price.toString(),
+            purchasePrice: newRate.purchase_price.toString(),
+            effectiveDate: newRate.effective_date.toISOString().split('T')[0],
+            actorId: req.user.id
+        });
+
         return res.status(200).json(newRate);
     }
 
@@ -217,6 +235,13 @@ const updateRate = asyncHandler(async (req, res) => {
         ipAddress: req.ip
     });
 
+    void notifySlack(SLACK_EVENTS.RATE_UPDATED, {
+        productId: existingRate.product_id,
+        sellingPrice: rate.selling_price.toString(),
+        purchasePrice: rate.purchase_price.toString(),
+        actorId: req.user.id
+    });
+
     res.status(200).json(rate);
 });
 
@@ -239,6 +264,11 @@ const deactivateRate = asyncHandler(async (req, res) => {
         oldValues: { is_current: true },
         newValues: { is_current: false, product_id: deactivated.product_id },
         ipAddress: req.ip
+    });
+
+    void notifySlack(SLACK_EVENTS.RATE_DEACTIVATED, {
+        productId: deactivated.product_id,
+        actorId: req.user.id
     });
 
     res.status(200).json({ message: 'Rate removed from current sheet' });

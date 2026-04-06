@@ -3,6 +3,7 @@ const asyncHandler = require('../middleware/asyncHandler');
 const AppError = require('../utils/AppError');
 const { schemas, validate, parseId } = require('../utils/validate');
 const { createAuditLog, AUDIT_ACTIONS } = require('../utils/auditLog');
+const { notifySlack, SLACK_EVENTS } = require('../utils/slack');
 
 /**
  * Deactivates all products belonging to a category and marks their rates as not current.
@@ -71,6 +72,12 @@ const createCategory = asyncHandler(async (req, res) => {
         ipAddress: req.ip
     });
 
+    void notifySlack(SLACK_EVENTS.CATEGORY_CREATED, {
+        name: category.name,
+        description: category.description,
+        actorId: req.user.id
+    });
+
     res.status(201).json(category);
 });
 
@@ -115,6 +122,12 @@ const updateCategory = asyncHandler(async (req, res) => {
         ipAddress: req.ip
     });
 
+    void notifySlack(SLACK_EVENTS.CATEGORY_UPDATED, {
+        name: result.name,
+        isActive: result.is_active,
+        actorId: req.user.id
+    });
+
     res.status(200).json(result);
 });
 
@@ -148,6 +161,11 @@ const deleteCategory = asyncHandler(async (req, res) => {
         recordId: id,
         oldValues: { name: categoryToDelete.name },
         ipAddress: req.ip
+    });
+
+    void notifySlack(SLACK_EVENTS.CATEGORY_DELETED, {
+        name: categoryToDelete.name,
+        actorId: req.user.id
     });
 
     res.status(200).json(result);

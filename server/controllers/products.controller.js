@@ -3,6 +3,7 @@ const asyncHandler = require('../middleware/asyncHandler');
 const AppError = require('../utils/AppError');
 const { schemas, validate, parseId } = require('../utils/validate');
 const { createAuditLog, AUDIT_ACTIONS } = require('../utils/auditLog');
+const { notifySlack, SLACK_EVENTS } = require('../utils/slack');
 
 const getAllProducts = asyncHandler(async (req, res) => {
     const { active } = req.query;
@@ -85,6 +86,14 @@ const createProduct = asyncHandler(async (req, res) => {
         ipAddress: req.ip
     });
 
+    void notifySlack(SLACK_EVENTS.PRODUCT_CREATED, {
+        name: product.name,
+        type: product.type,
+        unit: product.unit,
+        category: product.category?.name || 'Uncategorized',
+        actorId: req.user.id
+    });
+
     res.status(201).json(product);
 });
 
@@ -140,6 +149,12 @@ const updateProduct = asyncHandler(async (req, res) => {
         ipAddress: req.ip
     });
 
+    void notifySlack(SLACK_EVENTS.PRODUCT_UPDATED, {
+        name: product.name,
+        isActive: product.is_active,
+        actorId: req.user.id
+    });
+
     res.status(200).json(product);
 });
 
@@ -174,6 +189,11 @@ const deleteProduct = asyncHandler(async (req, res) => {
         recordId: id,
         oldValues: { name: productToDelete.name, unit: productToDelete.unit, category_id: productToDelete.category_id },
         ipAddress: req.ip
+    });
+
+    void notifySlack(SLACK_EVENTS.PRODUCT_DELETED, {
+        name: productToDelete.name,
+        actorId: req.user.id
     });
 
     res.status(200).json({ message: 'Product archived successfully' });
