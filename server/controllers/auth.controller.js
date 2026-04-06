@@ -6,6 +6,7 @@ const AppError = require('../utils/AppError');
 const { schemas, validate } = require('../utils/validate');
 const { JWT_EXPIRES_IN, BCRYPT_ROUNDS, SYSTEM_USER_ID } = require('../utils/constants');
 const { createAuditLog, AUDIT_ACTIONS } = require('../utils/auditLog');
+const { notifySlack, SLACK_EVENTS } = require('../utils/slack');
 
 // Cookie is SameSite=None + Secure in production (cross-origin: Vercel → Render),
 // SameSite=Lax in development (same-host localhost).
@@ -51,6 +52,13 @@ const register = asyncHandler(async (req, res) => {
         ipAddress: req.ip
     });
 
+    void notifySlack(SLACK_EVENTS.USER_REGISTERED, {
+        username: newUser.username,
+        role: newUser.role,
+        shiftId: newUser.shift_id,
+        registeredById: req.user.id
+    });
+
     res.status(201).send({ message: 'User registered successfully' });
 });
 
@@ -72,6 +80,11 @@ const login = asyncHandler(async (req, res) => {
             ipAddress: req.ip,
             outcome: 'FAILURE'
         });
+        void notifySlack(SLACK_EVENTS.FAILED_LOGIN, {
+            attemptedUsername: username,
+            ip: req.ip,
+            reason: 'Invalid credentials'
+        });
         throw new AppError('Invalid username or password', 401);
     }
 
@@ -84,6 +97,11 @@ const login = asyncHandler(async (req, res) => {
             newValues: { reason: 'account_inactive' },
             ipAddress: req.ip,
             outcome: 'FAILURE'
+        });
+        void notifySlack(SLACK_EVENTS.FAILED_LOGIN, {
+            attemptedUsername: user.username,
+            ip: req.ip,
+            reason: 'Account inactive'
         });
         throw new AppError('Account is inactive', 401);
     }
@@ -98,6 +116,11 @@ const login = asyncHandler(async (req, res) => {
             newValues: { reason: 'wrong_password' },
             ipAddress: req.ip,
             outcome: 'FAILURE'
+        });
+        void notifySlack(SLACK_EVENTS.FAILED_LOGIN, {
+            attemptedUsername: user.username,
+            ip: req.ip,
+            reason: 'Invalid credentials'
         });
         throw new AppError('Invalid username or password', 401);
     }

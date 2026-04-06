@@ -5,6 +5,7 @@ const { getRatesMapForDate } = require('../utils/ratesHelper');
 const { schemas, validate } = require('../utils/validate');
 const { SYSTEM_USER_ID } = require('../utils/constants');
 const { createAuditLog, AUDIT_ACTIONS } = require('../utils/auditLog');
+const { notifySlack, SLACK_EVENTS } = require('../utils/slack');
 
 /**
  * Maps a shift's display_order to the DB stock column it "owns".
@@ -330,6 +331,21 @@ const upsertInventory = asyncHandler(async (req, res) => {
             },
             ipAddress: req.ip
         });
+
+        if (isLastShift) {
+            void notifySlack(SLACK_EVENTS.LAST_SHIFT_FINALIZED, {
+                date,
+                shiftName: shift.name,
+                userId: req.user.id
+            });
+        } else {
+            void notifySlack(SLACK_EVENTS.SHIFT_FINALIZED, {
+                date,
+                shiftName: shift.name,
+                userId: req.user.id,
+                productsCount: results.length
+            });
+        }
     }
 
     res.status(200).json({ saved: results.length, finalized: finalize });

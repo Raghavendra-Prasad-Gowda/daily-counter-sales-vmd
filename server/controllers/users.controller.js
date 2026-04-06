@@ -5,6 +5,7 @@ const AppError = require('../utils/AppError');
 const { schemas, validate, parseId } = require('../utils/validate');
 const { BCRYPT_ROUNDS } = require('../utils/constants');
 const { createAuditLog, AUDIT_ACTIONS } = require('../utils/auditLog');
+const { notifySlack, SLACK_EVENTS } = require('../utils/slack');
 
 const getAllUsers = asyncHandler(async (req, res) => {
     // Build filter criteria based on user role
@@ -113,6 +114,14 @@ const updateUser = asyncHandler(async (req, res) => {
         ipAddress: req.ip
     });
 
+    void notifySlack(SLACK_EVENTS.USER_UPDATED, {
+        targetId: id,
+        targetUsername: updatedUser.username,
+        role: updatedUser.role,
+        isActive: updatedUser.is_active,
+        actorId: req.user.id
+    });
+
     res.status(200).send({ message: 'User updated successfully', user: updatedUser });
 });
 
@@ -139,6 +148,11 @@ const resetPassword = asyncHandler(async (req, res) => {
         tableName: 'users',
         recordId: id,
         ipAddress: req.ip
+    });
+
+    void notifySlack(SLACK_EVENTS.USER_PASSWORD_RESET, {
+        targetId: id,
+        actorId: req.user.id
     });
 
     res.status(200).send({ message: 'Password reset successfully' });
@@ -193,6 +207,11 @@ const deleteUser = asyncHandler(async (req, res) => {
         recordId: id,
         oldValues: { username: userToDelete.username },
         ipAddress: req.ip
+    });
+
+    void notifySlack(SLACK_EVENTS.USER_DELETED, {
+        targetUsername: userToDelete.username,
+        actorId: req.user.id
     });
 
     res.status(200).send({ message: 'User deleted successfully' });

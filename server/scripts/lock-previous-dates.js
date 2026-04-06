@@ -2,6 +2,7 @@ const prisma = require('../lib/prisma');
 const logger = require('../config/logger');
 const { createAuditLog, AUDIT_ACTIONS } = require('../utils/auditLog');
 const { SYSTEM_USER_ID } = require('../utils/constants');
+const { notifySlack, SLACK_EVENTS } = require('../utils/slack');
 
 /**
  * Propagates opening stock for the day after lockDate.
@@ -114,6 +115,7 @@ async function lockPreviousDates() {
 
         let lockedCount = 0;
         let alreadyLockedCount = 0;
+        const lockedDates = [];
 
         for (const entry of inventoryDates) {
             const entryDate = new Date(entry.date);
@@ -156,12 +158,18 @@ async function lockPreviousDates() {
                     newValues: { date: entry.date.toISOString().split('T')[0], triggered_by: 'server_startup' }
                 });
 
-                logger.info(`Auto-lock: locked and propagated ${entry.date.toISOString().split('T')[0]}`);
+                const lockedDateStr = entry.date.toISOString().split('T')[0];
+                logger.info(`Auto-lock: locked and propagated ${lockedDateStr}`);
+                lockedDates.push(lockedDateStr);
                 lockedCount++;
             }
         }
 
         logger.info(`Auto-lock done. Newly locked: ${lockedCount}, Already locked: ${alreadyLockedCount}`);
+
+        if (lockedCount > 0) {
+            await notifySlack(SLACK_EVENTS.AUTO_LOCKED, { dates: lockedDates, count: lockedCount });
+        }
 
     } catch (error) {
         logger.error('Auto-lock error:', error);

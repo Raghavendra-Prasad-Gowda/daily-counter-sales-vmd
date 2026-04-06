@@ -1,0 +1,553 @@
+'use strict';
+const logger = require('../config/logger');
+const prisma = require('../lib/prisma');
+const { getRatesMapForDate } = require('./ratesHelper');
+const { calculateInventoryStats } = require('./calculations');
+
+const WEBHOOK_URL = process.env.SLACK_WEBHOOK_URL;
+const APP_URL = process.env.APP_URL || '';
+
+// ─── Event catalogue ──────────────────────────────────────────────────────────
+const SLACK_EVENTS = {
+    // Inventory operations
+    SHIFT_FINALIZED:      'SHIFT_FINALIZED',
+    LAST_SHIFT_FINALIZED: 'LAST_SHIFT_FINALIZED',
+    DAY_LOCKED:           'DAY_LOCKED',
+    DAY_UNLOCKED:         'DAY_UNLOCKED',
+    AUTO_LOCKED:          'AUTO_LOCKED',
+    SHIFT_UNLOCKED:       'SHIFT_UNLOCKED',
+    // System
+    SERVER_ERROR:         'SERVER_ERROR',
+    SERVER_STARTED:       'SERVER_STARTED',
+    // Auth
+    FAILED_LOGIN:         'FAILED_LOGIN',
+    // User CRUD
+    USER_REGISTERED:      'USER_REGISTERED',
+    USER_UPDATED:         'USER_UPDATED',
+    USER_DELETED:         'USER_DELETED',
+    USER_PASSWORD_RESET:  'USER_PASSWORD_RESET',
+    // Product CRUD
+    PRODUCT_CREATED:      'PRODUCT_CREATED',
+    PRODUCT_UPDATED:      'PRODUCT_UPDATED',
+    PRODUCT_DELETED:      'PRODUCT_DELETED',
+    // Category CRUD
+    CATEGORY_CREATED:     'CATEGORY_CREATED',
+    CATEGORY_UPDATED:     'CATEGORY_UPDATED',
+    CATEGORY_DELETED:     'CATEGORY_DELETED',
+    // Rate CRUD
+    RATE_CREATED:         'RATE_CREATED',
+    RATE_UPDATED:         'RATE_UPDATED',
+    RATE_DEACTIVATED:     'RATE_DEACTIVATED',
+};
+
+// ─── Color palette (left-border accent) ──────────────────────────────────────
+const COLORS = {
+    GREEN:  '#2eb886',   // success, created, locked, online
+    BLUE:   '#1264a3',   // rate operations, informational
+    AMBER:  '#e8a838',   // unlocks, updates, warnings
+    RED:    '#e01e5a',   // deletions, errors, security alerts
+    YELLOW: '#f4b400',   // startup auto-lock
+};
+
+const EVENT_COLOR = {
+    [SLACK_EVENTS.SHIFT_FINALIZED]:      COLORS.GREEN,
+    [SLACK_EVENTS.LAST_SHIFT_FINALIZED]: COLORS.GREEN,
+    [SLACK_EVENTS.DAY_LOCKED]:           COLORS.GREEN,
+    [SLACK_EVENTS.DAY_UNLOCKED]:         COLORS.AMBER,
+    [SLACK_EVENTS.AUTO_LOCKED]:          COLORS.YELLOW,
+    [SLACK_EVENTS.SHIFT_UNLOCKED]:       COLORS.AMBER,
+    [SLACK_EVENTS.FAILED_LOGIN]:         COLORS.RED,
+    [SLACK_EVENTS.SERVER_ERROR]:         COLORS.RED,
+    [SLACK_EVENTS.SERVER_STARTED]:       COLORS.GREEN,
+    [SLACK_EVENTS.USER_REGISTERED]:      COLORS.GREEN,
+    [SLACK_EVENTS.USER_UPDATED]:         COLORS.AMBER,
+    [SLACK_EVENTS.USER_DELETED]:         COLORS.RED,
+    [SLACK_EVENTS.USER_PASSWORD_RESET]:  COLORS.AMBER,
+    [SLACK_EVENTS.PRODUCT_CREATED]:      COLORS.GREEN,
+    [SLACK_EVENTS.PRODUCT_UPDATED]:      COLORS.AMBER,
+    [SLACK_EVENTS.PRODUCT_DELETED]:      COLORS.RED,
+    [SLACK_EVENTS.CATEGORY_CREATED]:     COLORS.GREEN,
+    [SLACK_EVENTS.CATEGORY_UPDATED]:     COLORS.AMBER,
+    [SLACK_EVENTS.CATEGORY_DELETED]:     COLORS.RED,
+    [SLACK_EVENTS.RATE_CREATED]:         COLORS.BLUE,
+    [SLACK_EVENTS.RATE_UPDATED]:         COLORS.AMBER,
+    [SLACK_EVENTS.RATE_DEACTIVATED]:     COLORS.RED,
+};
+
+// ─── Formatting helpers ───────────────────────────────────────────────────────
+
+/** "YYYY-MM-DD" → "Monday, 6 Apr 2026" */
+function formatDate(dateStr) {
+    const d = new Date(dateStr + 'T00:00:00');
+    return d.toLocaleDateString('en-IN', {
+        timeZone: 'Asia/Kolkata',
+        weekday: 'long', day: 'numeric', month: 'short', year: 'numeric'
+    });
+}
+
+/** Number → "₹20,79,082" */
+function formatINR(amount) {
+    return '\u20B9' + Math.round(amount).toLocaleString('en-IN');
+}
+
+/** Current time as "6 Apr 2026, 09:53 AM" (IST) */
+function istNow() {
+    return new Date().toLocaleString('en-IN', {
+        timeZone: 'Asia/Kolkata',
+        day: 'numeric', month: 'short', year: 'numeric',
+        hour: '2-digit', minute: '2-digit', hour12: true
+    });
+}
+
+// ─── Block-kit primitives ─────────────────────────────────────────────────────
+
+function headerBlock(text) {
+    return { type: 'header', text: { type: 'plain_text', text, emoji: true } };
+}
+
+function dividerBlock() {
+    return { type: 'divider' };
+}
+
+/**
+ * Renders up to 10 [label, value] pairs as a two-column fields section.
+ * Skips pairs where value is null / undefined.
+ */
+function fieldsBlock(pairs) {
+    const populated = pairs.filter(([, v]) => v != null);
+    return {
+        type: 'section',
+        fields: populated.map(([label, value]) => ({
+            type: 'mrkdwn',
+            text: `*${label}*\n${value}`
+        }))
+    };
+}
+
+function textBlock(md) {
+    return { type: 'section', text: { type: 'mrkdwn', text: md } };
+}
+
+function footerBlock() {
+    const ts = istNow();
+    const appLink = APP_URL ? `<${APP_URL}|Open App>  \u2022  ` : '';
+    return {
+        type: 'context',
+        elements: [{
+            type: 'mrkdwn',
+            text: `\uD83C\uDFEA *Daily Counter Sales VMD*  \u2022  ${appLink}${ts} IST`
+        }]
+    };
+}
+
+/**
+ * Wraps blocks in a Slack attachment with a colored left border.
+ * The footer (divider + app URL + timestamp) is appended automatically.
+ */
+function card(event, blocks, fallbackText) {
+    return {
+        text: fallbackText,
+        attachments: [{
+            color: EVENT_COLOR[event] || COLORS.BLUE,
+            blocks: [...blocks, dividerBlock(), footerBlock()]
+        }]
+    };
+}
+
+// ─── Day summary (LAST_SHIFT_FINALIZED) ──────────────────────────────────────
+
+async function buildDaySummary(date) {
+    const inventoryDate = new Date(date);
+
+    const lastShift = await prisma.shift.findFirst({ where: { is_last_shift: true } });
+    let lastShiftUserIds = null;
+    if (lastShift) {
+        const users = await prisma.user.findMany({
+            where: { shift_id: lastShift.id },
+            select: { id: true }
+        });
+        if (users.length > 0) lastShiftUserIds = new Set(users.map(u => u.id));
+    }
+
+    const rows = await prisma.dailyInventory.findMany({
+        where: { date: inventoryDate, is_system_row: false, product: { is_active: true } },
+        include: { product: { select: { id: true, name: true } } }
+    });
+    const sysRows = await prisma.dailyInventory.findMany({
+        where: { date: inventoryDate, is_system_row: true },
+        select: { product_id: true, opening_stock: true }
+    });
+    const openingMap = {};
+    sysRows.forEach(r => { openingMap[r.product_id] = r.opening_stock !== null ? parseFloat(r.opening_stock) : 0; });
+
+    const agg = {};
+    for (const row of rows) {
+        const pid = row.product_id;
+        if (!agg[pid]) {
+            agg[pid] = { name: row.product?.name || `#${pid}`, opening_stock: openingMap[pid] ?? 0, stock_5am: 0, stock_12pm: 0, stock_3pm: 0, route_return: 0, night_stock: 0 };
+        }
+        agg[pid].stock_5am  += parseFloat(row.stock_5am  || 0);
+        agg[pid].stock_12pm += parseFloat(row.stock_12pm || 0);
+        agg[pid].stock_3pm  += parseFloat(row.stock_3pm  || 0);
+        agg[pid].route_return += parseFloat(row.route_return || 0);
+        if (!lastShiftUserIds || lastShiftUserIds.has(row.created_by)) {
+            agg[pid].night_stock += parseFloat(row.night_stock || 0);
+        }
+    }
+
+    const ratesMap = await getRatesMapForDate(date);
+    let totalSales = 0, totalProfit = 0, totalUnits = 0;
+    const stats = [];
+
+    for (const [pid, item] of Object.entries(agg)) {
+        const rate = ratesMap[pid];
+        if (!rate) continue;
+        const s = calculateInventoryStats(item, parseFloat(rate.selling_price), parseFloat(rate.purchase_price));
+        totalSales += s.totalSales; totalProfit += s.totalProfit; totalUnits += s.soldQty;
+        if (s.soldQty > 0) stats.push({ name: item.name, soldQty: s.soldQty, totalSales: s.totalSales });
+    }
+
+    stats.sort((a, b) => b.totalSales - a.totalSales);
+    return { totalSales, totalProfit, totalUnits, top3: stats.slice(0, 3) };
+}
+
+// ─── Data enrichment ──────────────────────────────────────────────────────────
+
+/**
+ * Resolves IDs to human-readable names before building the card.
+ * Accepts both legacy `userId` and new `actorId` — both resolve to `actorName`.
+ */
+async function enrichData(event, rawData) {
+    const data = { ...rawData };
+
+    // Actor: person performing the action
+    const actorLookupId = data.actorId ?? data.userId;
+    if (actorLookupId != null) {
+        const u = await prisma.user.findUnique({ where: { id: actorLookupId }, select: { username: true } });
+        data.actorName = u?.username ?? `User #${actorLookupId}`;
+        // Legacy fallback used by old buildCard cases
+        if (!data.actorId) data.username = data.actorName;
+    }
+
+    // Admin who registered a new user
+    if (data.registeredById != null) {
+        const u = await prisma.user.findUnique({ where: { id: data.registeredById }, select: { username: true } });
+        data.registeredBy = u?.username ?? `User #${data.registeredById}`;
+    }
+
+    // Shift name (for SHIFT_UNLOCKED)
+    if (data.shiftId != null && !data.shiftName) {
+        const s = await prisma.shift.findUnique({ where: { id: data.shiftId }, select: { name: true } });
+        data.shiftName = s?.name ?? `Shift #${data.shiftId}`;
+    }
+
+    // Target user (for USER_PASSWORD_RESET where only ID is available)
+    if (data.targetId != null && !data.targetUsername) {
+        const u = await prisma.user.findUnique({ where: { id: data.targetId }, select: { username: true } });
+        data.targetUsername = u?.username ?? `User #${data.targetId}`;
+    }
+
+    // Product name (for RATE_UPDATED / RATE_DEACTIVATED)
+    if (data.productId != null && !data.productName) {
+        const p = await prisma.product.findUnique({ where: { id: data.productId }, select: { name: true } });
+        data.productName = p?.name ?? `Product #${data.productId}`;
+    }
+
+    // Day summary for last-shift finalization
+    if (event === SLACK_EVENTS.LAST_SHIFT_FINALIZED) {
+        data.summary = await buildDaySummary(data.date);
+    }
+
+    return data;
+}
+
+// ─── Card builders ────────────────────────────────────────────────────────────
+
+function buildCard(event, data) {
+    const actor = data.actorName ?? data.username ?? 'System';
+
+    switch (event) {
+
+        // ── Inventory ──────────────────────────────────────────────────────
+        case SLACK_EVENTS.SHIFT_FINALIZED:
+            return card(event, [
+                headerBlock(`\u2705 Shift Finalized \u2014 ${data.shiftName}`),
+                fieldsBlock([
+                    ['\uD83D\uDCC5 Date',                  formatDate(data.date)],
+                    ['\uD83D\uDC64 Salesperson',           actor],
+                    ['\uD83D\uDCE6 Products Submitted',    String(data.productsCount)]
+                ])
+            ], `Shift Finalized \u2014 ${data.shiftName} by ${actor}`);
+
+        case SLACK_EVENTS.LAST_SHIFT_FINALIZED: {
+            const s = data.summary || {};
+            const top3 = (s.top3 || [])
+                .map(p => `\u2022 *${p.name}* \u2014 ${Math.round(p.soldQty)} units \u2014 ${formatINR(p.totalSales)}`)
+                .join('\n');
+            const blocks = [
+                headerBlock(`\uD83C\uDFC1 Day Complete \u2014 ${formatDate(data.date)}`),
+                fieldsBlock([
+                    ['\uD83D\uDCB0 Total Sales',   formatINR(s.totalSales  || 0)],
+                    ['\uD83D\uDCC8 Total Profit',  formatINR(s.totalProfit || 0)],
+                    ['\uD83D\uDCE6 Units Sold',    Math.round(s.totalUnits || 0).toLocaleString('en-IN')]
+                ]),
+                ...(top3 ? [textBlock(`*\uD83C\uDFC6 Top Products*\n${top3}`)] : []),
+                { type: 'context', elements: [{ type: 'mrkdwn', text: `${data.shiftName} finalized by ${actor}` }] }
+            ];
+            return card(event, blocks, `Day Complete \u2014 ${formatDate(data.date)}`);
+        }
+
+        case SLACK_EVENTS.DAY_LOCKED: {
+            const next = new Date(data.date + 'T00:00:00');
+            next.setDate(next.getDate() + 1);
+            return card(event, [
+                headerBlock(`\uD83D\uDD12 Day Locked \u2014 ${formatDate(data.date)}`),
+                fieldsBlock([
+                    ['\uD83D\uDC64 Locked by',                    actor],
+                    ['\u2705 Opening stock propagated to',         formatDate(next.toISOString().split('T')[0])]
+                ])
+            ], `Day Locked \u2014 ${formatDate(data.date)} by ${actor}`);
+        }
+
+        case SLACK_EVENTS.DAY_UNLOCKED:
+            return card(event, [
+                headerBlock(`\uD83D\uDD13 Day Unlocked \u2014 ${formatDate(data.date)}`),
+                fieldsBlock([
+                    ['\uD83D\uDC64 Unlocked by', actor],
+                    ['\u26A0\uFE0F Status',       'Inventory data is now open for re-editing']
+                ])
+            ], `Day Unlocked \u2014 ${formatDate(data.date)} by ${actor}`);
+
+        case SLACK_EVENTS.AUTO_LOCKED: {
+            const list = (data.dates || []).map(d => `\u2022 ${formatDate(d)}`).join('\n');
+            return card(event, [
+                headerBlock(`\u23F0 Auto-Lock on Server Startup`),
+                fieldsBlock([['\uD83D\uDDD3\uFE0F Dates Locked', String(data.count)]]),
+                textBlock(list),
+                { type: 'context', elements: [{ type: 'mrkdwn', text: '\uD83E\uDD16 Triggered automatically by server restart' }] }
+            ], `Auto-Lock \u2014 ${data.count} date(s) locked on startup`);
+        }
+
+        case SLACK_EVENTS.SHIFT_UNLOCKED:
+            return card(event, [
+                headerBlock(`\uD83D\uDD13 Shift Unlocked \u2014 ${data.shiftName}`),
+                fieldsBlock([
+                    ['\uD83D\uDCC5 Date',        formatDate(data.date)],
+                    ['\uD83D\uDC64 Unlocked by', actor],
+                    ['\u26A0\uFE0F Effect',       'Salesperson can re-enter data for this shift']
+                ])
+            ], `Shift Unlocked \u2014 ${data.shiftName} on ${data.date}`);
+
+        // ── Auth ───────────────────────────────────────────────────────────
+        case SLACK_EVENTS.FAILED_LOGIN:
+            return card(event, [
+                headerBlock(`\u26A0\uFE0F Failed Login Attempt`),
+                fieldsBlock([
+                    ['\uD83D\uDC64 Username Tried', `\`${data.attemptedUsername}\``],
+                    ['\uD83C\uDF10 IP Address',     data.ip || 'unknown'],
+                    ['\u274C Reason',               data.reason || 'Unknown']
+                ])
+            ], `Failed Login \u2014 "${data.attemptedUsername}" from ${data.ip}`);
+
+        // ── System ─────────────────────────────────────────────────────────
+        case SLACK_EVENTS.SERVER_STARTED:
+            return card(event, [
+                headerBlock('\uD83D\uDFE2 Server Online'),
+                fieldsBlock([
+                    ['\uD83D\uDD27 Environment', data.env || 'unknown'],
+                    ['\uD83D\uDCE1 App',         'Daily Counter Sales VMD is running']
+                ])
+            ], `Server Online \u2014 ${data.env}`);
+
+        case SLACK_EVENTS.SERVER_ERROR:
+            return card(event, [
+                headerBlock('\uD83D\uDD34 Server Error \u2014 500'),
+                fieldsBlock([
+                    ['\uD83D\uDCCD Request', `\`${data.method} ${data.path}\``],
+                    ['\u274C Message',       data.message],
+                    ...(data.userId != null ? [['\uD83D\uDC64 User ID', String(data.userId)]] : [])
+                ])
+            ], `Server Error: ${data.method} ${data.path} \u2014 ${data.message}`);
+
+        // ── Users ──────────────────────────────────────────────────────────
+        case SLACK_EVENTS.USER_REGISTERED:
+            return card(event, [
+                headerBlock('\uD83D\uDC64 New User Registered'),
+                fieldsBlock([
+                    ['\uD83C\uDFF7\uFE0F Username', data.username],
+                    ['\uD83D\uDCCB Role',           data.role],
+                    ['\uD83D\uDD50 Shift',          data.shiftName || null],
+                    ['\uD83D\uDC51 Added by',       data.registeredBy || '\u2014']
+                ])
+            ], `New User Registered \u2014 ${data.username}`);
+
+        case SLACK_EVENTS.USER_UPDATED:
+            return card(event, [
+                headerBlock('\u270F\uFE0F User Updated'),
+                fieldsBlock([
+                    ['\uD83D\uDC64 User',        data.targetUsername],
+                    ['\u270F\uFE0F Updated by',  actor],
+                    ['\uD83D\uDCCB New Role',    data.newRole || '\u2014'],
+                    ['\uD83D\uDD18 Status',      data.isActive === false ? 'Deactivated \u274C' : 'Active \u2705']
+                ])
+            ], `User Updated \u2014 ${data.targetUsername} by ${actor}`);
+
+        case SLACK_EVENTS.USER_DELETED:
+            return card(event, [
+                headerBlock('\uD83D\uDDD1\uFE0F User Deleted'),
+                fieldsBlock([
+                    ['\uD83D\uDC64 Username',    data.targetUsername],
+                    ['\uD83D\uDDD1\uFE0F Deleted by', actor]
+                ])
+            ], `User Deleted \u2014 ${data.targetUsername} by ${actor}`);
+
+        case SLACK_EVENTS.USER_PASSWORD_RESET:
+            return card(event, [
+                headerBlock('\uD83D\uDD11 Password Reset'),
+                fieldsBlock([
+                    ['\uD83D\uDC64 User',       data.targetUsername],
+                    ['\uD83D\uDD11 Reset by',   actor]
+                ])
+            ], `Password Reset \u2014 ${data.targetUsername} by ${actor}`);
+
+        // ── Products ───────────────────────────────────────────────────────
+        case SLACK_EVENTS.PRODUCT_CREATED:
+            return card(event, [
+                headerBlock('\uD83D\uDCE6 Product Added'),
+                fieldsBlock([
+                    ['\uD83D\uDCE6 Name',       data.name],
+                    ['\uD83D\uDCD0 Unit',       data.unit || '\u2014'],
+                    ['\uD83C\uDFF7\uFE0F Category', data.category || 'Uncategorized'],
+                    ['\uD83D\uDCCB Type',       data.type || '\u2014'],
+                    ['\uD83D\uDC64 Added by',   actor]
+                ])
+            ], `Product Added \u2014 ${data.name} by ${actor}`);
+
+        case SLACK_EVENTS.PRODUCT_UPDATED:
+            return card(event, [
+                headerBlock('\u270F\uFE0F Product Updated'),
+                fieldsBlock([
+                    ['\uD83D\uDCE6 Product',      data.name],
+                    ['\u270F\uFE0F Updated by',   actor],
+                    ['\uD83D\uDD18 Status',       data.isActive === false ? 'Deactivated \u274C' : 'Active \u2705']
+                ])
+            ], `Product Updated \u2014 ${data.name} by ${actor}`);
+
+        case SLACK_EVENTS.PRODUCT_DELETED:
+            return card(event, [
+                headerBlock('\uD83D\uDDD1\uFE0F Product Archived'),
+                fieldsBlock([
+                    ['\uD83D\uDCE6 Product',        data.name],
+                    ['\uD83D\uDDD1\uFE0F Archived by', actor]
+                ])
+            ], `Product Archived \u2014 ${data.name} by ${actor}`);
+
+        // ── Categories ─────────────────────────────────────────────────────
+        case SLACK_EVENTS.CATEGORY_CREATED:
+            return card(event, [
+                headerBlock('\uD83D\uDDC2\uFE0F Category Added'),
+                fieldsBlock([
+                    ['\uD83D\uDDC2\uFE0F Name',     data.name],
+                    ['\uD83D\uDCDD Description',     data.description || '\u2014'],
+                    ['\uD83D\uDC64 Added by',        actor]
+                ])
+            ], `Category Added \u2014 ${data.name} by ${actor}`);
+
+        case SLACK_EVENTS.CATEGORY_UPDATED:
+            return card(event, [
+                headerBlock('\u270F\uFE0F Category Updated'),
+                fieldsBlock([
+                    ['\uD83D\uDDC2\uFE0F Category',  data.name],
+                    ['\u270F\uFE0F Updated by',      actor],
+                    ['\uD83D\uDD18 Status',          data.isActive === false ? 'Deactivated \u274C' : 'Active \u2705']
+                ])
+            ], `Category Updated \u2014 ${data.name} by ${actor}`);
+
+        case SLACK_EVENTS.CATEGORY_DELETED:
+            return card(event, [
+                headerBlock('\uD83D\uDDD1\uFE0F Category Archived'),
+                fieldsBlock([
+                    ['\uD83D\uDDC2\uFE0F Category',       data.name],
+                    ['\uD83D\uDDD1\uFE0F Archived by',    actor]
+                ])
+            ], `Category Archived \u2014 ${data.name} by ${actor}`);
+
+        // ── Rates ──────────────────────────────────────────────────────────
+        case SLACK_EVENTS.RATE_CREATED:
+            return card(event, [
+                headerBlock('\uD83D\uDCB2 Rate Set'),
+                fieldsBlock([
+                    ['\uD83D\uDCE6 Product',         data.productName],
+                    ['\uD83D\uDCB0 Selling Price',   `\u20B9${data.sellingPrice}`],
+                    ['\uD83D\uDCB5 Purchase Price',  `\u20B9${data.purchasePrice}`],
+                    ['\uD83D\uDCC5 Effective From',  data.effectiveDate ? formatDate(data.effectiveDate) : '\u2014'],
+                    ['\uD83D\uDC64 Set by',          actor]
+                ])
+            ], `Rate Set \u2014 ${data.productName} @ \u20B9${data.sellingPrice}`);
+
+        case SLACK_EVENTS.RATE_UPDATED:
+            return card(event, [
+                headerBlock('\u270F\uFE0F Rate Updated'),
+                fieldsBlock([
+                    ['\uD83D\uDCE6 Product',         data.productName],
+                    ['\uD83D\uDCB0 New Selling Price', `\u20B9${data.sellingPrice}`],
+                    ['\uD83D\uDCB5 New Purchase Price', `\u20B9${data.purchasePrice}`],
+                    ['\uD83D\uDCC5 Effective From',  data.effectiveDate ? formatDate(String(data.effectiveDate).split('T')[0]) : '\u2014'],
+                    ['\uD83D\uDC64 Updated by',      actor]
+                ])
+            ], `Rate Updated \u2014 ${data.productName} @ \u20B9${data.sellingPrice}`);
+
+        case SLACK_EVENTS.RATE_DEACTIVATED:
+            return card(event, [
+                headerBlock('\u274C Rate Removed from Sheet'),
+                fieldsBlock([
+                    ['\uD83D\uDCE6 Product',     data.productName],
+                    ['\u274C Removed by',        actor]
+                ])
+            ], `Rate Deactivated \u2014 ${data.productName} by ${actor}`);
+
+        default:
+            return { text: `[Daily Counter Sales VMD] Event: ${event}` };
+    }
+}
+
+// ─── HTTP POST ────────────────────────────────────────────────────────────────
+
+async function postToSlack(payload) {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 8000);
+    try {
+        const res = await fetch(WEBHOOK_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+            signal: ctrl.signal
+        });
+        if (!res.ok) throw new Error(`Slack responded ${res.status}: ${await res.text()}`);
+    } finally {
+        clearTimeout(t);
+    }
+}
+
+// ─── Public API ───────────────────────────────────────────────────────────────
+
+/**
+ * Fire-and-forget Slack notification. Never throws.
+ * Call with `void notifySlack(...)` to make fire-and-forget intent explicit.
+ *
+ * Configure via env:
+ *   SLACK_WEBHOOK_URL — Incoming Webhook URL (required; unset = silent no-op)
+ *   APP_URL           — Frontend URL appended to every card footer (optional)
+ */
+const notifySlack = async (event, rawData = {}) => {
+    if (!WEBHOOK_URL) return;
+    try {
+        const data = await enrichData(event, rawData);
+        const payload = buildCard(event, data);
+        await postToSlack(payload);
+    } catch (err) {
+        logger.warn(`Slack [${event}]: ${err.message}`);
+    }
+};
+
+module.exports = { notifySlack, SLACK_EVENTS };
