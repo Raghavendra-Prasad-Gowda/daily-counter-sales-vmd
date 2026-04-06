@@ -2,7 +2,6 @@
 const logger = require('../config/logger');
 const prisma = require('../lib/prisma');
 const { getRatesMapForDate } = require('./ratesHelper');
-const { calculateInventoryStats } = require('./calculations');
 
 const WEBHOOK_URL = process.env.SLACK_WEBHOOK_URL;
 const APP_URL = process.env.APP_URL || '';
@@ -163,99 +162,74 @@ function card(event, blocks, fallbackText) {
 async function buildDaySummary(date) {
     const inventoryDate = new Date(date);
 
-    const lastShift = await prisma.shift.findFirst({ where: { is_last_shift: true } });
-    let lastShiftUserIds = null;
-    if (lastShift) {
-        const users = await prisma.user.findMany({
-            where: { shift_id: lastShift.id },
-            select: { id: true }
-        });
-        if (users.length > 0) lastShiftUserIds = new Set(users.map(u => u.id));
-    }
-
-    const rows = await prisma.dailyInventory.findMany({
+    // Mirror fetchSalespersonReportData: use item.remaining (pre-computed soldQty at
+    // save time, opening stock already factored in) so card numbers match the report.
+    const inventory = await prisma.dailyInventory.findMany({
         where: { date: inventoryDate, is_system_row: false, product: { is_active: true } },
-        include: { product: { select: { id: true, name: true } } }
-    });
-    const sysRows = await prisma.dailyInventory.findMany({
-        where: { date: inventoryDate, is_system_row: true },
-        select: { product_id: true, opening_stock: true }
-    });
-    const openingMap = {};
-    sysRows.forEach(r => { openingMap[r.product_id] = r.opening_stock !== null ? parseFloat(r.opening_stock) : 0; });
-
-    // Resolve salesperson names for per-user breakdown
-    const userIds = [...new Set(rows.map(r => r.created_by))];
-    const users = await prisma.user.findMany({
-        where: { id: { in: userIds } },
-        select: { id: true, username: true }
-    });
-    const userMap = {};
-    users.forEach(u => { userMap[u.id] = u.username; });
-
-    const agg = {};
-    const userAgg = {}; // { userId: { name, products: { pid: stock fields } } }
-
-    for (const row of rows) {
-        const pid = row.product_id;
-        const uid = row.created_by;
-
-        // Product-level aggregate (for totals)
-        if (!agg[pid]) {
-            agg[pid] = { name: row.product?.name || `#${pid}`, opening_stock: openingMap[pid] ?? 0, stock_5am: 0, stock_12pm: 0, stock_3pm: 0, route_return: 0, night_stock: 0 };
+        include: {
+            product: { select: { id: true, name: true } },
+            user:    { select: { id: true, username: true } }
         }
-        agg[pid].stock_5am    += parseFloat(row.stock_5am    || 0);
-        agg[pid].stock_12pm   += parseFloat(row.stock_12pm   || 0);
-        agg[pid].stock_3pm    += parseFloat(row.stock_3pm    || 0);
-        agg[pid].route_return += parseFloat(row.route_return || 0);
-        if (!lastShiftUserIds || lastShiftUserIds.has(uid)) {
-            agg[pid].night_stock += parseFloat(row.night_stock || 0);
-        }
-
-        // Per-user aggregate (received - unsold, excludes shared opening stock)
-        if (!userAgg[uid]) userAgg[uid] = { name: userMap[uid] || `User #${uid}`, products: {} };
-        if (!userAgg[uid].products[pid]) {
-            userAgg[uid].products[pid] = { stock_5am: 0, stock_12pm: 0, stock_3pm: 0, route_return: 0, night_stock: 0 };
-        }
-        const up = userAgg[uid].products[pid];
-        up.stock_5am    += parseFloat(row.stock_5am    || 0);
-        up.stock_12pm   += parseFloat(row.stock_12pm   || 0);
-        up.stock_3pm    += parseFloat(row.stock_3pm    || 0);
-        up.route_return += parseFloat(row.route_return || 0);
-        up.night_stock  += parseFloat(row.night_stock  || 0);
-    }
+    });
 
     const ratesMap = await getRatesMapForDate(date);
-    let totalSales = 0, totalProfit = 0, totalUnits = 0;
-    const stats = [];
 
-    for (const [pid, item] of Object.entries(agg)) {
-        const rate = ratesMap[pid];
-        if (!rate) continue;
-        const s = calculateInventoryStats(item, parseFloat(rate.selling_price), parseFloat(rate.purchase_price));
-        totalSales += s.totalSales; totalProfit += s.totalProfit; totalUnits += s.soldQty;
-        if (s.soldQty > 0) stats.push({ name: item.name, soldQty: s.soldQty, totalSales: s.totalSales });
+    // Aggregate per-user and per-product using item.remaining
+    const userMap    = {};
+    const productMap = {};
+
+    for (const item of inventory) {
+        const uid  = item.created_by;
+        const pid  = item.product_id;
+        const sold = parseFloat(item.remaining || 0);
+
+        // Per-user
+        if (!userMap[uid]) userMap[uid] = { name: item.user?.username || `User #${uid}`, products: {} };
+        userMap[uid].products[pid] = (userMap[uid].products[pid] || 0) + sold;
+
+        // Per-product (for top-3)
+        if (!productMap[pid]) productMap[pid] = { name: item.product?.name || `#${pid}`, soldQty: 0 };
+        productMap[pid].soldQty += sold;
     }
-    stats.sort((a, b) => b.totalSales - a.totalSales);
 
-    // Per-salesperson sales: received stock - unsold (night_stock)
+    // Compute per-salesperson totals
+    let grandTotalSales = 0, grandTotalProfit = 0, grandTotalUnits = 0;
     const byUser = [];
-    for (const [uid, udata] of Object.entries(userAgg)) {
-        let userSales = 0, userUnits = 0;
-        for (const [pid, p] of Object.entries(udata.products)) {
+
+    for (const udata of Object.values(userMap)) {
+        let userSales = 0, userProfit = 0, userUnits = 0;
+        for (const [pid, soldQty] of Object.entries(udata.products)) {
             const rate = ratesMap[pid];
-            if (!rate) continue;
-            const sold = p.stock_5am + p.stock_12pm + p.stock_3pm + p.route_return - p.night_stock;
-            if (sold > 0) {
-                userSales += sold * parseFloat(rate.selling_price);
-                userUnits += sold;
-            }
+            if (!rate || soldQty <= 0) continue;
+            const sp = parseFloat(rate.selling_price);
+            const pp = parseFloat(rate.purchase_price);
+            userSales  += soldQty * sp;
+            userProfit += soldQty * (sp - pp);
+            userUnits  += soldQty;
         }
-        byUser.push({ name: udata.name, soldQty: userUnits, totalSales: userSales });
+        grandTotalSales  += userSales;
+        grandTotalProfit += userProfit;
+        grandTotalUnits  += userUnits;
+        byUser.push({ name: udata.name, soldQty: userUnits, totalSales: userSales, totalProfit: userProfit });
     }
     byUser.sort((a, b) => b.totalSales - a.totalSales);
 
-    return { totalSales, totalProfit, totalUnits, top3: stats.slice(0, 3), byUser };
+    // Top-3 products by revenue
+    const stats = [];
+    for (const [pid, pdata] of Object.entries(productMap)) {
+        const rate = ratesMap[pid];
+        if (!rate || pdata.soldQty <= 0) continue;
+        stats.push({ name: pdata.name, soldQty: pdata.soldQty, totalSales: pdata.soldQty * parseFloat(rate.selling_price) });
+    }
+    stats.sort((a, b) => b.totalSales - a.totalSales);
+
+    return {
+        totalSales:  grandTotalSales,
+        totalProfit: grandTotalProfit,
+        totalUnits:  grandTotalUnits,
+        top3:        stats.slice(0, 3),
+        byUser
+    };
 }
 
 // ─── Data enrichment ──────────────────────────────────────────────────────────
@@ -328,11 +302,11 @@ function buildCard(event, data) {
 
         case SLACK_EVENTS.LAST_SHIFT_FINALIZED: {
             const s = data.summary || {};
-            const top3 = (s.top3 || [])
+            const top3Lines = (s.top3 || [])
                 .map(p => `\u2022 *${p.name}* \u2014 ${Math.round(p.soldQty)} units \u2014 ${formatINR(p.totalSales)}`)
                 .join('\n');
-            const byUser = (s.byUser || [])
-                .map(u => `\u2022 *${u.name}* \u2014 ${Math.round(u.soldQty)} units \u2014 ${formatINR(u.totalSales)}`)
+            const byUserLines = (s.byUser || [])
+                .map(u => `\u2022 *${u.name}* \u2014 ${Math.round(u.soldQty)} units \u2014 ${formatINR(u.totalSales)} sales \u2014 ${formatINR(u.totalProfit)} profit`)
                 .join('\n');
             const blocks = [
                 headerBlock(`\uD83C\uDFC1 Day Complete \u2014 ${formatDate(data.date)}`),
@@ -341,8 +315,8 @@ function buildCard(event, data) {
                     ['\uD83D\uDCC8 Total Profit',  formatINR(s.totalProfit || 0)],
                     ['\uD83D\uDCE6 Units Sold',    Math.round(s.totalUnits || 0).toLocaleString('en-IN')]
                 ]),
-                ...(byUser ? [dividerBlock(), textBlock(`*\uD83D\uDC65 Salesperson Breakdown*\n${byUser}`)] : []),
-                ...(top3    ? [dividerBlock(), textBlock(`*\uD83C\uDFC6 Top Products*\n${top3}`)]           : []),
+                ...(byUserLines ? [dividerBlock(), textBlock(`*\uD83D\uDC65 Salesperson Breakdown*\n${byUserLines}`)] : []),
+                ...(top3Lines   ? [dividerBlock(), textBlock(`*\uD83C\uDFC6 Top Products*\n${top3Lines}`)]            : []),
                 { type: 'context', elements: [{ type: 'mrkdwn', text: `${data.shiftName} finalized by ${actor}` }] }
             ];
             return card(event, blocks, `Day Complete \u2014 ${formatDate(data.date)}`);
