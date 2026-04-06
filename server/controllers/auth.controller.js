@@ -142,6 +142,14 @@ const login = asyncHandler(async (req, res) => {
         ipAddress: req.ip
     });
 
+    if (user.role === 'admin') {
+        void notifySlack(SLACK_EVENTS.ADMIN_LOGIN, {
+            username: user.username,
+            isSuperAdmin: user.is_super_admin,
+            ip: req.ip
+        });
+    }
+
     // Also return the token in the body so the client can send it as an
     // Authorization header. Cross-origin cookie policies (Safari ITP, Chrome
     // Privacy Sandbox) block httpOnly cookies when the frontend (Vercel) and
@@ -172,6 +180,15 @@ const logout = asyncHandler(async (req, res) => {
         recordId: req.user.id,
         ipAddress: req.ip
     });
+
+    if (req.user.role === 'admin') {
+        void notifySlack(SLACK_EVENTS.ADMIN_LOGOUT, {
+            userId: req.user.id,
+            isSuperAdmin: req.user.isSuperAdmin,
+            ip: req.ip
+        });
+    }
+
     // Clear the cookie by overwriting it with an already-expired one
     res.clearCookie('token', {
         httpOnly: true,

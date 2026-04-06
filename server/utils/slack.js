@@ -21,6 +21,8 @@ const SLACK_EVENTS = {
     SERVER_STARTED:       'SERVER_STARTED',
     // Auth
     FAILED_LOGIN:         'FAILED_LOGIN',
+    ADMIN_LOGIN:          'ADMIN_LOGIN',
+    ADMIN_LOGOUT:         'ADMIN_LOGOUT',
     // User CRUD
     USER_REGISTERED:      'USER_REGISTERED',
     USER_UPDATED:         'USER_UPDATED',
@@ -57,6 +59,8 @@ const EVENT_COLOR = {
     [SLACK_EVENTS.AUTO_LOCKED]:          COLORS.YELLOW,
     [SLACK_EVENTS.SHIFT_UNLOCKED]:       COLORS.AMBER,
     [SLACK_EVENTS.FAILED_LOGIN]:         COLORS.RED,
+    [SLACK_EVENTS.ADMIN_LOGIN]:          COLORS.GREEN,
+    [SLACK_EVENTS.ADMIN_LOGOUT]:         COLORS.BLUE,
     [SLACK_EVENTS.SERVER_ERROR]:         COLORS.RED,
     [SLACK_EVENTS.SERVER_STARTED]:       COLORS.GREEN,
     [SLACK_EVENTS.USER_REGISTERED]:      COLORS.GREEN,
@@ -339,6 +343,30 @@ function buildCard(event, data) {
             ], `Shift Unlocked \u2014 ${data.shiftName} on ${data.date}`);
 
         // ── Auth ───────────────────────────────────────────────────────────
+        case SLACK_EVENTS.ADMIN_LOGIN: {
+            const badge = data.isSuperAdmin ? '\uD83D\uDC51 Super Admin' : '\uD83D\uDEE1\uFE0F Admin';
+            return card(event, [
+                headerBlock(`\uD83D\uDD13 Admin Login`),
+                fieldsBlock([
+                    ['\uD83D\uDC64 Username',   data.username],
+                    ['\uD83D\uDD11 Role',        badge],
+                    ['\uD83C\uDF10 IP Address',  data.ip || 'unknown']
+                ])
+            ], `Admin Login \u2014 ${data.username} (${badge})`);
+        }
+
+        case SLACK_EVENTS.ADMIN_LOGOUT: {
+            const badge = data.isSuperAdmin ? '\uD83D\uDC51 Super Admin' : '\uD83D\uDEE1\uFE0F Admin';
+            return card(event, [
+                headerBlock(`\uD83D\uDEAA Admin Logout`),
+                fieldsBlock([
+                    ['\uD83D\uDC64 Username',   actor],
+                    ['\uD83D\uDD11 Role',        badge],
+                    ['\uD83C\uDF10 IP Address',  data.ip || 'unknown']
+                ])
+            ], `Admin Logout \u2014 ${actor}`);
+        }
+
         case SLACK_EVENTS.FAILED_LOGIN:
             return card(event, [
                 headerBlock(`\u26A0\uFE0F Failed Login Attempt`),
