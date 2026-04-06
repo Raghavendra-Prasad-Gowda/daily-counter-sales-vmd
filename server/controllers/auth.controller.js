@@ -148,6 +148,12 @@ const login = asyncHandler(async (req, res) => {
             isSuperAdmin: user.is_super_admin,
             ip: req.ip
         });
+    } else {
+        void notifySlack(SLACK_EVENTS.SALESPERSON_LOGIN, {
+            username: user.username,
+            shiftName: user.shift?.name || null,
+            ip: req.ip
+        });
     }
 
     // Also return the token in the body so the client can send it as an

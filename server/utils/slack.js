@@ -15,18 +15,28 @@ const SLACK_EVENTS = {
     DAY_UNLOCKED:         'DAY_UNLOCKED',
     AUTO_LOCKED:          'AUTO_LOCKED',
     SHIFT_UNLOCKED:       'SHIFT_UNLOCKED',
+    // Inventory — saves
+    SHIFT_ENTRY_SAVED:         'SHIFT_ENTRY_SAVED',
+    OPENING_STOCK_PROPAGATED:  'OPENING_STOCK_PROPAGATED',
     // System
     SERVER_ERROR:         'SERVER_ERROR',
     SERVER_STARTED:       'SERVER_STARTED',
+    SERVER_SHUTDOWN:      'SERVER_SHUTDOWN',
+    DB_HEALTH_FAILED:     'DB_HEALTH_FAILED',
     // Auth
     FAILED_LOGIN:         'FAILED_LOGIN',
     ADMIN_LOGIN:          'ADMIN_LOGIN',
     ADMIN_LOGOUT:         'ADMIN_LOGOUT',
+    SALESPERSON_LOGIN:    'SALESPERSON_LOGIN',
     // User CRUD
     USER_REGISTERED:      'USER_REGISTERED',
     USER_UPDATED:         'USER_UPDATED',
     USER_DELETED:         'USER_DELETED',
     USER_PASSWORD_RESET:  'USER_PASSWORD_RESET',
+    // Settings
+    SETTINGS_UPDATED:     'SETTINGS_UPDATED',
+    PROFILE_UPDATED:      'PROFILE_UPDATED',
+    PASSWORD_CHANGED:     'PASSWORD_CHANGED',
     // Product CRUD
     PRODUCT_CREATED:      'PRODUCT_CREATED',
     PRODUCT_UPDATED:      'PRODUCT_UPDATED',
@@ -57,11 +67,19 @@ const EVENT_COLOR = {
     [SLACK_EVENTS.DAY_UNLOCKED]:         COLORS.AMBER,
     [SLACK_EVENTS.AUTO_LOCKED]:          COLORS.YELLOW,
     [SLACK_EVENTS.SHIFT_UNLOCKED]:       COLORS.AMBER,
-    [SLACK_EVENTS.FAILED_LOGIN]:         COLORS.RED,
-    [SLACK_EVENTS.ADMIN_LOGIN]:          COLORS.GREEN,
-    [SLACK_EVENTS.ADMIN_LOGOUT]:         COLORS.BLUE,
-    [SLACK_EVENTS.SERVER_ERROR]:         COLORS.RED,
-    [SLACK_EVENTS.SERVER_STARTED]:       COLORS.GREEN,
+    [SLACK_EVENTS.SHIFT_ENTRY_SAVED]:         COLORS.BLUE,
+    [SLACK_EVENTS.OPENING_STOCK_PROPAGATED]:  COLORS.GREEN,
+    [SLACK_EVENTS.FAILED_LOGIN]:              COLORS.RED,
+    [SLACK_EVENTS.ADMIN_LOGIN]:               COLORS.GREEN,
+    [SLACK_EVENTS.ADMIN_LOGOUT]:              COLORS.BLUE,
+    [SLACK_EVENTS.SALESPERSON_LOGIN]:         COLORS.BLUE,
+    [SLACK_EVENTS.SERVER_ERROR]:              COLORS.RED,
+    [SLACK_EVENTS.SERVER_STARTED]:            COLORS.GREEN,
+    [SLACK_EVENTS.SERVER_SHUTDOWN]:           COLORS.AMBER,
+    [SLACK_EVENTS.DB_HEALTH_FAILED]:          COLORS.RED,
+    [SLACK_EVENTS.SETTINGS_UPDATED]:          COLORS.AMBER,
+    [SLACK_EVENTS.PROFILE_UPDATED]:           COLORS.BLUE,
+    [SLACK_EVENTS.PASSWORD_CHANGED]:          COLORS.AMBER,
     [SLACK_EVENTS.USER_REGISTERED]:      COLORS.GREEN,
     [SLACK_EVENTS.USER_UPDATED]:         COLORS.AMBER,
     [SLACK_EVENTS.USER_DELETED]:         COLORS.RED,
@@ -290,6 +308,32 @@ function buildCard(event, data) {
     switch (event) {
 
         // ── Inventory ──────────────────────────────────────────────────────
+        case SLACK_EVENTS.SHIFT_ENTRY_SAVED:
+            return card(event, [
+                headerBlock(`\uD83D\uDCBE Shift Entry Saved \u2014 ${data.shiftName}`),
+                fieldsBlock([
+                    ['\uD83D\uDCC5 Date',          formatDate(data.date)],
+                    ['\uD83D\uDC64 Salesperson',   actor],
+                    ['\uD83D\uDCE6 Items Saved',   String(data.itemCount)]
+                ])
+            ], `Shift Entry Saved \u2014 ${data.shiftName} by ${actor}`);
+
+        case SLACK_EVENTS.OPENING_STOCK_PROPAGATED: {
+            const nextDateStr = (() => {
+                const d = new Date(data.date + 'T00:00:00');
+                d.setDate(d.getDate() + 1);
+                return d.toISOString().split('T')[0];
+            })();
+            return card(event, [
+                headerBlock(`\uD83D\uDD04 Opening Stock Propagated`),
+                fieldsBlock([
+                    ['\uD83D\uDCC5 From',           formatDate(data.date)],
+                    ['\u27A1\uFE0F To',              formatDate(nextDateStr)],
+                    ['\uD83D\uDCE6 Products',        String(data.productCount)]
+                ])
+            ], `Opening Stock Propagated for ${nextDateStr}`);
+        }
+
         case SLACK_EVENTS.SHIFT_FINALIZED:
             return card(event, [
                 headerBlock(`\u2705 Shift Finalized \u2014 ${data.shiftName}`),
@@ -359,6 +403,16 @@ function buildCard(event, data) {
             ], `Shift Unlocked \u2014 ${data.shiftName} on ${data.date}`);
 
         // ── Auth ───────────────────────────────────────────────────────────
+        case SLACK_EVENTS.SALESPERSON_LOGIN:
+            return card(event, [
+                headerBlock(`\uD83D\uDC64 Salesperson Login`),
+                fieldsBlock([
+                    ['\uD83D\uDC64 Username',  data.username],
+                    ['\uD83D\uDD50 Shift',     data.shiftName || '\u2014'],
+                    ['\uD83C\uDF10 IP Address', data.ip || 'unknown']
+                ])
+            ], `Salesperson Login \u2014 ${data.username}`);
+
         case SLACK_EVENTS.ADMIN_LOGIN: {
             const badge = data.isSuperAdmin ? '\uD83D\uDC51 Super Admin' : '\uD83D\uDEE1\uFE0F Admin';
             return card(event, [
@@ -402,6 +456,24 @@ function buildCard(event, data) {
                     ['\uD83D\uDCE1 App',         'Daily Counter Sales VMD is running']
                 ])
             ], `Server Online \u2014 ${data.env}`);
+
+        case SLACK_EVENTS.SERVER_SHUTDOWN:
+            return card(event, [
+                headerBlock('\uD83D\uDFE1 Server Shutting Down'),
+                fieldsBlock([
+                    ['\uD83D\uDD27 Environment', data.env || 'unknown'],
+                    ['\uD83D\uDED1 Signal',       data.signal || 'SIGTERM']
+                ])
+            ], `Server Shutdown \u2014 ${data.env}`);
+
+        case SLACK_EVENTS.DB_HEALTH_FAILED:
+            return card(event, [
+                headerBlock('\uD83D\uDD34 Database Unreachable'),
+                fieldsBlock([
+                    ['\u274C Error',    data.message || 'Health check query failed'],
+                    ['\uD83D\uDCCD Endpoint', 'GET /health']
+                ])
+            ], `DB Health Check Failed: ${data.message}`);
 
         case SLACK_EVENTS.SERVER_ERROR:
             return card(event, [
@@ -453,6 +525,34 @@ function buildCard(event, data) {
                     ['\uD83D\uDD11 Reset by',   actor]
                 ])
             ], `Password Reset \u2014 ${data.targetUsername} by ${actor}`);
+
+        // ── Settings ───────────────────────────────────────────────────────
+        case SLACK_EVENTS.SETTINGS_UPDATED:
+            return card(event, [
+                headerBlock('\u2699\uFE0F App Settings Updated'),
+                fieldsBlock([
+                    ['\uD83D\uDD11 Keys Changed', (data.keysUpdated || []).join(', ') || '\u2014'],
+                    ['\uD83D\uDC64 Updated by',   actor]
+                ])
+            ], `App Settings Updated by ${actor}`);
+
+        case SLACK_EVENTS.PROFILE_UPDATED:
+            return card(event, [
+                headerBlock('\uD83D\uDC64 Profile Updated'),
+                fieldsBlock([
+                    ['\uD83D\uDC64 User',      actor],
+                    ['\uD83C\uDFF7\uFE0F Username', data.username || '\u2014'],
+                    ['\uD83D\uDCF1 Mobile',    data.mobile   || '\u2014']
+                ])
+            ], `Profile Updated \u2014 ${actor}`);
+
+        case SLACK_EVENTS.PASSWORD_CHANGED:
+            return card(event, [
+                headerBlock('\uD83D\uDD11 Password Changed'),
+                fieldsBlock([
+                    ['\uD83D\uDC64 User', actor]
+                ])
+            ], `Password Changed \u2014 ${actor}`);
 
         // ── Products ───────────────────────────────────────────────────────
         case SLACK_EVENTS.PRODUCT_CREATED:
