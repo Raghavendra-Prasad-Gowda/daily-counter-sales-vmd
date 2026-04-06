@@ -12,6 +12,7 @@ const PORT = process.env.PORT || 5001;
 // Without this, in-flight requests and Prisma connections are killed instantly.
 process.on('SIGTERM', async () => {
     logger.info('SIGTERM received — closing database connections and exiting...');
+    await notifySlack(SLACK_EVENTS.SERVER_SHUTDOWN, { env: process.env.NODE_ENV, signal: 'SIGTERM' });
     await prisma.$disconnect();
     process.exit(0);
 });

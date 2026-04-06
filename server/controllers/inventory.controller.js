@@ -316,6 +316,16 @@ const upsertInventory = asyncHandler(async (req, res) => {
         await propagateOpeningStockFromLastShift(inventoryDate);
     }
 
+    // Notify on regular save (not finalization)
+    if (req.user.role !== 'admin' && shift && !finalize) {
+        void notifySlack(SLACK_EVENTS.SHIFT_ENTRY_SAVED, {
+            date,
+            shiftName: shift.name,
+            userId: req.user.id,
+            itemCount: results.length
+        });
+    }
+
     // Audit log — written only on actual finalization (not on regular saves)
     if (req.user.role !== 'admin' && shift && finalize) {
         await createAuditLog({
@@ -415,6 +425,14 @@ const propagateOpeningStockFromLastShift = async (lockDate, tx = prisma) => {
             });
         })
     );
+
+    const lockDateStr = lockDate instanceof Date
+        ? lockDate.toISOString().split('T')[0]
+        : String(lockDate).split('T')[0];
+    void notifySlack(SLACK_EVENTS.OPENING_STOCK_PROPAGATED, {
+        date: lockDateStr,
+        productCount: products.length
+    });
 };
 
 // ---------------------------------------------------------------------------

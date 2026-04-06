@@ -87,7 +87,8 @@ app.get('/health', async (req, res) => {
     try {
         await prisma.$queryRaw`SELECT 1`;
         res.status(200).json({ status: 'healthy', uptime: process.uptime() });
-    } catch {
+    } catch (err) {
+        void notifySlack(SLACK_EVENTS.DB_HEALTH_FAILED, { message: err.message });
         res.status(503).json({ status: 'unhealthy' });
     }
 });

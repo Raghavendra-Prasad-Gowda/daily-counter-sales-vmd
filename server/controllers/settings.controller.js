@@ -5,6 +5,7 @@ const AppError = require('../utils/AppError');
 const { schemas, validate } = require('../utils/validate');
 const { BCRYPT_ROUNDS } = require('../utils/constants');
 const { createAuditLog, AUDIT_ACTIONS } = require('../utils/auditLog');
+const { notifySlack, SLACK_EVENTS } = require('../utils/slack');
 
 // Get current user profile
 const getProfile = asyncHandler(async (req, res) => {
@@ -72,6 +73,12 @@ const updateProfile = asyncHandler(async (req, res) => {
         ipAddress: req.ip
     });
 
+    void notifySlack(SLACK_EVENTS.PROFILE_UPDATED, {
+        userId: req.user.id,
+        username: user.username,
+        mobile: user.mobile
+    });
+
     res.status(200).json(user);
 });
 
@@ -102,6 +109,8 @@ const changePassword = asyncHandler(async (req, res) => {
         recordId: req.user.id,
         ipAddress: req.ip
     });
+
+    void notifySlack(SLACK_EVENTS.PASSWORD_CHANGED, { userId: req.user.id });
 
     res.status(200).json({ message: 'Password changed successfully' });
 });
@@ -148,6 +157,11 @@ const updateAppSettings = asyncHandler(async (req, res) => {
         tableName: 'app_settings',
         newValues: { keys_updated: Object.keys(settings) },
         ipAddress: req.ip
+    });
+
+    void notifySlack(SLACK_EVENTS.SETTINGS_UPDATED, {
+        keysUpdated: Object.keys(settings),
+        actorId: req.user.id
     });
 
     res.status(200).json({ message: 'Settings updated successfully' });
