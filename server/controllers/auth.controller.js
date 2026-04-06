@@ -184,7 +184,7 @@ const logout = asyncHandler(async (req, res) => {
     if (req.user.role === 'admin') {
         void notifySlack(SLACK_EVENTS.ADMIN_LOGOUT, {
             userId: req.user.id,
-            isSuperAdmin: req.user.isSuperAdmin,
+            isSuperAdmin: req.user.is_super_admin,
             ip: req.ip
         });
     }
