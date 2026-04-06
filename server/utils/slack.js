@@ -302,21 +302,16 @@ function buildCard(event, data) {
 
         case SLACK_EVENTS.LAST_SHIFT_FINALIZED: {
             const s = data.summary || {};
-            const top3Lines = (s.top3 || [])
-                .map(p => `\u2022 *${p.name}* \u2014 ${Math.round(p.soldQty)} units \u2014 ${formatINR(p.totalSales)}`)
-                .join('\n');
             const byUserLines = (s.byUser || [])
-                .map(u => `\u2022 *${u.name}* \u2014 ${Math.round(u.soldQty)} units \u2014 ${formatINR(u.totalSales)} sales \u2014 ${formatINR(u.totalProfit)} profit`)
+                .map(u => `\u2022 *${u.name}* \u2014 ${formatINR(u.totalSales)} sales \u2014 ${formatINR(u.totalProfit)} profit`)
                 .join('\n');
             const blocks = [
                 headerBlock(`\uD83C\uDFC1 Day Complete \u2014 ${formatDate(data.date)}`),
                 fieldsBlock([
-                    ['\uD83D\uDCB0 Total Sales',   formatINR(s.totalSales  || 0)],
-                    ['\uD83D\uDCC8 Total Profit',  formatINR(s.totalProfit || 0)],
-                    ['\uD83D\uDCE6 Units Sold',    Math.round(s.totalUnits || 0).toLocaleString('en-IN')]
+                    ['\uD83D\uDCB0 Total Sales',  formatINR(s.totalSales  || 0)],
+                    ['\uD83D\uDCC8 Total Profit', formatINR(s.totalProfit || 0)]
                 ]),
                 ...(byUserLines ? [dividerBlock(), textBlock(`*\uD83D\uDC65 Salesperson Breakdown*\n${byUserLines}`)] : []),
-                ...(top3Lines   ? [dividerBlock(), textBlock(`*\uD83C\uDFC6 Top Products*\n${top3Lines}`)]            : []),
                 { type: 'context', elements: [{ type: 'mrkdwn', text: `${data.shiftName} finalized by ${actor}` }] }
             ];
             return card(event, blocks, `Day Complete \u2014 ${formatDate(data.date)}`);
