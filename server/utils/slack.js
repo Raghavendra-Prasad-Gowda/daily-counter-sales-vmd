@@ -175,79 +175,115 @@ function card(event, blocks, fallbackText) {
     };
 }
 
+// ─── Shift helpers (mirrors inventory.controller.js) ─────────────────────────
+
+function shiftStockField(displayOrder) {
+    if (displayOrder === 1) return 'stock_5am';
+    if (displayOrder === 2) return 'stock_12pm';
+    return 'stock_3pm';
+}
+
+function shiftHasRouteReturn(shift) {
+    return shift ? (shift.display_order > 1 && !shift.is_last_shift) : false;
+}
+
 // ─── Day summary (LAST_SHIFT_FINALIZED) ──────────────────────────────────────
 
+/**
+ * Recomputes per-shift sales fresh from DB, the same way getAggregatedInventory
+ * does, so numbers exactly match the Daily Sales Summary page in the app.
+ *
+ * Key insight: item.remaining is stored at save time and can be stale if the
+ * opening stock changed after a salesperson saved (e.g. previous day's stock
+ * was updated). Recomputing live avoids that discrepancy.
+ */
 async function buildDaySummary(date) {
     const inventoryDate = new Date(date);
 
-    // Mirror fetchSalespersonReportData: use item.remaining (pre-computed soldQty at
-    // save time, opening stock already factored in) so card numbers match the report.
-    const inventory = await prisma.dailyInventory.findMany({
-        where: { date: inventoryDate, is_system_row: false, product: { is_active: true } },
-        include: {
-            product: { select: { id: true, name: true } },
-            user:    { select: { id: true, username: true } }
-        }
-    });
-
+    const shifts   = await prisma.shift.findMany({ orderBy: { display_order: 'asc' } });
+    const products = await prisma.product.findMany({ where: { is_active: true }, select: { id: true } });
     const ratesMap = await getRatesMapForDate(date);
 
-    // Aggregate per-user and per-product using item.remaining
-    const userMap    = {};
-    const productMap = {};
+    // Day opening stock from system row (previous day's propagated night stock)
+    const openingRows = await prisma.dailyInventory.groupBy({
+        by: ['product_id'],
+        where: { date: inventoryDate, is_system_row: true },
+        _max: { opening_stock: true }
+    });
+    let prevNightByProduct = {};
+    openingRows.forEach(r => {
+        if (r._max.opening_stock !== null) prevNightByProduct[r.product_id] = parseFloat(r._max.opening_stock);
+    });
 
-    for (const item of inventory) {
-        const uid  = item.created_by;
-        const pid  = item.product_id;
-        const sold = parseFloat(item.remaining || 0);
+    // Users per shift
+    const allUsers = await prisma.user.findMany({
+        where: { shift_id: { in: shifts.map(s => s.id) } },
+        select: { id: true, username: true, shift_id: true }
+    });
+    const usersByShiftId = {};
+    allUsers.forEach(u => {
+        if (!usersByShiftId[u.shift_id]) usersByShiftId[u.shift_id] = [];
+        usersByShiftId[u.shift_id].push(u);
+    });
 
-        // Per-user
-        if (!userMap[uid]) userMap[uid] = { name: item.user?.username || `User #${uid}`, products: {} };
-        userMap[uid].products[pid] = (userMap[uid].products[pid] || 0) + sold;
-
-        // Per-product (for top-3)
-        if (!productMap[pid]) productMap[pid] = { name: item.product?.name || `#${pid}`, soldQty: 0 };
-        productMap[pid].soldQty += sold;
-    }
-
-    // Compute per-salesperson totals
-    let grandTotalSales = 0, grandTotalProfit = 0, grandTotalUnits = 0;
     const byUser = [];
+    let grandTotalSales = 0, grandTotalProfit = 0;
 
-    for (const udata of Object.values(userMap)) {
-        let userSales = 0, userProfit = 0, userUnits = 0;
-        for (const [pid, soldQty] of Object.entries(udata.products)) {
-            const rate = ratesMap[pid];
-            if (!rate || soldQty <= 0) continue;
-            const sp = parseFloat(rate.selling_price);
-            const pp = parseFloat(rate.purchase_price);
-            userSales  += soldQty * sp;
-            userProfit += soldQty * (sp - pp);
-            userUnits  += soldQty;
+    for (const shift of shifts) {
+        const users = usersByShiftId[shift.id] || [];
+        if (users.length === 0) continue;
+
+        const userIds    = users.map(u => u.id);
+        const stockField = shiftStockField(shift.display_order);
+        const hasRR      = shiftHasRouteReturn(shift);
+        const isMidday   = shift.display_order === 2;
+
+        const rows = await prisma.dailyInventory.findMany({
+            where: { date: inventoryDate, created_by: { in: userIds }, is_system_row: false }
+        });
+
+        // Aggregate per product for this shift
+        const byProduct = {};
+        rows.forEach(row => {
+            const pid = row.product_id;
+            if (!byProduct[pid]) byProduct[pid] = { intake: 0, intake_3pm: 0, route_return: 0, night_stock: 0 };
+            byProduct[pid].intake       += parseFloat(row[stockField])    || 0;
+            byProduct[pid].intake_3pm   += isMidday ? (parseFloat(row.stock_3pm)     || 0) : 0;
+            byProduct[pid].route_return += hasRR    ? (parseFloat(row.route_return)  || 0) : 0;
+            byProduct[pid].night_stock  += parseFloat(row.night_stock) || 0;
+        });
+
+        // Compute shift sales using fresh opening stock — same formula as getAggregatedInventory
+        let shiftSales = 0, shiftProfit = 0;
+        const nextNight = {};
+
+        for (const p of products) {
+            const rate = ratesMap[p.id];
+            if (!rate) continue;
+            const agg    = byProduct[p.id] || { intake: 0, intake_3pm: 0, route_return: 0, night_stock: 0 };
+            const opening     = prevNightByProduct[p.id] ?? 0;
+            const totalIntake = agg.intake + agg.intake_3pm;
+            const sold        = opening + totalIntake + agg.route_return - agg.night_stock;
+            nextNight[p.id]   = agg.night_stock;
+
+            if (sold > 0) {
+                const sp = parseFloat(rate.selling_price);
+                const pp = parseFloat(rate.purchase_price);
+                shiftSales  += sold * sp;
+                shiftProfit += sold * (sp - pp);
+            }
         }
-        grandTotalSales  += userSales;
-        grandTotalProfit += userProfit;
-        grandTotalUnits  += userUnits;
-        byUser.push({ name: udata.name, soldQty: userUnits, totalSales: userSales, totalProfit: userProfit });
+
+        grandTotalSales  += shiftSales;
+        grandTotalProfit += shiftProfit;
+        byUser.push({ name: users.map(u => u.username).join(', '), totalSales: shiftSales, totalProfit: shiftProfit });
+
+        // Propagate this shift's night stock as next shift's opening
+        products.forEach(p => { prevNightByProduct[p.id] = nextNight[p.id] ?? prevNightByProduct[p.id]; });
     }
+
     byUser.sort((a, b) => b.totalSales - a.totalSales);
-
-    // Top-3 products by revenue
-    const stats = [];
-    for (const [pid, pdata] of Object.entries(productMap)) {
-        const rate = ratesMap[pid];
-        if (!rate || pdata.soldQty <= 0) continue;
-        stats.push({ name: pdata.name, soldQty: pdata.soldQty, totalSales: pdata.soldQty * parseFloat(rate.selling_price) });
-    }
-    stats.sort((a, b) => b.totalSales - a.totalSales);
-
-    return {
-        totalSales:  grandTotalSales,
-        totalProfit: grandTotalProfit,
-        totalUnits:  grandTotalUnits,
-        top3:        stats.slice(0, 3),
-        byUser
-    };
+    return { totalSales: grandTotalSales, totalProfit: grandTotalProfit, byUser };
 }
 
 // ─── Data enrichment ──────────────────────────────────────────────────────────
