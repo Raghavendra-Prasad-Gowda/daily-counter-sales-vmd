@@ -16,7 +16,6 @@ const SLACK_EVENTS = {
     AUTO_LOCKED:          'AUTO_LOCKED',
     SHIFT_UNLOCKED:       'SHIFT_UNLOCKED',
     // Inventory — saves
-    SHIFT_ENTRY_SAVED:         'SHIFT_ENTRY_SAVED',
     OPENING_STOCK_PROPAGATED:  'OPENING_STOCK_PROPAGATED',
     // System
     SERVER_ERROR:         'SERVER_ERROR',
@@ -28,6 +27,7 @@ const SLACK_EVENTS = {
     ADMIN_LOGIN:          'ADMIN_LOGIN',
     ADMIN_LOGOUT:         'ADMIN_LOGOUT',
     SALESPERSON_LOGIN:    'SALESPERSON_LOGIN',
+    SALESPERSON_LOGOUT:   'SALESPERSON_LOGOUT',
     // User CRUD
     USER_REGISTERED:      'USER_REGISTERED',
     USER_UPDATED:         'USER_UPDATED',
@@ -67,12 +67,12 @@ const EVENT_COLOR = {
     [SLACK_EVENTS.DAY_UNLOCKED]:         COLORS.AMBER,
     [SLACK_EVENTS.AUTO_LOCKED]:          COLORS.YELLOW,
     [SLACK_EVENTS.SHIFT_UNLOCKED]:       COLORS.AMBER,
-    [SLACK_EVENTS.SHIFT_ENTRY_SAVED]:         COLORS.BLUE,
     [SLACK_EVENTS.OPENING_STOCK_PROPAGATED]:  COLORS.GREEN,
     [SLACK_EVENTS.FAILED_LOGIN]:              COLORS.RED,
     [SLACK_EVENTS.ADMIN_LOGIN]:               COLORS.GREEN,
     [SLACK_EVENTS.ADMIN_LOGOUT]:              COLORS.BLUE,
     [SLACK_EVENTS.SALESPERSON_LOGIN]:         COLORS.BLUE,
+    [SLACK_EVENTS.SALESPERSON_LOGOUT]:        COLORS.BLUE,
     [SLACK_EVENTS.SERVER_ERROR]:              COLORS.RED,
     [SLACK_EVENTS.SERVER_STARTED]:            COLORS.GREEN,
     [SLACK_EVENTS.SERVER_SHUTDOWN]:           COLORS.AMBER,
@@ -292,6 +292,25 @@ async function enrichData(event, rawData) {
         data.productName = p?.name ?? `Product #${data.productId}`;
     }
 
+    // Old/new shift names for USER_UPDATED
+    if (data.oldShiftId != null && !data.oldShiftName) {
+        const s = await prisma.shift.findUnique({ where: { id: data.oldShiftId }, select: { name: true } });
+        data.oldShiftName = s?.name ?? `Shift #${data.oldShiftId}`;
+    }
+    if (data.newShiftId != null && !data.newShiftName) {
+        const s = await prisma.shift.findUnique({ where: { id: data.newShiftId }, select: { name: true } });
+        data.newShiftName = s?.name ?? `Shift #${data.newShiftId}`;
+    }
+
+    // Shift name for salesperson logout (resolved from userId)
+    if (event === SLACK_EVENTS.SALESPERSON_LOGOUT && data.userId != null && !data.shiftName) {
+        const u = await prisma.user.findUnique({
+            where: { id: data.userId },
+            include: { shift: { select: { name: true } } }
+        });
+        data.shiftName = u?.shift?.name ?? null;
+    }
+
     // Day summary for last-shift finalization
     if (event === SLACK_EVENTS.LAST_SHIFT_FINALIZED) {
         data.summary = await buildDaySummary(data.date);
@@ -308,16 +327,6 @@ function buildCard(event, data) {
     switch (event) {
 
         // ── Inventory ──────────────────────────────────────────────────────
-        case SLACK_EVENTS.SHIFT_ENTRY_SAVED:
-            return card(event, [
-                headerBlock(`\uD83D\uDCBE Shift Entry Saved \u2014 ${data.shiftName}`),
-                fieldsBlock([
-                    ['\uD83D\uDCC5 Date',          formatDate(data.date)],
-                    ['\uD83D\uDC64 Salesperson',   actor],
-                    ['\uD83D\uDCE6 Items Saved',   String(data.itemCount)]
-                ])
-            ], `Shift Entry Saved \u2014 ${data.shiftName} by ${actor}`);
-
         case SLACK_EVENTS.OPENING_STOCK_PROPAGATED: {
             const nextDateStr = (() => {
                 const d = new Date(data.date + 'T00:00:00');
@@ -407,11 +416,21 @@ function buildCard(event, data) {
             return card(event, [
                 headerBlock(`\uD83D\uDC64 Salesperson Login`),
                 fieldsBlock([
-                    ['\uD83D\uDC64 Username',  data.username],
-                    ['\uD83D\uDD50 Shift',     data.shiftName || '\u2014'],
+                    ['\uD83D\uDC64 Username',   data.username],
+                    ['\uD83D\uDD50 Shift',      data.shiftName || '\u2014'],
                     ['\uD83C\uDF10 IP Address', data.ip || 'unknown']
                 ])
             ], `Salesperson Login \u2014 ${data.username}`);
+
+        case SLACK_EVENTS.SALESPERSON_LOGOUT:
+            return card(event, [
+                headerBlock(`\uD83D\uDEAA Salesperson Logout`),
+                fieldsBlock([
+                    ['\uD83D\uDC64 Username',   actor],
+                    ['\uD83D\uDD50 Shift',      data.shiftName || '\u2014'],
+                    ['\uD83C\uDF10 IP Address', data.ip || 'unknown']
+                ])
+            ], `Salesperson Logout \u2014 ${actor}`);
 
         case SLACK_EVENTS.ADMIN_LOGIN: {
             const badge = data.isSuperAdmin ? '\uD83D\uDC51 Super Admin' : '\uD83D\uDEE1\uFE0F Admin';
@@ -497,16 +516,27 @@ function buildCard(event, data) {
                 ])
             ], `New User Registered \u2014 ${data.username}`);
 
-        case SLACK_EVENTS.USER_UPDATED:
+        case SLACK_EVENTS.USER_UPDATED: {
+            const changes = [];
+            if (data.oldRole !== data.newRole)
+                changes.push(`Role: *${data.oldRole}* \u2192 *${data.newRole}*`);
+            if (data.oldUsername !== data.newUsername)
+                changes.push(`Username: *${data.oldUsername}* \u2192 *${data.newUsername}*`);
+            if (data.oldIsActive !== data.newIsActive)
+                changes.push(`Status: *${data.oldIsActive ? 'Active' : 'Inactive'}* \u2192 *${data.newIsActive ? 'Active \u2705' : 'Deactivated \u274C'}*`);
+            if (data.oldShiftName !== data.newShiftName)
+                changes.push(`Shift: *${data.oldShiftName || '\u2014'}* \u2192 *${data.newShiftName || '\u2014'}*`);
             return card(event, [
                 headerBlock('\u270F\uFE0F User Updated'),
                 fieldsBlock([
-                    ['\uD83D\uDC64 User',        data.targetUsername],
-                    ['\u270F\uFE0F Updated by',  actor],
-                    ['\uD83D\uDCCB New Role',    data.newRole || '\u2014'],
-                    ['\uD83D\uDD18 Status',      data.isActive === false ? 'Deactivated \u274C' : 'Active \u2705']
-                ])
+                    ['\uD83D\uDC64 User',       data.targetUsername],
+                    ['\u270F\uFE0F Updated by', actor],
+                    ['\uD83D\uDCCB Role',       data.newRole || '\u2014'],
+                    ['\uD83D\uDD18 Status',     data.newIsActive === false ? 'Deactivated \u274C' : 'Active \u2705']
+                ]),
+                ...(changes.length ? [textBlock(`*\uD83D\uDD04 Changes*\n${changes.map(c => `\u2022 ${c}`).join('\n')}`)] : [])
             ], `User Updated \u2014 ${data.targetUsername} by ${actor}`);
+        }
 
         case SLACK_EVENTS.USER_DELETED:
             return card(event, [
