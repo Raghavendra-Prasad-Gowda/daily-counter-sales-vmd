@@ -16,7 +16,6 @@ const SLACK_EVENTS = {
     AUTO_LOCKED:          'AUTO_LOCKED',
     SHIFT_UNLOCKED:       'SHIFT_UNLOCKED',
     // Inventory — saves
-    SHIFT_ENTRY_SAVED:         'SHIFT_ENTRY_SAVED',
     OPENING_STOCK_PROPAGATED:  'OPENING_STOCK_PROPAGATED',
     // System
     SERVER_ERROR:         'SERVER_ERROR',
@@ -28,6 +27,7 @@ const SLACK_EVENTS = {
     ADMIN_LOGIN:          'ADMIN_LOGIN',
     ADMIN_LOGOUT:         'ADMIN_LOGOUT',
     SALESPERSON_LOGIN:    'SALESPERSON_LOGIN',
+    SALESPERSON_LOGOUT:   'SALESPERSON_LOGOUT',
     // User CRUD
     USER_REGISTERED:      'USER_REGISTERED',
     USER_UPDATED:         'USER_UPDATED',
@@ -67,12 +67,12 @@ const EVENT_COLOR = {
     [SLACK_EVENTS.DAY_UNLOCKED]:         COLORS.AMBER,
     [SLACK_EVENTS.AUTO_LOCKED]:          COLORS.YELLOW,
     [SLACK_EVENTS.SHIFT_UNLOCKED]:       COLORS.AMBER,
-    [SLACK_EVENTS.SHIFT_ENTRY_SAVED]:         COLORS.BLUE,
     [SLACK_EVENTS.OPENING_STOCK_PROPAGATED]:  COLORS.GREEN,
     [SLACK_EVENTS.FAILED_LOGIN]:              COLORS.RED,
     [SLACK_EVENTS.ADMIN_LOGIN]:               COLORS.GREEN,
     [SLACK_EVENTS.ADMIN_LOGOUT]:              COLORS.BLUE,
     [SLACK_EVENTS.SALESPERSON_LOGIN]:         COLORS.BLUE,
+    [SLACK_EVENTS.SALESPERSON_LOGOUT]:        COLORS.BLUE,
     [SLACK_EVENTS.SERVER_ERROR]:              COLORS.RED,
     [SLACK_EVENTS.SERVER_STARTED]:            COLORS.GREEN,
     [SLACK_EVENTS.SERVER_SHUTDOWN]:           COLORS.AMBER,
@@ -175,79 +175,115 @@ function card(event, blocks, fallbackText) {
     };
 }
 
+// ─── Shift helpers (mirrors inventory.controller.js) ─────────────────────────
+
+function shiftStockField(displayOrder) {
+    if (displayOrder === 1) return 'stock_5am';
+    if (displayOrder === 2) return 'stock_12pm';
+    return 'stock_3pm';
+}
+
+function shiftHasRouteReturn(shift) {
+    return shift ? (shift.display_order > 1 && !shift.is_last_shift) : false;
+}
+
 // ─── Day summary (LAST_SHIFT_FINALIZED) ──────────────────────────────────────
 
+/**
+ * Recomputes per-shift sales fresh from DB, the same way getAggregatedInventory
+ * does, so numbers exactly match the Daily Sales Summary page in the app.
+ *
+ * Key insight: item.remaining is stored at save time and can be stale if the
+ * opening stock changed after a salesperson saved (e.g. previous day's stock
+ * was updated). Recomputing live avoids that discrepancy.
+ */
 async function buildDaySummary(date) {
     const inventoryDate = new Date(date);
 
-    // Mirror fetchSalespersonReportData: use item.remaining (pre-computed soldQty at
-    // save time, opening stock already factored in) so card numbers match the report.
-    const inventory = await prisma.dailyInventory.findMany({
-        where: { date: inventoryDate, is_system_row: false, product: { is_active: true } },
-        include: {
-            product: { select: { id: true, name: true } },
-            user:    { select: { id: true, username: true } }
-        }
-    });
-
+    const shifts   = await prisma.shift.findMany({ orderBy: { display_order: 'asc' } });
+    const products = await prisma.product.findMany({ where: { is_active: true }, select: { id: true } });
     const ratesMap = await getRatesMapForDate(date);
 
-    // Aggregate per-user and per-product using item.remaining
-    const userMap    = {};
-    const productMap = {};
+    // Day opening stock from system row (previous day's propagated night stock)
+    const openingRows = await prisma.dailyInventory.groupBy({
+        by: ['product_id'],
+        where: { date: inventoryDate, is_system_row: true },
+        _max: { opening_stock: true }
+    });
+    let prevNightByProduct = {};
+    openingRows.forEach(r => {
+        if (r._max.opening_stock !== null) prevNightByProduct[r.product_id] = parseFloat(r._max.opening_stock);
+    });
 
-    for (const item of inventory) {
-        const uid  = item.created_by;
-        const pid  = item.product_id;
-        const sold = parseFloat(item.remaining || 0);
+    // Users per shift
+    const allUsers = await prisma.user.findMany({
+        where: { shift_id: { in: shifts.map(s => s.id) } },
+        select: { id: true, username: true, shift_id: true }
+    });
+    const usersByShiftId = {};
+    allUsers.forEach(u => {
+        if (!usersByShiftId[u.shift_id]) usersByShiftId[u.shift_id] = [];
+        usersByShiftId[u.shift_id].push(u);
+    });
 
-        // Per-user
-        if (!userMap[uid]) userMap[uid] = { name: item.user?.username || `User #${uid}`, products: {} };
-        userMap[uid].products[pid] = (userMap[uid].products[pid] || 0) + sold;
-
-        // Per-product (for top-3)
-        if (!productMap[pid]) productMap[pid] = { name: item.product?.name || `#${pid}`, soldQty: 0 };
-        productMap[pid].soldQty += sold;
-    }
-
-    // Compute per-salesperson totals
-    let grandTotalSales = 0, grandTotalProfit = 0, grandTotalUnits = 0;
     const byUser = [];
+    let grandTotalSales = 0, grandTotalProfit = 0;
 
-    for (const udata of Object.values(userMap)) {
-        let userSales = 0, userProfit = 0, userUnits = 0;
-        for (const [pid, soldQty] of Object.entries(udata.products)) {
-            const rate = ratesMap[pid];
-            if (!rate || soldQty <= 0) continue;
-            const sp = parseFloat(rate.selling_price);
-            const pp = parseFloat(rate.purchase_price);
-            userSales  += soldQty * sp;
-            userProfit += soldQty * (sp - pp);
-            userUnits  += soldQty;
+    for (const shift of shifts) {
+        const users = usersByShiftId[shift.id] || [];
+        if (users.length === 0) continue;
+
+        const userIds    = users.map(u => u.id);
+        const stockField = shiftStockField(shift.display_order);
+        const hasRR      = shiftHasRouteReturn(shift);
+        const isMidday   = shift.display_order === 2;
+
+        const rows = await prisma.dailyInventory.findMany({
+            where: { date: inventoryDate, created_by: { in: userIds }, is_system_row: false }
+        });
+
+        // Aggregate per product for this shift
+        const byProduct = {};
+        rows.forEach(row => {
+            const pid = row.product_id;
+            if (!byProduct[pid]) byProduct[pid] = { intake: 0, intake_3pm: 0, route_return: 0, night_stock: 0 };
+            byProduct[pid].intake       += parseFloat(row[stockField])    || 0;
+            byProduct[pid].intake_3pm   += isMidday ? (parseFloat(row.stock_3pm)     || 0) : 0;
+            byProduct[pid].route_return += hasRR    ? (parseFloat(row.route_return)  || 0) : 0;
+            byProduct[pid].night_stock  += parseFloat(row.night_stock) || 0;
+        });
+
+        // Compute shift sales using fresh opening stock — same formula as getAggregatedInventory
+        let shiftSales = 0, shiftProfit = 0;
+        const nextNight = {};
+
+        for (const p of products) {
+            const rate = ratesMap[p.id];
+            if (!rate) continue;
+            const agg    = byProduct[p.id] || { intake: 0, intake_3pm: 0, route_return: 0, night_stock: 0 };
+            const opening     = prevNightByProduct[p.id] ?? 0;
+            const totalIntake = agg.intake + agg.intake_3pm;
+            const sold        = opening + totalIntake + agg.route_return - agg.night_stock;
+            nextNight[p.id]   = agg.night_stock;
+
+            if (sold > 0) {
+                const sp = parseFloat(rate.selling_price);
+                const pp = parseFloat(rate.purchase_price);
+                shiftSales  += sold * sp;
+                shiftProfit += sold * (sp - pp);
+            }
         }
-        grandTotalSales  += userSales;
-        grandTotalProfit += userProfit;
-        grandTotalUnits  += userUnits;
-        byUser.push({ name: udata.name, soldQty: userUnits, totalSales: userSales, totalProfit: userProfit });
+
+        grandTotalSales  += shiftSales;
+        grandTotalProfit += shiftProfit;
+        byUser.push({ name: users.map(u => u.username).join(', '), totalSales: shiftSales, totalProfit: shiftProfit });
+
+        // Propagate this shift's night stock as next shift's opening
+        products.forEach(p => { prevNightByProduct[p.id] = nextNight[p.id] ?? prevNightByProduct[p.id]; });
     }
+
     byUser.sort((a, b) => b.totalSales - a.totalSales);
-
-    // Top-3 products by revenue
-    const stats = [];
-    for (const [pid, pdata] of Object.entries(productMap)) {
-        const rate = ratesMap[pid];
-        if (!rate || pdata.soldQty <= 0) continue;
-        stats.push({ name: pdata.name, soldQty: pdata.soldQty, totalSales: pdata.soldQty * parseFloat(rate.selling_price) });
-    }
-    stats.sort((a, b) => b.totalSales - a.totalSales);
-
-    return {
-        totalSales:  grandTotalSales,
-        totalProfit: grandTotalProfit,
-        totalUnits:  grandTotalUnits,
-        top3:        stats.slice(0, 3),
-        byUser
-    };
+    return { totalSales: grandTotalSales, totalProfit: grandTotalProfit, byUser };
 }
 
 // ─── Data enrichment ──────────────────────────────────────────────────────────
@@ -292,6 +328,25 @@ async function enrichData(event, rawData) {
         data.productName = p?.name ?? `Product #${data.productId}`;
     }
 
+    // Old/new shift names for USER_UPDATED
+    if (data.oldShiftId != null && !data.oldShiftName) {
+        const s = await prisma.shift.findUnique({ where: { id: data.oldShiftId }, select: { name: true } });
+        data.oldShiftName = s?.name ?? `Shift #${data.oldShiftId}`;
+    }
+    if (data.newShiftId != null && !data.newShiftName) {
+        const s = await prisma.shift.findUnique({ where: { id: data.newShiftId }, select: { name: true } });
+        data.newShiftName = s?.name ?? `Shift #${data.newShiftId}`;
+    }
+
+    // Shift name for salesperson logout (resolved from userId)
+    if (event === SLACK_EVENTS.SALESPERSON_LOGOUT && data.userId != null && !data.shiftName) {
+        const u = await prisma.user.findUnique({
+            where: { id: data.userId },
+            include: { shift: { select: { name: true } } }
+        });
+        data.shiftName = u?.shift?.name ?? null;
+    }
+
     // Day summary for last-shift finalization
     if (event === SLACK_EVENTS.LAST_SHIFT_FINALIZED) {
         data.summary = await buildDaySummary(data.date);
@@ -308,16 +363,6 @@ function buildCard(event, data) {
     switch (event) {
 
         // ── Inventory ──────────────────────────────────────────────────────
-        case SLACK_EVENTS.SHIFT_ENTRY_SAVED:
-            return card(event, [
-                headerBlock(`\uD83D\uDCBE Shift Entry Saved \u2014 ${data.shiftName}`),
-                fieldsBlock([
-                    ['\uD83D\uDCC5 Date',          formatDate(data.date)],
-                    ['\uD83D\uDC64 Salesperson',   actor],
-                    ['\uD83D\uDCE6 Items Saved',   String(data.itemCount)]
-                ])
-            ], `Shift Entry Saved \u2014 ${data.shiftName} by ${actor}`);
-
         case SLACK_EVENTS.OPENING_STOCK_PROPAGATED: {
             const nextDateStr = (() => {
                 const d = new Date(data.date + 'T00:00:00');
@@ -407,11 +452,21 @@ function buildCard(event, data) {
             return card(event, [
                 headerBlock(`\uD83D\uDC64 Salesperson Login`),
                 fieldsBlock([
-                    ['\uD83D\uDC64 Username',  data.username],
-                    ['\uD83D\uDD50 Shift',     data.shiftName || '\u2014'],
+                    ['\uD83D\uDC64 Username',   data.username],
+                    ['\uD83D\uDD50 Shift',      data.shiftName || '\u2014'],
                     ['\uD83C\uDF10 IP Address', data.ip || 'unknown']
                 ])
             ], `Salesperson Login \u2014 ${data.username}`);
+
+        case SLACK_EVENTS.SALESPERSON_LOGOUT:
+            return card(event, [
+                headerBlock(`\uD83D\uDEAA Salesperson Logout`),
+                fieldsBlock([
+                    ['\uD83D\uDC64 Username',   actor],
+                    ['\uD83D\uDD50 Shift',      data.shiftName || '\u2014'],
+                    ['\uD83C\uDF10 IP Address', data.ip || 'unknown']
+                ])
+            ], `Salesperson Logout \u2014 ${actor}`);
 
         case SLACK_EVENTS.ADMIN_LOGIN: {
             const badge = data.isSuperAdmin ? '\uD83D\uDC51 Super Admin' : '\uD83D\uDEE1\uFE0F Admin';
@@ -497,16 +552,27 @@ function buildCard(event, data) {
                 ])
             ], `New User Registered \u2014 ${data.username}`);
 
-        case SLACK_EVENTS.USER_UPDATED:
+        case SLACK_EVENTS.USER_UPDATED: {
+            const changes = [];
+            if (data.oldRole !== data.newRole)
+                changes.push(`Role: *${data.oldRole}* \u2192 *${data.newRole}*`);
+            if (data.oldUsername !== data.newUsername)
+                changes.push(`Username: *${data.oldUsername}* \u2192 *${data.newUsername}*`);
+            if (data.oldIsActive !== data.newIsActive)
+                changes.push(`Status: *${data.oldIsActive ? 'Active' : 'Inactive'}* \u2192 *${data.newIsActive ? 'Active \u2705' : 'Deactivated \u274C'}*`);
+            if (data.oldShiftName !== data.newShiftName)
+                changes.push(`Shift: *${data.oldShiftName || '\u2014'}* \u2192 *${data.newShiftName || '\u2014'}*`);
             return card(event, [
                 headerBlock('\u270F\uFE0F User Updated'),
                 fieldsBlock([
-                    ['\uD83D\uDC64 User',        data.targetUsername],
-                    ['\u270F\uFE0F Updated by',  actor],
-                    ['\uD83D\uDCCB New Role',    data.newRole || '\u2014'],
-                    ['\uD83D\uDD18 Status',      data.isActive === false ? 'Deactivated \u274C' : 'Active \u2705']
-                ])
+                    ['\uD83D\uDC64 User',       data.targetUsername],
+                    ['\u270F\uFE0F Updated by', actor],
+                    ['\uD83D\uDCCB Role',       data.newRole || '\u2014'],
+                    ['\uD83D\uDD18 Status',     data.newIsActive === false ? 'Deactivated \u274C' : 'Active \u2705']
+                ]),
+                ...(changes.length ? [textBlock(`*\uD83D\uDD04 Changes*\n${changes.map(c => `\u2022 ${c}`).join('\n')}`)] : [])
             ], `User Updated \u2014 ${data.targetUsername} by ${actor}`);
+        }
 
         case SLACK_EVENTS.USER_DELETED:
             return card(event, [

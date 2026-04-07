@@ -316,16 +316,6 @@ const upsertInventory = asyncHandler(async (req, res) => {
         await propagateOpeningStockFromLastShift(inventoryDate);
     }
 
-    // Notify on regular save (not finalization)
-    if (req.user.role !== 'admin' && shift && !finalize) {
-        void notifySlack(SLACK_EVENTS.SHIFT_ENTRY_SAVED, {
-            date,
-            shiftName: shift.name,
-            userId: req.user.id,
-            itemCount: results.length
-        });
-    }
-
     // Audit log — written only on actual finalization (not on regular saves)
     if (req.user.role !== 'admin' && shift && finalize) {
         await createAuditLog({

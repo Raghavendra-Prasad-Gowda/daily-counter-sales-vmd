@@ -115,11 +115,16 @@ const updateUser = asyncHandler(async (req, res) => {
     });
 
     void notifySlack(SLACK_EVENTS.USER_UPDATED, {
-        targetId: id,
         targetUsername: updatedUser.username,
-        role: updatedUser.role,
-        isActive: updatedUser.is_active,
-        actorId: req.user.id
+        actorId: req.user.id,
+        oldUsername:  userToUpdate.username,
+        newUsername:  updatedUser.username,
+        oldRole:      userToUpdate.role,
+        newRole:      updatedUser.role,
+        oldIsActive:  userToUpdate.is_active,
+        newIsActive:  updatedUser.is_active,
+        oldShiftId:   userToUpdate.shift_id,
+        newShiftId:   updatedUser.shift_id
     });
 
     res.status(200).send({ message: 'User updated successfully', user: updatedUser });

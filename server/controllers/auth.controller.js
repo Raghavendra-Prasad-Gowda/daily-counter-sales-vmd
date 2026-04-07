@@ -193,6 +193,11 @@ const logout = asyncHandler(async (req, res) => {
             isSuperAdmin: req.user.is_super_admin,
             ip: req.ip
         });
+    } else {
+        void notifySlack(SLACK_EVENTS.SALESPERSON_LOGOUT, {
+            userId: req.user.id,
+            ip: req.ip
+        });
     }
 
     // Clear the cookie by overwriting it with an already-expired one
