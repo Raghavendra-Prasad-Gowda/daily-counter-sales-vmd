@@ -135,6 +135,10 @@ const AggregatedInventory = () => {
     // ── Derived totals ────────────────────────────────────────────────────────
     const totalSales = products.reduce((s, p) => s + (parseFloat(p.total_sales) || 0), 0);
     const totalProfit = products.reduce((s, p) => s + (parseFloat(p.total_profit) || 0), 0);
+    const totalStockReceived = products.reduce((s, p) =>
+        s + (parseFloat(p.day_opening) || 0) + (parseFloat(p.total_intake) || 0) + (parseFloat(p.total_route_return) || 0), 0);
+    const totalSoldQty = products.reduce((s, p) => s + (parseFloat(p.total_sold) || 0), 0);
+    const totalRemainingStock = products.reduce((s, p) => s + (parseFloat(p.final_night_stock) || 0), 0);
 
     // ── Per-shift sales (for the summary card) ────────────────────────────
     const shiftSalesList = shiftMeta.map((shift, shiftIdx) => {
@@ -376,7 +380,35 @@ const AggregatedInventory = () => {
                                         );
                                     })}
 
-
+                                    {/* Grand Total Footer Row */}
+                                    {products.length > 0 && (
+                                        <tr className="bg-blue-800 border-t-2 border-blue-400">
+                                            <td className="px-2 py-2.5 text-center text-xs font-extrabold text-white uppercase tracking-widest sticky left-0 bg-blue-800 z-[1]">
+                                                TOTALS
+                                            </td>
+                                            <td className="px-4 py-2.5 text-center text-xs font-bold text-blue-100">
+                                                {totalStockReceived.toFixed(2)}
+                                            </td>
+                                            <td className="px-4 py-2.5 text-center text-xs font-bold text-orange-300">
+                                                {totalSoldQty.toFixed(2)}
+                                            </td>
+                                            <td className="px-4 py-2.5 text-center text-xs font-bold text-blue-100">
+                                                {allShiftsFinalized
+                                                    ? totalRemainingStock.toFixed(2)
+                                                    : <span className="text-amber-400 text-xs">Pending</span>
+                                                }
+                                            </td>
+                                            <td className="px-4 py-2.5 text-center text-xs font-bold text-blue-300">
+                                                —
+                                            </td>
+                                            <td className="px-4 py-2.5 text-center text-xs font-bold text-yellow-300 whitespace-nowrap">
+                                                {currency(totalSales)}
+                                            </td>
+                                            <td className="px-4 py-2.5 text-center text-xs font-bold text-green-300 whitespace-nowrap">
+                                                {currency(totalProfit)}
+                                            </td>
+                                        </tr>
+                                    )}
                                 </tbody>
                             </table>
                         </div>
