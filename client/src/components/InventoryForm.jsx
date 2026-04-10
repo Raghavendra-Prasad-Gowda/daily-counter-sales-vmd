@@ -392,6 +392,23 @@ const InventoryForm = ({
     // hasRouteReturn is true only for midday: adds 2 extra cols (3PM + Returns)
     const colCount = 8 + (hasRouteReturn ? 2 : 0) + (isAggregated ? 1 : 0); // +1 for profit if aggregated
 
+    // Grand totals over ALL products, regardless of category collapse state
+    let gtOpening = 0, gtReceived = 0, gt3pm = 0, gtRouteReturn = 0;
+    let gtFlow = 0, gtNightStock = 0, gtSoldQty = 0, gtSales = 0, gtProfit = 0;
+    products.forEach(product => {
+        const data = inventory[product.id] || {};
+        gtOpening += parseFloat(openingStocks[product.id]) || 0;
+        gtReceived += parseFloat(data.stock_received) || 0;
+        gt3pm += parseFloat(data.stock_3pm_received) || 0;
+        gtRouteReturn += parseFloat(data.route_return) || 0;
+        const { totalFlow, soldQty, totalCost, totalProfit } = calculateRow(product.id, data);
+        gtFlow += totalFlow;
+        gtNightStock += parseFloat(data.night_stock) || 0;
+        gtSoldQty += soldQty;
+        gtSales += totalCost;
+        gtProfit += totalProfit;
+    });
+
     // Format login_time (HH:MM) → "5AM" / "12PM" / "3PM"
     const formatShiftTime = (loginTime) => {
         if (!loginTime) return '';
@@ -667,6 +684,61 @@ const InventoryForm = ({
                                     );
                                 })}
                             </SortableContext>
+
+                            {/* Grand Total Footer Row */}
+                            {products.length > 0 && (
+                                <tr className="bg-blue-800 border-t-2 border-blue-400">
+                                    <td className="px-2 py-2.5 text-center text-xs font-extrabold text-white uppercase tracking-widest sticky left-0 bg-blue-800 z-[1]">
+                                        TOTALS
+                                    </td>
+                                    <td className="px-4 py-2.5 text-center text-xs font-bold text-blue-100">
+                                        {gtOpening.toFixed(2)}
+                                    </td>
+                                    {isAggregated ? (
+                                        ['stock_5am', 'stock_12pm', 'stock_3pm', 'route_return'].map(field => (
+                                            <td key={field} className="px-4 py-2.5 text-center text-xs font-bold text-blue-100">
+                                                {products.reduce((s, p) => s + (parseFloat(inventory[p.id]?.[field]) || 0), 0).toFixed(2)}
+                                            </td>
+                                        ))
+                                    ) : (
+                                        <>
+                                            <td className="px-4 py-2.5 text-center text-xs font-bold text-blue-100">
+                                                {gtReceived.toFixed(2)}
+                                            </td>
+                                            {hasRouteReturn && (
+                                                <td className="px-4 py-2.5 text-center text-xs font-bold text-blue-100">
+                                                    {gt3pm.toFixed(2)}
+                                                </td>
+                                            )}
+                                            {hasRouteReturn && (
+                                                <td className="px-4 py-2.5 text-center text-xs font-bold text-blue-100">
+                                                    {gtRouteReturn.toFixed(2)}
+                                                </td>
+                                            )}
+                                        </>
+                                    )}
+                                    <td className="px-4 py-2.5 text-center text-xs font-bold text-blue-200">
+                                        {gtFlow.toFixed(2)}
+                                    </td>
+                                    <td className="px-4 py-2.5 text-center text-xs font-bold text-blue-100">
+                                        {gtNightStock.toFixed(2)}
+                                    </td>
+                                    <td className="px-4 py-2.5 text-center text-xs font-bold text-orange-300">
+                                        {gtSoldQty.toFixed(2)}
+                                    </td>
+                                    <td className="px-4 py-2.5 text-center text-xs font-bold text-blue-300">
+                                        —
+                                    </td>
+                                    <td className="px-4 py-2.5 text-center text-xs font-bold text-yellow-300 whitespace-nowrap">
+                                        {gtSales.toLocaleString('en-IN', { style: 'currency', currency: 'INR' })}
+                                    </td>
+                                    {isAggregated && (
+                                        <td className="px-4 py-2.5 text-center text-xs font-bold text-green-300 whitespace-nowrap">
+                                            {gtProfit.toLocaleString('en-IN', { style: 'currency', currency: 'INR' })}
+                                        </td>
+                                    )}
+                                </tr>
+                            )}
                         </tbody>
                     </table>
                 </div>

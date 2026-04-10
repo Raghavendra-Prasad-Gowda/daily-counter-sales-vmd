@@ -284,16 +284,26 @@ const SalespersonBreakdown = () => {
                         const timeLabel = shift.is_last_shift ? '5PM' : formatShiftTime(shift.login_time);
                         const sortedCats = categor(products);
                         const catNames = sortedCats.map(([n]) => n);
-                        const colCount = 9 + (shift.has_route_return ? 2 : 0);
+                        // +1 for Profit column, +2 for route_return columns if applicable
+                        const colCount = 10 + (shift.has_route_return ? 2 : 0);
                         const tableKey = shift.shift_id;
                         const finalizedLabel = formatFinalizedAt(shift.finalized_at);
 
                         let shiftSales = 0, shiftProfit = 0;
+                        let gtOpening = 0, gtIntake = 0, gtIntake3pm = 0, gtRouteReturn = 0;
+                        let gtFlow = 0, gtNightStock = 0, gtSoldQty = 0;
                         products.forEach(p => {
                             const sd = p.shifts?.[shiftIdx];
                             const qty = parseFloat(sd?.sold_qty) || 0;
                             shiftSales += qty * (parseFloat(p.selling_price) || 0);
                             shiftProfit += qty * ((parseFloat(p.selling_price) || 0) - (parseFloat(p.purchase_price) || 0));
+                            gtOpening += parseFloat(sd?.opening) || 0;
+                            gtIntake += parseFloat(sd?.intake) || 0;
+                            gtIntake3pm += parseFloat(sd?.intake_3pm) || 0;
+                            gtRouteReturn += parseFloat(sd?.route_return) || 0;
+                            gtFlow += parseFloat(sd?.total_flow) || 0;
+                            gtNightStock += parseFloat(sd?.night_stock) || 0;
+                            gtSoldQty += qty;
                         });
 
                         return (
@@ -387,16 +397,19 @@ const SalespersonBreakdown = () => {
                                                 </th>
                                                 <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">Sold<br />Qty</th>
                                                 <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">Price<br />(₹)</th>
-                                                <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 w-24 text-xs uppercase tracking-wide border-b-2 border-blue-200">Sales<br />(₹)</th>
+                                                <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 w-24 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">Sales<br />(₹)</th>
+                                                <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 w-24 text-xs uppercase tracking-wide border-b-2 border-blue-200">Profit<br />(₹)</th>
                                             </tr>
                                         </thead>
                                         <tbody className="bg-white">
                                             {sortedCats.map(([catName, catData], catIdx) => {
                                                 const isCollapsed = getCatCollapsed(tableKey, catName, catIdx);
-                                                let catSales = 0;
+                                                let catSales = 0, catProfit = 0;
                                                 catData.products.forEach(p => {
                                                     const sd = p.shifts?.[shiftIdx];
-                                                    catSales += (parseFloat(sd?.sold_qty) || 0) * (parseFloat(p.selling_price) || 0);
+                                                    const qty = parseFloat(sd?.sold_qty) || 0;
+                                                    catSales += qty * (parseFloat(p.selling_price) || 0);
+                                                    catProfit += qty * ((parseFloat(p.selling_price) || 0) - (parseFloat(p.purchase_price) || 0));
                                                 });
                                                 return (
                                                     <React.Fragment key={catName}>
@@ -410,13 +423,18 @@ const SalespersonBreakdown = () => {
                                                                         <span>{catName}</span>
                                                                         <span className="text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full font-normal normal-case ml-1">{catData.products.length} items</span>
                                                                     </div>
-                                                                    <span className="text-xs bg-yellow-100 text-yellow-800 px-3 py-1 rounded-full font-semibold normal-case">{currency(catSales)}</span>
+                                                                    <div className="flex gap-2">
+                                                                        <span className="text-xs bg-yellow-100 text-yellow-800 px-3 py-1 rounded-full font-semibold normal-case">Sales: {currency(catSales)}</span>
+                                                                        <span className="text-xs bg-green-100 text-green-800 px-3 py-1 rounded-full font-semibold normal-case">Profit: {currency(catProfit)}</span>
+                                                                    </div>
                                                                 </div>
                                                             </td>
                                                         </tr>
                                                         {!isCollapsed && catData.products.map(product => {
                                                             const sd = product.shifts?.[shiftIdx];
                                                             const soldQty = parseFloat(sd?.sold_qty) || 0;
+                                                            const rowSales = soldQty * (parseFloat(product.selling_price) || 0);
+                                                            const rowProfit = soldQty * ((parseFloat(product.selling_price) || 0) - (parseFloat(product.purchase_price) || 0));
                                                             return (
                                                                 <tr key={`${shiftIdx}-${product.product_id}`} className="hover:bg-gray-50">
                                                                     <td className="px-2 py-2 text-sm font-medium text-gray-900 sticky left-0 bg-white z-[1] border-b border-gray-200 text-center">
@@ -435,13 +453,57 @@ const SalespersonBreakdown = () => {
                                                                     <td className="px-4 py-2 text-center text-sm text-gray-600 border-b border-gray-200">{fmt(sd?.night_stock)}</td>
                                                                     <td className={clsx('px-4 py-2 text-center text-sm font-bold bg-orange-50 border-b border-gray-200', soldQty < 0 ? 'text-red-600' : 'text-orange-700')}>{fmt(sd?.sold_qty)}</td>
                                                                     <td className="px-4 py-2 text-center text-sm font-bold text-gray-700 bg-purple-50 border-b border-gray-200">{fmt(product.selling_price)}</td>
-                                                                    <td className="px-4 py-2 text-center text-sm font-bold text-gray-900 bg-yellow-50 border-b border-gray-200 whitespace-nowrap">{currency(soldQty * (parseFloat(product.selling_price) || 0))}</td>
+                                                                    <td className="px-4 py-2 text-center text-sm font-bold text-gray-900 bg-yellow-50 border-b border-gray-200 whitespace-nowrap">{currency(rowSales)}</td>
+                                                                    <td className="px-4 py-2 text-center text-sm font-bold text-green-700 bg-green-50 border-b border-gray-200 whitespace-nowrap">{currency(rowProfit)}</td>
                                                                 </tr>
                                                             );
                                                         })}
                                                     </React.Fragment>
                                                 );
                                             })}
+
+                                            {/* Per-shift Grand Total Footer Row */}
+                                            {products.length > 0 && (
+                                                <tr className="bg-blue-800 border-t-2 border-blue-400">
+                                                    <td className="px-2 py-2.5 text-center text-xs font-extrabold text-white uppercase tracking-widest sticky left-0 bg-blue-800 z-[1]">
+                                                        TOTALS
+                                                    </td>
+                                                    <td className="px-4 py-2.5 text-center text-xs font-bold text-blue-100">
+                                                        {gtOpening.toFixed(2)}
+                                                    </td>
+                                                    <td className="px-4 py-2.5 text-center text-xs font-bold text-blue-100">
+                                                        {gtIntake.toFixed(2)}
+                                                    </td>
+                                                    {shift.has_route_return && (
+                                                        <td className="px-4 py-2.5 text-center text-xs font-bold text-blue-100">
+                                                            {gtIntake3pm.toFixed(2)}
+                                                        </td>
+                                                    )}
+                                                    {shift.has_route_return && (
+                                                        <td className="px-4 py-2.5 text-center text-xs font-bold text-blue-100">
+                                                            {gtRouteReturn.toFixed(2)}
+                                                        </td>
+                                                    )}
+                                                    <td className="px-4 py-2.5 text-center text-xs font-bold text-blue-200">
+                                                        {gtFlow.toFixed(2)}
+                                                    </td>
+                                                    <td className="px-4 py-2.5 text-center text-xs font-bold text-blue-100">
+                                                        {gtNightStock.toFixed(2)}
+                                                    </td>
+                                                    <td className="px-4 py-2.5 text-center text-xs font-bold text-orange-300">
+                                                        {gtSoldQty.toFixed(2)}
+                                                    </td>
+                                                    <td className="px-4 py-2.5 text-center text-xs font-bold text-blue-300">
+                                                        —
+                                                    </td>
+                                                    <td className="px-4 py-2.5 text-center text-xs font-bold text-yellow-300 whitespace-nowrap">
+                                                        {currency(shiftSales)}
+                                                    </td>
+                                                    <td className="px-4 py-2.5 text-center text-xs font-bold text-green-300 whitespace-nowrap">
+                                                        {currency(shiftProfit)}
+                                                    </td>
+                                                </tr>
+                                            )}
                                         </tbody>
                                     </table>
                                 </div>
