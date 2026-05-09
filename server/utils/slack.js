@@ -287,7 +287,21 @@ async function buildDaySummary(date) {
 
         grandTotalSales  += shiftSales;
         grandTotalProfit += shiftProfit;
-        byUser.push({ name: users.map(u => u.username).join(', '), totalSales: shiftSales, totalProfit: shiftProfit });
+
+        // Per-user breakdown using saved `remaining` field (matches Reports → Salesperson tab)
+        const userSalesMap = {};
+        users.forEach(u => { userSalesMap[u.id] = { name: u.username, totalSales: 0, totalProfit: 0 }; });
+        rows.forEach(row => {
+            const entry = userSalesMap[row.created_by];
+            const rate  = ratesMap[row.product_id];
+            if (!entry || !rate) return;
+            const sold = parseFloat(row.remaining) || 0;
+            const sp   = parseFloat(rate.selling_price);
+            const pp   = parseFloat(rate.purchase_price);
+            entry.totalSales  += sold * sp;
+            entry.totalProfit += sold * (sp - pp);
+        });
+        Object.values(userSalesMap).forEach(u => byUser.push(u));
 
         // Propagate only for products that had actual rows in this shift;
         // products without rows carry their previous opening unchanged.
