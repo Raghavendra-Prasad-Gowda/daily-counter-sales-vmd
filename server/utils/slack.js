@@ -376,6 +376,21 @@ async function enrichData(event, rawData) {
         data.shiftName = u?.shift?.name ?? null;
     }
 
+    // Shift sales total for individual shift finalization
+    if (event === SLACK_EVENTS.SHIFT_FINALIZED && data.userId != null && data.date) {
+        const inventoryDate = new Date(data.date);
+        const shiftRatesMap = await getRatesMapForDate(data.date);
+        const shiftRows = await prisma.dailyInventory.findMany({
+            where: { date: inventoryDate, created_by: data.userId, is_system_row: false },
+            select: { product_id: true, remaining: true }
+        });
+        data.shiftSales = shiftRows.reduce((sum, row) => {
+            const rate = shiftRatesMap[row.product_id];
+            if (!rate) return sum;
+            return sum + (parseFloat(row.remaining) || 0) * parseFloat(rate.selling_price);
+        }, 0);
+    }
+
     // Day summary for last-shift finalization
     if (event === SLACK_EVENTS.LAST_SHIFT_FINALIZED) {
         data.summary = await buildDaySummary(data.date);
@@ -412,11 +427,12 @@ function buildCard(event, data) {
             return card(event, [
                 headerBlock(`\u2705 Shift Finalized \u2014 ${data.shiftName}`),
                 fieldsBlock([
-                    ['\uD83D\uDCC5 Date',                  formatDate(data.date)],
-                    ['\uD83D\uDC64 Salesperson',           actor],
-                    ['\uD83D\uDCE6 Products Submitted',    String(data.productsCount)]
+                    ['\uD83D\uDCC5 Date',               formatDate(data.date)],
+                    ['\uD83D\uDC64 Salesperson',        actor],
+                    ['\uD83D\uDCB0 Shift Sales',        data.shiftSales != null ? formatINR(data.shiftSales) : '\u2014'],
+                    ['\uD83D\uDCE6 Products Submitted', String(data.productsCount)]
                 ])
-            ], `Shift Finalized \u2014 ${data.shiftName} by ${actor}`);
+            ], `Shift Finalized \u2014 ${data.shiftName} by ${actor} \u2014 ${data.shiftSales != null ? formatINR(data.shiftSales) : ''}`);
 
         case SLACK_EVENTS.LAST_SHIFT_FINALIZED: {
             const s = data.summary || {};
