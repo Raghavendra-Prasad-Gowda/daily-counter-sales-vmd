@@ -780,6 +780,9 @@ const getShiftsSummary = asyncHandler(async (req, res) => {
         }
 
         const stockField = shiftStockField(shift.display_order);
+        const isMiddayShift = shift.display_order === 2;
+        // Only midday shift (display_order > 1 AND NOT last shift) receives route returns
+        const hasRR = shift.display_order > 1 && !shift.is_last_shift;
         const userIds = users.map(u => u.id);
         let inventoryRows = [];
         if (userIds.length > 0) {
@@ -792,15 +795,18 @@ const getShiftsSummary = asyncHandler(async (req, res) => {
         inventoryRows.forEach(row => {
             const pid = row.product_id;
             if (!shiftAggMap[pid]) {
-                shiftAggMap[pid] = { stock_received: 0, route_return: 0, night_stock: 0 };
+                shiftAggMap[pid] = { stock_received: 0, stock_3pm: 0, route_return: 0, night_stock: 0 };
             }
             shiftAggMap[pid].stock_received += parseFloat(row[stockField]) || 0;
+            // Midday shift also records a separate 3 PM intake in stock_3pm
+            if (isMiddayShift) {
+                shiftAggMap[pid].stock_3pm += parseFloat(row.stock_3pm) || 0;
+            }
             shiftAggMap[pid].route_return += parseFloat(row.route_return) || 0;
             shiftAggMap[pid].night_stock += parseFloat(row.night_stock) || 0;
         });
 
         const lockInfo = shiftLockMap[shift.id];
-        const hasRR = shift.display_order > 1;
 
         summaryByShift[shift.name] = {
             shift_id: shift.id,
@@ -816,11 +822,12 @@ const getShiftsSummary = asyncHandler(async (req, res) => {
             items: products
                 .filter(p => !!ratesMap[p.id])
                 .map(p => {
-                    const agg = shiftAggMap[p.id] || { stock_received: 0, route_return: 0, night_stock: 0 };
+                    const agg = shiftAggMap[p.id] || { stock_received: 0, stock_3pm: 0, route_return: 0, night_stock: 0 };
                     const opening = openingStockMap[p.id] ?? null;
                     const openingVal = parseFloat(opening) || 0;
                     const rr = hasRR ? agg.route_return : 0;
-                    const totalFlow = openingVal + agg.stock_received + rr;
+                    const stock3pm = isMiddayShift ? agg.stock_3pm : 0;
+                    const totalFlow = openingVal + agg.stock_received + stock3pm + rr;
                     const soldQty = totalFlow - agg.night_stock;
                     const sellingPrice = parseFloat(ratesMap[p.id]?.selling_price) || 0;
                     return {
@@ -831,6 +838,7 @@ const getShiftsSummary = asyncHandler(async (req, res) => {
                         category: p.category?.name,
                         opening_stock: opening,
                         stock_received: agg.stock_received,
+                        stock_3pm: isMiddayShift ? agg.stock_3pm : undefined,
                         route_return: hasRR ? agg.route_return : undefined,
                         night_stock: agg.night_stock,
                         total_stock: totalFlow,
