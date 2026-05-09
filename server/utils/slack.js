@@ -106,9 +106,12 @@ function formatDate(dateStr) {
     });
 }
 
-/** Number → "₹20,79,082" (rounds to nearest rupee — for large sale/profit totals) */
+/** Number → "₹2,47,181.50" (2 decimal places, Indian locale — for sale/profit totals) */
 function formatINR(amount) {
-    return '\u20B9' + Math.round(amount).toLocaleString('en-IN');
+    return '\u20B9' + parseFloat(amount).toLocaleString('en-IN', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2
+    });
 }
 
 /** Number or string → "₹25.00" / "₹1,234.50" (preserves decimals — for unit prices) */
