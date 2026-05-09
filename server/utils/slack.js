@@ -106,9 +106,17 @@ function formatDate(dateStr) {
     });
 }
 
-/** Number → "₹20,79,082" */
+/** Number → "₹20,79,082" (rounds to nearest rupee — for large sale/profit totals) */
 function formatINR(amount) {
     return '\u20B9' + Math.round(amount).toLocaleString('en-IN');
+}
+
+/** Number or string → "₹25.00" / "₹1,234.50" (preserves decimals — for unit prices) */
+function formatPrice(amount) {
+    return '\u20B9' + parseFloat(amount).toLocaleString('en-IN', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2
+    });
 }
 
 /** Current time as "6 Apr 2026, 09:53 AM" (IST) */
@@ -260,26 +268,44 @@ async function buildDaySummary(date) {
         for (const p of products) {
             const rate = ratesMap[p.id];
             if (!rate) continue;
-            const agg    = byProduct[p.id] || { intake: 0, intake_3pm: 0, route_return: 0, night_stock: 0 };
+            const rawAgg = byProduct[p.id];
+            const agg    = rawAgg || { intake: 0, intake_3pm: 0, route_return: 0, night_stock: 0 };
             const opening     = prevNightByProduct[p.id] ?? 0;
             const totalIntake = agg.intake + agg.intake_3pm;
             const sold        = opening + totalIntake + agg.route_return - agg.night_stock;
-            nextNight[p.id]   = agg.night_stock;
 
-            if (sold > 0) {
-                const sp = parseFloat(rate.selling_price);
-                const pp = parseFloat(rate.purchase_price);
-                shiftSales  += sold * sp;
-                shiftProfit += sold * (sp - pp);
-            }
+            // Only record night stock for propagation when there are actual DB rows.
+            // Without this guard, products with no rows would set next-shift opening to 0
+            // instead of carrying the current opening forward (matches getAggregatedInventory).
+            if (rawAgg) nextNight[p.id] = agg.night_stock;
+
+            const sp = parseFloat(rate.selling_price);
+            const pp = parseFloat(rate.purchase_price);
+            shiftSales  += sold * sp;
+            shiftProfit += sold * (sp - pp);
         }
 
         grandTotalSales  += shiftSales;
         grandTotalProfit += shiftProfit;
-        byUser.push({ name: users.map(u => u.username).join(', '), totalSales: shiftSales, totalProfit: shiftProfit });
 
-        // Propagate this shift's night stock as next shift's opening
-        products.forEach(p => { prevNightByProduct[p.id] = nextNight[p.id] ?? prevNightByProduct[p.id]; });
+        // Per-user breakdown using saved `remaining` field (matches Reports → Salesperson tab)
+        const userSalesMap = {};
+        users.forEach(u => { userSalesMap[u.id] = { name: u.username, totalSales: 0, totalProfit: 0 }; });
+        rows.forEach(row => {
+            const entry = userSalesMap[row.created_by];
+            const rate  = ratesMap[row.product_id];
+            if (!entry || !rate) return;
+            const sold = parseFloat(row.remaining) || 0;
+            const sp   = parseFloat(rate.selling_price);
+            const pp   = parseFloat(rate.purchase_price);
+            entry.totalSales  += sold * sp;
+            entry.totalProfit += sold * (sp - pp);
+        });
+        Object.values(userSalesMap).forEach(u => byUser.push(u));
+
+        // Propagate only for products that had actual rows in this shift;
+        // products without rows carry their previous opening unchanged.
+        products.forEach(p => { if (p.id in nextNight) prevNightByProduct[p.id] = nextNight[p.id]; });
     }
 
     byUser.sort((a, b) => b.totalSales - a.totalSales);
@@ -688,8 +714,8 @@ function buildCard(event, data) {
                 headerBlock('\uD83D\uDCB2 Rate Set'),
                 fieldsBlock([
                     ['\uD83D\uDCE6 Product',         data.productName],
-                    ['\uD83D\uDCB0 Selling Price',   `\u20B9${data.sellingPrice}`],
-                    ['\uD83D\uDCB5 Purchase Price',  `\u20B9${data.purchasePrice}`],
+                    ['\uD83D\uDCB0 Selling Price',   formatPrice(data.sellingPrice)],
+                    ['\uD83D\uDCB5 Purchase Price',  formatPrice(data.purchasePrice)],
                     ['\uD83D\uDCC5 Effective From',  data.effectiveDate ? formatDate(data.effectiveDate) : '\u2014'],
                     ['\uD83D\uDC64 Set by',          actor]
                 ])
@@ -700,8 +726,8 @@ function buildCard(event, data) {
                 headerBlock('\u270F\uFE0F Rate Updated'),
                 fieldsBlock([
                     ['\uD83D\uDCE6 Product',         data.productName],
-                    ['\uD83D\uDCB0 New Selling Price', `\u20B9${data.sellingPrice}`],
-                    ['\uD83D\uDCB5 New Purchase Price', `\u20B9${data.purchasePrice}`],
+                    ['\uD83D\uDCB0 New Selling Price', formatPrice(data.sellingPrice)],
+                    ['\uD83D\uDCB5 New Purchase Price', formatPrice(data.purchasePrice)],
                     ['\uD83D\uDCC5 Effective From',  data.effectiveDate ? formatDate(String(data.effectiveDate).split('T')[0]) : '\u2014'],
                     ['\uD83D\uDC64 Updated by',      actor]
                 ])
