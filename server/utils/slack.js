@@ -106,9 +106,12 @@ function formatDate(dateStr) {
     });
 }
 
-/** Number → "₹20,79,082" (rounds to nearest rupee — for large sale/profit totals) */
+/** Number → "₹2,47,181.50" (2 decimal places, Indian locale — for sale/profit totals) */
 function formatINR(amount) {
-    return '\u20B9' + Math.round(amount).toLocaleString('en-IN');
+    return '\u20B9' + parseFloat(amount).toLocaleString('en-IN', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2
+    });
 }
 
 /** Number or string → "₹25.00" / "₹1,234.50" (preserves decimals — for unit prices) */
@@ -373,6 +376,63 @@ async function enrichData(event, rawData) {
         data.shiftName = u?.shift?.name ?? null;
     }
 
+    // Shift sales total + opening stock value for individual shift finalization
+    if (event === SLACK_EVENTS.SHIFT_FINALIZED && data.userId != null && data.date) {
+        const inventoryDate = new Date(data.date);
+        const shiftRatesMap = await getRatesMapForDate(data.date);
+
+        // Shift sales from saved row.remaining
+        const shiftRows = await prisma.dailyInventory.findMany({
+            where: { date: inventoryDate, created_by: data.userId, is_system_row: false },
+            select: { product_id: true, remaining: true }
+        });
+        data.shiftSales = shiftRows.reduce((sum, row) => {
+            const rate = shiftRatesMap[row.product_id];
+            if (!rate) return sum;
+            return sum + (parseFloat(row.remaining) || 0) * parseFloat(rate.selling_price);
+        }, 0);
+
+        // Opening stock value at the start of this shift
+        const userWithShift = await prisma.user.findUnique({
+            where: { id: data.userId },
+            include: { shift: { select: { id: true, display_order: true } } }
+        });
+        const uShift = userWithShift?.shift;
+        const openingMap = {};
+        if (uShift?.display_order === 1) {
+            // Morning: opening comes from system row (previous day propagation)
+            const sysRows = await prisma.dailyInventory.groupBy({
+                by: ['product_id'],
+                where: { date: inventoryDate, is_system_row: true },
+                _max: { opening_stock: true }
+            });
+            sysRows.forEach(r => {
+                if (r._max.opening_stock !== null) openingMap[r.product_id] = parseFloat(r._max.opening_stock);
+            });
+        } else if (uShift) {
+            // Later shifts: opening = previous shift's summed night_stock
+            const prevShift = await prisma.shift.findFirst({ where: { display_order: uShift.display_order - 1 } });
+            if (prevShift) {
+                const prevUsers = await prisma.user.findMany({ where: { shift_id: prevShift.id }, select: { id: true } });
+                if (prevUsers.length > 0) {
+                    const nightRows = await prisma.dailyInventory.groupBy({
+                        by: ['product_id'],
+                        where: { date: inventoryDate, created_by: { in: prevUsers.map(u => u.id) }, is_system_row: false },
+                        _sum: { night_stock: true }
+                    });
+                    nightRows.forEach(r => {
+                        openingMap[r.product_id] = r._sum.night_stock ? parseFloat(r._sum.night_stock) : 0;
+                    });
+                }
+            }
+        }
+        data.openingValue = Object.entries(openingMap).reduce((sum, [pid, qty]) => {
+            const rate = shiftRatesMap[parseInt(pid)];
+            if (!rate) return sum;
+            return sum + qty * parseFloat(rate.selling_price);
+        }, 0);
+    }
+
     // Day summary for last-shift finalization
     if (event === SLACK_EVENTS.LAST_SHIFT_FINALIZED) {
         data.summary = await buildDaySummary(data.date);
@@ -409,11 +469,13 @@ function buildCard(event, data) {
             return card(event, [
                 headerBlock(`\u2705 Shift Finalized \u2014 ${data.shiftName}`),
                 fieldsBlock([
-                    ['\uD83D\uDCC5 Date',                  formatDate(data.date)],
-                    ['\uD83D\uDC64 Salesperson',           actor],
-                    ['\uD83D\uDCE6 Products Submitted',    String(data.productsCount)]
+                    ['\uD83D\uDCC5 Date',               formatDate(data.date)],
+                    ['\uD83D\uDC64 Salesperson',        actor],
+                    ['\uD83D\uDCCA Opening Value',      data.openingValue != null ? formatINR(data.openingValue) : '\u2014'],
+                    ['\uD83D\uDCB0 Shift Sales',        data.shiftSales != null ? formatINR(data.shiftSales) : '\u2014'],
+                    ['\uD83D\uDCE6 Products Submitted', String(data.productsCount)]
                 ])
-            ], `Shift Finalized \u2014 ${data.shiftName} by ${actor}`);
+            ], `Shift Finalized \u2014 ${data.shiftName} by ${actor} \u2014 ${data.shiftSales != null ? formatINR(data.shiftSales) : ''}`);
 
         case SLACK_EVENTS.LAST_SHIFT_FINALIZED: {
             const s = data.summary || {};
