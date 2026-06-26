@@ -3,7 +3,7 @@ const asyncHandler = require('../middleware/asyncHandler');
 const AppError = require('../utils/AppError');
 const { getRatesMapForDate } = require('../utils/ratesHelper');
 const { schemas, validate } = require('../utils/validate');
-const { SYSTEM_USER_ID } = require('../utils/constants');
+const { SYSTEM_USER_ID, DB_TRANSACTION_TIMEOUT_MS } = require('../utils/constants');
 const { createAuditLog, AUDIT_ACTIONS } = require('../utils/auditLog');
 const { notifySlack, SLACK_EVENTS } = require('../utils/slack');
 
@@ -306,7 +306,7 @@ const upsertInventory = asyncHandler(async (req, res) => {
         }
 
         return savedRows;
-    }, { timeout: 15000 });
+    }, { timeout: DB_TRANSACTION_TIMEOUT_MS });
 
     // Propagate next-day opening stock AFTER the transaction commits.
     // This is intentionally outside the transaction: propagateOpeningStockFromLastShift

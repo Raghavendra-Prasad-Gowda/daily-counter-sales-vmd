@@ -2,6 +2,7 @@ const prisma = require('../lib/prisma');
 const asyncHandler = require('../middleware/asyncHandler');
 const AppError = require('../utils/AppError');
 const { schemas, validate, parseId } = require('../utils/validate');
+const { DB_TRANSACTION_TIMEOUT_MS } = require('../utils/constants');
 const { createAuditLog, AUDIT_ACTIONS } = require('../utils/auditLog');
 const { notifySlack, SLACK_EVENTS } = require('../utils/slack');
 
@@ -106,7 +107,7 @@ const updateCategory = asyncHandler(async (req, res) => {
         }
 
         return category;
-    }).catch(error => {
+    }, { timeout: DB_TRANSACTION_TIMEOUT_MS }).catch(error => {
         if (error.code === 'P2002') throw new AppError('Category name already exists', 400);
         if (error.code === 'P2025') throw new AppError('Category not found', 404);
         throw error;
@@ -149,7 +150,7 @@ const deleteCategory = asyncHandler(async (req, res) => {
         await deactivateCategoryProducts(tx, id);
 
         return category;
-    }).catch(error => {
+    }, { timeout: DB_TRANSACTION_TIMEOUT_MS }).catch(error => {
         if (error.code === 'P2025') throw new AppError('Category not found', 404);
         throw error;
     });
@@ -181,7 +182,8 @@ const updateCategoryOrder = asyncHandler(async (req, res) => {
                 where: { id },
                 data: { display_order }
             })
-        )
+        ),
+        { timeout: DB_TRANSACTION_TIMEOUT_MS }
     );
 
     await createAuditLog({
