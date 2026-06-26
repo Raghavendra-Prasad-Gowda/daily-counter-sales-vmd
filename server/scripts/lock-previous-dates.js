@@ -1,7 +1,7 @@
 const prisma = require('../lib/prisma');
 const logger = require('../config/logger');
 const { createAuditLog, AUDIT_ACTIONS } = require('../utils/auditLog');
-const { SYSTEM_USER_ID } = require('../utils/constants');
+const { SYSTEM_USER_ID, DB_TRANSACTION_TIMEOUT_MS } = require('../utils/constants');
 const { notifySlack, SLACK_EVENTS } = require('../utils/slack');
 
 /**
@@ -77,7 +77,8 @@ async function propagateOpeningStock(lockDate) {
                     is_system_row: true
                 }
             });
-        })
+        }),
+        { timeout: DB_TRANSACTION_TIMEOUT_MS }
     );
     logger.info(`Propagated opening stock to ${nextDay.toISOString().split('T')[0]}`);
 }

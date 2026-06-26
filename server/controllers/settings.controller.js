@@ -3,7 +3,7 @@ const prisma = require('../lib/prisma');
 const asyncHandler = require('../middleware/asyncHandler');
 const AppError = require('../utils/AppError');
 const { schemas, validate } = require('../utils/validate');
-const { BCRYPT_ROUNDS } = require('../utils/constants');
+const { BCRYPT_ROUNDS, DB_TRANSACTION_TIMEOUT_MS } = require('../utils/constants');
 const { createAuditLog, AUDIT_ACTIONS } = require('../utils/auditLog');
 const { notifySlack, SLACK_EVENTS } = require('../utils/slack');
 
@@ -149,7 +149,7 @@ const updateAppSettings = asyncHandler(async (req, res) => {
         );
     }
 
-    await prisma.$transaction(updates);
+    await prisma.$transaction(updates, { timeout: DB_TRANSACTION_TIMEOUT_MS });
 
     await createAuditLog({
         userId: req.user.id,

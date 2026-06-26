@@ -1,6 +1,6 @@
 const prisma = require('../lib/prisma');
 const asyncHandler = require('../middleware/asyncHandler');
-const { AUTO_LOCK_HOUR, SYSTEM_USER_ID } = require('../utils/constants');
+const { AUTO_LOCK_HOUR, SYSTEM_USER_ID, DB_TRANSACTION_TIMEOUT_MS } = require('../utils/constants');
 const { propagateOpeningStockFromLastShift } = require('./inventory.controller');
 const { createAuditLog, AUDIT_ACTIONS } = require('../utils/auditLog');
 const { notifySlack, SLACK_EVENTS } = require('../utils/slack');
@@ -69,7 +69,7 @@ const getLockStatus = asyncHandler(async (req, res) => {
             });
 
             return updatedLock;
-        });
+        }, { timeout: DB_TRANSACTION_TIMEOUT_MS });
     }
 
     res.status(200).json({
@@ -117,7 +117,7 @@ const lockInventory = asyncHandler(async (req, res) => {
         });
 
         return updatedLock;
-    });
+    }, { timeout: DB_TRANSACTION_TIMEOUT_MS });
 
     void notifySlack(SLACK_EVENTS.DAY_LOCKED, { date, userId: req.user.id });
 
@@ -176,7 +176,7 @@ const unlockInventory = asyncHandler(async (req, res) => {
         });
 
         return updatedLock;
-    });
+    }, { timeout: DB_TRANSACTION_TIMEOUT_MS });
 
     void notifySlack(SLACK_EVENTS.DAY_UNLOCKED, { date, userId: req.user.id });
 

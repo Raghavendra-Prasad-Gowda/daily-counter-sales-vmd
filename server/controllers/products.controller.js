@@ -2,6 +2,7 @@ const prisma = require('../lib/prisma');
 const asyncHandler = require('../middleware/asyncHandler');
 const AppError = require('../utils/AppError');
 const { schemas, validate, parseId } = require('../utils/validate');
+const { DB_TRANSACTION_TIMEOUT_MS } = require('../utils/constants');
 const { createAuditLog, AUDIT_ACTIONS } = require('../utils/auditLog');
 const { notifySlack, SLACK_EVENTS } = require('../utils/slack');
 
@@ -72,7 +73,7 @@ const createProduct = asyncHandler(async (req, res) => {
         });
 
         return p;
-    }).catch(error => {
+    }, { timeout: DB_TRANSACTION_TIMEOUT_MS }).catch(error => {
         if (error.code === 'P2002') throw new AppError('A product with that name already exists', 400);
         throw error;
     });
@@ -134,7 +135,7 @@ const updateProduct = asyncHandler(async (req, res) => {
         }
 
         return p;
-    }).catch(error => {
+    }, { timeout: DB_TRANSACTION_TIMEOUT_MS }).catch(error => {
         if (error.code === 'P2025') throw new AppError('Product not found', 404);
         throw error;
     });
@@ -177,7 +178,7 @@ const deleteProduct = asyncHandler(async (req, res) => {
             where: { product_id: id },
             data: { is_current: false }
         })
-    ]).catch(error => {
+    ], { timeout: DB_TRANSACTION_TIMEOUT_MS }).catch(error => {
         if (error.code === 'P2025') throw new AppError('Product not found', 404);
         throw error;
     });
@@ -209,7 +210,8 @@ const updateProductOrder = asyncHandler(async (req, res) => {
                 where: { id },
                 data: { display_order }
             })
-        )
+        ),
+        { timeout: DB_TRANSACTION_TIMEOUT_MS }
     );
 
     await createAuditLog({

@@ -14,4 +14,7 @@ const JWT_EXPIRES_IN = 7200;
 // Auto-lock kicks in once the India clock passes this hour on the following day
 const AUTO_LOCK_HOUR = 1;
 
-module.exports = { SYSTEM_USER_ID, MIN_PASSWORD_LENGTH, BCRYPT_ROUNDS, JWT_EXPIRES_IN, AUTO_LOCK_HOUR };
+// Prisma interactive and batch transaction timeout in milliseconds
+const DB_TRANSACTION_TIMEOUT_MS = 30000;
+
+module.exports = { SYSTEM_USER_ID, MIN_PASSWORD_LENGTH, BCRYPT_ROUNDS, JWT_EXPIRES_IN, AUTO_LOCK_HOUR, DB_TRANSACTION_TIMEOUT_MS };
