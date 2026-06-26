@@ -306,7 +306,7 @@ const upsertInventory = asyncHandler(async (req, res) => {
         }
 
         return savedRows;
-    });
+    }, { timeout: 15000 });
 
     // Propagate next-day opening stock AFTER the transaction commits.
     // This is intentionally outside the transaction: propagateOpeningStockFromLastShift
