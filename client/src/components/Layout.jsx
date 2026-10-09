@@ -16,7 +16,8 @@ import {
     ChevronDown,
     User as UserIcon,
     LayoutList,
-    ShieldCheck
+    ShieldCheck,
+    Wallet
 } from 'lucide-react';
 import { useState } from 'react';
 import clsx from 'clsx';
@@ -50,6 +51,7 @@ const Layout = () => {
         { path: '/categories', label: 'Categories', icon: FolderTree, roles: ['admin'] },
         { path: '/rates', label: 'Rate Sheet', icon: DollarSign, roles: ['admin'] },
         { path: '/reports', label: 'Reports', icon: FileText, roles: ['admin'] },
+        { path: '/customers', label: 'Customer Credit', icon: Wallet, roles: ['admin'] },
         { path: '/users', label: 'Users', icon: Users, roles: ['admin'] },
         { path: '/settings', label: 'Settings', icon: SettingsIcon, roles: ['admin', 'user', 'salesperson'] },
         { path: '/audit-logs', label: 'Audit Logs', icon: ShieldCheck, roles: ['admin'], superAdminOnly: true },

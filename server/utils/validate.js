@@ -1,8 +1,14 @@
 const { z } = require('zod');
-const { MIN_PASSWORD_LENGTH } = require('./constants');
+const { MIN_PASSWORD_LENGTH, PAYMENT_MODES } = require('./constants');
 const AppError = require('./AppError');
 
 const dateString = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be in YYYY-MM-DD format');
+
+// Rupee amount: positive, max 2 decimal places, fits Decimal(12,2)
+const moneyAmount = z.number({ invalid_type_error: 'Amount must be a number' })
+    .positive('Amount must be greater than 0')
+    .max(9999999999.99, 'Amount is too large')
+    .refine((v) => Math.abs(v * 100 - Math.round(v * 100)) < 1e-6, 'Amount cannot have more than 2 decimal places');
 
 const schemas = {
     login: z.object({
@@ -105,6 +111,35 @@ const schemas = {
             id: z.number().int().positive('Product ID must be a positive integer'),
             display_order: z.number().int().nonnegative('Display order must be a non-negative integer'),
         })).min(1, 'At least one item is required'),
+    }),
+
+    createCustomer: z.object({
+        name: z.string().trim().min(1, 'Customer name is required').max(255, 'Customer name cannot exceed 255 characters'),
+        mobile: z.string().trim().max(20, 'Mobile number cannot exceed 20 characters').optional(),
+        opening_balance: moneyAmount.optional(),
+    }),
+
+    updateCustomer: z.object({
+        mobile: z.string().trim().max(20, 'Mobile number cannot exceed 20 characters').nullable(),
+    }),
+
+    createLedgerEntry: z.object({
+        type: z.enum(['CREDIT_GIVEN', 'PAYMENT'], { errorMap: () => ({ message: 'Type must be CREDIT_GIVEN or PAYMENT' }) }),
+        amount: moneyAmount,
+        entry_date: dateString.optional(),
+        payment_mode: z.enum(PAYMENT_MODES, { errorMap: () => ({ message: 'Payment mode must be CASH, UPI or BANK' }) }).optional(),
+        note: z.string().trim().max(500, 'Note cannot exceed 500 characters').optional(),
+    }).superRefine((v, ctx) => {
+        if (v.type === 'PAYMENT' && !v.payment_mode) {
+            ctx.addIssue({ code: 'custom', path: ['payment_mode'], message: 'Payment mode is required for a payment' });
+        }
+        if (v.type === 'CREDIT_GIVEN' && v.payment_mode) {
+            ctx.addIssue({ code: 'custom', path: ['payment_mode'], message: 'Payment mode applies to payments only' });
+        }
+    }),
+
+    reverseLedgerEntry: z.object({
+        note: z.string().trim().max(500, 'Note cannot exceed 500 characters').optional(),
     }),
 
     reorderCategories: z.object({
