@@ -42,7 +42,7 @@ CI now runs `npm run test:coverage` (fails below 95 % lines / 90 % functions / 8
 
 | Sev | Finding | Recommendation |
 |:---:|---|---|
-| **High** | **Dependency vulnerabilities.** Server: `proxy-addr` (critical), `ip-address` (high), `morgan`, `qs`, `body-parser`. Client: `axios` (high), `react-router-dom` (high), `form-data`. `npm audit fix` resolves the server set without `--force`. | Run `npm audit fix` in `server/` and `client/` on a separate PR and re-run the suite. |
+| ~~High~~ | **Dependency vulnerabilities — FIXED** with `npm audit fix` (lockfiles only): server 5 → 0; client production deps 4 high → 0. 7 dev-only client advisories (vite tooling) remain and need `--force` (major bumps); not applied. | Upgrade vite/eslint tooling separately. |
 | Med | **Tokens outlive the account.** `verifyToken` only validates the JWT; a deactivated or demoted user (or a logged-out one — logout only clears the cookie) keeps access for up to 2 h. | Check `is_active`/role on each request (one cached lookup), or shorten the token life + refresh. |
 | Med | **Negative stock quantities accepted** by `POST /api/inventory/daily` (`stock_received: -50` is stored and corrupts sold quantity/sales). | Reject negatives in `upsertInventory` (confirm no workflow relies on them). |
 | Low | Login reveals that an inactive account exists (`Account is inactive` before the password check), and the unknown-user path skips `bcrypt.compare` (timing). | Return the generic message and run a dummy compare. |
