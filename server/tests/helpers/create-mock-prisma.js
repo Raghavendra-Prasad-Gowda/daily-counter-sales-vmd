@@ -64,6 +64,20 @@ function createMockPrisma() {
       findMany: mockFn(),
       findFirst: mockFn(),
     },
+    customer: {
+      findMany: mockFn(),
+      findUnique: mockFn(),
+      findFirst: mockFn(),
+      create: mockFn(),
+      update: mockFn(),
+    },
+    customerLedgerEntry: {
+      findMany: mockFn(),
+      findUnique: mockFn(),
+      findFirst: mockFn(),
+      create: mockFn(),
+      groupBy: mockFn(),
+    },
     auditLog: {
       create: mockFn(),
       findMany: mockFn(),

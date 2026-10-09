@@ -36,3 +36,14 @@ export const formatDateDisplay = (dateString, options = {}) => {
         ...options
     });
 };
+
+/**
+ * Formats a YYYY-MM-DD string as "05 Oct 2026" without any timezone shift.
+ */
+export const formatShortDate = (dateString) => {
+    if (!dateString) return 'N/A';
+    const [y, m, d] = dateString.slice(0, 10).split('-').map(Number);
+    return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('en-GB', {
+        day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC'
+    });
+};

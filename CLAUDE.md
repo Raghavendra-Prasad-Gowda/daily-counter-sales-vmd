@@ -437,6 +437,8 @@ Supabase (PostgreSQL)
 | `server/config/logger.js` | Winston logger — use instead of `console.log` |
 | `server/controllers/inventory.controller.js` | Core domain logic (907 lines) |
 | `server/controllers/inventory-lock.controller.js` | Day-level lock + auto-lock logic |
+| `server/controllers/customers.controller.js` | Admin-only customer credit ledger (append-only; balance = SUM of `signed_amount`) |
+| `server/utils/customerLedger.js` | Pure ledger helpers: running balance, non-negative check (integer paise) |
 | `client/src/App.jsx` | Route tree, `ProtectedRoute`, `AdminRoute` |
 | `client/src/context/AuthContext.jsx` | Global auth state, `useAuth()` hook |
 | `client/src/api/axios.js` | Shared Axios instance with JWT interceptors |
