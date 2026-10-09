@@ -44,7 +44,14 @@ const getRates = asyncHandler(async (req, res) => {
             if (!ratesMap[rate.product_id]) ratesMap[rate.product_id] = rate;
         });
 
-        return res.status(200).json(Object.values(ratesMap));
+        // Purchase price is admin-only — strip it for everyone else (same rule as the default branch)
+        const datedRates = Object.values(ratesMap).map(rate => {
+            if (req.user.role === 'admin') return rate;
+            const { purchase_price, ...safeRate } = rate;
+            return safeRate;
+        });
+
+        return res.status(200).json(datedRates);
     }
 
     // Default: return current rates
@@ -173,8 +180,9 @@ const updateRate = asyncHandler(async (req, res) => {
             return tx.rateSheet.create({
                 data: {
                     product_id: existingRate.product_id,
-                    purchase_price,
-                    selling_price,
+                    // Prices are optional in the request — inherit them when only the date changes
+                    purchase_price: purchase_price ?? existingRate.purchase_price,
+                    selling_price: selling_price ?? existingRate.selling_price,
                     effective_date: normalized,
                     is_current: true
                 }
