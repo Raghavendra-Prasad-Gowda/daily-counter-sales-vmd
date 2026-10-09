@@ -9,11 +9,11 @@ datasource db {
 }
 
 model Shift {
-  id            Int          @id @default(autoincrement())
-  name          String       @unique
+  id            Int              @id @default(autoincrement())
+  name          String           @unique
   login_time    String
-  display_order Int          @default(0)
-  is_last_shift Boolean      @default(false)
+  display_order Int              @default(0)
+  is_last_shift Boolean          @default(false)
   users         User[]
   inventory     DailyInventory[]
   shift_locks   ShiftLock[]
@@ -22,21 +22,22 @@ model Shift {
 }
 
 model User {
-  id                Int              @id @default(autoincrement())
-  username          String           @unique
+  id                Int                   @id @default(autoincrement())
+  username          String                @unique
   password_hash     String
   mobile            String?
-  role              String           @default("user")
+  role              String                @default("user")
   shift_id          Int?
-  is_super_admin    Boolean          @default(false)
-  is_active         Boolean          @default(true)
-  created_at        DateTime         @default(now())
-  updated_at        DateTime         @updatedAt
-  shift             Shift?           @relation(fields: [shift_id], references: [id])
+  is_super_admin    Boolean               @default(false)
+  is_active         Boolean               @default(true)
+  created_at        DateTime              @default(now())
+  updated_at        DateTime              @updatedAt
+  shift             Shift?                @relation(fields: [shift_id], references: [id])
   audit_logs        AuditLog[]
   inventory_entries DailyInventory[]
   inventory_locks   InventoryLock[]
   shift_locks       ShiftLock[]
+  ledger_entries    CustomerLedgerEntry[]
 
   @@map("users")
 }
@@ -86,25 +87,25 @@ model RateSheet {
 }
 
 model DailyInventory {
-  id             Int      @id @default(autoincrement())
-  product_id     Int
-  date           DateTime @db.Date
-  opening_stock  Decimal? @db.Decimal(10, 2)
-  stock_5am      Decimal  @default(0) @db.Decimal(10, 2)
-  stock_12pm     Decimal  @default(0) @db.Decimal(10, 2)
-  stock_3pm      Decimal  @default(0) @db.Decimal(10, 2)
-  route_return   Decimal  @default(0) @db.Decimal(10, 2)
-  night_stock    Decimal  @default(0) @db.Decimal(10, 2)
-  total_stock    Decimal  @default(0) @db.Decimal(10, 2)
-  remaining      Decimal  @default(0) @db.Decimal(10, 2)
-  created_at     DateTime @default(now())
-  updated_at     DateTime @updatedAt
-  created_by     Int      @default(1)
-  is_system_row  Boolean  @default(false)
-  shift_id       Int?
-  user           User     @relation(fields: [created_by], references: [id])
-  product        Product  @relation(fields: [product_id], references: [id])
-  shift          Shift?   @relation(fields: [shift_id], references: [id])
+  id            Int      @id @default(autoincrement())
+  product_id    Int
+  date          DateTime @db.Date
+  opening_stock Decimal? @db.Decimal(10, 2)
+  stock_5am     Decimal  @default(0) @db.Decimal(10, 2)
+  stock_12pm    Decimal  @default(0) @db.Decimal(10, 2)
+  stock_3pm     Decimal  @default(0) @db.Decimal(10, 2)
+  route_return  Decimal  @default(0) @db.Decimal(10, 2)
+  night_stock   Decimal  @default(0) @db.Decimal(10, 2)
+  total_stock   Decimal  @default(0) @db.Decimal(10, 2)
+  remaining     Decimal  @default(0) @db.Decimal(10, 2)
+  created_at    DateTime @default(now())
+  updated_at    DateTime @updatedAt
+  created_by    Int      @default(1)
+  is_system_row Boolean  @default(false)
+  shift_id      Int?
+  user          User     @relation(fields: [created_by], references: [id])
+  product       Product  @relation(fields: [product_id], references: [id])
+  shift         Shift?   @relation(fields: [shift_id], references: [id])
 
   @@unique([product_id, date, created_by, is_system_row])
   @@index([date])
@@ -167,13 +168,48 @@ model AuditLog {
 }
 
 model AppSettings {
-  id                      Int      @id @default(autoincrement())
-  setting_key             String   @unique
-  setting_value           String
-  description             String?
-  updated_by              Int?
-  created_at              DateTime @default(now())
-  updated_at              DateTime @updatedAt
+  id            Int      @id @default(autoincrement())
+  setting_key   String   @unique
+  setting_value String
+  description   String?
+  updated_by    Int?
+  created_at    DateTime @default(now())
+  updated_at    DateTime @updatedAt
 
   @@map("app_settings")
+}
+
+model Customer {
+  id             Int                   @id @default(autoincrement())
+  name           String
+  mobile         String?
+  is_active      Boolean               @default(true)
+  created_at     DateTime              @default(now())
+  updated_at     DateTime              @updatedAt
+  ledger_entries CustomerLedgerEntry[]
+
+  @@index([is_active, name])
+  @@map("customers")
+}
+
+// Append-only ledger: entries are never updated or deleted. A mistake is fixed
+// by a REVERSAL entry. Balance owed = SUM(signed_amount) (positive = customer owes us).
+model CustomerLedgerEntry {
+  id                Int                  @id @default(autoincrement())
+  customer_id       Int
+  type              String // OPENING | CREDIT_GIVEN | PAYMENT | REVERSAL
+  signed_amount     Decimal              @db.Decimal(12, 2)
+  payment_mode      String? // CASH | UPI | BANK (PAYMENT only)
+  note              String?
+  entry_date        DateTime             @db.Date
+  reverses_entry_id Int?                 @unique
+  created_by        Int
+  created_at        DateTime             @default(now())
+  customer          Customer             @relation(fields: [customer_id], references: [id])
+  creator           User                 @relation(fields: [created_by], references: [id])
+  reverses          CustomerLedgerEntry? @relation("EntryReversal", fields: [reverses_entry_id], references: [id])
+  reversed_by       CustomerLedgerEntry? @relation("EntryReversal")
+
+  @@index([customer_id, entry_date, id])
+  @@map("customer_ledger_entries")
 }
