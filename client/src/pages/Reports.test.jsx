@@ -58,7 +58,6 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 const mount = () => render(<Reports />);
-const screenArea = (container) => within(container.querySelector('.no-print .no-print') || container.querySelector('.no-print'));
 const lastReportUrl = () => api.get.mock.calls.map((c) => c[0]).filter((u) => u.startsWith('/api/reports')).at(-1);
 const dateInputs = (container) => container.querySelectorAll('input[type="date"]');
 

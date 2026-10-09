@@ -561,4 +561,29 @@ Access in code: `import.meta.env.VITE_API_URL` (never `process.env` in Vite proj
 
 ---
 
+## 15. Testing (Vitest + React Testing Library)
+
+**Run:** `npm test` · `npm run test:coverage` (same + v8 coverage gate; this is what CI runs on every PR)
+
+Thresholds live in `vite.config.js` (`statements 92 / branches 82 / functions 86 / lines 93`, ~4 points under the measured baseline of 96 / 89 / 92 / 98). Raise them when coverage rises; never lower them to get a PR through.
+
+| Layer | Where | What is asserted |
+|-------|-------|------------------|
+| Utilities | `src/utils/*.test.js` | India-timezone dates (time frozen), money formatting |
+| API / auth | `src/api/axios.test.js`, `src/context/AuthContext.test.jsx` | 90 s timeout contract, bearer token, forced logout only on 401 / "No token provided!", session restore / expiry |
+| Components | `src/components/*.test.jsx` | Layout navigation per role, Notification sanitising, InventoryForm calculations / save / finalize / layout editor, dnd-kit rows |
+| Pages | `src/pages/*.test.jsx` | Every page: loading, error, empty, role-based visibility, create / edit / delete flows against a mocked API |
+| Routing | `src/App.test.jsx` | `ProtectedRoute` / `AdminRoute` / `SuperAdminRoute` for logged-out, salesperson, admin, super admin |
+
+**Conventions**
+- Mock the shared API module (`vi.mock('../api/axios', ...)` with `mockApi()` from `src/test/helpers.jsx`) — never the network. Never import `axios` directly in a test or component.
+- Mock `useAuth` per file for role-dependent pages; use the real `AuthProvider` only in `AuthContext.test.jsx` and `App.test.jsx`.
+- Freeze time with `vi.useFakeTimers({ toFake: ['Date'] })` so promises and RTL polling still work.
+- Many forms render `<label>` without `htmlFor`, so `getByLabelText` cannot find them: use `fieldByLabel(form, 'Name')` from the helpers (and prefer fixing the label when you touch a form — see §12).
+- The Reports page renders a print-only copy of each table; scope assertions to the on-screen table (`.no-print`).
+- Assert numbers worked out by hand in the test (e.g. 25 × ₹50 = ₹1,250), not values read back from the component.
+- A new page or component ships with its test file in the same commit.
+
+---
+
 *Keep this document current. If you add a page, change auth flow, add a utility, or change a UI pattern, update this file in the same commit.*

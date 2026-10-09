@@ -29,7 +29,6 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 const mount = () => render(<Settings />);
-const profileRow = (label) => screen.getAllByText(label, { selector: 'label' })[0].parentElement;
 
 describe('Settings — profile view', () => {
   it('loads and shows the profile', async () => {

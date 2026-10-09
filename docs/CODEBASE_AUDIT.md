@@ -60,3 +60,36 @@ CI now runs `npm run test:coverage` (fails below 95 % lines / 90 % functions / 8
 * Real PostgreSQL behaviour (constraints, `SELECT … FOR UPDATE` row locking in the customer ledger, migrations). The suite mocks Prisma. Run `prisma migrate deploy` + a smoke test against the Supabase test DB for that.
 * The React client (no unit/e2e tests exist).
 * Rate-limiter thresholds and CORS origin filtering.
+
+---
+
+## 6. Client test suite & findings (branch `feature/client-tests`)
+
+**Stack** (mirrors the dairy-distribution repo): Vitest + React Testing Library + jsdom, v8 coverage. CI job **"UI Tests + coverage gate (client)"** runs `npm run test:coverage` on every PR to `main` / `develop`.
+
+| | Result |
+|---|---:|
+| Tests | **461** in 28 files (all pages, all components, API layer, auth context, route guards) |
+| Coverage (stmts / branches / funcs / lines) | **96.1 / 88.6 / 92.1 / 97.6 %** |
+| Gate (fails the PR below) | 92 / 82 / 86 / 93 % |
+
+### Fixed while writing the tests (each has a regression test)
+
+| Sev | Finding | Fix |
+|:---:|---|---|
+| Med | **Sales Breakdown:** every category after the first starts collapsed, but its toggle computed `!undefined ?? true`, so the **first click did nothing** (needed two clicks to expand). | Toggle starts from the category's real default state. |
+| Med | **Server:** `GET /api/inventory/daily/:date/aggregate` excluded Midday's 3 PM intake from `total_intake`, so "Total Stock Received" on the Daily Sales Summary was short (43 shown vs 45 real in the test scenario; received − remaining ≠ sold). | `total_intake` now includes `intake_3pm`; server test asserts received − left = sold. |
+| Med | **Settings → Password:** help text and `minLength` said **6** characters, the rule (client check and server) is **8**. | Both use `MIN_PASSWORD_LENGTH`. |
+| Low | **Settings → Counter Layout** built "today" with `new Date().toISOString()` (UTC), so between 00:00 and 05:30 IST it showed *yesterday*. | Uses `getIndiaDate()`. |
+| Low | **Audit Logs** had no labels for the customer-ledger actions/areas (raw `LEDGER_ENTRY_REVERSED`, `customer_ledger_entries`). | Friendly labels added. |
+| Low | `InventoryForm` could show `NaN` profit when the API omits `purchase_price` (non-admin, after the rates fix). | NaN-safe. |
+
+### Open — need your decision
+
+| Sev | Finding | Recommendation |
+|:---:|---|---|
+| Med | **Unfilled night stock counts as sold.** A product with opening stock but no night stock entered yet shows *sold = opening* and inflates the running "My Shift Sales" total until the field is filled. | Treat blank night stock as "not counted yet", or warn before Save/Finalize. |
+| Low | **Labels are not associated with inputs** (no `htmlFor`/`id`) in most forms, which breaks screen readers and click-to-focus (and CLAUDE.md §12). Tests use a `fieldByLabel` helper as a workaround. | Add `htmlFor`/`id` pairs. |
+| Low | `InventoryForm`'s `isAggregated` mode is dead code (the summary page has its own table) and would show "—" for the 5 AM/12 PM columns because the aggregate payload shape differs. | Delete the mode. |
+| Low | The Rates form caps the effective date at *today*, while the API allows future-dated rates. | Allow future dates in the UI if that is wanted. |
+| Info | 15 remaining `new Date()` uses outside `dateUtils.js`; 26 pre-existing ESLint errors (down from 27). | Clean up incrementally; add a lint job once at zero. |

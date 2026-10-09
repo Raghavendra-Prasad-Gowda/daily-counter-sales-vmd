@@ -17,13 +17,14 @@ export default defineConfig({
         'src/test/**',
         'src/main.jsx',
       ],
-      // Thresholds are set a few points below the measured baseline (see
-      // CLAUDE.md "Client tests") so this is a real regression gate.
+      // Thresholds sit a few points below the measured baseline
+      // (96.1 / 88.6 / 92.1 / 97.6 stmts / branches / funcs / lines) so this is a
+      // real regression gate: CI fails if coverage meaningfully drops.
       thresholds: {
-        statements: 0,
-        branches: 0,
-        functions: 0,
-        lines: 0,
+        statements: 92,
+        branches: 82,
+        functions: 86,
+        lines: 93,
       },
     },
   },

@@ -66,7 +66,7 @@ describe('Rates — list', () => {
   it('a non-admin never sees purchase price, profit or edit controls', async () => {
     currentUser = { role: 'salesperson', username: 'r' };
     api.get.mockImplementation((url) => resolved(url.startsWith('/api/rates')
-      ? rates.map(({ purchase_price, profit, ...safe }) => safe) : products));
+      ? rates.map((r) => { const safe = { ...r }; delete safe.purchase_price; delete safe.profit; return safe; }) : products));
     mount();
     await screen.findByText('Toned Milk', { selector: 'td' });
     expect(screen.queryByText('Purchase Price')).not.toBeInTheDocument();
