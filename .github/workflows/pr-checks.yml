@@ -4,6 +4,7 @@ on:
   pull_request:
     branches:
       - main
+      - develop
 
 jobs:
   test:
@@ -25,9 +26,9 @@ jobs:
         working-directory: server
         run: npm ci
 
-      - name: Run Playwright API tests
+      - name: Run Playwright API tests with coverage gate
         working-directory: server
-        run: npm test
+        run: npm run test:coverage
         env:
           NODE_ENV: test
           JWT_SECRET: test-secret-for-ci
