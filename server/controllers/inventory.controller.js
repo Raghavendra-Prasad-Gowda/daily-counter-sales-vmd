@@ -651,7 +651,8 @@ const getAggregatedInventory = asyncHandler(async (req, res) => {
                     opening: 0, intake: 0, route_return: undefined,
                     night_stock: 0, total_flow: 0, sold_qty: 0
                 };
-                totalIntake += pd.intake;
+                // Midday's 3 PM intake is stored separately (intake_3pm) but is part of what was received
+                totalIntake += pd.intake + (pd.intake_3pm || 0);
                 if (pd.route_return !== undefined) totalRouteReturn += pd.route_return;
                 if (pd.sold_qty !== null && pd.sold_qty !== undefined) {
                     totalSold += pd.sold_qty;

@@ -305,6 +305,8 @@ test.describe('full day: Morning → Midday → Evening', () => {
     expect(milk.shifts.map((s) => s.opening)).toEqual([10, 5, 6]);
     expect(milk.shifts.map((s) => s.sold_qty)).toEqual([25, 10, 7]);
     expect(milk.shifts[1]).toMatchObject({ intake: 8, intake_3pm: 2, route_return: 1 });
+    expect(milk.total_intake).toBe(20 + 8 + 2 + 4); // includes Midday's 3 PM intake
+    expect(milk.day_opening + milk.total_intake + milk.total_route_return - milk.final_night_stock).toBe(42); // received − left = sold
     expect(milk.total_sold).toBe(42);
     expect(milk.total_sales).toBe(42 * 50);
     expect(milk.total_profit).toBe(42 * 10);
