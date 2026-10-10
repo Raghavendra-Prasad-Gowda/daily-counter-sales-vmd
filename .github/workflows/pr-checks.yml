@@ -25,9 +25,36 @@ jobs:
         working-directory: server
         run: npm ci
 
-      - name: Run Playwright API tests
+      - name: Run Playwright API tests (with coverage gate)
         working-directory: server
-        run: npm test
+        run: npm run test:coverage
         env:
           NODE_ENV: test
           JWT_SECRET: test-secret-for-ci
+
+  client-test:
+    name: Run Client Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: client/package-lock.json
+
+      - name: Install client dependencies
+        working-directory: client
+        run: npm ci
+
+      - name: Run Vitest (with coverage gate)
+        working-directory: client
+        run: npm run test:coverage
+
+      - name: Production build
+        working-directory: client
+        run: npm run build

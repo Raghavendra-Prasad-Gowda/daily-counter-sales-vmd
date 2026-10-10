@@ -104,7 +104,7 @@ const { user, login, logout, loading } = useAuth();
 
 | Property | Type | Description |
 |----------|------|-------------|
-| `user` | `object \| null` | `{ id, username, role, is_super_admin, shift_id, ... }` |
+| `user` | `object \| null` | `{ id, username, mobile, role, isSuperAdmin, shift }` (camelCase `isSuperAdmin`; `shift` is an object or `null`) |
 | `loading` | `boolean` | `true` while restoring session from localStorage on mount |
 | `login(username, password)` | `async fn` | Authenticates, stores token + user in localStorage, sets `user` state |
 | `logout()` | `async fn` | Calls `POST /api/auth/logout`, clears localStorage, sets `user = null` |
@@ -142,9 +142,10 @@ import api from '../api/axios';  // always this import — never create new inst
     accessToken: "eyJ...",    // stored as localStorage.getItem('token')
     id: 5,
     username: "salesperson1",
+    mobile: "9999999999",
     role: "salesperson",       // "admin" | "salesperson"
-    is_super_admin: false,
-    shift_id: 2
+    isSuperAdmin: false,
+    shift: { id: 2, name: "Midday", login_time: "12:00", display_order: 2, is_last_shift: false } // or null
 }
 ```
 
@@ -291,7 +292,7 @@ const { user } = useAuth();
 )}
 
 // Super-admin-only:
-{user?.role === 'admin' && user?.is_super_admin && (
+{user?.role === 'admin' && user?.isSuperAdmin && (
     <button onClick={handleBackdate}>Set Historical Rate</button>
 )}
 ```
@@ -551,7 +552,21 @@ This app uses **local component state only** (no Redux, no Zustand, no MobX).
 
 ---
 
-## 14. Environment Variables
+## 14. Testing (Vitest + React Testing Library)
+
+**Run:** `npm test` (CI mode) · `npm run test:watch` · `npm run test:coverage` (v8 coverage with thresholds in `vite.config.js`, enforced in CI).
+
+- Test files sit next to the code: `Foo.jsx` → `Foo.test.jsx`. Shared setup is in `src/test/setup.js` (jest-dom matchers, jsdom shims, `TZ=Asia/Kolkata`) and `src/test/helpers.jsx` (`renderAt`, user fixtures, `fieldByLabel`, `apiError`).
+- **Mock the network at the module boundary:** `vi.mock('../api/axios', () => ({ default: { get: vi.fn(), … } }))`. Never hit a real server.
+- **Mock auth per test:** `vi.mock('../context/AuthContext', () => ({ useAuth: vi.fn() }))`, then `useAuth.mockReturnValue({ user: ADMIN })`. `AuthContext.test.jsx` and `App.test.jsx` exercise the real provider.
+- Freeze only the clock with `vi.useFakeTimers({ toFake: ['Date'], now })` when a page depends on "today" so `waitFor` keeps working.
+- Assert on the **request that was sent** (URL + payload) and on what the user sees, not on component internals.
+- `it.fails(...)` / `it.todo(...)` mark **known bugs** (desired behaviour encoded, currently failing). Flip to `it(...)` when fixing.
+- jsdom does not enforce `minlength`; assert the attribute instead.
+
+---
+
+## 15. Environment Variables
 
 | Variable | Required | Default | Purpose |
 |----------|:---:|---------|---------|

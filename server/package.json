@@ -10,7 +10,9 @@
     "deploy": "npx prisma migrate deploy",
     "seed": "node prisma/seed.js",
     "start:prod": "npm run deploy && node index.js",
-    "postinstall": "npx prisma generate"
+    "postinstall": "npx prisma generate",
+    "test:coverage": "c8 playwright test",
+    "test:coverage:report": "c8 report"
   },
   "keywords": [],
   "author": "",
@@ -33,6 +35,7 @@
     "zod": "^4.1.13"
   },
   "devDependencies": {
-    "@playwright/test": "^1.58.2"
+    "@playwright/test": "^1.58.2",
+    "c8": "^12.0.0"
   }
 }

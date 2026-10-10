@@ -324,10 +324,11 @@ All routes are under `/api/`. All routes require `verifyToken` unless explicitly
 function shiftStockField(displayOrder) {
     if (displayOrder === 1) return 'stock_5am';     // Morning
     if (displayOrder === 2) return 'stock_12pm';    // Midday
-    return 'night_stock';                           // Evening (is_last_shift)
+    return 'stock_3pm';                             // Evening (is_last_shift) — its intake lands in stock_3pm
 }
 ```
-- Midday shift (display_order 2) also writes `stock_3pm` for the 3PM received quantity
+- Every shift also writes `night_stock` (closing stock) — only the last shift's value propagates to the next day
+- Midday shift (display_order 2) additionally writes `stock_3pm` for the 3PM received quantity
 - Only midday shift (`display_order > 1 && !is_last_shift`) can record `route_return`
 - Evening shift's `night_stock` is the closing stock that propagates to next day
 
@@ -447,25 +448,33 @@ Log files rotate at 5 MB, keep 5 files max:
 
 ## 13. Testing (`tests/playwright/`)
 
-**Run:** `npm test` (sequential, single worker — tests share DB state)
+**Run:** `npm test` (sequential, single worker). **With coverage gate:** `npm run test:coverage` (c8; thresholds in `.c8rc.json`, enforced in CI).
+
+No test touches a real database: `tests/helpers/` injects a mock Prisma client and mock bcrypt into `require.cache`
+(`createTestServer`), then boots the real Express app on a random port. Winston is silenced during tests.
 
 | Spec File | Coverage Domain |
 |-----------|----------------|
-| `health.spec.js` | DB connectivity via `/health` |
-| `auth.spec.js` | Login, register, logout, role enforcement |
-| `products.spec.js` | CRUD, reorder, soft-delete, auth guards |
-| `categories.spec.js` | CRUD, reorder, cascade deactivation |
-| `rates.spec.js` | Create, update, deactivate, historical lookup |
-| `inventory.spec.js` | Upsert, daily view, aggregate, range, finalization |
-| `inventory-lock.spec.js` | Day lock/unlock, shift lock/unlock, stock propagation |
-| `users.spec.js` | List, update, reset-password, delete, super-admin protection |
-| `settings.spec.js` | Profile update, change-password, app settings |
-| `shifts.spec.js` | List shifts endpoint |
-| `reports.spec.js` | Daily, date-range, salesperson reports |
+| `health.spec.js`, `app.spec.js` | `/health`, security headers, CORS, global error handler (P2002/P2003/P2025/500, dev vs prod), routing, login rate limiter |
+| `auth.spec.js`, `auth-users.spec.js` | Login (cookie/JWT claims/audit/no enumeration), register role rules, logout, users list/update/reset/delete, super-admin protection |
+| `products.spec.js`, `categories.spec.js`, `catalog.spec.js` | CRUD, default rate on create, cascades, ordering, soft-delete, reorder, audit, error mapping |
+| `rates.spec.js`, `rates-logic.spec.js` | Historical lookup, tie-breaks, `purchase_price` redaction, backdating rules, immutable history on date change |
+| `inventory.spec.js`, `inventory-logic.spec.js` | Shift column mapping, opening-stock chain, finalize chain, propagation, aggregate/shifts-summary/range maths |
+| `inventory-lock.spec.js`, `settings-audit-locks.spec.js` | Day/shift locks, atomic lock+propagate, unlock clearing, **auto-lock with a frozen India clock** |
+| `reports.spec.js`, `reports-logic.spec.js` | Aggregation maths, last-shift night stock, role redaction, date-range guards, salesperson report |
+| `settings.spec.js`, `settings-audit-locks.spec.js` | Profile, change-password, app settings, audit-log viewer (paging/filters/JSON parsing) |
+| `customers.spec.js` | Customer credit ledger |
+| `slack.spec.js` | Every Slack card, ID enrichment, day summary maths, never-throws guarantee |
+| `scripts.spec.js` | `lock-previous-dates.js`, `seed-super-admin.js` |
+| `unit-utils.spec.js` | `calculations`, `validate` (all schemas, `parseId`), `AppError`, `asyncHandler`, auth middleware, `auditLog`, `ratesHelper`, `customerLedger` |
+
+**Conventions**
+- Shared fixtures live in `tests/helpers/fixtures.js` (`SHIFTS`, `rate()`, `recorder()` for asserting on mock calls).
+- Assert on what is *written* (Prisma call arguments, audit records), not just status codes.
+- `test.fixme(...)` marks a **known bug** with the *desired* behaviour encoded; it must fail today. When you fix the bug, change `fixme` to `test`.
+- Time-dependent code is tested by freezing `Date` around a direct controller/script call (see `settings-audit-locks.spec.js`).
 
 **When modifying business logic, the corresponding spec MUST be updated.** New endpoints MUST have test coverage before merging.
-
-**Test helpers:** `tests/helpers/` contains mock Prisma client and test server setup. Use these instead of real DB connections in unit tests.
 
 ---
 
