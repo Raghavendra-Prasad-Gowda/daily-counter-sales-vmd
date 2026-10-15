@@ -1,225 +1,241 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { screen, within, waitFor } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+/**
+ * CustomerLedger page tests — balance, history, payments, credit, reversal.
+ */
+import React from 'react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, Routes, Route } from 'react-router-dom';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { mockApi, resolved, rejected, fieldByLabel } from '../test/helpers';
 
-vi.mock('../api/axios', () => ({ default: { get: vi.fn(), post: vi.fn() } }));
-import api from '../api/axios';
-import CustomerLedger from './CustomerLedger';
-import { renderAt, fieldByLabel, apiError } from '../test/helpers';
+const api = mockApi();
+vi.mock('../api/axios', () => ({ default: api }));
 
-const entry = (id, type, amount, extra = {}) => ({
-    id, type, amount, signed_amount: type === 'PAYMENT' ? -amount : amount, entry_date: '2026-04-01T00:00:00.000Z',
-    note: null, payment_mode: null, is_reversed: false, running_balance: 0, ...extra,
+const { default: CustomerLedger } = await import('./CustomerLedger');
+
+const entry = (over) => ({
+  id: 1, type: 'OPENING', amount: 1000, signed_amount: 1000, payment_mode: null, note: 'Opening balance',
+  entry_date: '2026-03-01', is_reversed: false, running_balance: 1000, ...over,
 });
-let ledger;
-const modalEl = () => document.querySelector('.fixed.inset-0.z-50 form')?.parentElement;
 
-const mount = async () => {
-    renderAt(<CustomerLedger />, { route: '/customers/7', path: '/customers/:id' });
-    await screen.findByText('Ravi');
-};
+const ledger = (over = {}) => ({
+  customer: { id: 7, name: 'Ravi Kumar', mobile: '9876543210', is_active: true },
+  balance: 700,
+  entries: [
+    entry(),
+    entry({ id: 2, type: 'PAYMENT', amount: 300, signed_amount: -300, payment_mode: 'UPI', note: 'Part payment', entry_date: '2026-03-05', running_balance: 700 }),
+  ],
+  ...over,
+});
+
+const mount = () =>
+  render(
+    <MemoryRouter initialEntries={['/customers/7']}>
+      <Routes><Route path="/customers/:id" element={<CustomerLedger />} /><Route path="/customers" element={<div>customer list</div>} /></Routes>
+    </MemoryRouter>
+  );
+
+const modalForm = (title) => screen.getByRole('heading', { name: title }).parentElement.querySelector('form');
 
 beforeEach(() => {
-    Object.values(api).forEach((fn) => fn.mockReset());
-    ledger = {
-        customer: { id: 7, name: 'Ravi', mobile: '9123456780', is_active: true },
-        balance: 700,
-        entries: [
-            entry(1, 'OPENING', 1000, { running_balance: 1000, entry_date: '2026-03-01T00:00:00.000Z' }),
-            entry(2, 'PAYMENT', 300, { running_balance: 700, payment_mode: 'UPI', note: 'part payment', entry_date: '2026-04-01T00:00:00.000Z' }),
-        ],
-    };
-    api.get.mockImplementation(async () => ({ data: structuredClone(ledger) }));
-    api.post.mockResolvedValue({});
+  vi.clearAllMocks();
+  api.get.mockImplementation(() => resolved(ledger()));
 });
+afterEach(() => vi.useRealTimers());
 
 describe('CustomerLedger — display', () => {
-    it('loads the ledger for the route id and shows name, mobile and balance', async () => {
-        await mount();
-        expect(api.get).toHaveBeenCalledWith('/api/customers/7/ledger');
-        expect(screen.getByText('9123456780')).toBeInTheDocument();
-        const balance = screen.getByText('Balance owed').nextElementSibling;
-        expect(balance).toHaveTextContent('₹700.00');
-        expect(balance.className).toMatch(/text-red-600/);
-    });
+  it('shows the customer, their balance and the history newest-first with running balances', async () => {
+    mount();
+    expect(await screen.findByText('Ravi Kumar')).toBeInTheDocument();
+    expect(api.get).toHaveBeenCalledWith('/api/customers/7/ledger');
+    expect(screen.getByText('9876543210')).toBeInTheDocument();
+    expect(screen.getAllByText('₹700.00').length).toBeGreaterThanOrEqual(2); // header + running balance
+    const rows = screen.getAllByRole('row');
+    expect(within(rows[1]).getByText('Payment received')).toBeInTheDocument(); // newest first
+    expect(within(rows[1]).getByText('(UPI)')).toBeInTheDocument();
+    expect(within(rows[1]).getByText('−₹300.00')).toBeInTheDocument();
+    expect(within(rows[2]).getAllByText('Opening balance')).toHaveLength(2); // type label + note
+    expect(within(rows[2]).getByText('+₹1,000.00')).toBeInTheDocument();
+    expect(within(rows[1]).getByText('05 Mar 2026')).toBeInTheDocument();
+  });
 
-    it('lists entries newest first with type, mode, note, signed amount and running balance', async () => {
-        await mount();
-        const rows = document.querySelectorAll('tbody tr');
-        expect(rows).toHaveLength(2);
-        expect(within(rows[0]).getByText('Payment received')).toBeInTheDocument();
-        expect(within(rows[0]).getByText('(UPI)')).toBeInTheDocument();
-        expect(within(rows[0]).getByText('part payment')).toBeInTheDocument();
-        expect(within(rows[0]).getByText('−₹300.00')).toBeInTheDocument();
-        expect(within(rows[0]).getByText('₹700.00')).toBeInTheDocument();
-        expect(within(rows[0]).getByText('01 Apr 2026')).toBeInTheDocument();
-        expect(within(rows[1]).getByText('Opening balance')).toBeInTheDocument();
-        expect(within(rows[1]).getByText('+₹1,000.00')).toBeInTheDocument();
-    });
+  it('has a link back to the customer list', async () => {
+    mount();
+    await screen.findByText('Ravi Kumar');
+    expect(screen.getByRole('link', { name: /back to customers/i })).toHaveAttribute('href', '/customers');
+  });
 
-    it('a zero balance is shown in green', async () => {
-        ledger.balance = 0;
-        await mount();
-        expect(screen.getByText('Balance owed').nextElementSibling.className).toMatch(/text-green-600/);
-    });
+  it('shows an empty state with no entries', async () => {
+    api.get.mockImplementation(() => resolved(ledger({ entries: [], balance: 0 })));
+    mount();
+    expect(await screen.findByText('No entries yet')).toBeInTheDocument();
+  });
 
-    it('empty ledgers show a placeholder', async () => {
-        ledger.entries = [];
-        await mount();
-        expect(screen.getByText('No entries yet')).toBeInTheDocument();
-    });
+  it('shows an error if the ledger cannot be loaded', async () => {
+    api.get.mockImplementation(() => rejected('Customer not found', 404));
+    mount();
+    expect(await screen.findByText('Customer not found')).toBeInTheDocument();
+  });
 
-    it('marks reversed entries and hides their reverse button; reversal rows have none', async () => {
-        ledger.entries = [
-            entry(1, 'CREDIT_GIVEN', 100, { is_reversed: true }),
-            entry(2, 'REVERSAL', 100, { signed_amount: -100 }),
-            entry(3, 'CREDIT_GIVEN', 50),
-        ];
-        await mount();
-        expect(screen.getByText('Reversed')).toBeInTheDocument();
-        expect(screen.getAllByLabelText('Reverse entry')).toHaveLength(1);
-    });
-
-    it('links back to the customer list', async () => {
-        await mount();
-        expect(screen.getByRole('link', { name: /Back to customers/ })).toHaveAttribute('href', '/customers');
-    });
-
-    it('shows the server error when the ledger cannot be loaded', async () => {
-        api.get.mockRejectedValue(apiError(404, 'Customer not found'));
-        renderAt(<CustomerLedger />, { route: '/customers/7', path: '/customers/:id' });
-        expect(await screen.findByText('Customer not found')).toBeInTheDocument();
-    });
+  it('greys out reversed entries and their reversal rows, and offers Reverse only on live entries', async () => {
+    api.get.mockImplementation(() => resolved(ledger({
+      entries: [
+        entry({ id: 1, is_reversed: true }),
+        entry({ id: 2, type: 'REVERSAL', amount: 1000, signed_amount: -1000, note: 'Reversal of entry #1', running_balance: 0, entry_date: '2026-03-02' }),
+        entry({ id: 3, type: 'CREDIT_GIVEN', amount: 400, signed_amount: 400, note: 'Goods', running_balance: 400, entry_date: '2026-03-03' }),
+      ],
+      balance: 400,
+    })));
+    mount();
+    await screen.findByText('Ravi Kumar');
+    expect(screen.getByText('Reversed')).toBeInTheDocument();
+    expect(screen.getAllByLabelText('Reverse entry')).toHaveLength(1);
+  });
 });
 
-describe('CustomerLedger — deleted customers are read-only', () => {
-    it('shows a Deleted badge and no action buttons', async () => {
-        ledger.customer.is_active = false;
-        await mount();
-        expect(screen.getByText('Deleted')).toBeInTheDocument();
-        expect(screen.queryByRole('button', { name: /Record Payment/ })).not.toBeInTheDocument();
-        expect(screen.queryByRole('button', { name: /Add Credit/ })).not.toBeInTheDocument();
-        expect(screen.queryByLabelText('Reverse entry')).not.toBeInTheDocument();
-    });
-});
-
-describe('CustomerLedger — add credit', () => {
-    it('posts a CREDIT_GIVEN entry without a payment mode', async () => {
-        await mount();
-        await userEvent.click(screen.getByRole('button', { name: /Add Credit/ }));
-        const modal = modalEl();
-        expect(within(modal).getByText('Add Credit', { selector: 'h3' })).toBeInTheDocument();
-        expect(within(modal).queryByText('Payment mode')).not.toBeInTheDocument();
-        await userEvent.type(fieldByLabel(modal, 'Amount (₹)'), '125.5');
-        await userEvent.type(fieldByLabel(modal, 'Note (optional)'), 'milk on credit');
-        await userEvent.click(within(modal).getByRole('button', { name: 'Save' }));
-
-        await waitFor(() => expect(api.post).toHaveBeenCalled());
-        const [url, body] = api.post.mock.calls[0];
-        expect(url).toBe('/api/customers/7/entries');
-        expect(body).toMatchObject({ type: 'CREDIT_GIVEN', amount: 125.5, note: 'milk on credit' });
-        expect(body.entry_date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
-        expect(body).not.toHaveProperty('payment_mode');
-        expect(await screen.findByText('Credit recorded')).toBeInTheDocument();
-        expect(modalEl()).toBeUndefined();
-    });
-
-    it('defaults the date to today (India) and forbids future dates', async () => {
-        await mount();
-        await userEvent.click(screen.getByRole('button', { name: /Add Credit/ }));
-        const date = fieldByLabel(modalEl(), 'Date');
-        const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
-        expect(date).toHaveValue(today);
-        expect(date).toHaveAttribute('max', today);
-    });
-
-    it('requires a positive amount', async () => {
-        await mount();
-        await userEvent.click(screen.getByRole('button', { name: /Add Credit/ }));
-        const amount = fieldByLabel(modalEl(), 'Amount (₹)');
-        expect(amount).toBeRequired();
-        expect(amount).toHaveAttribute('min', '0.01');
-        expect(amount).not.toHaveAttribute('max');
-    });
+describe('CustomerLedger — deleted customer', () => {
+  it('is read-only: badge shown, no add / reverse actions', async () => {
+    api.get.mockImplementation(() => resolved(ledger({ customer: { id: 7, name: 'Old One', mobile: null, is_active: false }, balance: 0 })));
+    mount();
+    expect(await screen.findByText('Deleted')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /record payment/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /add credit/i })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Reverse entry')).not.toBeInTheDocument();
+  });
 });
 
 describe('CustomerLedger — record payment', () => {
-    it('is disabled when nothing is owed', async () => {
-        ledger.balance = 0;
-        await mount();
-        expect(screen.getByRole('button', { name: /Record Payment/ })).toBeDisabled();
-    });
+  const open = async () => {
+    mount();
+    await screen.findByText('Ravi Kumar');
+    fireEvent.click(screen.getByRole('button', { name: /record payment/i }));
+    return modalForm('Record Payment');
+  };
 
-    it('caps the amount at the outstanding balance and sends the payment mode', async () => {
-        await mount();
-        await userEvent.click(screen.getByRole('button', { name: /Record Payment/ }));
-        const modal = modalEl();
-        expect(within(modal).getByText('Currently owed: ₹700.00')).toBeInTheDocument();
-        const amount = fieldByLabel(modal, 'Amount (₹)');
-        expect(amount).toHaveAttribute('max', '700');
-        await userEvent.type(amount, '200');
-        const mode = fieldByLabel(modal, 'Payment mode');
-        expect(Array.from(mode.options).map((o) => o.value)).toEqual(['CASH', 'UPI', 'BANK']);
-        await userEvent.selectOptions(mode, 'BANK');
-        await userEvent.click(within(modal).getByRole('button', { name: 'Save' }));
+  it('is disabled when nothing is owed', async () => {
+    api.get.mockImplementation(() => resolved(ledger({ balance: 0 })));
+    mount();
+    await screen.findByText('Ravi Kumar');
+    expect(screen.getByRole('button', { name: /record payment/i })).toBeDisabled();
+  });
 
-        await waitFor(() => expect(api.post).toHaveBeenCalled());
-        expect(api.post.mock.calls[0][1]).toMatchObject({ type: 'PAYMENT', amount: 200, payment_mode: 'BANK' });
-        expect(await screen.findByText('Payment recorded')).toBeInTheDocument();
-    });
+  it('shows what is owed, caps the amount at the balance and defaults the date to today (India)', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-04-03T20:00:00Z')); // already 4 April in India
+    const form = await open();
+    expect(screen.getByText('Currently owed: ₹700.00')).toBeInTheDocument();
+    expect(fieldByLabel(form, 'Amount')).toHaveAttribute('max', '700');
+    expect(fieldByLabel(form, 'Date')).toHaveValue('2026-04-04');
+    expect(fieldByLabel(form, 'Date')).toHaveAttribute('max', '2026-04-04');
+    expect(fieldByLabel(form, 'Payment mode')).toHaveValue('CASH');
+  });
 
-    it('shows server rejections (e.g. overpayment) and keeps the form open', async () => {
-        api.post.mockRejectedValue(apiError(400, 'Payment exceeds the amount owed'));
-        await mount();
-        await userEvent.click(screen.getByRole('button', { name: /Record Payment/ }));
-        await userEvent.type(fieldByLabel(modalEl(), 'Amount (₹)'), '100');
-        await userEvent.click(within(modalEl()).getByRole('button', { name: 'Save' }));
-        expect(await screen.findByText('Payment exceeds the amount owed')).toBeInTheDocument();
-        expect(modalEl()).toBeDefined();
-    });
+  it('posts amount, date, mode and note, then reloads and confirms', async () => {
+    api.post.mockResolvedValue({ data: {} });
+    const form = await open();
+    fireEvent.change(fieldByLabel(form, 'Amount'), { target: { value: '250.75' } });
+    fireEvent.change(fieldByLabel(form, 'Date'), { target: { value: '2026-03-20' } });
+    fireEvent.change(fieldByLabel(form, 'Payment mode'), { target: { value: 'BANK' } });
+    fireEvent.change(fieldByLabel(form, 'Note'), { target: { value: 'cheque 123' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
 
-    it('falls back to a generic failure message; Cancel closes', async () => {
-        api.post.mockRejectedValue(new Error('x'));
-        await mount();
-        await userEvent.click(screen.getByRole('button', { name: /Record Payment/ }));
-        await userEvent.type(fieldByLabel(modalEl(), 'Amount (₹)'), '100');
-        await userEvent.click(within(modalEl()).getByRole('button', { name: 'Save' }));
-        expect(await screen.findByText('Failed to save entry. Please try again.')).toBeInTheDocument();
-        await userEvent.click(within(modalEl()).getByRole('button', { name: 'Cancel' }));
-        expect(modalEl()).toBeUndefined();
-    });
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/customers/7/entries', {
+      type: 'PAYMENT', amount: 250.75, entry_date: '2026-03-20', note: 'cheque 123', payment_mode: 'BANK',
+    }));
+    expect(await screen.findByText('Payment recorded')).toBeInTheDocument();
+    expect(screen.queryByText('Currently owed: ₹700.00')).not.toBeInTheDocument();
+    expect(api.get.mock.calls.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('omits an empty note', async () => {
+    api.post.mockResolvedValue({ data: {} });
+    const form = await open();
+    fireEvent.change(fieldByLabel(form, 'Amount'), { target: { value: '10' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalled());
+    expect(api.post.mock.calls[0][1].note).toBeUndefined();
+  });
+
+  it('the browser blocks a payment above the amount owed (no request is sent)', async () => {
+    const form = await open();
+    fireEvent.change(fieldByLabel(form, 'Amount'), { target: { value: '9999' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(api.post).not.toHaveBeenCalled();
+    expect(fieldByLabel(form, 'Amount')).toBeInvalid();
+  });
+
+  it('shows the server error and keeps the form open (e.g. someone else just recorded a payment)', async () => {
+    api.post.mockImplementation(() => rejected('Payment exceeds the amount owed by this customer'));
+    const form = await open();
+    fireEvent.change(fieldByLabel(form, 'Amount'), { target: { value: '100' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Payment exceeds the amount owed by this customer')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Record Payment' })).toBeInTheDocument();
+  });
+
+  it('Cancel closes without saving', async () => {
+    const form = await open();
+    fireEvent.click(within(form).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByText('Currently owed: ₹700.00')).not.toBeInTheDocument();
+    expect(api.post).not.toHaveBeenCalled();
+  });
 });
 
-describe('CustomerLedger — reverse', () => {
-    const reverseFirst = async () => {
-        await mount();
-        await userEvent.click(within(document.querySelectorAll('tbody tr')[0]).getByLabelText('Reverse entry'));
-    };
+describe('CustomerLedger — add credit', () => {
+  it('has no payment-mode field and posts a CREDIT_GIVEN entry', async () => {
+    api.post.mockResolvedValue({ data: {} });
+    mount();
+    await screen.findByText('Ravi Kumar');
+    fireEvent.click(screen.getByRole('button', { name: /add credit/i }));
+    const form = modalForm('Add Credit');
+    expect(within(form).queryByText('Payment mode')).not.toBeInTheDocument();
+    expect(fieldByLabel(form, 'Amount')).not.toHaveAttribute('max');
 
-    it('confirms with a description of the entry, then posts the reversal', async () => {
-        await reverseFirst();
-        expect(screen.getByText(/Reverse this payment received of ₹300\.00/)).toBeInTheDocument();
-        expect(api.post).not.toHaveBeenCalled();
-        await userEvent.click(screen.getByRole('button', { name: 'Reverse' }));
-        await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/customers/7/entries/2/reverse', {}));
-        expect(await screen.findByText('Entry reversed')).toBeInTheDocument();
-    });
+    fireEvent.change(fieldByLabel(form, 'Amount'), { target: { value: '500' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalled());
+    const [, payload] = api.post.mock.calls[0];
+    expect(payload).toMatchObject({ type: 'CREDIT_GIVEN', amount: 500 });
+    expect(payload).not.toHaveProperty('payment_mode');
+    expect(await screen.findByText('Credit recorded')).toBeInTheDocument();
+  });
 
-    it('reports failures; cancel does nothing', async () => {
-        await reverseFirst();
-        await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-        expect(api.post).not.toHaveBeenCalled();
+  it('can add credit even when the balance is zero', async () => {
+    api.get.mockImplementation(() => resolved(ledger({ balance: 0 })));
+    mount();
+    await screen.findByText('Ravi Kumar');
+    expect(screen.getByRole('button', { name: /add credit/i })).toBeEnabled();
+  });
+});
 
-        api.post.mockRejectedValue(apiError(400, 'Reversal would make the balance negative'));
-        await userEvent.click(within(document.querySelectorAll('tbody tr')[0]).getByLabelText('Reverse entry'));
-        await userEvent.click(screen.getByRole('button', { name: 'Reverse' }));
-        expect(await screen.findByText('Reversal would make the balance negative')).toBeInTheDocument();
-    });
+describe('CustomerLedger — reverse an entry', () => {
+  it('confirms, posts the reversal and reloads', async () => {
+    api.post.mockResolvedValue({ data: {} });
+    mount();
+    await screen.findByText('Ravi Kumar');
+    fireEvent.click(screen.getAllByLabelText('Reverse entry')[0]); // newest = the payment
+    expect(screen.getByText(/Reverse this payment received of ₹300\.00\?/)).toBeInTheDocument();
+    expect(api.post).not.toHaveBeenCalled();
 
-    it('falls back to a generic reversal error', async () => {
-        api.post.mockRejectedValue(new Error('x'));
-        await reverseFirst();
-        await userEvent.click(screen.getByRole('button', { name: 'Reverse' }));
-        expect(await screen.findByText('Failed to reverse entry.')).toBeInTheDocument();
-    });
+    fireEvent.click(screen.getByRole('button', { name: 'Reverse' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/customers/7/entries/2/reverse', {}));
+    expect(await screen.findByText('Entry reversed')).toBeInTheDocument();
+  });
+
+  it('cancelling the confirmation does nothing', async () => {
+    mount();
+    await screen.findByText('Ravi Kumar');
+    fireEvent.click(screen.getAllByLabelText('Reverse entry')[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it('shows the server reason when the reversal is refused', async () => {
+    api.post.mockImplementation(() => rejected('Cannot reverse: the balance would go below zero'));
+    mount();
+    await screen.findByText('Ravi Kumar');
+    fireEvent.click(screen.getAllByLabelText('Reverse entry')[1]); // the opening balance
+    fireEvent.click(screen.getByRole('button', { name: 'Reverse' }));
+    expect(await screen.findByText('Cannot reverse: the balance would go below zero')).toBeInTheDocument();
+  });
 });

@@ -1,42 +1,49 @@
+/**
+ * Shared test helpers.
+ *
+ *   mockApi()            — a stand-in for `src/api/axios` with vi.fn() verbs.
+ *   renderWithProviders  — render inside a MemoryRouter (optionally at a route).
+ *   fakeJwt()            — an unsigned JWT with a given expiry, for AuthContext.
+ */
+import React from 'react';
 import { render } from '@testing-library/react';
-import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
+import { MemoryRouter, Routes, Route } from 'react-router-dom';
+import { vi } from 'vitest';
 
-export const ADMIN = { id: 1, username: 'boss', role: 'admin', isSuperAdmin: false, shift: null };
-export const SUPER_ADMIN = { ...ADMIN, username: 'root', isSuperAdmin: true };
-export const SALESPERSON = {
-    id: 2, username: 'amy', role: 'salesperson', isSuperAdmin: false,
-    shift: { id: 1, name: 'Morning', display_order: 1, is_last_shift: false },
-};
+export const mockApi = () => ({
+  get: vi.fn(),
+  post: vi.fn(),
+  put: vi.fn(),
+  patch: vi.fn(),
+  delete: vi.fn(),
+});
 
-/** Shows the current location so tests can assert on redirects. */
-export const LocationProbe = () => {
-    const loc = useLocation();
-    return <div data-testid="location">{loc.pathname}{loc.search}</div>;
-};
+/** Render `ui` at `route`; `path` lets param routes (e.g. /customers/:id) resolve. */
+export function renderWithProviders(ui, { route = '/', path = '*' } = {}) {
+  return render(
+    <MemoryRouter initialEntries={[route]}>
+      <Routes>
+        <Route path={path} element={ui} />
+        <Route path="*" element={<div data-testid="elsewhere" />} />
+      </Routes>
+    </MemoryRouter>
+  );
+}
+
+const b64 = (obj) => btoa(JSON.stringify(obj)).replace(/=+$/, '');
+export const fakeJwt = (expSecondsFromNow = 3600) =>
+  `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ id: 1, exp: Math.floor(Date.now() / 1000) + expSecondsFromNow })}.sig`;
+
+export const resolved = (data) => Promise.resolve({ data });
+export const rejected = (message, status = 400) =>
+  Promise.reject({ response: { status, data: { message } } });
 
 /**
- * Renders `ui` at `route` inside a MemoryRouter. The element is mounted on `path`
- * (default: matches everything) and a LocationProbe is rendered alongside it.
+ * Many forms in this app render <label> as a sibling of the control (no htmlFor),
+ * so getByLabelText cannot find them. This finds the control next to a label's text.
  */
-export const renderAt = (ui, { route = '/', path = '*' } = {}) =>
-    render(
-        <MemoryRouter initialEntries={[route]}>
-            <LocationProbe />
-            <Routes>
-                <Route path={path} element={ui} />
-                <Route path="*" element={null} />
-            </Routes>
-        </MemoryRouter>
-    );
-
-/** Builds a vi-mockable axios-like error. */
-export const apiError = (status, message, extra = {}) =>
-    Object.assign(new Error(message || `HTTP ${status}`), { response: { status, data: { message } }, ...extra });
-
-/** The form control that follows a (non-associated) <label>, as used throughout the admin pages. */
-export const fieldByLabel = (container, text) => {
-    const labels = Array.from(container.querySelectorAll('label')).filter((l) => l.textContent.trim() === text);
-    if (labels.length === 0) throw new Error(`No label "${text}"`);
-    const label = labels[0];
-    return label.nextElementSibling || label.parentElement.querySelector('input,select,textarea');
-};
+export function fieldByLabel(root, labelText) {
+  const label = [...root.querySelectorAll('label')].find((l) => l.textContent.trim().startsWith(labelText));
+  if (!label) throw new Error(`No label starting with "${labelText}"`);
+  return label.parentElement.querySelector('input, select, textarea');
+}

@@ -1,106 +1,129 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { screen, act, waitFor } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
-
-vi.mock('../context/AuthContext', () => ({ useAuth: vi.fn() }));
-import { useAuth } from '../context/AuthContext';
+/**
+ * Login page tests — submit, error handling, cold-start hint.
+ */
+import React from 'react';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import Login from './Login';
-import { renderAt } from '../test/helpers';
 
-const login = vi.fn();
-const mount = () => renderAt(<Login />, { route: '/login', path: '/login' });
-const fill = async (u = 'amy', p = 'secret') => {
-    await userEvent.type(screen.getByPlaceholderText('Enter your username'), u);
-    await userEvent.type(screen.getByPlaceholderText('Enter your password'), p);
+const mockLogin = vi.fn();
+const mockNavigate = vi.fn();
+
+vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ login: mockLogin }) }));
+vi.mock('react-router-dom', async (orig) => ({ ...(await orig()), useNavigate: () => mockNavigate }));
+
+const fill = (username, password) => {
+  fireEvent.change(screen.getByPlaceholderText('Enter your username'), { target: { value: username } });
+  fireEvent.change(screen.getByPlaceholderText('Enter your password'), { target: { value: password } });
 };
+const submit = () => fireEvent.click(screen.getByRole('button', { name: 'Sign In' }));
 
-beforeEach(() => {
-    login.mockReset();
-    useAuth.mockReturnValue({ login });
+beforeEach(() => vi.clearAllMocks());
+afterEach(() => vi.useRealTimers());
+
+describe('Login — rendering', () => {
+  it('shows the brand, both fields and the sign-in button', () => {
+    render(<Login />);
+    expect(screen.getByText('Vikas Milk Dairy')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Enter your username')).toBeRequired();
+    expect(screen.getByPlaceholderText('Enter your password')).toHaveAttribute('type', 'password');
+    expect(screen.getByRole('button', { name: 'Sign In' })).toBeInTheDocument();
+  });
 });
 
-describe('Login page', () => {
-    it('renders the brand, both fields and the submit button', () => {
-        mount();
-        expect(screen.getByText('Vikas Milk Dairy')).toBeInTheDocument();
-        expect(screen.getByPlaceholderText('Enter your username')).toBeRequired();
-        expect(screen.getByPlaceholderText('Enter your password')).toHaveAttribute('type', 'password');
-        expect(screen.getByRole('button', { name: 'Sign In' })).toBeInTheDocument();
-    });
+describe('Login — success', () => {
+  it('submits the credentials and navigates home', async () => {
+    mockLogin.mockResolvedValue({ success: true });
+    render(<Login />);
+    fill('manager', 'secret123');
+    submit();
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/'));
+    expect(mockLogin).toHaveBeenCalledWith('manager', 'secret123');
+  });
 
-    it('submits credentials and navigates home on success', async () => {
-        login.mockResolvedValue({ success: true });
-        mount();
-        await fill('amy', 'pw123');
-        await userEvent.click(screen.getByRole('button', { name: 'Sign In' }));
-        expect(login).toHaveBeenCalledWith('amy', 'pw123');
-        await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/$/));
-    });
+  it('shows "Signing in…" while the request is pending', async () => {
+    let finish;
+    mockLogin.mockReturnValue(new Promise((r) => { finish = r; }));
+    render(<Login />);
+    fill('manager', 'secret123');
+    submit();
+    expect(await screen.findByText('Signing in…')).toBeInTheDocument();
+    await act(async () => { finish({ success: true }); });
+  });
+});
 
-    it('can be submitted with Enter', async () => {
-        login.mockResolvedValue({ success: true });
-        mount();
-        await fill('amy', 'pw');
-        await userEvent.type(screen.getByPlaceholderText('Enter your password'), '{Enter}');
-        expect(login).toHaveBeenCalledTimes(1);
-    });
+describe('Login — failure', () => {
+  it('shows the server message, clears the password, keeps the username and refocuses the password', async () => {
+    mockLogin.mockResolvedValue({ success: false, message: 'Invalid username or password' });
+    render(<Login />);
+    fill('manager', 'wrong');
+    submit();
 
-    it('shows the server message on failure, clears the password and refocuses it', async () => {
-        login.mockResolvedValue({ success: false, message: 'Invalid username or password' });
-        mount();
-        await fill('amy', 'wrong');
-        await userEvent.click(screen.getByRole('button', { name: 'Sign In' }));
+    expect(await screen.findByText('Invalid username or password')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Enter your password')).toHaveValue('');
+    expect(screen.getByPlaceholderText('Enter your username')).toHaveValue('manager');
+    expect(mockNavigate).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByPlaceholderText('Enter your password')).toHaveFocus());
+  });
 
-        expect(await screen.findByText('Invalid username or password')).toBeInTheDocument();
-        expect(screen.getByPlaceholderText('Enter your username')).toHaveValue('amy');
-        expect(screen.getByPlaceholderText('Enter your password')).toHaveValue('');
-        expect(screen.getByTestId('location')).toHaveTextContent('/login');
-        await waitFor(() => expect(screen.getByPlaceholderText('Enter your password')).toHaveFocus());
-    });
+  it('falls back to a generic message when none is provided', async () => {
+    mockLogin.mockResolvedValue({ success: false });
+    render(<Login />);
+    fill('a', 'b');
+    submit();
+    expect(await screen.findByText(/incorrect credentials/i)).toBeInTheDocument();
+  });
 
-    it('uses a default message when the failure has none', async () => {
-        login.mockResolvedValue({ success: false });
-        mount();
-        await fill();
-        await userEvent.click(screen.getByRole('button', { name: 'Sign In' }));
-        expect(await screen.findByText(/incorrect credentials/i)).toBeInTheDocument();
-    });
+  it('clears the error as soon as the user edits either field', async () => {
+    mockLogin.mockResolvedValue({ success: false, message: 'Nope' });
+    render(<Login />);
+    fill('a', 'b');
+    submit();
+    await screen.findByText('Nope');
+    fireEvent.change(screen.getByPlaceholderText('Enter your password'), { target: { value: 'c' } });
+    expect(screen.queryByText('Nope')).not.toBeInTheDocument();
 
-    it('clears the error as soon as the user edits a field', async () => {
-        login.mockResolvedValue({ success: false, message: 'Nope' });
-        mount();
-        await fill();
-        await userEvent.click(screen.getByRole('button', { name: 'Sign In' }));
-        await screen.findByText('Nope');
-        await userEvent.type(screen.getByPlaceholderText('Enter your password'), 'x');
-        expect(screen.queryByText('Nope')).not.toBeInTheDocument();
-    });
+    submit();
+    await screen.findByText('Nope');
+    fireEvent.change(screen.getByPlaceholderText('Enter your username'), { target: { value: 'z' } });
+    expect(screen.queryByText('Nope')).not.toBeInTheDocument();
+  });
 
-    it('shows a signing-in loader while waiting, then a cold-start hint after 8s', async () => {
-        vi.useFakeTimers({ shouldAdvanceTime: true });
-        let resolve;
-        login.mockReturnValue(new Promise((r) => { resolve = r; }));
-        mount();
-        await fill();
-        await userEvent.click(screen.getByRole('button', { name: 'Sign In' }));
+  it('applies the shake animation after a failure and removes it again', async () => {
+    mockLogin.mockResolvedValue({ success: false, message: 'Nope' });
+    const { container } = render(<Login />);
+    fill('a', 'b');
+    submit();
+    await screen.findByText('Nope');
+    expect(container.querySelector('form').style.animation).toMatch(/shake/);
+    await waitFor(() => expect(container.querySelector('form').style.animation).toBe(''), { timeout: 2000 });
+  });
+});
 
-        expect(screen.getByText('Signing in…')).toBeInTheDocument();
-        await act(async () => { await vi.advanceTimersByTimeAsync(7900); });
-        expect(screen.queryByText('Server is waking up…')).not.toBeInTheDocument();
-        await act(async () => { await vi.advanceTimersByTimeAsync(200); });
-        expect(screen.getByText('Server is waking up…')).toBeInTheDocument();
+describe('Login — cold start hint', () => {
+  it('tells the user the server is waking up after 8 seconds of waiting', async () => {
+    vi.useFakeTimers();
+    let finish;
+    mockLogin.mockReturnValue(new Promise((r) => { finish = r; }));
+    render(<Login />);
+    fill('a', 'b');
+    submit();
 
-        await act(async () => { resolve({ success: true }); });
-        await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/$/));
-    });
+    await act(async () => { await vi.advanceTimersByTimeAsync(7999); });
+    expect(screen.getByText('Signing in…')).toBeInTheDocument();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(screen.getByText('Server is waking up…')).toBeInTheDocument();
 
-    it('does not crash if unmounted while a login is pending', async () => {
-        let resolve;
-        login.mockReturnValue(new Promise((r) => { resolve = r; }));
-        const { unmount } = mount();
-        await fill();
-        await userEvent.click(screen.getByRole('button', { name: 'Sign In' }));
-        unmount();
-        await act(async () => { resolve({ success: false, message: 'x' }); });
-    });
+    await act(async () => { finish({ success: true }); });
+  });
+
+  it('does not leave a pending timer behind when unmounted mid-request', async () => {
+    vi.useFakeTimers();
+    mockLogin.mockReturnValue(new Promise(() => {}));
+    const { unmount } = render(<Login />);
+    fill('a', 'b');
+    submit();
+    unmount();
+    expect(() => vi.advanceTimersByTime(10000)).not.toThrow();
+  });
 });

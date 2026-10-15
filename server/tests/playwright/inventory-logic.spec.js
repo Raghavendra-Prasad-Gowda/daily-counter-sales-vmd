@@ -583,7 +583,7 @@ test.describe('GET /api/inventory/daily/:date/aggregate — shift chain', () => 
   // Known gap (see audit): total_intake only sums each shift's own stock column, so the midday 3PM stock
   // (intake_3pm) is left out. opening + total_intake + route_return should equal sold + closing stock
   // (5 + 35 + 2 = 42 = 40 sold + 2 left), but the endpoint returns 31 instead of 35. /range/aggregate gets this right.
-  test.fixme('total_intake includes the midday 3PM stock so received − sold = remaining', async ({ request }) => {
+  test('total_intake includes the midday 3PM stock so received − sold = remaining', async ({ request }) => {
     ctx.mockPrisma.shiftLock.findMany.mockResolvedValue([lock(1), lock(2), lock(3)]);
     const milk = (await (await get(request)).json()).products[0];
     expect(milk.total_intake).toBe(35);

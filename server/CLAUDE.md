@@ -309,6 +309,19 @@ All routes are under `/api/`. All routes require `verifyToken` unless explicitly
 | GET | `/` | verifyToken, isSuperAdmin | Paginated log; filterable by userId, action, tableName, date range |
 | GET | `/filters` | verifyToken, isSuperAdmin | Distinct values for filter dropdowns |
 
+### Customers (credit ledger) — `/api/customers`
+All routes are `[verifyToken, isAdmin]`. Balance = `SUM(signed_amount)`; entries are append-only (fix mistakes with a reversal).
+| Method | Path | Notes |
+|--------|------|-------|
+| GET | `/` | `?search=&include_inactive=true`; returns `{ customers[], total_outstanding }` |
+| POST | `/` | `{ name, mobile?, opening_balance? }`; active names are unique (case-insensitive) |
+| PUT | `/:id` | Mobile only |
+| DELETE | `/:id` | Soft delete; refused unless balance is exactly 0 |
+| PATCH | `/:id/restore` | Re-activates; refused if an active customer holds the name |
+| GET | `/:id/ledger` | Entries with running balance |
+| POST | `/:id/entries` | `CREDIT_GIVEN` or `PAYMENT` (+ `payment_mode`); payments may never take the balance below 0 at any date |
+| POST | `/:id/entries/:entryId/reverse` | One reversal per entry; refused if it would make the balance negative |
+
 ### Shifts & Health
 | Method | Path | Middleware | Notes |
 |--------|------|-----------|-------|
@@ -324,13 +337,13 @@ All routes are under `/api/`. All routes require `verifyToken` unless explicitly
 function shiftStockField(displayOrder) {
     if (displayOrder === 1) return 'stock_5am';     // Morning
     if (displayOrder === 2) return 'stock_12pm';    // Midday
-    return 'stock_3pm';                             // Evening (is_last_shift) — its intake lands in stock_3pm
+    return 'stock_3pm';                             // Evening (is_last_shift) intake
 }
 ```
-- Every shift also writes `night_stock` (closing stock) — only the last shift's value propagates to the next day
-- Midday shift (display_order 2) additionally writes `stock_3pm` for the 3PM received quantity
+- Midday shift (display_order 2) also writes `stock_3pm` for the 3PM received quantity
+- Evening intake is stored in `stock_3pm`; every shift's *closing* quantity is stored in `night_stock`
 - Only midday shift (`display_order > 1 && !is_last_shift`) can record `route_return`
-- Evening shift's `night_stock` is the closing stock that propagates to next day
+- Only the last (Evening) shift's `night_stock` propagates to next day's opening stock; earlier shifts' `night_stock` is the hand-off to the next shift
 
 ### 9.2 Opening Stock Propagation
 Function: `propagateOpeningStockFromLastShift(date)` in `inventory.controller.js`
@@ -448,33 +461,27 @@ Log files rotate at 5 MB, keep 5 files max:
 
 ## 13. Testing (`tests/playwright/`)
 
-**Run:** `npm test` (sequential, single worker). **With coverage gate:** `npm run test:coverage` (c8; thresholds in `.c8rc.json`, enforced in CI).
+**Run:** `npm test` (sequential, single worker) · `npm run test:coverage` (same + c8 coverage gate, used by CI)
 
-No test touches a real database: `tests/helpers/` injects a mock Prisma client and mock bcrypt into `require.cache`
-(`createTestServer`), then boots the real Express app on a random port. Winston is silenced during tests.
+Coverage gate (`.c8rc.json`): lines/statements ≥ 95 %, functions ≥ 90 %, branches ≥ 80 %. Current: ~99.5 % lines.
 
-| Spec File | Coverage Domain |
-|-----------|----------------|
-| `health.spec.js`, `app.spec.js` | `/health`, security headers, CORS, global error handler (P2002/P2003/P2025/500, dev vs prod), routing, login rate limiter |
-| `auth.spec.js`, `auth-users.spec.js` | Login (cookie/JWT claims/audit/no enumeration), register role rules, logout, users list/update/reset/delete, super-admin protection |
-| `products.spec.js`, `categories.spec.js`, `catalog.spec.js` | CRUD, default rate on create, cascades, ordering, soft-delete, reorder, audit, error mapping |
-| `rates.spec.js`, `rates-logic.spec.js` | Historical lookup, tie-breaks, `purchase_price` redaction, backdating rules, immutable history on date change |
-| `inventory.spec.js`, `inventory-logic.spec.js` | Shift column mapping, opening-stock chain, finalize chain, propagation, aggregate/shifts-summary/range maths |
-| `inventory-lock.spec.js`, `settings-audit-locks.spec.js` | Day/shift locks, atomic lock+propagate, unlock clearing, **auto-lock with a frozen India clock** |
-| `reports.spec.js`, `reports-logic.spec.js` | Aggregation maths, last-shift night stock, role redaction, date-range guards, salesperson report |
-| `settings.spec.js`, `settings-audit-locks.spec.js` | Profile, change-password, app settings, audit-log viewer (paging/filters/JSON parsing) |
-| `customers.spec.js` | Customer credit ledger |
-| `slack.spec.js` | Every Slack card, ID enrichment, day summary maths, never-throws guarantee |
-| `scripts.spec.js` | `lock-previous-dates.js`, `seed-super-admin.js` |
-| `unit-utils.spec.js` | `calculations`, `validate` (all schemas, `parseId`), `AppError`, `asyncHandler`, auth middleware, `auditLog`, `ratesHelper`, `customerLedger` |
+Tests run the real Express app **in-process against a mocked Prisma client** — no database needed. Two styles:
 
-**Conventions**
-- Shared fixtures live in `tests/helpers/fixtures.js` (`SHIFTS`, `rate()`, `recorder()` for asserting on mock calls).
-- Assert on what is *written* (Prisma call arguments, audit records), not just status codes.
-- `test.fixme(...)` marks a **known bug** with the *desired* behaviour encoded; it must fail today. When you fix the bug, change `fixme` to `test`.
-- Time-dependent code is tested by freezing `Date` around a direct controller/script call (see `settings-audit-locks.spec.js`).
+| Style | Files | Purpose |
+|-------|-------|---------|
+| Status-code specs (one per resource) | `auth`, `users`, `products`, `categories`, `rates`, `inventory`, `inventory-lock`, `reports`, `settings`, `shifts`, `audit-logs`, `health`, `customers` `.spec.js` | Per-endpoint contract: auth guard, validation, happy path, 404s |
+| Behavioural specs on an in-memory DB (`helpers/fake-db.js`) | `inventory-flow`, `reports-flow`, `rates-flow`, `catalog-flow`, `accounts-flow`, `locks-audit-flow` `.spec.js` | Real business rules end to end: shift hand-off, finalization chain, propagation, aggregation maths, privilege rules, cascades, audit trail |
+| Extra unit/logic specs | `app`, `auth-users`, `catalog`, `inventory-logic`, `rates-logic`, `reports-logic`, `settings-audit-locks`, `scripts`, `slack`, `unit-utils` `.spec.js` | Assert on what is *written* (Prisma call args, audit rows); auto-lock with a frozen India clock; startup scripts; Slack day-summary maths. `test.fixme` marks a known open bug with the desired behaviour encoded — flip to `test` when fixed |
+| Cross-cutting | `access-control.spec.js` (every route × every guard; fails if a route is added without a row), `error-handling.spec.js` (global handler, no leaks, races), `slack-events.spec.js` (every event renders a card), `utils-unit.spec.js` (pure helpers, schemas, constants) | Guarantees that don't belong to one resource |
 
-**When modifying business logic, the corresponding spec MUST be updated.** New endpoints MUST have test coverage before merging.
+**Rules**
+- New endpoint ⇒ add a row to `ROUTES` in `access-control.spec.js` **and** behaviour tests; the route-inventory test fails otherwise.
+- Business-logic change ⇒ update the matching `*-flow` spec in the same commit.
+- Prefer `installFakeDb(ctx.mockPrisma, standardSeed(...))` for anything with state; use bare `mockResolvedValue` only for simple status-code checks.
+- Per-suite env vars (e.g. `SLACK_WEBHOOK_URL`) go through `setupSuite(defaults, { env })` — never assign `process.env` at module top level (Playwright loads every spec file up front, so it would leak into all suites).
+- Money assertions use exact values worked out by hand in the test, not values read back from the code under test.
+
+**Test helpers:** `tests/helpers/` — `create-mock-prisma.js` (model/method surface), `fake-db.js` (in-memory tables + `standardSeed()`: 3 shifts, one salesperson each, 3 products), `test-setup.js` (`setupSuite`, token factories incl. `makeToken(id, role)`).
 
 ---
 

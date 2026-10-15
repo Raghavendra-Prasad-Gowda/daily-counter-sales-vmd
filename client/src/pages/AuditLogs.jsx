@@ -34,6 +34,12 @@ const ACTION_META = {
     SHIFT_LOCKED:       { label: 'Shift Locked',       color: 'bg-red-100 text-red-700' },
     SHIFT_UNLOCKED:     { label: 'Shift Unlocked',     color: 'bg-orange-100 text-orange-700' },
     SHIFT_FINALIZED:    { label: 'Shift Finalized',    color: 'bg-blue-100 text-blue-700' },
+    CUSTOMER_CREATED:      { label: 'Customer Created',      color: 'bg-green-100 text-green-700' },
+    CUSTOMER_UPDATED:      { label: 'Customer Updated',      color: 'bg-yellow-100 text-yellow-700' },
+    CUSTOMER_DELETED:      { label: 'Customer Deleted',      color: 'bg-red-100 text-red-700' },
+    CUSTOMER_RESTORED:     { label: 'Customer Restored',     color: 'bg-green-100 text-green-700' },
+    LEDGER_ENTRY_CREATED:  { label: 'Ledger Entry Added',    color: 'bg-blue-100 text-blue-700' },
+    LEDGER_ENTRY_REVERSED: { label: 'Ledger Entry Reversed', color: 'bg-orange-100 text-orange-700' },
 };
 
 const getActionMeta = (action) =>
@@ -48,6 +54,8 @@ const TABLE_LABELS = {
     shift_locks:     'Shift Locks',
     daily_inventory: 'Inventory',
     app_settings:    'App Settings',
+    customers:       'Customers',
+    customer_ledger_entries: 'Customer Ledger',
 };
 
 // ─── Before / After value grid ────────────────────────────────────────────────

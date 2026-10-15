@@ -5,15 +5,14 @@
  * names, day/shift summaries are computed correctly, and failures never throw.
  */
 
-// Must be set BEFORE utils/slack.js is first loaded (it reads env at import time).
-process.env.SLACK_WEBHOOK_URL = 'https://hooks.slack.test/T000/B000/XXXX';
-process.env.APP_URL = 'https://app.example.com';
-
 const { expect } = require('@playwright/test');
 const { setupSuite } = require('../helpers/test-setup');
 const { ALL_SHIFTS, SHIFTS, rate, recorder } = require('../helpers/fixtures');
 
-const { test, ctx } = setupSuite();
+// Scoped to this suite (applied before the app loads, restored after) — utils/slack.js reads env at import time.
+const { test, ctx } = setupSuite({}, {
+  env: { SLACK_WEBHOOK_URL: 'https://hooks.slack.test/T000/B000/XXXX', APP_URL: 'https://app.example.com' },
+});
 
 const slack = () => require('../../utils/slack');
 const RealFetch = global.fetch;

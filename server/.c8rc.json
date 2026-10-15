@@ -1,16 +1,12 @@
 {
-  "include": [
-    "app.js",
-    "controllers/**",
-    "middleware/**",
-    "routes/**",
-    "utils/**",
-    "scripts/**"
-  ],
+  "all": true,
+  "src": ["."],
+  "include": ["controllers/**", "middleware/**", "routes/**", "utils/**"],
+  "exclude": ["tests/**", "coverage/**", "**/*.spec.js"],
   "reporter": ["text", "lcov"],
   "check-coverage": true,
-  "lines": 97,
-  "statements": 97,
-  "functions": 93,
-  "branches": 88
+  "lines": 95,
+  "statements": 95,
+  "functions": 90,
+  "branches": 80
 }

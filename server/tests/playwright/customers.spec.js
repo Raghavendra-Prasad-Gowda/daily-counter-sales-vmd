@@ -161,6 +161,19 @@ test.describe('POST /api/customers/:id/entries', () => {
     expect(res.status()).toBe(400);
   });
 
+  test('rejects non-calendar entry dates like 2026-02-30', async ({ request }) => {
+    await createCustomer(request, { name: 'A', opening_balance: 100 });
+    expect((await addEntry(request, 1, { type: 'CREDIT_GIVEN', amount: 10, entry_date: '2026-02-30' })).status()).toBe(400);
+  });
+
+  test('accepts a backdated credit and orders the ledger by entry date', async ({ request }) => {
+    await createCustomer(request, { name: 'A' });
+    await addEntry(request, 1, { type: 'CREDIT_GIVEN', amount: 100, entry_date: TODAY });
+    await addEntry(request, 1, { type: 'CREDIT_GIVEN', amount: 50, entry_date: '2025-01-01' });
+    const ledger = await (await request.get('/api/customers/1/ledger', { headers: asAdmin() })).json();
+    expect(ledger.entries.map((e) => [e.entry_date, e.running_balance])).toEqual([['2025-01-01', 50], [TODAY, 150]]);
+  });
+
   test('requires a payment mode for payments and rejects it for credit', async ({ request }) => {
     await createCustomer(request, { name: 'A', opening_balance: 100 });
     expect((await addEntry(request, 1, { type: 'PAYMENT', amount: 10 })).status()).toBe(400);

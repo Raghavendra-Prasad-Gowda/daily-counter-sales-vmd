@@ -1,182 +1,207 @@
+/**
+ * Customers page tests — list, search, inactive toggle, create, delete, restore.
+ */
+import React from 'react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { screen, within, waitFor } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import { mockApi, resolved, rejected, fieldByLabel } from '../test/helpers';
 
-vi.mock('../api/axios', () => ({ default: { get: vi.fn(), post: vi.fn(), delete: vi.fn(), patch: vi.fn() } }));
-import api from '../api/axios';
-import Customers from './Customers';
-import { renderAt, fieldByLabel, apiError } from '../test/helpers';
+const api = mockApi();
+vi.mock('../api/axios', () => ({ default: api }));
 
-const cust = (id, extra = {}) => ({ id, name: `Customer ${id}`, mobile: `98000000${id}`, balance: 0, is_active: true, ...extra });
-let payload;
-const modalEl = () => document.querySelector('.fixed.inset-0.z-50 form')?.parentElement;
+const { default: Customers } = await import('./Customers');
 
-const mount = async () => {
-    renderAt(<Customers />, { route: '/customers', path: '/customers' });
-    await screen.findByText('Customer Credit');
-    await screen.findByText(payload.customers[0].name);
-};
+const ravi = { id: 1, name: 'Ravi Kumar', mobile: '9876543210', is_active: true, balance: 1500 };
+const sita = { id: 2, name: 'Sita Devi', mobile: null, is_active: true, balance: 0 };
+const old = { id: 3, name: 'Old Customer', mobile: '1111111111', is_active: false, balance: 0 };
+
+const listResponse = (customers, total = 1500) => resolved({ customers, total_outstanding: total });
+const mount = () => render(<MemoryRouter><Customers /></MemoryRouter>);
 
 beforeEach(() => {
-    Object.values(api).forEach((fn) => fn.mockReset());
-    payload = {
-        customers: [cust(1, { balance: 1500.5 }), cust(2, { mobile: null }), cust(3, { name: 'Zed', balance: 20 })],
-        total_outstanding: 1520.5,
-    };
-    api.get.mockImplementation(async () => ({ data: structuredClone(payload) }));
-    api.post.mockResolvedValue({}); api.delete.mockResolvedValue({}); api.patch.mockResolvedValue({});
+  vi.clearAllMocks();
+  api.get.mockImplementation(() => listResponse([ravi, sita]));
 });
 
 describe('Customers — list', () => {
-    it('shows the total outstanding and each balance in rupees', async () => {
-        await mount();
-        expect(screen.getByText('₹1,520.50')).toBeInTheDocument();
-        const row = screen.getByText('Customer 1').closest('tr');
-        expect(within(row).getByText('₹1,500.50')).toBeInTheDocument();
-        expect(within(row).getByText('₹1,500.50').className).toMatch(/text-red-600/);
-        expect(within(screen.getByText('Customer 2').closest('tr')).getByText('₹0.00').className).toMatch(/text-green-600/);
-    });
+  it('shows each customer with balance, a ledger link, and the total outstanding', async () => {
+    mount();
+    expect(await screen.findByText('Ravi Kumar')).toBeInTheDocument();
+    expect(screen.getByText('Sita Devi')).toBeInTheDocument();
+    expect(screen.getAllByText('₹1,500.00').length).toBeGreaterThanOrEqual(2); // total + row
+    expect(screen.getByText('₹0.00')).toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: /ledger/i })[0]).toHaveAttribute('href', '/customers/1');
+    expect(api.get).toHaveBeenCalledWith('/api/customers', { params: { include_inactive: false } });
+  });
 
-    it('dashes missing mobile numbers and links to each ledger', async () => {
-        await mount();
-        expect(within(screen.getByText('Customer 2').closest('tr')).getByText('—')).toBeInTheDocument();
-        expect(within(screen.getByText('Customer 1').closest('tr')).getByRole('link', { name: /Ledger/ })).toHaveAttribute('href', '/customers/1');
-    });
+  it('shows "—" for a missing mobile number', async () => {
+    mount();
+    await screen.findByText('Sita Devi');
+    expect(screen.getByText('—')).toBeInTheDocument();
+  });
 
-    it('requests active customers only by default and includes deleted ones on demand', async () => {
-        await mount();
-        expect(api.get).toHaveBeenCalledWith('/api/customers', { params: { include_inactive: false } });
-        await userEvent.click(screen.getByLabelText('Show deleted customers'));
-        await waitFor(() => expect(api.get).toHaveBeenCalledWith('/api/customers', { params: { include_inactive: true } }));
-    });
+  it('shows an empty state when there are no customers', async () => {
+    api.get.mockImplementation(() => listResponse([], 0));
+    mount();
+    expect(await screen.findByText('No customers found')).toBeInTheDocument();
+  });
 
-    it('filters by name or mobile', async () => {
-        await mount();
-        const box = screen.getByPlaceholderText('Search by name or mobile...');
-        await userEvent.type(box, 'zed');
-        expect(screen.queryByText('Customer 1')).not.toBeInTheDocument();
-        await userEvent.clear(box);
-        await userEvent.type(box, '980000001');
-        expect(screen.getByText('Customer 1')).toBeInTheDocument();
-        expect(screen.queryByText('Zed')).not.toBeInTheDocument();
-    });
+  it('shows an error when loading fails', async () => {
+    api.get.mockImplementation(() => rejected('Require Admin Role!', 403));
+    mount();
+    expect(await screen.findByText('Require Admin Role!')).toBeInTheDocument();
+  });
 
-    it('shows an empty state', async () => {
-        payload = { customers: [], total_outstanding: 0 };
-        renderAt(<Customers />, { route: '/customers', path: '/customers' });
-        expect(await screen.findByText('No customers found')).toBeInTheDocument();
-    });
+  it('colours owed balances red and settled ones green', async () => {
+    mount();
+    await screen.findByText('Ravi Kumar');
+    const rows = screen.getAllByRole('row');
+    expect(within(rows[1]).getByText('₹1,500.00').className).toMatch(/text-red-600/);
+    expect(within(rows[2]).getByText('₹0.00').className).toMatch(/text-green-600/);
+  });
+});
 
-    it('shows the server error if loading fails', async () => {
-        api.get.mockRejectedValue(apiError(500, 'Ledger unavailable'));
-        renderAt(<Customers />, { route: '/customers', path: '/customers' });
-        expect(await screen.findByText('Ledger unavailable')).toBeInTheDocument();
-    });
+describe('Customers — search and inactive toggle', () => {
+  it('filters by name or mobile as you type', async () => {
+    mount();
+    await screen.findByText('Ravi Kumar');
+    const box = screen.getByPlaceholderText(/search by name or mobile/i);
+    fireEvent.change(box, { target: { value: 'sita' } });
+    expect(screen.queryByText('Ravi Kumar')).not.toBeInTheDocument();
+    expect(screen.getByText('Sita Devi')).toBeInTheDocument();
+    fireEvent.change(box, { target: { value: '98765' } });
+    expect(screen.getByText('Ravi Kumar')).toBeInTheDocument();
+    expect(screen.queryByText('Sita Devi')).not.toBeInTheDocument();
+    fireEvent.change(box, { target: { value: 'zzz' } });
+    expect(screen.getByText('No customers found')).toBeInTheDocument();
+  });
 
-    it('marks deleted customers and offers Restore instead of Delete', async () => {
-        payload.customers.push(cust(9, { name: 'Gone', is_active: false }));
-        await mount();
-        const row = screen.getByText('Gone').closest('tr');
-        expect(within(row).getByText('Deleted')).toBeInTheDocument();
-        expect(within(row).getByLabelText('Restore Gone')).toBeInTheDocument();
-        expect(within(row).queryByLabelText('Delete Gone')).not.toBeInTheDocument();
-    });
+  it('reloads with include_inactive and offers Restore (not Delete) for deleted customers', async () => {
+    mount();
+    await screen.findByText('Ravi Kumar');
+    api.get.mockImplementation(() => listResponse([ravi, old]));
+    fireEvent.click(screen.getByLabelText('Show deleted customers'));
+    expect(await screen.findByText('Old Customer')).toBeInTheDocument();
+    expect(api.get).toHaveBeenLastCalledWith('/api/customers', { params: { include_inactive: true } });
+    expect(screen.getByText('Deleted')).toBeInTheDocument();
+    expect(screen.getByLabelText('Restore Old Customer')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Delete Old Customer')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Delete Ravi Kumar')).toBeInTheDocument();
+  });
 });
 
 describe('Customers — create', () => {
-    const open = async () => {
-        await mount();
-        await userEvent.click(screen.getByRole('button', { name: /Add Customer/ }));
-        return modalEl();
-    };
+  const openForm = async () => {
+    mount();
+    await screen.findByText('Ravi Kumar');
+    fireEvent.click(screen.getByRole('button', { name: /add customer/i }));
+    return screen.getByText('Add New Customer').parentElement.querySelector('form');
+  };
 
-    it('posts name, mobile and numeric opening balance', async () => {
-        const modal = await open();
-        await userEvent.type(fieldByLabel(modal, 'Name'), 'Ravi');
-        await userEvent.type(fieldByLabel(modal, 'Mobile (optional)'), '9123456780');
-        await userEvent.type(fieldByLabel(modal, 'Opening balance owed (₹, optional)'), '250.75');
-        await userEvent.click(within(modal).getByRole('button', { name: 'Save' }));
-        await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/customers', { name: 'Ravi', mobile: '9123456780', opening_balance: 250.75 }));
-        expect(await screen.findByText('Customer created successfully')).toBeInTheDocument();
-        expect(modalEl()).toBeUndefined();
-    });
+  it('sends name, mobile and a numeric opening balance, closes the form and reloads', async () => {
+    api.post.mockResolvedValue({ data: {} });
+    const form = await openForm();
+    fireEvent.change(fieldByLabel(form, 'Name'), { target: { value: 'New Person' } });
+    fireEvent.change(fieldByLabel(form, 'Mobile'), { target: { value: '9000000000' } });
+    fireEvent.change(fieldByLabel(form, 'Opening balance'), { target: { value: '250.50' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
 
-    it('omits empty mobile and opening balance', async () => {
-        const modal = await open();
-        await userEvent.type(fieldByLabel(modal, 'Name'), 'Plain');
-        await userEvent.click(within(modal).getByRole('button', { name: 'Save' }));
-        await waitFor(() => expect(api.post).toHaveBeenCalled());
-        expect(api.post.mock.calls[0][1]).toEqual({ name: 'Plain', mobile: undefined });
-    });
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/customers', { name: 'New Person', mobile: '9000000000', opening_balance: 250.5 }));
+    expect(await screen.findByText('Customer created successfully')).toBeInTheDocument();
+    expect(screen.queryByText('Add New Customer')).not.toBeInTheDocument();
+    expect(api.get.mock.calls.length).toBeGreaterThanOrEqual(2); // initial + reload
+  });
 
-    it('requires a name, limits lengths, and restricts opening balance to positive amounts', async () => {
-        const modal = await open();
-        expect(fieldByLabel(modal, 'Name')).toBeRequired();
-        expect(fieldByLabel(modal, 'Name')).toHaveAttribute('maxlength', '255');
-        expect(fieldByLabel(modal, 'Mobile (optional)')).toHaveAttribute('maxlength', '20');
-        expect(fieldByLabel(modal, 'Opening balance owed (₹, optional)')).toHaveAttribute('min', '0.01');
-    });
+  it('omits an empty mobile and an empty opening balance', async () => {
+    api.post.mockResolvedValue({ data: {} });
+    const form = await openForm();
+    fireEvent.change(fieldByLabel(form, 'Name'), { target: { value: 'Only Name' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/customers', { name: 'Only Name', mobile: undefined }));
+  });
 
-    it('shows server errors (duplicate names) and keeps the form', async () => {
-        api.post.mockRejectedValue(apiError(400, 'An active customer with this name already exists'));
-        const modal = await open();
-        await userEvent.type(fieldByLabel(modal, 'Name'), 'Dup');
-        await userEvent.click(within(modal).getByRole('button', { name: 'Save' }));
-        expect(await screen.findByText('An active customer with this name already exists')).toBeInTheDocument();
-        expect(modalEl()).toBeDefined();
-    });
+  it('shows the server message and keeps the form open when creation fails', async () => {
+    api.post.mockImplementation(() => rejected('An active customer with this name already exists'));
+    const form = await openForm();
+    fireEvent.change(fieldByLabel(form, 'Name'), { target: { value: 'Ravi Kumar' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('An active customer with this name already exists')).toBeInTheDocument();
+    expect(screen.getByText('Add New Customer')).toBeInTheDocument();
+  });
 
-    it('falls back to a generic error; Cancel closes', async () => {
-        api.post.mockRejectedValue(new Error('x'));
-        const modal = await open();
-        await userEvent.type(fieldByLabel(modal, 'Name'), 'X');
-        await userEvent.click(within(modal).getByRole('button', { name: 'Save' }));
-        expect(await screen.findByText('Failed to create customer')).toBeInTheDocument();
-        await userEvent.click(within(modalEl()).getByRole('button', { name: 'Cancel' }));
-        expect(modalEl()).toBeUndefined();
-    });
+  it('Cancel closes the form without calling the API', async () => {
+    const form = await openForm();
+    fireEvent.click(within(form).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByText('Add New Customer')).not.toBeInTheDocument();
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it('starts blank each time it is opened', async () => {
+    const form = await openForm();
+    fireEvent.change(fieldByLabel(form, 'Name'), { target: { value: 'Typed' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(screen.getByRole('button', { name: /add customer/i }));
+    expect(fieldByLabel(screen.getByText('Add New Customer').parentElement.querySelector('form'), 'Name')).toHaveValue('');
+  });
+
+  it('constrains the opening balance input to positive money amounts', async () => {
+    const form = await openForm();
+    const input = fieldByLabel(form, 'Opening balance');
+    expect(input).toHaveAttribute('type', 'number');
+    expect(input).toHaveAttribute('min', '0.01');
+    expect(input).toHaveAttribute('step', '0.01');
+    expect(fieldByLabel(form, 'Name')).toBeRequired();
+  });
 });
 
-describe('Customers — delete / restore', () => {
-    it('confirms with the customer name and the unpaid-balance rule, then deletes', async () => {
-        await mount();
-        await userEvent.click(screen.getByLabelText('Delete Customer 2'));
-        expect(screen.getByText(/Delete "Customer 2"\?/)).toBeInTheDocument();
-        expect(screen.getByText(/unpaid balance cannot be deleted/)).toBeInTheDocument();
-        expect(api.delete).not.toHaveBeenCalled();
-        await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
-        await waitFor(() => expect(api.delete).toHaveBeenCalledWith('/api/customers/2'));
-        expect(await screen.findByText('Customer deleted')).toBeInTheDocument();
-    });
+describe('Customers — delete and restore', () => {
+  it('asks for confirmation, then deletes and reloads', async () => {
+    api.delete.mockResolvedValue({ data: {} });
+    mount();
+    await screen.findByText('Sita Devi');
+    fireEvent.click(screen.getByLabelText('Delete Sita Devi'));
+    expect(screen.getByText(/Delete "Sita Devi"\?/)).toBeInTheDocument();
+    expect(api.delete).not.toHaveBeenCalled();
 
-    it('surfaces the server refusal for customers with a balance', async () => {
-        api.delete.mockRejectedValue(apiError(400, 'Customer has an unpaid balance'));
-        await mount();
-        await userEvent.click(screen.getByLabelText('Delete Customer 1'));
-        await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
-        expect(await screen.findByText('Customer has an unpaid balance')).toBeInTheDocument();
-    });
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(api.delete).toHaveBeenCalledWith('/api/customers/2'));
+    expect(await screen.findByText('Customer deleted')).toBeInTheDocument();
+  });
 
-    it('cancel does nothing', async () => {
-        await mount();
-        await userEvent.click(screen.getByLabelText('Delete Customer 2'));
-        await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-        expect(api.delete).not.toHaveBeenCalled();
-    });
+  it('cancelling the confirmation does not delete', async () => {
+    mount();
+    await screen.findByText('Sita Devi');
+    fireEvent.click(screen.getByLabelText('Delete Sita Devi'));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(api.delete).not.toHaveBeenCalled();
+  });
 
-    it('restores a deleted customer', async () => {
-        payload.customers.push(cust(9, { name: 'Gone', is_active: false }));
-        await mount();
-        await userEvent.click(screen.getByLabelText('Restore Gone'));
-        await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/api/customers/9/restore'));
-        expect(await screen.findByText('Customer restored')).toBeInTheDocument();
-    });
+  it('shows the server reason when deletion is refused (balance not settled)', async () => {
+    api.delete.mockImplementation(() => rejected('Cannot delete: customer still owes ₹1500.00. Settle the balance first.'));
+    mount();
+    await screen.findByText('Ravi Kumar');
+    fireEvent.click(screen.getByLabelText('Delete Ravi Kumar'));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(await screen.findByText(/still owes ₹1500\.00/)).toBeInTheDocument();
+  });
 
-    it('reports restore failures with the generic fallback', async () => {
-        api.patch.mockRejectedValue(new Error('x'));
-        payload.customers.push(cust(9, { name: 'Gone', is_active: false }));
-        await mount();
-        await userEvent.click(screen.getByLabelText('Restore Gone'));
-        expect(await screen.findByText('Failed to restore customer')).toBeInTheDocument();
-    });
+  it('restores a deleted customer', async () => {
+    api.patch.mockResolvedValue({ data: {} });
+    api.get.mockImplementation(() => listResponse([old]));
+    mount();
+    fireEvent.click(screen.getByLabelText('Show deleted customers'));
+    fireEvent.click(await screen.findByLabelText('Restore Old Customer'));
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/api/customers/3/restore'));
+    expect(await screen.findByText('Customer restored')).toBeInTheDocument();
+  });
+
+  it('falls back to a generic message when the server gives none', async () => {
+    api.delete.mockRejectedValue({});
+    mount();
+    await screen.findByText('Sita Devi');
+    fireEvent.click(screen.getByLabelText('Delete Sita Devi'));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(await screen.findByText('Failed to delete customer')).toBeInTheDocument();
+  });
 });

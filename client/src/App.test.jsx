@@ -1,131 +1,130 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+/**
+ * App routing tests — the route guards decide who can reach which page.
+ * Pages are stubbed to a label so the tests are about access, not content.
+ */
+import React from 'react';
 import { render, screen } from '@testing-library/react';
+import { Outlet } from 'react-router-dom';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { fakeJwt } from './test/helpers';
 
-// Replace every page with a stub so this suite only exercises routing + guards.
-// vi.mock factories are hoisted above imports, so the helper must be hoisted too (plain strings need no JSX runtime).
-const { stub } = vi.hoisted(() => ({ stub: (name) => ({ default: () => `${name}-page` }) }));
-vi.mock('./pages/Login', () => stub('login'));
-vi.mock('./pages/Dashboard', () => stub('dashboard'));
-vi.mock('./pages/DailyInventory', () => stub('inventory'));
-vi.mock('./pages/AggregatedInventory', () => stub('aggregated'));
-vi.mock('./pages/SalespersonBreakdown', () => stub('breakdown'));
-vi.mock('./pages/Products', () => stub('products'));
-vi.mock('./pages/Categories', () => stub('categories'));
-vi.mock('./pages/Rates', () => stub('rates'));
-vi.mock('./pages/Reports', () => stub('reports'));
-vi.mock('./pages/Users', () => stub('users'));
-vi.mock('./pages/Settings', () => stub('settings'));
-vi.mock('./pages/AuditLogs', () => stub('audit'));
-vi.mock('./pages/Customers', () => stub('customers'));
-vi.mock('./pages/CustomerLedger', () => stub('ledger'));
-vi.mock('./VersionChecker', () => ({ default: () => null }));
 vi.mock('./api/axios', () => ({ default: { get: vi.fn(), post: vi.fn() } }));
+vi.mock('./VersionChecker', () => ({ default: () => null }));
+vi.mock('./components/Layout', () => ({ default: () => <div data-testid="layout"><Outlet /></div> }));
 
-import App from './App';
-import { ADMIN, SUPER_ADMIN, SALESPERSON } from './test/helpers';
+const stub = (label) => ({ default: () => <div data-testid="page">{label}</div> });
+vi.mock('./pages/Login', () => stub('Login'));
+vi.mock('./pages/Dashboard', () => stub('Dashboard'));
+vi.mock('./pages/DailyInventory', () => stub('DailyInventory'));
+vi.mock('./pages/AggregatedInventory', () => stub('AggregatedInventory'));
+vi.mock('./pages/SalespersonBreakdown', () => stub('SalespersonBreakdown'));
+vi.mock('./pages/Products', () => stub('Products'));
+vi.mock('./pages/Categories', () => stub('Categories'));
+vi.mock('./pages/Rates', () => stub('Rates'));
+vi.mock('./pages/Reports', () => stub('Reports'));
+vi.mock('./pages/Users', () => stub('Users'));
+vi.mock('./pages/Settings', () => stub('Settings'));
+vi.mock('./pages/AuditLogs', () => stub('AuditLogs'));
+vi.mock('./pages/Customers', () => stub('Customers'));
+vi.mock('./pages/CustomerLedger', () => stub('CustomerLedger'));
 
-const b64 = (o) => btoa(JSON.stringify(o)).replace(/=+$/, '');
+const { default: App } = await import('./App');
+
 const signIn = (user) => {
-    localStorage.setItem('token', `${b64({ alg: 'x' })}.${b64({ exp: Math.floor(Date.now() / 1000) + 3600 })}.s`);
-    localStorage.setItem('user', JSON.stringify(user));
+  localStorage.setItem('token', fakeJwt(3600));
+  localStorage.setItem('user', JSON.stringify(user));
 };
-const visit = (path) => {
-    window.history.pushState({}, '', path);
-    return render(<App />);
+const goto = (path) => {
+  window.history.pushState({}, '', path);
+  return render(<App />);
 };
-const pageStub = (name) => screen.queryByText(`${name}-page`);
+const page = () => screen.getByTestId('page').textContent;
 
-beforeEach(() => {
-    window.history.pushState({}, '', '/');
+const salesperson = { id: 2, username: 'ravi', role: 'salesperson' };
+const admin = { id: 3, username: 'manager', role: 'admin', isSuperAdmin: false };
+const superAdmin = { id: 1, username: 'boss', role: 'admin', isSuperAdmin: true };
+
+const ADMIN_ONLY = [
+  ['/aggregated', 'AggregatedInventory'],
+  ['/breakdown', 'SalespersonBreakdown'],
+  ['/products', 'Products'],
+  ['/categories', 'Categories'],
+  ['/rates', 'Rates'],
+  ['/users', 'Users'],
+  ['/reports', 'Reports'],
+  ['/customers', 'Customers'],
+  ['/customers/7', 'CustomerLedger'],
+];
+
+beforeEach(() => { vi.clearAllMocks(); });
+
+describe('App routing — logged out', () => {
+  it('the login page is public and has no app shell', () => {
+    goto('/login');
+    expect(page()).toBe('Login');
+    expect(screen.queryByTestId('layout')).not.toBeInTheDocument();
+  });
+
+  it.each(['/', '/inventory', '/settings', '/users', '/customers', '/audit-logs'])('%s redirects to login', (path) => {
+    goto(path);
+    expect(page()).toBe('Login');
+  });
+
+  it('an expired session is treated as logged out', () => {
+    localStorage.setItem('token', fakeJwt(-60));
+    localStorage.setItem('user', JSON.stringify(admin));
+    goto('/users');
+    expect(page()).toBe('Login');
+  });
 });
 
-describe('route guards — anonymous visitors', () => {
-    it.each(['/', '/inventory', '/products', '/settings', '/audit-logs', '/customers/3'])(
-        'redirect %s to the login page',
-        async (path) => {
-            visit(path);
-            expect(await screen.findByText('login-page')).toBeInTheDocument();
-            expect(window.location.pathname).toBe('/login');
-        },
-    );
+describe('App routing — salesperson', () => {
+  beforeEach(() => signIn(salesperson));
 
-    it('can open /login directly', async () => {
-        visit('/login');
-        expect(await screen.findByText('login-page')).toBeInTheDocument();
-    });
+  it.each([['/', 'Dashboard'], ['/inventory', 'DailyInventory'], ['/settings', 'Settings']])('can open %s', (path, label) => {
+    goto(path);
+    expect(page()).toBe(label);
+    expect(screen.getByTestId('layout')).toBeInTheDocument();
+  });
+
+  it.each([...ADMIN_ONLY, ['/audit-logs', 'AuditLogs']])('is bounced from %s to the dashboard', (path) => {
+    goto(path);
+    expect(page()).toBe('Dashboard');
+  });
 });
 
-describe('route guards — salesperson', () => {
-    beforeEach(() => signIn(SALESPERSON));
+describe('App routing — admin', () => {
+  beforeEach(() => signIn(admin));
 
-    it.each([
-        ['/', 'dashboard'],
-        ['/inventory', 'inventory'],
-        ['/settings', 'settings'],
-    ])('can open %s', async (path, name) => {
-        visit(path);
-        expect(await screen.findByText(`${name}-page`)).toBeInTheDocument();
-    });
+  it.each([['/', 'Dashboard'], ['/inventory', 'DailyInventory'], ['/settings', 'Settings'], ...ADMIN_ONLY])('can open %s', (path, label) => {
+    goto(path);
+    expect(page()).toBe(label);
+  });
 
-    it.each(['/aggregated', '/breakdown', '/products', '/categories', '/rates', '/users', '/reports', '/customers', '/customers/9', '/audit-logs'])(
-        'is bounced from %s to the dashboard',
-        async (path) => {
-            visit(path);
-            expect(await screen.findByText('dashboard-page')).toBeInTheDocument();
-            expect(window.location.pathname).toBe('/');
-        },
-    );
-
-    it('is wrapped in the app shell (sidebar visible)', async () => {
-        visit('/');
-        await screen.findByText('dashboard-page');
-        expect(screen.getAllByText('Vikas Milk Dairy').length).toBeGreaterThan(0);
-    });
+  it('cannot open the audit log (super admin only)', () => {
+    goto('/audit-logs');
+    expect(page()).toBe('Dashboard');
+  });
 });
 
-describe('route guards — admin', () => {
-    beforeEach(() => signIn(ADMIN));
+describe('App routing — super admin', () => {
+  beforeEach(() => signIn(superAdmin));
 
-    it.each([
-        ['/aggregated', 'aggregated'], ['/breakdown', 'breakdown'], ['/products', 'products'],
-        ['/categories', 'categories'], ['/rates', 'rates'], ['/users', 'users'], ['/reports', 'reports'],
-        ['/customers', 'customers'], ['/customers/5', 'ledger'], ['/settings', 'settings'], ['/inventory', 'inventory'],
-    ])('can open %s', async (path, name) => {
-        visit(path);
-        expect(await screen.findByText(`${name}-page`)).toBeInTheDocument();
-    });
+  it('can open the audit log', () => {
+    goto('/audit-logs');
+    expect(page()).toBe('AuditLogs');
+  });
 
-    it('cannot open audit logs unless super admin', async () => {
-        visit('/audit-logs');
-        expect(await screen.findByText('dashboard-page')).toBeInTheDocument();
-        expect(pageStub('audit')).not.toBeInTheDocument();
-    });
-
-    it('never renders a protected page for an unknown path', async () => {
-        vi.spyOn(console, 'warn').mockImplementation(() => {});
-        visit('/definitely-not-a-route');
-        expect(pageStub('products')).not.toBeInTheDocument();
-        expect(pageStub('login')).not.toBeInTheDocument();
-    });
-
-    // Known gap (see audit): there is no catch-all route, so unknown URLs render a blank screen.
-    it.todo('shows a not-found page (or redirects home) for unknown paths');
+  it.each(ADMIN_ONLY)('and every admin page (%s)', (path, label) => {
+    goto(path);
+    expect(page()).toBe(label);
+  });
 });
 
-describe('route guards — super admin', () => {
-    it('can open audit logs', async () => {
-        signIn(SUPER_ADMIN);
-        visit('/audit-logs');
-        expect(await screen.findByText('audit-page')).toBeInTheDocument();
-    });
-});
-
-describe('route guards — expired / corrupt sessions', () => {
-    it('an expired token sends the visitor to login', async () => {
-        localStorage.setItem('token', `${b64({})}.${b64({ exp: 1 })}.s`);
-        localStorage.setItem('user', JSON.stringify(ADMIN));
-        visit('/products');
-        expect(await screen.findByText('login-page')).toBeInTheDocument();
-        expect(localStorage.getItem('token')).toBeNull();
-    });
+describe('App routing — a super-admin flag without the admin role', () => {
+  it('does not unlock the audit log', () => {
+    signIn({ id: 9, username: 'odd', role: 'salesperson', isSuperAdmin: true });
+    goto('/audit-logs');
+    expect(page()).toBe('Dashboard');
+  });
 });

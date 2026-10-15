@@ -1,279 +1,251 @@
+/**
+ * SalespersonBreakdown page tests — per-shift tables, salesperson filter,
+ * auto-selection by India time, category collapse behaviour.
+ */
+import React from 'react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, within, waitFor, fireEvent } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import { mockApi, resolved, rejected } from '../test/helpers';
 
-vi.mock('../api/axios', () => ({ default: { get: vi.fn() } }));
-import api from '../api/axios';
-import SalespersonBreakdown from './SalespersonBreakdown';
-import { apiError } from '../test/helpers';
+const api = mockApi();
+vi.mock('../api/axios', () => ({ default: api }));
 
-const USERS = [
-    { id: 1, username: 'boss', role: 'admin' },
-    { id: 10, username: 'morning_amy', role: 'salesperson' },
-    { id: 20, username: 'midday_bob', role: 'salesperson' },
-    { id: 30, username: 'evening_cat', role: 'salesperson' },
-];
-const sd = (extra = {}) => ({ opening: 5, intake: 20, intake_3pm: 4, route_return: 2, total_flow: 27, night_stock: 8, sold_qty: 19, ...extra });
-const product = (id, name, category, extra = {}) => ({
-    product_id: id, product_name: name, unit: 'pkt', category, category_order: category === 'Milk' ? 1 : 2,
-    selling_price: 50, purchase_price: 40, shifts: [sd(), sd({ sold_qty: 10, opening: 8 }), sd({ sold_qty: 6, opening: 3 })], ...extra,
-});
-const SHIFTS = [
-    { shift_id: 1, shift_name: 'Morning', login_time: '05:00', is_last_shift: false, has_route_return: false, is_finalized: true, finalized_at: '2026-04-03T07:30:00Z', finalized_by: 'boss', user_names: ['morning_amy'] },
-    { shift_id: 2, shift_name: 'Midday', login_time: '12:00', is_last_shift: false, has_route_return: true, is_finalized: false, finalized_at: null, finalized_by: null, user_names: ['midday_bob'] },
-    { shift_id: 3, shift_name: 'Evening', login_time: '17:00', is_last_shift: true, has_route_return: false, is_finalized: true, finalized_at: null, finalized_by: null, user_names: ['evening_cat'] },
+const { default: SalespersonBreakdown } = await import('./SalespersonBreakdown');
+
+const users = [
+  { id: 10, username: 'ravi', role: 'salesperson' },
+  { id: 11, username: 'sam', role: 'salesperson' },
+  { id: 12, username: 'tina', role: 'salesperson' },
+  { id: 1, username: 'boss', role: 'admin' },
 ];
 
-let payload;
-let users;
-const aggregateCalls = () => api.get.mock.calls.map(([u]) => u).filter((u) => u.includes('/aggregate'));
+const shiftMeta = [
+  { shift_id: 1, shift_name: 'Morning', login_time: '05:00', is_finalized: true, finalized_at: '2026-04-03T05:30:00Z', finalized_by: 'ravi', user_names: ['ravi'], has_route_return: false, is_last_shift: false },
+  { shift_id: 2, shift_name: 'Midday', login_time: '12:00', is_finalized: false, finalized_at: null, finalized_by: null, user_names: ['sam'], has_route_return: true, is_last_shift: false },
+  { shift_id: 3, shift_name: 'Evening', login_time: '17:00', is_finalized: true, finalized_at: null, finalized_by: null, user_names: ['tina'], has_route_return: false, is_last_shift: true },
+];
 
-/** Freeze only Date (not timers) so waitFor keeps working. */
-const at = (iso) => vi.useFakeTimers({ toFake: ['Date'], now: new Date(iso) });
-const mount = async () => {
-    render(<SalespersonBreakdown />);
-    await screen.findByText('Sales Breakdown by Shift');
-    await waitFor(() => expect(aggregateCalls().length).toBeGreaterThan(0));
-    await waitFor(() => expect(screen.queryByText('Loading…')).not.toBeInTheDocument());
+const milk = {
+  product_id: 1, product_name: 'Toned', unit: 'pkt', category: 'Milk', category_order: 1, selling_price: 50, purchase_price: 40,
+  shifts: [
+    { opening: 10, intake: 20, total_flow: 30, night_stock: 5, sold_qty: 25 },
+    { opening: 5, intake: 8, intake_3pm: 2, route_return: 1, total_flow: 16, night_stock: 6, sold_qty: 10 },
+    { opening: 6, intake: 4, total_flow: 10, night_stock: 3, sold_qty: 7 },
+  ],
+};
+const curd = {
+  product_id: 2, product_name: 'Set Curd', unit: 'cup', category: 'Curd', category_order: 2, selling_price: 30, purchase_price: 20,
+  shifts: [
+    { opening: 4, intake: 10, total_flow: 14, night_stock: 2, sold_qty: 12 },
+    { opening: 2, intake: 0, intake_3pm: 0, route_return: 0, total_flow: 2, night_stock: 1, sold_qty: 1 },
+    { opening: 1, intake: 0, total_flow: 1, night_stock: 0, sold_qty: 1 },
+  ],
 };
 
+const aggregate = (over = {}) => ({ shifts: shiftMeta, products: [milk, curd], ...over });
+
+const setIndiaTime = (iso) => { vi.setSystemTime(new Date(iso)); };
+
 beforeEach(() => {
-    Object.values(api).forEach((fn) => fn.mockReset());
-    users = USERS;
-    payload = { shifts: structuredClone(SHIFTS), products: [product(1, 'Toned', 'Milk'), product(2, 'Curd', 'Dahi')] };
-    api.get.mockImplementation(async (url) => {
-        if (url === '/api/users') return { data: structuredClone(users) };
-        if (url.includes('/aggregate')) return { data: structuredClone(payload) };
-        throw new Error(`unexpected ${url}`);
-    });
-    // 12:00 IST by default → midday person auto-selected
-    at('2026-04-03T06:30:00Z');
+  vi.clearAllMocks();
+  vi.useFakeTimers({ toFake: ['Date'] });
+  setIndiaTime('2026-04-03T06:00:00Z'); // 11:30 IST → midday → second salesperson
+  api.get.mockImplementation((url) => resolved(url === '/api/users' ? users : aggregate()));
 });
 afterEach(() => vi.useRealTimers());
 
+const mount = () => render(<SalespersonBreakdown />);
+const lastAggUrl = () => api.get.mock.calls.map((c) => c[0]).filter((u) => u.includes('/aggregate')).at(-1);
+const shiftCard = (name) => screen.getByRole('heading', { name }).closest('.rounded-xl');
+
 describe('SalespersonBreakdown — salesperson selection', () => {
-    it('lists only non-admin users in the dropdown', async () => {
-        await mount();
-        const options = Array.from(document.querySelector('select').options).map((o) => o.textContent);
-        expect(options).toEqual(['All Salespersons', 'morning_amy', 'midday_bob', 'evening_cat']);
-    });
+  it('lists non-admin users only', async () => {
+    const { container } = mount();
+    await screen.findByText('Day Grand Total', { exact: false });
+    const options = within(container.querySelector('select')).getAllByRole('option').map((o) => o.textContent);
+    expect(options).toEqual(['All Salespersons', 'ravi', 'sam', 'tina']);
+  });
 
-    it.each([
-        ['05:00 IST (23:30Z)', '2026-04-02T23:30:00Z', '10'],
-        ['10:00 IST', '2026-04-03T04:30:00Z', '10'],
-        ['10:01 IST', '2026-04-03T04:31:00Z', '20'],
-        ['15:00 IST', '2026-04-03T09:30:00Z', '20'],
-        ['15:01 IST', '2026-04-03T09:31:00Z', '30'],
-        ['02:00 IST', '2026-04-02T20:30:00Z', '30'],
-    ])('auto-selects by India time: %s', async (_, iso, expectedId) => {
-        vi.useRealTimers();
-        at(iso);
-        await mount();
-        await waitFor(() => expect(document.querySelector('select')).toHaveValue(expectedId));
-        expect(aggregateCalls().some((u) => u.endsWith(`?userId=${expectedId}`))).toBe(true);
-    });
+  it.each([
+    ['2026-04-03T02:00:00Z', 'ravi', 10],  // 07:30 IST → morning
+    ['2026-04-03T06:00:00Z', 'sam', 11],   // 11:30 IST → midday
+    ['2026-04-03T12:00:00Z', 'tina', 12],  // 17:30 IST → evening
+    ['2026-04-03T20:00:00Z', 'tina', 12],  // 01:30 IST → night counts as evening
+  ])('at %s India time it preselects %s', async (iso, name, id) => {
+    setIndiaTime(iso);
+    const { container } = mount();
+    await waitFor(() => expect(container.querySelector('select')).toHaveValue(String(id)));
+    await waitFor(() => expect(lastAggUrl()).toMatch(new RegExp(`\\?userId=${id}$`)));
+    expect(screen.getAllByText(new RegExp(`${name}`)).length).toBeGreaterThan(0);
+  });
 
-    it('selects nobody when there are fewer salespeople than the time slot expects', async () => {
-        users = [USERS[0], USERS[1]]; // only one salesperson, midday slot wants the second
-        await mount();
-        expect(document.querySelector('select')).toHaveValue('');
-        expect(aggregateCalls().at(-1)).toMatch(/aggregate$/);
-    });
+  it('selects nobody when there are fewer salespeople than the time slot needs', async () => {
+    setIndiaTime('2026-04-03T12:00:00Z');
+    api.get.mockImplementation((url) => resolved(url === '/api/users' ? users.slice(0, 1) : aggregate()));
+    const { container } = mount();
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith(expect.stringContaining('/aggregate')));
+    expect(container.querySelector('select')).toHaveValue('');
+  });
 
-    it('works when the users call fails', async () => {
-        api.get.mockImplementation(async (url) => {
-            if (url === '/api/users') throw new Error('x');
-            return { data: structuredClone(payload) };
-        });
-        await mount();
-        expect(document.querySelector('select').options).toHaveLength(1);
-    });
+  it('survives a failure loading users', async () => {
+    api.get.mockImplementation((url) => (url === '/api/users' ? rejected('x', 500) : resolved(aggregate())));
+    mount();
+    expect(await screen.findByText('Sales Breakdown by Shift')).toBeInTheDocument();
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith(expect.stringContaining('/aggregate')));
+  });
 
-    it('changing the salesperson refetches with ?userId and shows them in the badge and totals heading', async () => {
-        await mount();
-        await userEvent.selectOptions(document.querySelector('select'), '30');
-        await waitFor(() => expect(aggregateCalls().at(-1)).toMatch(/\?userId=30$/));
-        expect(screen.getAllByText(/evening_cat/).length).toBeGreaterThan(0);
-        expect(screen.getByText('evening_cat — Day Grand Total')).toBeInTheDocument();
-    });
+  it('choosing "All Salespersons" loads without a userId and shows all shifts', async () => {
+    const { container } = mount();
+    await screen.findByText('Midday', { selector: 'h3' });
+    fireEvent.change(container.querySelector('select'), { target: { value: '' } });
+    await waitFor(() => expect(lastAggUrl()).toBe('/api/inventory/daily/2026-04-03/aggregate'));
+    expect(screen.getByText('All •')).toBeInTheDocument();
+  });
 
-    it('"All Salespersons" drops the userId filter', async () => {
-        await mount();
-        await userEvent.selectOptions(document.querySelector('select'), '');
-        await waitFor(() => expect(aggregateCalls().at(-1)).toMatch(/aggregate$/));
-        expect(screen.getByText('Day Grand Total')).toBeInTheDocument();
-    });
-
-    it('hides shifts without users when a salesperson is selected', async () => {
-        payload.shifts[0].user_names = [];
-        await mount(); // midday_bob selected
-        expect(screen.queryByRole('heading', { name: 'Morning' })).not.toBeInTheDocument();
-        expect(screen.getByRole('heading', { name: 'Midday' })).toBeInTheDocument();
-    });
-});
-
-describe('SalespersonBreakdown — date', () => {
-    it('defaults to today and cannot pick the future; changing it refetches', async () => {
-        await mount();
-        const date = document.querySelector('input[type="date"]');
-        expect(date).toHaveValue('2026-04-03');
-        expect(date).toHaveAttribute('max', '2026-04-03');
-        fireEvent.change(date, { target: { value: '2026-04-01' } });
-        await waitFor(() => expect(aggregateCalls().at(-1)).toContain('/daily/2026-04-01/aggregate'));
-    });
-});
-
-describe('SalespersonBreakdown — rendering', () => {
-    beforeEach(async () => {
-        users = [];            // no auto-selection → all shifts visible
-    });
-
-    it('shows a per-shift totals card and grand totals', async () => {
-        await mount();
-        const grand = screen.getByText('Day Grand Total').parentElement;
-        // sold: Morning 19×2 products, Midday 10×2, Evening 6×2 → (38+20+12)=70 units × ₹50 = ₹3,500; profit ₹700
-        expect(within(grand).getByText('Total Sales').nextElementSibling).toHaveTextContent('₹3,500.00');
-        expect(within(grand).getByText('Total Profit').nextElementSibling).toHaveTextContent('₹700.00');
-        expect(within(grand).getByText('Morning').parentElement).toHaveTextContent('₹1,900.00');
-        expect(within(grand).getByText('Midday').parentElement).toHaveTextContent('₹1,000.00');
-        expect(within(grand).getByText('Evening').parentElement).toHaveTextContent('₹600.00');
-    });
-
-    it('shows one table per shift with status and finalization info', async () => {
-        await mount();
-        expect(document.querySelectorAll('table')).toHaveLength(3);
-        expect(screen.getAllByText('✓ Finalized')).toHaveLength(2);
-        expect(screen.getByText('⏳ Pending')).toBeInTheDocument();
-        expect(screen.getByText(/Finalized on .* by boss/)).toBeInTheDocument();
-    });
-
-    it('column headers depend on the shift: 5AM/12PM/5PM labels, 3PM + route returns only for midday', async () => {
-        await mount();
-        const [morning, midday, evening] = Array.from(document.querySelectorAll('table'));
-        expect(morning).toHaveTextContent('5AM Stock');
-        expect(morning).toHaveTextContent('Morning Shift');
-        expect(morning).not.toHaveTextContent('Route');
-        expect(midday).toHaveTextContent('12PM Stock');
-        expect(midday).toHaveTextContent('3PM Stock');
-        expect(midday).toHaveTextContent('Route');
-        expect(midday).toHaveTextContent('Midday Stock');
-        expect(evening).toHaveTextContent('5PM Stock');
-        expect(evening).toHaveTextContent(/Night\s*Stock/);
-    });
-
-    it('rows show opening, intake, flow, closing stock, sold, price, sales and profit', async () => {
-        await mount();
-        const row = within(document.querySelectorAll('table')[0]).getByText('Toned').closest('tr');
-        const cells = within(row).getAllByRole('cell').map((c) => c.textContent);
-        expect(cells.slice(1)).toEqual(['5.00', '20.00', '27.00', '8.00', '19.00', '50.00', '₹950.00', '₹190.00']);
-    });
-
-    it('midday rows include the 3PM and route-return columns', async () => {
-        await mount();
-        const row = within(document.querySelectorAll('table')[1]).getByText('Toned').closest('tr');
-        const cells = within(row).getAllByRole('cell').map((c) => c.textContent);
-        expect(cells.slice(1, 5)).toEqual(['8.00', '20.00', '4.00', '2.00']);
-    });
-
-    it('footer totals sum every product for that shift (including collapsed categories)', async () => {
-        await mount();
-        const footer = within(document.querySelectorAll('table')[0]).getByText('TOTALS').closest('tr');
-        expect(within(footer).getAllByRole('cell').slice(1).map((c) => c.textContent))
-            .toEqual(['10.00', '40.00', '54.00', '16.00', '38.00', '—', '₹1,900.00', '₹380.00']);
-    });
-
-    it('formats missing values as dashes, never NaN', async () => {
-        payload.products[0].shifts[0] = {};
-        await mount();
-        const row = within(document.querySelectorAll('table')[0]).getByText('Toned').closest('tr');
-        expect(row.textContent).not.toMatch(/NaN/);
-        expect(within(row).getAllByText('—').length).toBeGreaterThan(0);
-    });
-
-    it('negative sold quantities are red', async () => {
-        payload.products[0].shifts[0] = sd({ sold_qty: -2 });
-        await mount();
-        const row = within(document.querySelectorAll('table')[0]).getByText('Toned').closest('tr');
-        expect(within(row).getByText('-2.00').className).toMatch(/text-red-600/);
-    });
-});
-
-describe('SalespersonBreakdown — category collapsing', () => {
-    beforeEach(() => { users = []; });
-
-    it('the first category starts open, the rest collapsed', async () => {
-        await mount();
-        const table = document.querySelectorAll('table')[0];
-        expect(within(table).getByText('Toned')).toBeInTheDocument();
-        expect(within(table).queryByText('Curd')).not.toBeInTheDocument();
-    });
-
-    it('Expand All / Collapse All act per shift table', async () => {
-        await mount();
-        const toolbar0 = document.querySelectorAll('table')[0].parentElement.previousElementSibling;
-        await userEvent.click(within(toolbar0).getByRole('button', { name: /Expand All/ }));
-        expect(within(document.querySelectorAll('table')[0]).getByText('Curd')).toBeInTheDocument();
-        expect(within(document.querySelectorAll('table')[1]).queryByText('Curd')).not.toBeInTheDocument();
-        await userEvent.click(within(toolbar0).getByRole('button', { name: /Collapse All/ }));
-        expect(within(document.querySelectorAll('table')[0]).queryByText('Toned')).not.toBeInTheDocument();
-    });
-
-    it('an open category can be collapsed with one click', async () => {
-        await mount();
-        const table = document.querySelectorAll('table')[0];
-        await userEvent.click(within(within(table).getByText('Milk').closest('tr')).getByRole('button'));
-        expect(within(table).queryByText('Toned')).not.toBeInTheDocument();
-    });
-
-    // Known bug (see audit): toggleCat uses `!prev[...] ?? true`, which is never nullish, so a category that is
-    // collapsed by default (state undefined) is "toggled" to collapsed again — it takes two clicks to open it.
-    it.fails('a default-collapsed category opens on the first click', async () => {
-        await mount();
-        const table = document.querySelectorAll('table')[0];
-        await userEvent.click(within(within(table).getByText('Dahi').closest('tr')).getByRole('button'));
-        expect(within(table).getByText('Curd')).toBeInTheDocument();
-    });
-
-    it('…and does open on the second click (current behaviour)', async () => {
-        await mount();
-        const table = document.querySelectorAll('table')[0];
-        const button = () => within(within(table).getByText('Dahi').closest('tr')).getByRole('button');
-        await userEvent.click(button());
-        await userEvent.click(button());
-        expect(within(table).getByText('Curd')).toBeInTheDocument();
-    });
+  it('changing the date reloads for that date', async () => {
+    const { container } = mount();
+    await screen.findByText('Midday', { selector: 'h3' });
+    expect(container.querySelector('input[type="date"]')).toHaveAttribute('max', '2026-04-03');
+    fireEvent.change(container.querySelector('input[type="date"]'), { target: { value: '2026-04-01' } });
+    await waitFor(() => expect(lastAggUrl()).toMatch(/2026-04-01\/aggregate/));
+  });
 });
 
 describe('SalespersonBreakdown — states', () => {
-    beforeEach(() => { users = []; });
+  it('shows the server error', async () => {
+    api.get.mockImplementation((url) => (url === '/api/users' ? resolved(users) : rejected('Invalid date format. Use YYYY-MM-DD')));
+    mount();
+    expect(await screen.findByText('Invalid date format. Use YYYY-MM-DD')).toBeInTheDocument();
+  });
 
-    it('empty selection', async () => {
-        payload = { shifts: [], products: [] };
-        await mount();
-        expect(screen.getByText('No data found for this selection.')).toBeInTheDocument();
-    });
+  it('shows an empty state with no data', async () => {
+    api.get.mockImplementation((url) => resolved(url === '/api/users' ? users : { shifts: [], products: [] }));
+    mount();
+    expect(await screen.findByText('No data found for this selection.')).toBeInTheDocument();
+  });
+});
 
-    it('server error', async () => {
-        api.get.mockImplementation(async (url) => {
-            if (url === '/api/users') return { data: [] };
-            throw apiError(500, 'Aggregate failed');
-        });
-        render(<SalespersonBreakdown />);
-        expect(await screen.findByText('Aggregate failed')).toBeInTheDocument();
-    });
+describe('SalespersonBreakdown — shift tables', () => {
+  const open = async () => {
+    const { container } = mount();
+    await screen.findByText('Midday', { selector: 'h3' });
+    fireEvent.change(container.querySelector('select'), { target: { value: '' } });
+    await waitFor(() => expect(lastAggUrl()).toBe('/api/inventory/daily/2026-04-03/aggregate'));
+    return container;
+  };
 
-    it('generic error', async () => {
-        api.get.mockImplementation(async (url) => {
-            if (url === '/api/users') return { data: [] };
-            throw new Error('x');
-        });
-        render(<SalespersonBreakdown />);
-        expect(await screen.findByText('Failed to load data.')).toBeInTheDocument();
-    });
+  it('renders one card per shift with status, users and finalization info', async () => {
+    await open();
+    const morning = shiftCard('Morning');
+    expect(within(morning).getByText('✓ Finalized')).toBeInTheDocument();
+    expect(within(morning).getByText(/Finalized on/)).toHaveTextContent('by ravi');
+    expect(within(shiftCard('Midday')).getByText('⏳ Pending')).toBeInTheDocument();
+    expect(within(shiftCard('Midday')).getByText('sam')).toBeInTheDocument();
+  });
 
-    it('response without keys is treated as empty', async () => {
-        payload = {};
-        await mount();
-        expect(screen.getByText('No data found for this selection.')).toBeInTheDocument();
-    });
+  it('computes each shift\'s sales and profit from sold quantity', async () => {
+    await open();
+    // Morning: 25×50 + 12×30 = 1610 sales; 25×10 + 12×10 = 370 profit
+    expect(within(shiftCard('Morning')).getByText('₹1,610.00', { selector: 'p' })).toBeInTheDocument();
+    expect(within(shiftCard('Morning')).getByText('₹370.00', { selector: 'p' })).toBeInTheDocument();
+    // Midday: 10×50 + 1×30 = 530; profit 110
+    expect(within(shiftCard('Midday')).getByText('₹530.00', { selector: 'p' })).toBeInTheDocument();
+    // Day grand total 2520 / profit 560
+    const grand = screen.getByText('Day Grand Total').parentElement;
+    expect(within(grand).getByText('₹2,520.00')).toBeInTheDocument();
+    expect(within(grand).getByText('₹560.00')).toBeInTheDocument();
+  });
+
+  it('only Midday shows the 3 PM and Route Return columns; Evening labels night stock', async () => {
+    await open();
+    expect(within(shiftCard('Midday')).getByText('3PM Stock', { exact: false })).toBeInTheDocument();
+    expect(within(shiftCard('Midday')).getByText('Route', { exact: false })).toBeInTheDocument();
+    expect(within(shiftCard('Morning')).queryByText('Route', { exact: false })).not.toBeInTheDocument();
+    expect(within(shiftCard('Evening')).getByText('Night', { exact: false })).toBeInTheDocument();
+    expect(within(shiftCard('Morning')).getByText('Morning Shift', { exact: false })).toBeInTheDocument();
+    expect(within(shiftCard('Midday')).getByText('Midday Stock', { exact: false })).toBeInTheDocument();
+  });
+
+  it('labels the received column with the shift\'s time (5PM for the last shift)', async () => {
+    await open();
+    expect(within(shiftCard('Morning')).getByText('5AM Stock', { exact: false })).toBeInTheDocument();
+    expect(within(shiftCard('Midday')).getByText('12PM Stock', { exact: false })).toBeInTheDocument();
+    expect(within(shiftCard('Evening')).getByText('5PM Stock', { exact: false })).toBeInTheDocument();
+  });
+
+  it('shows the product row values for that shift and the TOTALS row', async () => {
+    await open();
+    const midday = shiftCard('Midday');
+    const row = within(midday).getByText('Toned').closest('tr');
+    const cells = within(row).getAllByRole('cell').map((c) => c.textContent);
+    // product, opening, 12pm, 3pm, route return, total, remaining, sold, price, sales, profit
+    expect(cells.slice(1)).toEqual(['5.00', '8.00', '2.00', '1.00', '16.00', '6.00', '10.00', '50.00', '₹500.00', '₹100.00']);
+    const totals = within(within(midday).getByText('TOTALS').closest('tr')).getAllByRole('cell').map((c) => c.textContent);
+    expect(totals[1]).toBe('7.00'); // 5 (milk) + 2 (curd): counts every product, collapsed or not
+    expect(totals[totals.length - 2]).toBe('₹530.00');
+  });
+
+  it('with a salesperson selected, hides shifts nobody worked', async () => {
+    api.get.mockImplementation((url) => resolved(url === '/api/users' ? users : aggregate({
+      shifts: [shiftMeta[0], { ...shiftMeta[1], user_names: [] }, shiftMeta[2]],
+    })));
+    mount(); // auto-selects sam at 11:30 IST
+    await screen.findByText('Morning', { selector: 'h3' });
+    expect(screen.queryByText('Midday', { selector: 'h3' })).not.toBeInTheDocument();
+  });
+
+  it('highlights negative sold quantities in red', async () => {
+    const neg = { ...milk, shifts: [{ ...milk.shifts[0], sold_qty: -2 }, milk.shifts[1], milk.shifts[2]] };
+    api.get.mockImplementation((url) => resolved(url === '/api/users' ? users : aggregate({ products: [neg] })));
+    const { container } = mount();
+    await screen.findByText('Midday', { selector: 'h3' });
+    fireEvent.change(container.querySelector('select'), { target: { value: '' } });
+    const row = (await screen.findAllByText('Toned'))[0].closest('tr');
+    expect(within(row).getByText('-2.00')).toHaveClass('text-red-600');
+  });
+});
+
+describe('SalespersonBreakdown — category collapsing', () => {
+  const open = async () => {
+    const { container } = mount();
+    await screen.findByText('Midday', { selector: 'h3' });
+    fireEvent.change(container.querySelector('select'), { target: { value: '' } });
+    await waitFor(() => expect(lastAggUrl()).toBe('/api/inventory/daily/2026-04-03/aggregate'));
+  };
+
+  it('opens the first category and collapses the others by default', async () => {
+    await open();
+    const morning = shiftCard('Morning');
+    expect(within(morning).getByText('Toned')).toBeInTheDocument();
+    expect(within(morning).queryByText('Set Curd')).not.toBeInTheDocument();
+  });
+
+  it('a collapsed category opens on the FIRST click', async () => {
+    await open();
+    const morning = shiftCard('Morning');
+    fireEvent.click(within(within(morning).getByText('Curd').closest('tr')).getByRole('button'));
+    expect(within(morning).getByText('Set Curd')).toBeInTheDocument();
+  });
+
+  it('an open category collapses on click and reopens on the next', async () => {
+    await open();
+    const morning = shiftCard('Morning');
+    const toggle = () => within(within(morning).getByText('Milk').closest('tr')).getByRole('button');
+    fireEvent.click(toggle());
+    expect(within(morning).queryByText('Toned')).not.toBeInTheDocument();
+    fireEvent.click(toggle());
+    expect(within(morning).getByText('Toned')).toBeInTheDocument();
+  });
+
+  it('expand all / collapse all act on one shift table only', async () => {
+    await open();
+    const morning = shiftCard('Morning');
+    const midday = shiftCard('Midday');
+    fireEvent.click(within(morning).getByRole('button', { name: /expand all/i }));
+    expect(within(morning).getByText('Set Curd')).toBeInTheDocument();
+    expect(within(midday).queryByText('Set Curd')).not.toBeInTheDocument();
+    fireEvent.click(within(morning).getByRole('button', { name: /collapse all/i }));
+    expect(within(morning).queryByText('Toned')).not.toBeInTheDocument();
+    expect(within(midday).getByText('Toned')).toBeInTheDocument();
+  });
 });

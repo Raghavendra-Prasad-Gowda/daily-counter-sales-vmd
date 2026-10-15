@@ -1,186 +1,149 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+/**
+ * AuthContext tests — session restore, login, logout.
+ */
+import React from 'react';
 import { render, screen, waitFor, act } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { fakeJwt } from '../test/helpers';
 
-vi.mock('../api/axios', () => ({ default: { post: vi.fn(), get: vi.fn() } }));
-import api from '../api/axios';
-import { AuthProvider, useAuth } from './AuthContext';
+const api = { post: vi.fn() };
+vi.mock('../api/axios', () => ({ default: api }));
 
-/** Builds an unsigned JWT-shaped token whose payload carries `exp` (seconds). */
-const makeToken = (expSeconds) => {
-    const b64 = (o) => btoa(JSON.stringify(o)).replace(/=+$/, '');
-    return `${b64({ alg: 'HS256' })}.${b64({ id: 1, exp: expSeconds })}.sig`;
-};
-const future = () => Math.floor(Date.now() / 1000) + 3600;
-const past = () => Math.floor(Date.now() / 1000) - 3600;
+const { AuthProvider, useAuth } = await import('./AuthContext');
 
-// Holder object so the probe can expose the latest context value to the tests
-const authRef = { current: undefined };
+let auth;
 const Probe = () => {
-    const auth = useAuth();
-    authRef.current = auth;
-    return (
-        <div>
-            <span data-testid="user">{auth.user ? auth.user.username : 'none'}</span>
-            <span data-testid="loading">{String(auth.loading)}</span>
-        </div>
-    );
+  auth = useAuth();
+  return <div data-testid="user">{auth.user ? auth.user.username : 'anonymous'}</div>;
 };
 const mount = () => render(<AuthProvider><Probe /></AuthProvider>);
 
+const savedUser = { id: 3, username: 'manager', role: 'admin', isSuperAdmin: false };
+
 beforeEach(() => {
-    authRef.current = undefined;
+  vi.clearAllMocks();
+  auth = null;
 });
 
-describe('AuthProvider — session restore', () => {
-    it('starts logged out when there is nothing in localStorage', async () => {
-        mount();
-        await waitFor(() => expect(screen.getByTestId('loading')).toHaveTextContent('false'));
-        expect(screen.getByTestId('user')).toHaveTextContent('none');
-    });
+describe('session restore', () => {
+  it('restores a saved user whose token has not expired', async () => {
+    localStorage.setItem('token', fakeJwt(3600));
+    localStorage.setItem('user', JSON.stringify(savedUser));
+    mount();
+    await waitFor(() => expect(screen.getByTestId('user')).toHaveTextContent('manager'));
+  });
 
-    it('restores a valid session without any network call', async () => {
-        localStorage.setItem('token', makeToken(future()));
-        localStorage.setItem('user', JSON.stringify({ id: 1, username: 'amy', role: 'salesperson' }));
-        mount();
-        expect(await screen.findByTestId('user')).toHaveTextContent('amy');
-        expect(api.get).not.toHaveBeenCalled();
-        expect(api.post).not.toHaveBeenCalled();
-    });
+  it('discards an expired token instead of restoring the session', async () => {
+    localStorage.setItem('token', fakeJwt(-60));
+    localStorage.setItem('user', JSON.stringify(savedUser));
+    mount();
+    await waitFor(() => expect(screen.getByTestId('user')).toHaveTextContent('anonymous'));
+    expect(localStorage.getItem('token')).toBeNull();
+    expect(localStorage.getItem('user')).toBeNull();
+  });
 
-    it('discards an expired token and its user', async () => {
-        localStorage.setItem('token', makeToken(past()));
-        localStorage.setItem('user', JSON.stringify({ username: 'amy' }));
-        mount();
-        expect(await screen.findByTestId('user')).toHaveTextContent('none');
-        expect(localStorage.getItem('token')).toBeNull();
-        expect(localStorage.getItem('user')).toBeNull();
-    });
+  it('discards a malformed token', async () => {
+    localStorage.setItem('token', 'not-a-jwt');
+    localStorage.setItem('user', JSON.stringify(savedUser));
+    mount();
+    await waitFor(() => expect(screen.getByTestId('user')).toHaveTextContent('anonymous'));
+    expect(localStorage.getItem('token')).toBeNull();
+  });
 
-    it('discards a malformed token', async () => {
-        localStorage.setItem('token', 'not-a-jwt');
-        localStorage.setItem('user', JSON.stringify({ username: 'amy' }));
-        mount();
-        expect(await screen.findByTestId('user')).toHaveTextContent('none');
-        expect(localStorage.getItem('token')).toBeNull();
-    });
-
-    it('discards a token whose user JSON is corrupt', async () => {
-        localStorage.setItem('token', makeToken(future()));
-        localStorage.setItem('user', '{broken');
-        mount();
-        expect(await screen.findByTestId('user')).toHaveTextContent('none');
-        expect(localStorage.getItem('user')).toBeNull();
-    });
-
-    it('does not restore when only one of token/user exists', async () => {
-        localStorage.setItem('token', makeToken(future()));
-        mount();
-        expect(await screen.findByTestId('user')).toHaveTextContent('none');
-    });
-
-    it('renders no children while the session is being restored', () => {
-        const { container } = render(<AuthProvider><span>child</span></AuthProvider>);
-        // effects flush synchronously inside RTL's act(), so after render the child is visible
-        expect(container).toHaveTextContent('child');
-    });
+  it('starts logged out when nothing is stored (or only half the session is)', async () => {
+    localStorage.setItem('token', fakeJwt(3600));
+    mount();
+    await waitFor(() => expect(screen.getByTestId('user')).toHaveTextContent('anonymous'));
+  });
 });
 
-describe('AuthProvider — login', () => {
-    it('stores token and user separately, strips the token from user state', async () => {
-        api.post.mockResolvedValue({ data: { accessToken: 'tok', id: 2, username: 'amy', role: 'salesperson' } });
-        mount();
-        await screen.findByTestId('user');
+describe('login', () => {
+  it('stores the token and user (without the token inside the user) and returns success', async () => {
+    api.post.mockResolvedValue({ data: { accessToken: 'jwt-123', id: 3, username: 'manager', role: 'admin' } });
+    mount();
+    await waitFor(() => expect(auth).not.toBeNull());
 
-        let result;
-        await act(async () => { result = await authRef.current.login('amy', 'pw'); });
+    let result;
+    await act(async () => { result = await auth.login('manager', 'pw'); });
 
-        expect(api.post).toHaveBeenCalledWith('/api/auth/login', { username: 'amy', password: 'pw' });
-        expect(result).toEqual({ success: true });
-        expect(localStorage.getItem('token')).toBe('tok');
-        expect(JSON.parse(localStorage.getItem('user'))).toEqual({ id: 2, username: 'amy', role: 'salesperson' });
-        expect(localStorage.getItem('user')).not.toContain('tok');
-        expect(screen.getByTestId('user')).toHaveTextContent('amy');
-    });
+    expect(api.post).toHaveBeenCalledWith('/api/auth/login', { username: 'manager', password: 'pw' });
+    expect(result).toEqual({ success: true });
+    expect(localStorage.getItem('token')).toBe('jwt-123');
+    expect(JSON.parse(localStorage.getItem('user'))).toEqual({ id: 3, username: 'manager', role: 'admin' });
+    expect(screen.getByTestId('user')).toHaveTextContent('manager');
+  });
 
-    it('returns the server message on failure and leaves the user logged out', async () => {
-        api.post.mockRejectedValue({ response: { data: { message: 'Invalid username or password' } } });
-        mount();
-        await screen.findByTestId('user');
-        let result;
-        await act(async () => { result = await authRef.current.login('x', 'y'); });
-        expect(result).toEqual({ success: false, message: 'Invalid username or password' });
-        expect(screen.getByTestId('user')).toHaveTextContent('none');
-        expect(localStorage.getItem('token')).toBeNull();
-    });
+  it('returns the server message on failure and stores nothing', async () => {
+    api.post.mockRejectedValue({ response: { data: { message: 'Invalid username or password' } } });
+    mount();
+    await waitFor(() => expect(auth).not.toBeNull());
 
-    it('falls back to a generic message when the server sends none', async () => {
-        api.post.mockRejectedValue(new Error('boom'));
-        mount();
-        await screen.findByTestId('user');
-        let result;
-        await act(async () => { result = await authRef.current.login('x', 'y'); });
-        expect(result.message).toBe('Login failed');
-    });
+    let result;
+    await act(async () => { result = await auth.login('x', 'y'); });
+    expect(result).toEqual({ success: false, message: 'Invalid username or password' });
+    expect(localStorage.getItem('token')).toBeNull();
+    expect(screen.getByTestId('user')).toHaveTextContent('anonymous');
+  });
 
-    it('explains cold starts on timeouts (ECONNABORTED or "timeout" message)', async () => {
-        mount();
-        await screen.findByTestId('user');
-        for (const err of [{ code: 'ECONNABORTED' }, new Error('timeout of 90000ms exceeded')]) {
-            api.post.mockRejectedValueOnce(err);
-            let result;
-            await act(async () => { result = await authRef.current.login('x', 'y'); });
-            expect(result.success).toBe(false);
-            expect(result.message).toMatch(/server is waking up/i);
-        }
-    });
+  it('tells the user the server is waking up on a timeout', async () => {
+    api.post.mockRejectedValue({ code: 'ECONNABORTED', message: 'timeout of 90000ms exceeded' });
+    mount();
+    await waitFor(() => expect(auth).not.toBeNull());
+    let result;
+    await act(async () => { result = await auth.login('x', 'y'); });
+    expect(result.message).toMatch(/waking up/i);
+  });
+
+  it('also detects a timeout from the message text alone', async () => {
+    api.post.mockRejectedValue(new Error('request timeout'));
+    mount();
+    await waitFor(() => expect(auth).not.toBeNull());
+    let result;
+    await act(async () => { result = await auth.login('x', 'y'); });
+    expect(result.message).toMatch(/waking up/i);
+  });
+
+  it('falls back to a generic message when the error has no detail', async () => {
+    api.post.mockRejectedValue({});
+    mount();
+    await waitFor(() => expect(auth).not.toBeNull());
+    let result;
+    await act(async () => { result = await auth.login('x', 'y'); });
+    expect(result).toEqual({ success: false, message: 'Login failed' });
+  });
 });
 
-describe('AuthProvider — logout', () => {
-    const seed = () => {
-        localStorage.setItem('token', makeToken(future()));
-        localStorage.setItem('user', JSON.stringify({ username: 'amy' }));
-    };
+describe('logout', () => {
+  const startLoggedIn = async () => {
+    localStorage.setItem('token', fakeJwt(3600));
+    localStorage.setItem('user', JSON.stringify(savedUser));
+    mount();
+    await waitFor(() => expect(screen.getByTestId('user')).toHaveTextContent('manager'));
+  };
 
-    it('calls the logout endpoint, clears storage and state', async () => {
-        seed();
-        api.post.mockResolvedValue({});
-        mount();
-        await screen.findByText('amy');
-        await act(async () => { await authRef.current.logout(); });
-        expect(api.post).toHaveBeenCalledWith('/api/auth/logout');
-        expect(localStorage.getItem('token')).toBeNull();
-        expect(localStorage.getItem('user')).toBeNull();
-        expect(screen.getByTestId('user')).toHaveTextContent('none');
-    });
+  it('asks the server to clear the cookie, then clears the local session', async () => {
+    api.post.mockResolvedValue({});
+    await startLoggedIn();
+    await act(async () => { await auth.logout(); });
+    expect(api.post).toHaveBeenCalledWith('/api/auth/logout');
+    expect(localStorage.getItem('token')).toBeNull();
+    expect(screen.getByTestId('user')).toHaveTextContent('anonymous');
+  });
 
-    it('still clears the local session when the server call fails', async () => {
-        seed();
-        api.post.mockRejectedValue(new Error('offline'));
-        mount();
-        await screen.findByText('amy');
-        await act(async () => { await authRef.current.logout(); });
-        expect(localStorage.getItem('token')).toBeNull();
-        expect(screen.getByTestId('user')).toHaveTextContent('none');
-    });
+  it('still clears the local session when the server call fails', async () => {
+    api.post.mockRejectedValue(new Error('offline'));
+    await startLoggedIn();
+    await act(async () => { await auth.logout(); });
+    expect(localStorage.getItem('token')).toBeNull();
+    expect(localStorage.getItem('user')).toBeNull();
+    expect(screen.getByTestId('user')).toHaveTextContent('anonymous');
+  });
 });
 
-describe('useAuth', () => {
-    it('returns null outside a provider', () => {
-        const valueRef = { current: 'unset' };
-        const Outside = () => { valueRef.current = useAuth(); return null; };
-        render(<Outside />);
-        expect(valueRef.current).toBeNull();
-    });
-
-    it('lets a consumer trigger login through user interaction', async () => {
-        api.post.mockResolvedValue({ data: { accessToken: 't', username: 'zed' } });
-        const Btn = () => {
-            const { login, user } = useAuth();
-            return <button onClick={() => login('zed', 'pw')}>{user ? `hi ${user.username}` : 'login'}</button>;
-        };
-        render(<AuthProvider><Btn /></AuthProvider>);
-        await userEvent.click(await screen.findByRole('button', { name: 'login' }));
-        expect(await screen.findByRole('button', { name: 'hi zed' })).toBeInTheDocument();
-    });
+describe('useAuth outside a provider', () => {
+  it('returns null (callers must be wrapped)', () => {
+    const Bare = () => <div data-testid="v">{String(useAuth())}</div>;
+    render(<Bare />);
+    expect(screen.getByTestId('v')).toHaveTextContent('null');
+  });
 });

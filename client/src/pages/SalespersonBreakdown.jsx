@@ -110,11 +110,14 @@ const SalespersonBreakdown = () => {
         return catIdx !== 0;
     };
 
-    const toggleCat = (tableKey, cat) =>
-        setCollapsedByTable(prev => ({
-            ...prev,
-            [tableKey]: { ...(prev[tableKey] || {}), [cat]: !prev[tableKey]?.[cat] ?? true }
-        }));
+    // Flip the category's CURRENT state. Categories after the first start collapsed by default
+    // (see getCatCollapsed), so the toggle must start from that default, not from "undefined".
+    const toggleCat = (tableKey, cat, catIdx) =>
+        setCollapsedByTable(prev => {
+            const s = prev[tableKey];
+            const current = s && cat in s ? s[cat] : catIdx !== 0;
+            return { ...prev, [tableKey]: { ...(s || {}), [cat]: !current } };
+        });
 
     const expandAllTable = (tableKey, cats) =>
         setCollapsedByTable(prev => ({
@@ -417,7 +420,7 @@ const SalespersonBreakdown = () => {
                                                             <td colSpan={colCount} className="px-4 py-3 text-sm font-bold text-gray-800 uppercase tracking-wide sticky left-0 border-l-4 border-blue-500 bg-gray-100 hover:bg-gray-200 border-b border-gray-200">
                                                                 <div className="flex items-center justify-between">
                                                                     <div className="flex items-center gap-2">
-                                                                        <button onClick={() => toggleCat(tableKey, catName)} className="p-1">
+                                                                        <button onClick={() => toggleCat(tableKey, catName, catIdx)} className="p-1">
                                                                             {isCollapsed ? <ChevronRight className="w-5 h-5 text-blue-600" /> : <ChevronDown className="w-5 h-5 text-blue-600" />}
                                                                         </button>
                                                                         <span>{catName}</span>

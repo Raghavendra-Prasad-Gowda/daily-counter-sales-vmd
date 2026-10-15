@@ -209,11 +209,11 @@ test.describe('Login rate limiting', () => {
   });
 });
 
-// Known gap (documented in the audit): malformed JSON currently surfaces as a 500 and pages Slack.
+// Regression guard: malformed JSON must be a 400 (it used to surface as a 500 and page Slack).
 test.describe('Malformed input handling', () => {
-  test.fixme('malformed JSON bodies should be a 400, not a 500', async ({ request }) => {
-    const res = await request.post('/api/auth/login', {
-      headers: { 'Content-Type': 'application/json' },
+  test('malformed JSON bodies should be a 400, not a 500', async ({ request }) => {
+    const res = await request.post('/api/products', {
+      headers: { 'Content-Type': 'application/json', ...bearer(makeAdminToken()) },
       data: '{"username": "a", ',
     });
     expect(res.status()).toBe(400);

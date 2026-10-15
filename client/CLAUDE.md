@@ -552,27 +552,28 @@ This app uses **local component state only** (no Redux, no Zustand, no MobX).
 
 ---
 
-## 14. Testing (Vitest + React Testing Library)
+## 15. Testing (Vitest + React Testing Library)
 
-**Run:** `npm test` (CI mode) · `npm run test:watch` · `npm run test:coverage` (v8 coverage with thresholds in `vite.config.js`, enforced in CI).
+**Run:** `npm test` · `npm run test:coverage` (same + v8 coverage gate; this is what CI runs on every PR)
 
-- Test files sit next to the code: `Foo.jsx` → `Foo.test.jsx`. Shared setup is in `src/test/setup.js` (jest-dom matchers, jsdom shims, `TZ=Asia/Kolkata`) and `src/test/helpers.jsx` (`renderAt`, user fixtures, `fieldByLabel`, `apiError`).
-- **Mock the network at the module boundary:** `vi.mock('../api/axios', () => ({ default: { get: vi.fn(), … } }))`. Never hit a real server.
-- **Mock auth per test:** `vi.mock('../context/AuthContext', () => ({ useAuth: vi.fn() }))`, then `useAuth.mockReturnValue({ user: ADMIN })`. `AuthContext.test.jsx` and `App.test.jsx` exercise the real provider.
-- Freeze only the clock with `vi.useFakeTimers({ toFake: ['Date'], now })` when a page depends on "today" so `waitFor` keeps working.
-- Assert on the **request that was sent** (URL + payload) and on what the user sees, not on component internals.
-- `it.fails(...)` / `it.todo(...)` mark **known bugs** (desired behaviour encoded, currently failing). Flip to `it(...)` when fixing.
-- jsdom does not enforce `minlength`; assert the attribute instead.
+Thresholds live in `vite.config.js` (`statements 92 / branches 82 / functions 86 / lines 93`, ~4 points under the measured baseline of 96 / 89 / 92 / 98). Raise them when coverage rises; never lower them to get a PR through.
 
----
+| Layer | Where | What is asserted |
+|-------|-------|------------------|
+| Utilities | `src/utils/*.test.js` | India-timezone dates (time frozen), money formatting |
+| API / auth | `src/api/axios.test.js`, `src/context/AuthContext.test.jsx` | 90 s timeout contract, bearer token, forced logout only on 401 / "No token provided!", session restore / expiry |
+| Components | `src/components/*.test.jsx` | Layout navigation per role, Notification sanitising, InventoryForm calculations / save / finalize / layout editor, dnd-kit rows |
+| Pages | `src/pages/*.test.jsx` | Every page: loading, error, empty, role-based visibility, create / edit / delete flows against a mocked API |
+| Routing | `src/App.test.jsx` | `ProtectedRoute` / `AdminRoute` / `SuperAdminRoute` for logged-out, salesperson, admin, super admin |
 
-## 15. Environment Variables
-
-| Variable | Required | Default | Purpose |
-|----------|:---:|---------|---------|
-| `VITE_API_URL` | Yes | `http://localhost:5001` | Backend base URL for Axios |
-
-Access in code: `import.meta.env.VITE_API_URL` (never `process.env` in Vite projects).
+**Conventions**
+- Mock the shared API module (`vi.mock('../api/axios', ...)` with `mockApi()` from `src/test/helpers.jsx`) — never the network. Never import `axios` directly in a test or component.
+- Mock `useAuth` per file for role-dependent pages; use the real `AuthProvider` only in `AuthContext.test.jsx` and `App.test.jsx`.
+- Freeze time with `vi.useFakeTimers({ toFake: ['Date'] })` so promises and RTL polling still work.
+- Many forms render `<label>` without `htmlFor`, so `getByLabelText` cannot find them: use `fieldByLabel(form, 'Name')` from the helpers (and prefer fixing the label when you touch a form — see §12).
+- The Reports page renders a print-only copy of each table; scope assertions to the on-screen table (`.no-print`).
+- Assert numbers worked out by hand in the test (e.g. 25 × ₹50 = ₹1,250), not values read back from the component.
+- A new page or component ships with its test file in the same commit.
 
 ---
 

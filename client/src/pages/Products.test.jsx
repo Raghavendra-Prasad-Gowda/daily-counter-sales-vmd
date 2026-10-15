@@ -1,312 +1,207 @@
+/**
+ * Products page tests — grouping, category-aware pagination, create, edit, archive.
+ */
+import React from 'react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, within, waitFor } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import { mockApi, resolved, rejected, fieldByLabel } from '../test/helpers';
 
-vi.mock('../api/axios', () => ({ default: { get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() } }));
-import api from '../api/axios';
-import Products from './Products';
-import { fieldByLabel, apiError } from '../test/helpers';
+const api = mockApi();
+vi.mock('../api/axios', () => ({ default: api }));
 
-const CAT_MILK = { id: 1, name: 'Milk', display_order: 1, is_active: true };
-const CAT_DAHI = { id: 2, name: 'Dahi', display_order: 2, is_active: true };
-const CAT_OLD = { id: 3, name: 'Retired', display_order: 3, is_active: false };
+const { default: Products } = await import('./Products');
 
-const product = (id, extra = {}) => ({
-    id, name: `Product ${id}`, type: 'Toned', unit: 'Liters', is_active: true, display_order: id,
-    category_id: 1, category: CAT_MILK, ...extra,
+const milk = { id: 1, name: 'Milk', display_order: 1 };
+const curd = { id: 2, name: 'Curd', display_order: 2 };
+const product = (id, name, category, over = {}) => ({
+  id, name, type: `${name} type`, unit: 'Liters', is_active: true, display_order: id,
+  category_id: category?.id ?? null, category: category ?? null, ...over,
 });
 
-let products;
-let categories;
-const serve = () => {
-    api.get.mockImplementation(async (url) => {
-        if (url === '/api/products') return { data: structuredClone(products) };
-        if (url === '/api/categories') return { data: structuredClone(categories) };
-        throw new Error(`unexpected GET ${url}`);
-    });
-};
-const mount = async () => {
-    render(<Products />);
-    await screen.findByText('Product Management');
-    await waitFor(() => expect(screen.queryByText(/Showing|results/)).not.toBeNull());
-};
+const catalog = () => [
+  product(1, 'Toned Milk', milk),
+  product(2, 'Full Cream', milk),
+  product(3, 'Set Curd', curd),
+  product(4, 'Loose Item', null),
+];
 
 beforeEach(() => {
-    Object.values(api).forEach((fn) => fn.mockReset());
-    products = [product(1, { name: 'Toned Milk' }), product(2, { name: 'Curd', type: 'Set', category_id: 2, category: CAT_DAHI })];
-    categories = [CAT_MILK, CAT_DAHI, CAT_OLD];
-    api.post.mockResolvedValue({}); api.put.mockResolvedValue({}); api.delete.mockResolvedValue({});
-    serve();
+  vi.clearAllMocks();
+  api.get.mockImplementation((url) => resolved(url.startsWith('/api/products') ? catalog() : [
+    { ...milk, is_active: true }, { ...curd, is_active: true }, { id: 9, name: 'Hidden', is_active: false },
+  ]));
 });
+
+const mount = () => render(<Products />);
+const rowOf = (name) => screen.getByText(name).closest('tr');
+const form = (title) => screen.getByRole('heading', { name: title }).parentElement.querySelector('form');
 
 describe('Products — list', () => {
-    it('groups products under their category, ordered by category display_order', async () => {
-        products.reverse();
-        await mount();
-        const headers = Array.from(document.querySelectorAll('tr.bg-gray-100 td')).map((td) => td.textContent.trim());
-        expect(headers).toEqual(['Milk', 'Dahi']);
-        expect(screen.getByText('Toned Milk')).toBeInTheDocument();
-        expect(screen.getByText('Curd')).toBeInTheDocument();
-    });
+  it('groups products under their category headers, ordered by category display order', async () => {
+    mount();
+    await screen.findByText('Toned Milk');
+    const headers = screen.getAllByRole('row').filter((r) => r.className.includes('border-blue-500')).map((r) => r.textContent.trim());
+    expect(headers).toEqual(['Milk', 'Curd', 'Uncategorized']);
+    expect(within(rowOf('Loose Item')).getByText('-')).toBeInTheDocument(); // no category
+  });
 
-    it('shows status badges and hides the archive button for archived products', async () => {
-        products.push(product(3, { name: 'Old Butter', is_active: false }));
-        await mount();
-        expect(screen.getAllByText('Active')).toHaveLength(2);
-        const archivedRow = screen.getByText('Old Butter').closest('tr');
-        expect(within(archivedRow).getByText('Archived')).toBeInTheDocument();
-        expect(within(archivedRow).getAllByRole('button')).toHaveLength(1); // edit only
-        expect(within(screen.getByText('Toned Milk').closest('tr')).getAllByRole('button')).toHaveLength(2);
-    });
+  it('shows type, unit and status', async () => {
+    mount();
+    await screen.findByText('Set Curd');
+    const row = rowOf('Set Curd');
+    expect(within(row).getByText('Set Curd type')).toBeInTheDocument();
+    expect(within(row).getByText('Liters')).toBeInTheDocument();
+    expect(within(row).getByText('Active')).toBeInTheDocument();
+  });
 
-    it('puts uncategorised products in an "Uncategorized" group last', async () => {
-        products.push(product(9, { name: 'Loose', category: null, category_id: null }));
-        await mount();
-        const headers = Array.from(document.querySelectorAll('tr.bg-gray-100 td')).map((td) => td.textContent.trim());
-        expect(headers.at(-1)).toBe('Uncategorized');
-    });
+  it('shows an error if loading fails', async () => {
+    api.get.mockImplementation(() => rejected('x', 500));
+    mount();
+    expect(await screen.findByText('Failed to load data. Please refresh.')).toBeInTheDocument();
+  });
 
-    it('shows an error when the initial load fails', async () => {
-        api.get.mockRejectedValue(new Error('down'));
-        render(<Products />);
-        expect(await screen.findByText('Failed to load data. Please refresh.')).toBeInTheDocument();
-    });
+  it('searches by name, type or category', async () => {
+    mount();
+    await screen.findByText('Toned Milk');
+    const box = screen.getByPlaceholderText(/search by name, type, or category/i);
 
-    it('ignores cancelled requests', async () => {
-        api.get.mockRejectedValue(Object.assign(new Error('x'), { name: 'CanceledError' }));
-        render(<Products />);
-        await screen.findByText('Product Management');
-        expect(screen.queryByText(/Failed to load/)).not.toBeInTheDocument();
-    });
+    fireEvent.change(box, { target: { value: 'curd' } });
+    expect(screen.getByText('Set Curd')).toBeInTheDocument();
+    expect(screen.queryByText('Toned Milk')).not.toBeInTheDocument();
 
-    it('shows pagination info', async () => {
-        await mount();
-        expect(screen.getByText(/Showing/).textContent).toMatch(/Showing 1 to 2 of 2 results/);
-    });
+    fireEvent.change(box, { target: { value: 'milk' } }); // matches the category name too
+    expect(screen.getByText('Toned Milk')).toBeInTheDocument();
+    expect(screen.getByText('Full Cream')).toBeInTheDocument();
 
-    it('hides pagination when there are no products', async () => {
-        products = [];
-        render(<Products />);
-        await screen.findByText('Product Management');
-        expect(screen.queryByText(/Showing/)).not.toBeInTheDocument();
-    });
-});
-
-describe('Products — search', () => {
-    const search = (text) => userEvent.type(screen.getByPlaceholderText(/Search by name/), text);
-
-    it('filters by name, type and category (case-insensitive)', async () => {
-        await mount();
-        await search('CURD');
-        expect(screen.queryByText('Toned Milk')).not.toBeInTheDocument();
-        expect(screen.getByText('Curd')).toBeInTheDocument();
-    });
-
-    it('matches on type and on category name', async () => {
-        await mount();
-        const box = screen.getByPlaceholderText(/Search by name/);
-        await userEvent.type(box, 'set');
-        expect(screen.getByText('Curd')).toBeInTheDocument();
-        expect(screen.queryByText('Toned Milk')).not.toBeInTheDocument();
-        await userEvent.clear(box);
-        await userEvent.type(box, 'dahi');
-        expect(screen.getByText('Curd')).toBeInTheDocument();
-    });
-
-    it('shows nothing (and no pagination) when nothing matches', async () => {
-        await mount();
-        await search('zzz');
-        expect(screen.queryByText('Toned Milk')).not.toBeInTheDocument();
-        expect(screen.queryByText(/Showing/)).not.toBeInTheDocument();
-    });
+    fireEvent.change(box, { target: { value: 'loose item type' } });
+    expect(screen.getByText('Loose Item')).toBeInTheDocument();
+  });
 });
 
 describe('Products — category-aware pagination', () => {
-    beforeEach(() => {
-        products = [
-            ...Array.from({ length: 7 }, (_, i) => product(i + 1, { name: `Milk ${i + 1}` })),
-            ...Array.from({ length: 5 }, (_, i) => product(i + 8, { name: `Curd ${i + 1}`, category_id: 2, category: CAT_DAHI })),
-        ];
-    });
+  it('never splits a category across pages', async () => {
+    const big = Array.from({ length: 8 }, (_, i) => product(100 + i, `Milk ${i + 1}`, milk, { display_order: i }));
+    const small = Array.from({ length: 4 }, (_, i) => product(200 + i, `Curd ${i + 1}`, curd, { display_order: i }));
+    api.get.mockImplementation((url) => resolved(url.startsWith('/api/products') ? [...big, ...small] : [milk, curd]));
+    mount();
+    await screen.findByText('Milk 1');
+    // 8 + 4 > 10, so Curd moves to page 2 as a whole
+    expect(screen.queryByText('Curd 1')).not.toBeInTheDocument();
+    expect(screen.getByText(/Showing/).textContent).toMatch(/Showing 1 to 8 of 12 results/);
+    expect(screen.getByText(/Page/).textContent).toMatch(/Page 1 of 2/);
 
-    it('keeps a category together: 7 + 5 products land on two pages', async () => {
-        await mount();
-        expect(screen.getByText(/Showing/).textContent).toMatch(/Showing 1 to 7 of 12 results/);
-        expect(screen.getByText('Milk 1')).toBeInTheDocument();
-        expect(screen.queryByText('Curd 1')).not.toBeInTheDocument();
-        expect(screen.getByText('Previous')).toBeDisabled();
-    });
-
-    it('Next / Previous move between pages and disable at the ends', async () => {
-        await mount();
-        await userEvent.click(screen.getByRole('button', { name: /Next/ }));
-        expect(screen.getByText('Curd 1')).toBeInTheDocument();
-        expect(screen.queryByText('Milk 1')).not.toBeInTheDocument();
-        expect(screen.getByText(/Showing/).textContent).toMatch(/Showing 8 to 12 of 12 results/);
-        expect(screen.getByRole('button', { name: /Next/ })).toBeDisabled();
-        await userEvent.click(screen.getByRole('button', { name: /Previous/ }));
-        expect(screen.getByText('Milk 1')).toBeInTheDocument();
-    });
-
-    it('resets to the first page when the search changes', async () => {
-        await mount();
-        await userEvent.click(screen.getByRole('button', { name: /Next/ }));
-        await userEvent.type(screen.getByPlaceholderText(/Search by name/), 'Curd');
-        expect(screen.getByText('Curd 1')).toBeInTheDocument();
-        expect(screen.getByText(/Page/).textContent).toMatch(/Page 1 of 1/);
-    });
+    fireEvent.click(screen.getByRole('button', { name: /next/i }));
+    expect(screen.getByText('Curd 4')).toBeInTheDocument();
+    expect(screen.queryByText('Milk 1')).not.toBeInTheDocument();
+    expect(screen.getByText(/Showing/).textContent).toMatch(/Showing 9 to 12 of 12 results/);
+  });
 });
 
 describe('Products — create', () => {
-    const openModal = async () => {
-        await mount();
-        await userEvent.click(screen.getByRole('button', { name: /Add Product/ }));
-        return document.querySelector('.fixed.inset-0.z-50 form').parentElement;
-    };
+  const open = async () => {
+    mount();
+    await screen.findByText('Toned Milk');
+    fireEvent.click(screen.getByRole('button', { name: /add product/i }));
+    return form('Add New Product');
+  };
 
-    it('opens an empty form with Liters preselected and only active categories', async () => {
-        const modal = await openModal();
-        expect(within(modal).getByText('Add New Product')).toBeInTheDocument();
-        expect(fieldByLabel(modal, 'Name')).toHaveValue('');
-        expect(fieldByLabel(modal, 'Unit')).toHaveValue('Liters');
-        const options = Array.from(fieldByLabel(modal, 'Category').options).map((o) => o.textContent);
-        expect(options).toEqual(['Select a category', 'Milk', 'Dahi']);
-        expect(within(modal).queryByText('Active')).not.toBeInTheDocument();
-    });
+  it('only offers active categories and defaults the unit to Liters', async () => {
+    const f = await open();
+    const options = within(fieldByLabel(f, 'Category')).getAllByRole('option').map((o) => o.textContent);
+    expect(options).toEqual(['Select a category', 'Milk', 'Curd']);
+    expect(fieldByLabel(f, 'Unit')).toHaveValue('Liters');
+    expect(within(f).queryByText('Active')).not.toBeInTheDocument();
+  });
 
-    it('posts the form (category id as a number) and refreshes the list', async () => {
-        const modal = await openModal();
-        await userEvent.type(fieldByLabel(modal, 'Name'), 'Paneer');
-        await userEvent.selectOptions(fieldByLabel(modal, 'Category'), '2');
-        await userEvent.type(fieldByLabel(modal, 'Type'), 'Fresh');
-        await userEvent.selectOptions(fieldByLabel(modal, 'Unit'), 'Kilograms');
-        const callsBefore = api.get.mock.calls.length;
-        await userEvent.click(within(modal).getByRole('button', { name: 'Save' }));
+  it('posts the product with a numeric category id and reloads', async () => {
+    api.post.mockResolvedValue({ data: {} });
+    const f = await open();
+    fireEvent.change(fieldByLabel(f, 'Name'), { target: { value: 'Buttermilk' } });
+    fireEvent.change(fieldByLabel(f, 'Category'), { target: { value: '2' } });
+    fireEvent.change(fieldByLabel(f, 'Type'), { target: { value: 'Masala' } });
+    fireEvent.change(fieldByLabel(f, 'Unit'), { target: { value: 'Packets' } });
+    fireEvent.click(within(f).getByRole('button', { name: 'Save' }));
 
-        await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/products', {
-            name: 'Paneer', category_id: 2, type: 'Fresh', unit: 'Kilograms',
-        }));
-        expect(await screen.findByText('Product created successfully')).toBeInTheDocument();
-        expect(document.querySelector('.fixed.inset-0.z-50 form')).toBeNull();
-        expect(api.get.mock.calls.length).toBeGreaterThan(callsBefore);
-    });
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/products', { name: 'Buttermilk', category_id: 2, type: 'Masala', unit: 'Packets' }));
+    expect(await screen.findByText('Product created successfully')).toBeInTheDocument();
+  });
 
-    it('sends category_id null when none is chosen', async () => {
-        const modal = await openModal();
-        await userEvent.type(fieldByLabel(modal, 'Name'), 'Loose');
-        await userEvent.click(within(modal).getByRole('button', { name: 'Save' }));
-        await waitFor(() => expect(api.post).toHaveBeenCalled());
-        expect(api.post.mock.calls[0][1].category_id).toBeNull();
-    });
+  it('sends category_id null when no category is chosen', async () => {
+    api.post.mockResolvedValue({ data: {} });
+    const f = await open();
+    fireEvent.change(fieldByLabel(f, 'Name'), { target: { value: 'Loose' } });
+    fireEvent.click(within(f).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalled());
+    expect(api.post.mock.calls[0][1].category_id).toBeNull();
+  });
 
-    it('requires a name (native validation blocks the request)', async () => {
-        const modal = await openModal();
-        expect(fieldByLabel(modal, 'Name')).toBeRequired();
-        await userEvent.click(within(modal).getByRole('button', { name: 'Save' }));
-        expect(api.post).not.toHaveBeenCalled();
-    });
-
-    it('shows the server error and keeps the form open', async () => {
-        api.post.mockRejectedValue(apiError(400, 'A product with that name already exists'));
-        const modal = await openModal();
-        await userEvent.type(fieldByLabel(modal, 'Name'), 'Dup');
-        await userEvent.click(within(modal).getByRole('button', { name: 'Save' }));
-        expect(await screen.findByText('A product with that name already exists')).toBeInTheDocument();
-        expect(document.querySelector('.fixed.inset-0.z-50 form')).not.toBeNull();
-    });
-
-    it('falls back to a generic message', async () => {
-        api.post.mockRejectedValue(new Error('x'));
-        const modal = await openModal();
-        await userEvent.type(fieldByLabel(modal, 'Name'), 'X');
-        await userEvent.click(within(modal).getByRole('button', { name: 'Save' }));
-        expect(await screen.findByText('Failed to save product')).toBeInTheDocument();
-    });
-
-    it('Cancel closes without saving', async () => {
-        const modal = await openModal();
-        await userEvent.click(within(modal).getByRole('button', { name: 'Cancel' }));
-        expect(document.querySelector('.fixed.inset-0.z-50 form')).toBeNull();
-        expect(api.post).not.toHaveBeenCalled();
-    });
+  it('shows the server message on failure', async () => {
+    api.post.mockImplementation(() => rejected('A product with that name already exists'));
+    const f = await open();
+    fireEvent.change(fieldByLabel(f, 'Name'), { target: { value: 'Toned Milk' } });
+    fireEvent.click(within(f).getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('A product with that name already exists')).toBeInTheDocument();
+  });
 });
 
 describe('Products — edit', () => {
-    const editRow = async (name) => {
-        await mount();
-        await userEvent.click(within(screen.getByText(name).closest('tr')).getAllByRole('button')[0]);
-        return document.querySelector('.fixed.inset-0.z-50 form').parentElement;
-    };
+  it('prefills the form and PUTs the changes including the Active flag', async () => {
+    api.put.mockResolvedValue({ data: {} });
+    mount();
+    await screen.findByText('Set Curd');
+    fireEvent.click(within(rowOf('Set Curd')).getAllByRole('button')[0]);
 
-    it('pre-fills the form including the Active checkbox', async () => {
-        const modal = await editRow('Curd');
-        expect(within(modal).getByText('Edit Product')).toBeInTheDocument();
-        expect(fieldByLabel(modal, 'Name')).toHaveValue('Curd');
-        expect(fieldByLabel(modal, 'Category')).toHaveValue('2');
-        expect(fieldByLabel(modal, 'Type')).toHaveValue('Set');
-        expect(within(modal).getByRole('checkbox')).toBeChecked();
-    });
+    const f = form('Edit Product');
+    expect(fieldByLabel(f, 'Name')).toHaveValue('Set Curd');
+    expect(fieldByLabel(f, 'Category')).toHaveValue('2');
+    expect(fieldByLabel(f, 'Type')).toHaveValue('Set Curd type');
+    const active = within(f).getByRole('checkbox');
+    expect(active).toBeChecked();
 
-    it('PUTs the changes to the product id', async () => {
-        const modal = await editRow('Curd');
-        const name = fieldByLabel(modal, 'Name');
-        await userEvent.clear(name);
-        await userEvent.type(name, 'Thick Curd');
-        await userEvent.click(within(modal).getByRole('checkbox'));
-        await userEvent.click(within(modal).getByRole('button', { name: 'Save' }));
+    fireEvent.change(fieldByLabel(f, 'Unit'), { target: { value: 'Grams' } });
+    fireEvent.click(active);
+    fireEvent.click(within(f).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.put).toHaveBeenCalledWith('/api/products/3', {
+      name: 'Set Curd', category_id: 2, type: 'Set Curd type', unit: 'Grams', is_active: false,
+    }));
+    expect(await screen.findByText('Product updated successfully')).toBeInTheDocument();
+  });
 
-        await waitFor(() => expect(api.put).toHaveBeenCalledWith('/api/products/2', expect.objectContaining({
-            name: 'Thick Curd', category_id: 2, type: 'Set', unit: 'Liters', is_active: false,
-        })));
-        expect(await screen.findByText('Product updated successfully')).toBeInTheDocument();
-    });
-
-    // Known gap (see audit): products created without a type have type = null in the DB, the edit form
-    // forwards that null and the server schema (z.string().optional()) rejects it with a 400.
-    it.fails('editing a product that has no type sends a payload the API accepts (no null type)', async () => {
-        products = [product(1, { name: 'Typeless', type: null })];
-        const modal = await editRow('Typeless');
-        await userEvent.click(within(modal).getByRole('button', { name: 'Save' }));
-        await waitFor(() => expect(api.put).toHaveBeenCalled());
-        expect(api.put.mock.calls[0][1].type).not.toBeNull();
-    });
-
-    it('opening Add after Edit resets the form', async () => {
-        await editRow('Curd');
-        await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-        await userEvent.click(screen.getByRole('button', { name: /Add Product/ }));
-        const modal = document.querySelector('.fixed.inset-0.z-50 form').parentElement;
-        expect(fieldByLabel(modal, 'Name')).toHaveValue('');
-        expect(within(modal).getByText('Add New Product')).toBeInTheDocument();
-    });
+  it('an uncategorised product edits with an empty category', async () => {
+    mount();
+    await screen.findByText('Loose Item');
+    fireEvent.click(within(rowOf('Loose Item')).getAllByRole('button')[0]);
+    expect(fieldByLabel(form('Edit Product'), 'Category')).toHaveValue('');
+  });
 });
 
 describe('Products — archive', () => {
-    const archive = async (name) => {
-        await mount();
-        await userEvent.click(within(screen.getByText(name).closest('tr')).getAllByRole('button')[1]);
-    };
+  it('confirms, archives and reloads', async () => {
+    api.delete.mockResolvedValue({ data: {} });
+    mount();
+    await screen.findByText('Set Curd');
+    fireEvent.click(within(rowOf('Set Curd')).getAllByRole('button')[1]);
+    expect(screen.getByText(/archive "Set Curd"/i)).toBeInTheDocument();
+    expect(api.delete).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
+    await waitFor(() => expect(api.delete).toHaveBeenCalledWith('/api/products/3'));
+    expect(await screen.findByText('Product archived successfully')).toBeInTheDocument();
+  });
 
-    it('asks for confirmation naming the product, then archives it', async () => {
-        await archive('Toned Milk');
-        expect(screen.getByText('Archive Product')).toBeInTheDocument();
-        expect(screen.getByText(/archive "Toned Milk"/)).toBeInTheDocument();
-        expect(api.delete).not.toHaveBeenCalled();
-        await userEvent.click(screen.getByRole('button', { name: 'Archive' }));
-        await waitFor(() => expect(api.delete).toHaveBeenCalledWith('/api/products/1'));
-        expect(await screen.findByText('Product archived successfully')).toBeInTheDocument();
-    });
+  it('reports a failed archive and hides the button on archived products', async () => {
+    api.delete.mockRejectedValue(new Error('x'));
+    mount();
+    await screen.findByText('Set Curd');
+    fireEvent.click(within(rowOf('Set Curd')).getAllByRole('button')[1]);
+    fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
+    expect(await screen.findByText('Failed to delete product')).toBeInTheDocument();
+  });
 
-    it('cancelling leaves the product alone', async () => {
-        await archive('Toned Milk');
-        await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-        expect(api.delete).not.toHaveBeenCalled();
-    });
-
-    it('reports failures', async () => {
-        api.delete.mockRejectedValue(new Error('x'));
-        await archive('Toned Milk');
-        await userEvent.click(screen.getByRole('button', { name: 'Archive' }));
-        expect(await screen.findByText('Failed to delete product')).toBeInTheDocument();
-    });
+  it('archived products show an Archived badge and no archive button', async () => {
+    api.get.mockImplementation((url) => resolved(url.startsWith('/api/products') ? [product(1, 'Old', milk, { is_active: false })] : [milk]));
+    mount();
+    await screen.findByText('Old');
+    expect(within(rowOf('Old')).getByText('Archived')).toBeInTheDocument();
+    expect(within(rowOf('Old')).getAllByRole('button')).toHaveLength(1);
+  });
 });

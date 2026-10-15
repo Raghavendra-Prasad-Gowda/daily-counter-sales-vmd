@@ -11,8 +11,7 @@
     "seed": "node prisma/seed.js",
     "start:prod": "npm run deploy && node index.js",
     "postinstall": "npx prisma generate",
-    "test:coverage": "c8 playwright test",
-    "test:coverage:report": "c8 report"
+    "test:coverage": "c8 playwright test"
   },
   "keywords": [],
   "author": "",

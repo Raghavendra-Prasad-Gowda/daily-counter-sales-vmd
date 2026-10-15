@@ -299,6 +299,7 @@ test.describe('POST /api/users/:id/reset-password', () => {
   test('stores a bcrypt hash and audits without any password material', async ({ request }) => {
     let hashed;
     ctx.mockBcrypt.hash = async (pw, rounds) => { hashed = [pw, rounds]; return 'NEWHASH'; };
+    ctx.mockPrisma.user.findUnique.mockResolvedValue({ is_super_admin: false });
     const updater = recorder(async () => ({}));
     ctx.mockPrisma.user.update.mockImplementation(updater);
 
@@ -314,7 +315,7 @@ test.describe('POST /api/users/:id/reset-password', () => {
     const h = { headers: bearer(makeAdminToken()) };
     expect((await request.post('/api/users/x/reset-password', { ...h, data: { password: 'longenough' } })).status()).toBe(400);
     expect((await request.post('/api/users/5/reset-password', { ...h, data: { password: 'short' } })).status()).toBe(400);
-    ctx.mockPrisma.user.update.mockRejectedValue(Object.assign(new Error('x'), { code: 'P2025' }));
+    ctx.mockPrisma.user.findUnique.mockResolvedValue(null);
     expect((await request.post('/api/users/5/reset-password', { ...h, data: { password: 'longenough' } })).status()).toBe(404);
   });
 });
@@ -370,7 +371,7 @@ test.describe('DELETE /api/users/:id — referential protection', () => {
 // against the implementation, so they are marked fixme (see the audit report).
 
 test.describe('Super-admin protection gaps', () => {
-  test.fixme('a regular admin must not be able to reset a super admin\'s password', async ({ request }) => {
+  test('a regular admin must not be able to reset a super admin\'s password', async ({ request }) => {
     ctx.mockPrisma.user.findUnique.mockResolvedValue({ id: 3, is_super_admin: true });
     const updater = recorder(async () => ({}));
     ctx.mockPrisma.user.update.mockImplementation(updater);

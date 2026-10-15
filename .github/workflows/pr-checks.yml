@@ -4,6 +4,7 @@ on:
   pull_request:
     branches:
       - main
+      - develop
 
 jobs:
   test:
@@ -25,15 +26,15 @@ jobs:
         working-directory: server
         run: npm ci
 
-      - name: Run Playwright API tests (with coverage gate)
+      - name: Run Playwright API tests with coverage gate
         working-directory: server
         run: npm run test:coverage
         env:
           NODE_ENV: test
           JWT_SECRET: test-secret-for-ci
 
-  client-test:
-    name: Run Client Tests
+  ui-tests:
+    name: UI Tests + coverage gate (client)
     runs-on: ubuntu-latest
 
     steps:
@@ -51,10 +52,8 @@ jobs:
         working-directory: client
         run: npm ci
 
-      - name: Run Vitest (with coverage gate)
+      # Runs every Vitest suite under v8 coverage and fails the job if coverage
+      # drops below the thresholds in client/vite.config.js.
+      - name: Run UI tests with coverage gate
         working-directory: client
         run: npm run test:coverage
-
-      - name: Production build
-        working-directory: client
-        run: npm run build

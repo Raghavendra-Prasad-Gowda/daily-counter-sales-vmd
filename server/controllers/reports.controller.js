@@ -3,6 +3,7 @@ const asyncHandler = require('../middleware/asyncHandler');
 const AppError = require('../utils/AppError');
 const { calculateInventoryStats } = require('../utils/calculations');
 const { getRatesMapForDate } = require('../utils/ratesHelper');
+const { isRealCalendarDate } = require('../utils/validate');
 
 const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_REPORT_DAYS = 366;
@@ -16,7 +17,7 @@ const validateDateParam = (value, name) => {
         throw new AppError(`${name} must be in YYYY-MM-DD format`, 400);
     }
     const d = new Date(value);
-    if (isNaN(d.getTime())) {
+    if (isNaN(d.getTime()) || !isRealCalendarDate(value)) {
         throw new AppError(`${name} is not a valid date`, 400);
     }
 };

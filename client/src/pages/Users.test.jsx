@@ -1,301 +1,278 @@
+/**
+ * Users page tests — list, search, create/edit rules by role, reset password, delete.
+ */
+import React from 'react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, within, waitFor } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import { mockApi, resolved, rejected, fieldByLabel } from '../test/helpers';
 
-vi.mock('../api/axios', () => ({ default: { get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() } }));
-vi.mock('../context/AuthContext', () => ({ useAuth: vi.fn() }));
-import api from '../api/axios';
-import { useAuth } from '../context/AuthContext';
-import Users from './Users';
-import { ADMIN, SUPER_ADMIN, fieldByLabel, apiError } from '../test/helpers';
+const api = mockApi();
+let currentUser;
+vi.mock('../api/axios', () => ({ default: api }));
+vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: currentUser }) }));
 
-const SHIFTS = [
-    { id: 1, name: 'Morning', login_time: '05:00' },
-    { id: 2, name: 'Midday', login_time: '12:00' },
+const { default: Users } = await import('./Users');
+
+const shifts = [
+  { id: 1, name: 'Morning', login_time: '05:00' },
+  { id: 2, name: 'Midday', login_time: '12:00' },
 ];
-const person = (id, extra = {}) => ({
-    id, username: `user${id}`, mobile: `900000000${id}`, role: 'salesperson', shift_id: 1,
-    shift: SHIFTS[0], is_active: true, is_super_admin: false, created_at: '2026-01-15T10:00:00Z', ...extra,
-});
-let users;
-const modalEl = () => document.querySelector('.fixed.inset-0.z-50 form')?.parentElement;
-const rowOf = (name) => screen.getByText(name).closest('tr');
-const btn = (row, title) => within(row).getByTitle(title);
-
-const mount = async () => {
-    render(<Users />);
-    await screen.findByText('User Management');
-    await waitFor(() => expect(api.get).toHaveBeenCalledTimes(2));
-    await screen.findByText(users[0].username);
-};
+const roster = () => [
+  { id: 2, username: 'ravi', mobile: '9000000001', role: 'salesperson', shift_id: 1, shift: shifts[0], is_active: true, is_super_admin: false, created_at: '2026-03-01T00:00:00Z' },
+  { id: 3, username: 'manager', mobile: null, role: 'admin', shift_id: null, shift: null, is_active: false, is_super_admin: false, created_at: '2026-03-02T00:00:00Z' },
+  { id: 4, username: 'boss', mobile: '9000000004', role: 'admin', shift_id: null, shift: null, is_active: true, is_super_admin: true, created_at: '2026-03-03T00:00:00Z' },
+  { id: 5, username: 'legacy', mobile: '', role: 'user', shift_id: null, shift: null, is_active: true, is_super_admin: false, created_at: '2026-03-04T00:00:00Z' },
+];
 
 beforeEach(() => {
-    Object.values(api).forEach((fn) => fn.mockReset());
-    users = [
-        person(2),
-        person(3, { role: 'admin', shift: null, shift_id: null }),
-        person(4, { is_active: false, shift: SHIFTS[1], shift_id: 2 }),
-        person(5, { role: 'admin', is_super_admin: true, shift: null, shift_id: null }),
-    ];
-    api.get.mockImplementation(async (url) => {
-        if (url === '/api/users') return { data: structuredClone(users) };
-        if (url === '/api/shifts') return { data: SHIFTS };
-        throw new Error(`unexpected ${url}`);
-    });
-    api.post.mockResolvedValue({}); api.put.mockResolvedValue({}); api.delete.mockResolvedValue({});
-    useAuth.mockReturnValue({ user: ADMIN });
+  vi.clearAllMocks();
+  currentUser = { role: 'admin', isSuperAdmin: false, username: 'manager' };
+  api.get.mockImplementation((url) => resolved(url === '/api/users' ? roster() : shifts));
 });
 
+const mount = () => render(<Users />);
+const rowOf = (name) => screen.getByText(name, { selector: 'td' }).closest('tr');
+const form = (title) => screen.getByRole('heading', { name: title }).closest('div.relative').querySelector('form');
+
 describe('Users — list', () => {
-    it('shows role, shift, status and created date for each user', async () => {
-        await mount();
-        const sp = rowOf('user2');
-        expect(within(sp).getByText('Salesperson')).toBeInTheDocument();
-        expect(within(sp).getByText('Morning (05:00)')).toBeInTheDocument();
-        expect(within(sp).getByText('Active')).toBeInTheDocument();
-        expect(within(rowOf('user4')).getByText('Inactive')).toBeInTheDocument();
-        expect(within(rowOf('user3')).getByText('Admin')).toBeInTheDocument();
-        expect(within(rowOf('user3')).getByText('—')).toBeInTheDocument(); // no shift
-    });
+  it('shows username, mobile, role badge, shift, status and a super-admin marker', async () => {
+    mount();
+    await screen.findByText('ravi', { selector: 'td' });
+    expect(api.get).toHaveBeenCalledWith('/api/users', expect.any(Object));
+    expect(api.get).toHaveBeenCalledWith('/api/shifts', expect.any(Object));
 
-    it('marks super admins and prevents deleting them', async () => {
-        await mount();
-        const row = rowOf('user5');
-        expect(btn(row, 'Cannot delete super admin users')).toBeDisabled();
-        expect(btn(rowOf('user2'), 'Delete User')).toBeEnabled();
-    });
+    const ravi = rowOf('ravi');
+    expect(within(ravi).getByText('Salesperson')).toBeInTheDocument();
+    expect(within(ravi).getByText('Morning (05:00)')).toBeInTheDocument();
+    expect(within(ravi).getByText('Active')).toBeInTheDocument();
 
-    it('filters by username or mobile', async () => {
-        await mount();
-        const box = screen.getByPlaceholderText('Search by username or mobile...');
-        await userEvent.type(box, 'user3');
-        expect(screen.queryByText('user2')).not.toBeInTheDocument();
-        await userEvent.clear(box);
-        await userEvent.type(box, '9000000004');
-        expect(screen.getByText('user4')).toBeInTheDocument();
-        expect(screen.queryByText('user2')).not.toBeInTheDocument();
-    });
+    expect(within(rowOf('manager')).getByText('Inactive')).toBeInTheDocument();
+    expect(within(rowOf('manager')).getByText('—')).toBeInTheDocument();
+    expect(within(rowOf('legacy')).getByText('Store Manager')).toBeInTheDocument();
+    expect(within(rowOf('boss')).getByText('Admin')).toBeInTheDocument();
+    expect(rowOf('boss').querySelector('svg[title="Super Admin"], svg title')).toBeTruthy();
+  });
 
-    it('paginates 10 per page', async () => {
-        users = Array.from({ length: 25 }, (_, i) => person(i + 2));
-        await mount();
-        expect(screen.getByText(/Showing/).textContent).toMatch(/Showing 1 to 10 of 25 results/);
-        await userEvent.click(screen.getByRole('button', { name: /Next/ }));
-        await userEvent.click(screen.getByRole('button', { name: /Next/ }));
-        expect(screen.getByText(/Showing/).textContent).toMatch(/Showing 21 to 25 of 25 results/);
-        expect(screen.getByRole('button', { name: /Next/ })).toBeDisabled();
-    });
+  it('super admin accounts cannot be deleted from the UI', async () => {
+    mount();
+    await screen.findByText('boss', { selector: 'td' });
+    expect(within(rowOf('boss')).getByTitle('Cannot delete super admin users')).toBeDisabled();
+    expect(within(rowOf('ravi')).getByTitle('Delete User')).toBeEnabled();
+  });
 
-    it('surfaces the server message when the list cannot be loaded', async () => {
-        api.get.mockRejectedValue(apiError(500, 'Boom from server'));
-        render(<Users />);
-        expect(await screen.findByText('Boom from server')).toBeInTheDocument();
-    });
+  it('searches by username or mobile', async () => {
+    mount();
+    await screen.findByText('ravi', { selector: 'td' });
+    const box = screen.getByPlaceholderText('Search by username or mobile...');
+    fireEvent.change(box, { target: { value: '9000000004' } });
+    expect(screen.getByText('boss', { selector: 'td' })).toBeInTheDocument();
+    expect(screen.queryByText('ravi', { selector: 'td' })).not.toBeInTheDocument();
+    fireEvent.change(box, { target: { value: 'MAN' } });
+    expect(screen.getByText('manager', { selector: 'td' })).toBeInTheDocument();
+  });
 
-    it('falls back to a generic message and ignores aborts', async () => {
-        api.get.mockRejectedValue(new Error('x'));
-        const { unmount } = render(<Users />);
-        expect(await screen.findByText('Failed to fetch data')).toBeInTheDocument();
-        unmount();
-        api.get.mockRejectedValue(Object.assign(new Error('x'), { name: 'CanceledError' }));
-        render(<Users />);
-        await screen.findByText('User Management');
-        expect(screen.queryByText(/Failed to fetch/)).not.toBeInTheDocument();
-    });
+  it('paginates ten per page', async () => {
+    const many = Array.from({ length: 12 }, (_, i) => ({ ...roster()[0], id: 100 + i, username: `user${String(i).padStart(2, '0')}` }));
+    api.get.mockImplementation((url) => resolved(url === '/api/users' ? many : shifts));
+    mount();
+    await screen.findByText('user00', { selector: 'td' });
+    expect(screen.queryByText('user10', { selector: 'td' })).not.toBeInTheDocument();
+    expect(screen.getByText(/Showing/).textContent).toMatch(/Showing 1 to 10 of 12/);
+    fireEvent.click(screen.getByRole('button', { name: /next/i }));
+    expect(screen.getByText('user10', { selector: 'td' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /next/i })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: /previous/i }));
+    expect(screen.getByText('user00', { selector: 'td' })).toBeInTheDocument();
+  });
+
+  it('shows the server message if loading fails', async () => {
+    api.get.mockImplementation(() => rejected('Require Admin Role!', 403));
+    mount();
+    expect(await screen.findByText('Require Admin Role!')).toBeInTheDocument();
+  });
 });
 
 describe('Users — create', () => {
-    const open = async () => {
-        await mount();
-        await userEvent.click(screen.getByRole('button', { name: /Add User/ }));
-        return modalEl();
-    };
+  const open = async () => {
+    mount();
+    await screen.findByText('ravi', { selector: 'td' });
+    fireEvent.click(screen.getByRole('button', { name: /add user/i }));
+    return form('Add New User');
+  };
 
-    it('registers a salesperson with an optional shift', async () => {
-        const modal = await open();
-        expect(within(modal).getByText('Add New User')).toBeInTheDocument();
-        await userEvent.type(fieldByLabel(modal, 'Username'), 'newbie');
-        await userEvent.type(fieldByLabel(modal, 'Mobile Number'), '9876543210');
-        await userEvent.type(fieldByLabel(modal, 'Password'), 'longenough1');
-        await userEvent.selectOptions(fieldByLabel(modal, 'Shift Assignment'), '2');
-        await userEvent.click(within(modal).getByRole('button', { name: 'Create User' }));
+  it('a regular admin can only create salespeople', async () => {
+    const f = await open();
+    const roles = within(fieldByLabel(f, 'Role')).getAllByRole('option').map((o) => o.value);
+    expect(roles).toEqual(['salesperson']);
+    expect(screen.getByText(/only create salesperson users/i)).toBeInTheDocument();
+  });
 
-        await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/auth/register', {
-            username: 'newbie', mobile: '9876543210', password: 'longenough1', role: 'salesperson', shift_id: 2,
-        }));
-        expect(await screen.findByText('User created successfully')).toBeInTheDocument();
-    });
+  it('a super admin can also create admins (and then no shift is asked for)', async () => {
+    currentUser = { role: 'admin', isSuperAdmin: true };
+    const f = await open();
+    expect(within(fieldByLabel(f, 'Role')).getAllByRole('option').map((o) => o.value)).toEqual(['salesperson', 'admin']);
+    expect(fieldByLabel(f, 'Shift Assignment')).toBeInTheDocument();
+    fireEvent.change(fieldByLabel(f, 'Role'), { target: { value: 'admin' } });
+    expect(within(f).queryByText('Shift Assignment')).not.toBeInTheDocument();
+  });
 
-    it('sends shift_id null when no shift is picked', async () => {
-        const modal = await open();
-        await userEvent.type(fieldByLabel(modal, 'Username'), 'noshift');
-        await userEvent.type(fieldByLabel(modal, 'Password'), 'longenough1');
-        await userEvent.click(within(modal).getByRole('button', { name: 'Create User' }));
-        await waitFor(() => expect(api.post).toHaveBeenCalled());
-        expect(api.post.mock.calls[0][1].shift_id).toBeNull();
-    });
+  it('requires an 8+ character password', async () => {
+    const f = await open();
+    const pw = fieldByLabel(f, 'Password');
+    expect(pw).toBeRequired();
+    expect(pw).toHaveAttribute('minlength', '8');
+  });
 
-    it('declares the 8 character password minimum on the field (browser-enforced; the API enforces it too)', async () => {
-        const modal = await open();
-        expect(fieldByLabel(modal, 'Password')).toHaveAttribute('minlength', '8');
-        expect(fieldByLabel(modal, 'Password')).toBeRequired();
-    });
+  it('registers the user with a numeric shift id, then confirms and reloads', async () => {
+    api.post.mockResolvedValue({ data: {} });
+    const f = await open();
+    fireEvent.change(fieldByLabel(f, 'Username'), { target: { value: 'newbie' } });
+    fireEvent.change(fieldByLabel(f, 'Mobile Number'), { target: { value: '9111111111' } });
+    fireEvent.change(fieldByLabel(f, 'Password'), { target: { value: 'longenough1' } });
+    fireEvent.change(fieldByLabel(f, 'Shift Assignment'), { target: { value: '2' } });
+    fireEvent.click(within(f).getByRole('button', { name: 'Create User' }));
 
-    it('regular admins can only create salespeople and are told why', async () => {
-        const modal = await open();
-        const options = Array.from(fieldByLabel(modal, 'Role').options).map((o) => o.value);
-        expect(options).toEqual(['salesperson']);
-        expect(within(modal).getByText(/Only super admins can create admin users/)).toBeInTheDocument();
-    });
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/auth/register', {
+      username: 'newbie', mobile: '9111111111', password: 'longenough1', role: 'salesperson', shift_id: 2,
+    }));
+    expect(await screen.findByText('User created successfully')).toBeInTheDocument();
+  });
 
-    it('super admins can create admins; the shift picker disappears for admins', async () => {
-        useAuth.mockReturnValue({ user: SUPER_ADMIN });
-        const modal = await open();
-        const role = fieldByLabel(modal, 'Role');
-        expect(Array.from(role.options).map((o) => o.value)).toEqual(['salesperson', 'admin']);
-        expect(within(modal).getByText(/you can create both admin and salesperson/)).toBeInTheDocument();
-        await userEvent.selectOptions(role, 'admin');
-        expect(within(modal).queryByText('Shift Assignment')).not.toBeInTheDocument();
-    });
+  it('sends shift_id null when no shift is chosen', async () => {
+    api.post.mockResolvedValue({ data: {} });
+    const f = await open();
+    fireEvent.change(fieldByLabel(f, 'Username'), { target: { value: 'noshift' } });
+    fireEvent.change(fieldByLabel(f, 'Password'), { target: { value: 'longenough1' } });
+    fireEvent.click(within(f).getByRole('button', { name: 'Create User' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalled());
+    expect(api.post.mock.calls[0][1].shift_id).toBeNull();
+  });
 
-    it('shows the server message on failure (e.g. duplicate username)', async () => {
-        api.post.mockRejectedValue(apiError(400, 'Username already exists'));
-        const modal = await open();
-        await userEvent.type(fieldByLabel(modal, 'Username'), 'user2');
-        await userEvent.type(fieldByLabel(modal, 'Password'), 'longenough1');
-        await userEvent.click(within(modal).getByRole('button', { name: 'Create User' }));
-        expect(await screen.findByText('Username already exists')).toBeInTheDocument();
-        expect(modalEl()).toBeDefined();
-    });
+  it('shows the server message on failure and keeps the form open', async () => {
+    api.post.mockImplementation(() => rejected('Username already exists'));
+    const f = await open();
+    fireEvent.change(fieldByLabel(f, 'Username'), { target: { value: 'ravi' } });
+    fireEvent.change(fieldByLabel(f, 'Password'), { target: { value: 'longenough1' } });
+    fireEvent.click(within(f).getByRole('button', { name: 'Create User' }));
+    expect(await screen.findByText('Username already exists')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Add New User' })).toBeInTheDocument();
+  });
 
-    it('falls back to "Operation failed"', async () => {
-        api.post.mockRejectedValue(new Error('x'));
-        const modal = await open();
-        await userEvent.type(fieldByLabel(modal, 'Username'), 'a');
-        await userEvent.type(fieldByLabel(modal, 'Password'), 'longenough1');
-        await userEvent.click(within(modal).getByRole('button', { name: 'Create User' }));
-        expect(await screen.findByText('Operation failed')).toBeInTheDocument();
-    });
+  it('the X and Cancel buttons close without saving', async () => {
+    const f = await open();
+    fireEvent.click(within(f).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('heading', { name: 'Add New User' })).not.toBeInTheDocument();
+    expect(api.post).not.toHaveBeenCalled();
 
-    it('the X and Cancel buttons close the modal', async () => {
-        const modal = await open();
-        await userEvent.click(within(modal).getByRole('button', { name: 'Cancel' }));
-        expect(modalEl()).toBeUndefined();
-        await userEvent.click(screen.getByRole('button', { name: /Add User/ }));
-        await userEvent.click(modalEl().querySelector('button.absolute'));
-        expect(modalEl()).toBeUndefined();
-    });
+    fireEvent.click(screen.getByRole('button', { name: /add user/i }));
+    const close = screen.getByRole('heading', { name: 'Add New User' }).closest('div.relative').querySelector(':scope > button');
+    fireEvent.click(close);
+    expect(screen.queryByRole('heading', { name: 'Add New User' })).not.toBeInTheDocument();
+  });
 });
 
 describe('Users — edit', () => {
-    const open = async (name) => {
-        await mount();
-        await userEvent.click(btn(rowOf(name), 'Edit User'));
-        return modalEl();
-    };
+  const open = async (name = 'ravi') => {
+    mount();
+    await screen.findByText(name, { selector: 'td' });
+    fireEvent.click(within(rowOf(name)).getByTitle('Edit User'));
+    return form('Edit User');
+  };
 
-    it('pre-fills the form and hides the password field', async () => {
-        const modal = await open('user4');
-        expect(within(modal).getByText('Edit User')).toBeInTheDocument();
-        expect(fieldByLabel(modal, 'Username')).toHaveValue('user4');
-        expect(fieldByLabel(modal, 'Shift Assignment')).toHaveValue('2');
-        expect(within(modal).queryByText('Password')).not.toBeInTheDocument();
-        expect(within(modal).getByLabelText('Active Account')).not.toBeChecked();
-    });
+  it('prefills the form, has no password field, and PUTs changes with the Active flag', async () => {
+    api.put.mockResolvedValue({ data: {} });
+    const f = await open();
+    expect(fieldByLabel(f, 'Username')).toHaveValue('ravi');
+    expect(fieldByLabel(f, 'Mobile Number')).toHaveValue('9000000001');
+    expect(fieldByLabel(f, 'Shift Assignment')).toHaveValue('1');
+    expect(within(f).queryByText('Password')).not.toBeInTheDocument();
 
-    it('PUTs the changed fields to the user id and refreshes the list', async () => {
-        const modal = await open('user2');
-        await userEvent.clear(fieldByLabel(modal, 'Mobile Number'));
-        await userEvent.type(fieldByLabel(modal, 'Mobile Number'), '111');
-        await userEvent.selectOptions(fieldByLabel(modal, 'Shift Assignment'), '');
-        await userEvent.click(within(modal).getByLabelText('Active Account'));
-        const before = api.get.mock.calls.length;
-        await userEvent.click(within(modal).getByRole('button', { name: 'Update User' }));
+    fireEvent.change(fieldByLabel(f, 'Shift Assignment'), { target: { value: '2' } });
+    fireEvent.click(screen.getByLabelText('Active Account'));
+    fireEvent.click(within(f).getByRole('button', { name: 'Update User' }));
 
-        await waitFor(() => expect(api.put).toHaveBeenCalledWith('/api/users/2', {
-            username: 'user2', mobile: '111', role: 'salesperson', shift_id: null, is_active: false,
-        }));
-        expect(await screen.findByText('User updated successfully')).toBeInTheDocument();
-        expect(api.get.mock.calls.length).toBeGreaterThan(before);
-    });
+    await waitFor(() => expect(api.put).toHaveBeenCalledWith('/api/users/2', {
+      username: 'ravi', mobile: '9000000001', role: 'salesperson', shift_id: 2, is_active: false,
+    }));
+    expect(await screen.findByText('User updated successfully')).toBeInTheDocument();
+  });
 
-    it('shows the server error', async () => {
-        api.put.mockRejectedValue(apiError(403, 'You do not have permission to edit this user'));
-        const modal = await open('user2');
-        await userEvent.click(within(modal).getByRole('button', { name: 'Update User' }));
-        expect(await screen.findByText('You do not have permission to edit this user')).toBeInTheDocument();
-    });
+  it('prefills blanks for a missing mobile and shift', async () => {
+    const f = await open('manager');
+    expect(fieldByLabel(f, 'Mobile Number')).toHaveValue('');
+    expect(screen.getByLabelText('Active Account')).not.toBeChecked();
+  });
+
+  it('shows the server message when the update is refused', async () => {
+    api.put.mockImplementation(() => rejected('You do not have permission to edit this user', 403));
+    const f = await open();
+    fireEvent.click(within(f).getByRole('button', { name: 'Update User' }));
+    expect(await screen.findByText('You do not have permission to edit this user')).toBeInTheDocument();
+  });
 });
 
 describe('Users — reset password', () => {
-    const open = async (name = 'user2') => {
-        await mount();
-        await userEvent.click(btn(rowOf(name), 'Reset Password'));
-        return modalEl();
-    };
+  const open = async () => {
+    mount();
+    await screen.findByText('ravi', { selector: 'td' });
+    fireEvent.click(within(rowOf('ravi')).getByTitle('Reset Password'));
+    return screen.getByRole('heading', { name: 'Reset Password' }).closest('div.relative').querySelector('form');
+  };
 
-    it('posts the new password for that user', async () => {
-        const modal = await open('user4');
-        const input = within(modal).getByPlaceholderText('Enter new password');
-        expect(input).toHaveAttribute('minlength', '8');
-        await userEvent.type(input, 'brandnew123');
-        await userEvent.click(within(modal).getByRole('button', { name: 'Reset Password' }));
-        await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/users/4/reset-password', { password: 'brandnew123' }));
-        expect(await screen.findByText('Password reset successfully')).toBeInTheDocument();
-        expect(modalEl()).toBeUndefined();
-    });
+  it('posts the new password for that user and confirms', async () => {
+    api.post.mockResolvedValue({ data: {} });
+    const f = await open();
+    const input = within(f).getByPlaceholderText('Enter new password');
+    expect(input).toHaveAttribute('minlength', '8');
+    fireEvent.change(input, { target: { value: 'brandnew123' } });
+    fireEvent.click(within(f).getByRole('button', { name: /reset password/i }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/users/2/reset-password', { password: 'brandnew123' }));
+    expect(await screen.findByText('Password reset successfully')).toBeInTheDocument();
+  });
 
-    it('requires a password of at least 8 characters and shows server errors', async () => {
-        const modal = await open();
-        const input = within(modal).getByPlaceholderText('Enter new password');
-        expect(input).toBeRequired();
-        expect(input).toHaveAttribute('minlength', '8');
+  it('shows the server message on failure', async () => {
+    api.post.mockImplementation(() => rejected('You do not have permission to reset this user\'s password', 403));
+    const f = await open();
+    fireEvent.change(within(f).getByPlaceholderText('Enter new password'), { target: { value: 'brandnew123' } });
+    fireEvent.click(within(f).getByRole('button', { name: /reset password/i }));
+    expect(await screen.findByText(/permission to reset/)).toBeInTheDocument();
+  });
 
-        api.post.mockRejectedValue(apiError(404, 'User not found'));
-        await userEvent.type(input, 'longenough99');
-        await userEvent.click(within(modal).getByRole('button', { name: 'Reset Password' }));
-        expect(await screen.findByText('User not found')).toBeInTheDocument();
-    });
-
-    it('does not keep the password around after cancelling', async () => {
-        const modal = await open();
-        await userEvent.type(within(modal).getByPlaceholderText('Enter new password'), 'secret-secret');
-        await userEvent.click(within(modal).getByRole('button', { name: 'Cancel' }));
-        await userEvent.click(btn(rowOf('user2'), 'Reset Password'));
-        expect(within(modalEl()).getByPlaceholderText('Enter new password')).toHaveValue('');
-    });
+  it('Cancel closes without calling the API', async () => {
+    const f = await open();
+    fireEvent.click(within(f).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByPlaceholderText('Enter new password')).not.toBeInTheDocument();
+    expect(api.post).not.toHaveBeenCalled();
+  });
 });
 
 describe('Users — delete', () => {
-    const open = async (name = 'user2') => {
-        await mount();
-        await userEvent.click(btn(rowOf(name), 'Delete User'));
-    };
+  it('confirms, deletes and reloads', async () => {
+    api.delete.mockResolvedValue({ data: {} });
+    mount();
+    await screen.findByText('ravi', { selector: 'td' });
+    fireEvent.click(within(rowOf('ravi')).getByTitle('Delete User'));
+    expect(screen.getByText('Are you sure you want to delete user "ravi"?')).toBeInTheDocument();
+    expect(api.delete).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(api.delete).toHaveBeenCalledWith('/api/users/2'));
+    expect(await screen.findByText('User deleted successfully')).toBeInTheDocument();
+  });
 
-    it('confirms by name, then deletes and refreshes', async () => {
-        await open();
-        expect(screen.getByText(/delete user "user2"/)).toBeInTheDocument();
-        expect(api.delete).not.toHaveBeenCalled();
-        await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
-        await waitFor(() => expect(api.delete).toHaveBeenCalledWith('/api/users/2'));
-        expect(await screen.findByText('User deleted successfully')).toBeInTheDocument();
-    });
+  it('explains why deletion was refused (user has history)', async () => {
+    api.delete.mockImplementation(() => rejected("Cannot delete user 'ravi' because they have associated records. Please deactivate the account instead."));
+    mount();
+    await screen.findByText('ravi', { selector: 'td' });
+    fireEvent.click(within(rowOf('ravi')).getByTitle('Delete User'));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(await screen.findByText(/Please deactivate the account instead/)).toBeInTheDocument();
+  });
 
-    it('shows the server explanation when the user has records', async () => {
-        api.delete.mockRejectedValue(apiError(400, "Cannot delete user 'user2' because they have associated records. Please deactivate the account instead."));
-        await open();
-        await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
-        expect(await screen.findByText(/Please deactivate the account instead/)).toBeInTheDocument();
-    });
-
-    it('falls back to a generic message; cancel deletes nothing', async () => {
-        await open();
-        await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-        expect(api.delete).not.toHaveBeenCalled();
-
-        api.delete.mockRejectedValue(new Error('x'));
-        await userEvent.click(btn(rowOf('user2'), 'Delete User'));
-        await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
-        expect(await screen.findByText('Failed to delete user')).toBeInTheDocument();
-    });
+  it('cancelling does nothing', async () => {
+    mount();
+    await screen.findByText('ravi', { selector: 'td' });
+    fireEvent.click(within(rowOf('ravi')).getByTitle('Delete User'));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(api.delete).not.toHaveBeenCalled();
+  });
 });

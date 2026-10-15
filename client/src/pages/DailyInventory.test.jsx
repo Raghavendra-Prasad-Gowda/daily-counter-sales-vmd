@@ -1,304 +1,321 @@
+/**
+ * DailyInventory page tests — day/shift locks, shift banners, polling, form wiring.
+ * InventoryForm is stubbed (own suite); it records the props the page passes.
+ */
+import React from 'react';
+import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor, act, fireEvent } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import { mockApi, resolved, rejected } from '../test/helpers';
 
-vi.mock('../api/axios', () => ({ default: { get: vi.fn(), post: vi.fn(), delete: vi.fn() } }));
-vi.mock('../context/AuthContext', () => ({ useAuth: vi.fn() }));
-// The form has its own suite; here we only care about the props the page hands it.
-const formProps = vi.hoisted(() => ({ current: null }));
+const api = mockApi();
+let currentUser;
+const form = { props: null };
+vi.mock('../api/axios', () => ({ default: api }));
+vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: currentUser }) }));
 vi.mock('../components/InventoryForm', () => ({
-    default: (props) => {
-        formProps.current = props;
-        return <div data-testid="inventory-form">{props.date}|{String(props.shiftLocked)}|{String(props.prevShiftFinalized)}</div>;
-    },
+  default: (props) => { form.props = props; return <div data-testid="inventory-form" />; },
 }));
-import api from '../api/axios';
-import { useAuth } from '../context/AuthContext';
-import DailyInventory from './DailyInventory';
-import { ADMIN, SALESPERSON } from '../test/helpers';
 
-const SHIFTS = [
-    { shift_id: 1, shift_name: 'Morning', login_time: '05:00', display_order: 1, is_locked: false, locked_by: null, locked_at: null },
-    { shift_id: 2, shift_name: 'Midday', login_time: '12:00', display_order: 2, is_locked: false, locked_by: null, locked_at: null },
-    { shift_id: 3, shift_name: 'Evening', login_time: '17:00', display_order: 3, is_locked: false, locked_by: null, locked_at: null },
-];
-const MIDDAY_USER = { ...SALESPERSON, shift: { id: 2, name: 'Midday', display_order: 2, is_last_shift: false } };
+const { default: DailyInventory } = await import('./DailyInventory');
+
+const morning = { id: 1, name: 'Morning', display_order: 1 };
+const midday = { id: 2, name: 'Midday', display_order: 2 };
+const shiftLock = (shift, over = {}) => ({
+  shift_id: shift.id, shift_name: shift.name, display_order: shift.display_order,
+  is_locked: false, locked_at: null, locked_by: null, ...over,
+});
 
 let dayLock;
 let shiftLocks;
-const serve = () => {
-    api.get.mockImplementation(async (url) => {
-        if (url.includes('/shift-lock/')) return { data: shiftLocks };
-        if (url.startsWith('/api/inventory/lock/')) return { data: dayLock };
-        throw new Error(`unexpected GET ${url}`);
-    });
-};
+
+const stubGets = () => api.get.mockImplementation((url) => {
+  if (url.startsWith('/api/inventory/lock/shift-lock/')) return resolved(shiftLocks);
+  return resolved(dayLock);
+});
 
 beforeEach(() => {
-    vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date('2026-04-03T06:00:00Z') });
-    dayLock = { is_locked: false };
-    shiftLocks = structuredClone(SHIFTS);
-    api.get.mockReset(); api.post.mockReset(); api.delete.mockReset();
-    api.post.mockResolvedValue({}); api.delete.mockResolvedValue({});
-    useAuth.mockReturnValue({ user: ADMIN });
-    serve();
+  vi.clearAllMocks();
+  form.props = null;
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-04-03T06:00:00Z'));
+  currentUser = { role: 'admin', username: 'manager' };
+  dayLock = { is_locked: false, can_edit: true };
+  shiftLocks = [shiftLock(morning), shiftLock(midday)];
+  stubGets();
 });
 afterEach(() => vi.useRealTimers());
 
-const mount = async () => {
-    const view = render(<DailyInventory />);
+const mount = () => render(<DailyInventory />);
+
+describe('DailyInventory — loading', () => {
+  it('fetches the day lock and shift locks for today (India date)', async () => {
+    mount();
+    await screen.findByText('Shift Submission Status');
+    expect(api.get).toHaveBeenCalledWith('/api/inventory/lock/2026-04-03', expect.any(Object));
+    expect(api.get).toHaveBeenCalledWith('/api/inventory/lock/shift-lock/2026-04-03', expect.any(Object));
+  });
+
+  it('caps the date picker at today and refetches when the date changes', async () => {
+    const { container } = mount();
+    await screen.findByText('Shift Submission Status');
+    const input = container.querySelector('input[type="date"]');
+    expect(input).toHaveAttribute('max', '2026-04-03');
+    fireEvent.change(input, { target: { value: '2026-04-01' } });
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith('/api/inventory/lock/2026-04-01', expect.any(Object)));
+    expect(api.get).toHaveBeenCalledWith('/api/inventory/lock/shift-lock/2026-04-01', expect.any(Object));
+  });
+
+  it('shows an error if lock status cannot be fetched, but not for a cancelled request', async () => {
+    api.get.mockImplementation(() => rejected('x', 500));
+    mount();
+    expect(await screen.findByText('Failed to fetch lock status. Please refresh.')).toBeInTheDocument();
+  });
+
+  it('ignores cancelled requests', async () => {
+    api.get.mockImplementation(() => Promise.reject(Object.assign(new Error('c'), { name: 'CanceledError' })));
+    mount();
     await waitFor(() => expect(api.get).toHaveBeenCalled());
-    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
-    return view;
-};
-const user = () => userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-
-describe('DailyInventory — common', () => {
-    it('defaults to today in India time and forbids future dates', async () => {
-        await mount();
-        const date = document.querySelector('input[type="date"]');
-        expect(date).toHaveValue('2026-04-03');
-        expect(date).toHaveAttribute('max', '2026-04-03');
-    });
-
-    it('loads day and shift lock status for the selected date', async () => {
-        await mount();
-        expect(api.get).toHaveBeenCalledWith('/api/inventory/lock/2026-04-03', expect.any(Object));
-        expect(api.get).toHaveBeenCalledWith('/api/inventory/lock/shift-lock/2026-04-03', expect.any(Object));
-    });
-
-    it('re-fetches when the date changes', async () => {
-        await mount();
-        fireEvent.change(document.querySelector('input[type="date"]'), { target: { value: '2026-04-01' } });
-        await waitFor(() => expect(api.get).toHaveBeenCalledWith('/api/inventory/lock/2026-04-01', expect.any(Object)));
-    });
-
-    it('shows an error notification if lock status cannot be loaded', async () => {
-        api.get.mockRejectedValue(new Error('down'));
-        await mount();
-        expect(await screen.findByText('Failed to fetch lock status. Please refresh.')).toBeInTheDocument();
-    });
-
-    it('stays quiet when the request is aborted by navigation', async () => {
-        api.get.mockRejectedValue(Object.assign(new Error('cancelled'), { name: 'CanceledError' }));
-        await mount();
-        expect(screen.queryByText(/Failed to fetch/)).not.toBeInTheDocument();
-    });
-
-    it('shows the day-lock banner when the day is locked', async () => {
-        dayLock = { is_locked: true };
-        await mount();
-        expect(await screen.findByText('This inventory sheet is locked for the day')).toBeInTheDocument();
-    });
+    expect(screen.queryByText(/Failed to fetch lock status/)).not.toBeInTheDocument();
+  });
 });
 
 describe('DailyInventory — admin', () => {
-    it('does not render the entry form', async () => {
-        await mount();
-        expect(screen.queryByTestId('inventory-form')).not.toBeInTheDocument();
-    });
+  it('has no stock entry form, only lock controls and shift statuses', async () => {
+    mount();
+    await screen.findByText('Shift Submission Status');
+    expect(screen.queryByTestId('inventory-form')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /lock day/i })).toBeInTheDocument();
+    expect(screen.getByText('Morning')).toBeInTheDocument();
+    expect(screen.getByText('Midday')).toBeInTheDocument();
+  });
 
-    it('shows each shift with its submission state', async () => {
-        shiftLocks[0] = { ...shiftLocks[0], is_locked: true, locked_at: '2026-04-03T08:00:00Z', locked_by: { username: 'amy' } };
-        shiftLocks[1] = { ...shiftLocks[1], locked_by: { username: 'boss' } }; // unlocked by admin
-        await mount();
-        expect(await screen.findByText('Shift Submission Status')).toBeInTheDocument();
-        expect(screen.getByText('Submitted')).toBeInTheDocument();
-        expect(screen.getByText('by amy')).toBeInTheDocument();
-        expect(screen.getByText('Unlocked — open for re-editing')).toBeInTheDocument();
-        expect(screen.getByText('Not yet submitted')).toBeInTheDocument();
-    });
+  it('locks the day after confirmation, then reloads the status', async () => {
+    api.post.mockResolvedValue({ data: {} });
+    mount();
+    await screen.findByText('Shift Submission Status');
+    fireEvent.click(screen.getByRole('button', { name: /lock day/i }));
+    expect(screen.getByText('Lock Sheet')).toBeInTheDocument();
+    expect(screen.getByText('Are you sure you want to lock this inventory sheet?')).toBeInTheDocument();
+    expect(api.post).not.toHaveBeenCalled();
 
-    it('locks the day after confirmation', async () => {
-        await mount();
-        const u = user();
-        await u.click(await screen.findByRole('button', { name: /Lock Day/ }));
-        expect(screen.getByText('Lock Sheet')).toBeInTheDocument();
-        expect(api.post).not.toHaveBeenCalled();
-        await u.click(screen.getByRole('button', { name: 'Yes, Lock' }));
-        await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/inventory/lock/2026-04-03'));
-        expect(await screen.findByText('Sheet locked successfully')).toBeInTheDocument();
-    });
+    const before = api.get.mock.calls.length;
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, Lock' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/inventory/lock/2026-04-03'));
+    expect(await screen.findByText('Sheet locked successfully')).toBeInTheDocument();
+    expect(api.get.mock.calls.length).toBeGreaterThan(before);
+  });
 
-    it('unlocks a locked day after confirmation', async () => {
-        dayLock = { is_locked: true };
-        await mount();
-        const u = user();
-        await u.click(await screen.findByRole('button', { name: /Unlock Day/ }));
-        await u.click(screen.getByRole('button', { name: 'Yes, Unlock' }));
-        await waitFor(() => expect(api.delete).toHaveBeenCalledWith('/api/inventory/lock/2026-04-03'));
-        expect(await screen.findByText('Sheet unlocked successfully')).toBeInTheDocument();
-    });
+  it('unlocks a locked day after confirmation', async () => {
+    dayLock = { is_locked: true, can_edit: false };
+    api.delete.mockResolvedValue({ data: {} });
+    mount();
+    expect(await screen.findByText('This inventory sheet is locked for the day')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /unlock day/i }));
+    expect(screen.getByText('Unlock Sheet')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, Unlock' }));
+    await waitFor(() => expect(api.delete).toHaveBeenCalledWith('/api/inventory/lock/2026-04-03'));
+    expect(await screen.findByText('Sheet unlocked successfully')).toBeInTheDocument();
+  });
 
-    it('reports a failed day lock', async () => {
-        api.post.mockRejectedValue(new Error('x'));
-        await mount();
-        const u = user();
-        await u.click(await screen.findByRole('button', { name: /Lock Day/ }));
-        await u.click(screen.getByRole('button', { name: 'Yes, Lock' }));
-        expect(await screen.findByText('Failed to toggle lock status')).toBeInTheDocument();
-    });
+  it('cancelling the confirmation does not lock', async () => {
+    mount();
+    await screen.findByText('Shift Submission Status');
+    fireEvent.click(screen.getByRole('button', { name: /lock day/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(api.post).not.toHaveBeenCalled();
+  });
 
-    it('cancelling the confirmation changes nothing', async () => {
-        await mount();
-        const u = user();
-        await u.click(await screen.findByRole('button', { name: /Lock Day/ }));
-        await u.click(screen.getByRole('button', { name: 'Cancel' }));
-        expect(api.post).not.toHaveBeenCalled();
-    });
+  it('reports a failed day lock', async () => {
+    api.post.mockRejectedValue(new Error('x'));
+    mount();
+    await screen.findByText('Shift Submission Status');
+    fireEvent.click(screen.getByRole('button', { name: /lock day/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, Lock' }));
+    expect(await screen.findByText('Failed to toggle lock status')).toBeInTheDocument();
+  });
 
-    it('locks an individual shift with its own confirmation', async () => {
-        await mount();
-        const u = user();
-        const lockButtons = await screen.findAllByRole('button', { name: /^Lock$/ });
-        await u.click(lockButtons[1]); // Midday
-        expect(screen.getByText('Lock Midday Shift')).toBeInTheDocument();
-        await u.click(screen.getByRole('button', { name: 'Yes, Lock Shift' }));
-        await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/inventory/lock/shift-lock/2026-04-03/2'));
-        expect(await screen.findByText('Shift locked successfully')).toBeInTheDocument();
-    });
+  it('shows each shift\'s submission state and who submitted it', async () => {
+    shiftLocks = [
+      shiftLock(morning, { is_locked: true, locked_at: '2026-04-03T03:00:00Z', locked_by: { username: 'ravi' } }),
+      shiftLock(midday),
+    ];
+    mount();
+    await screen.findByText('Shift Submission Status');
+    expect(screen.getByText('by ravi')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /unlock/i, exact: false })).toBeInTheDocument();
+  });
 
-    it('unlocks an individual shift with its own confirmation', async () => {
-        shiftLocks[0] = { ...shiftLocks[0], is_locked: true };
-        await mount();
-        const u = user();
-        await u.click(await screen.findByRole('button', { name: /Unlock$/ }));
-        expect(screen.getByText('Unlock Morning Shift')).toBeInTheDocument();
-        await u.click(screen.getByRole('button', { name: 'Yes, Unlock Shift' }));
-        await waitFor(() => expect(api.delete).toHaveBeenCalledWith('/api/inventory/lock/shift-lock/2026-04-03/1'));
-        expect(await screen.findByText('Shift unlocked successfully')).toBeInTheDocument();
-    });
+  it('locks and unlocks an individual shift with confirmation', async () => {
+    shiftLocks = [shiftLock(morning, { is_locked: true, locked_by: { username: 'ravi' } }), shiftLock(midday)];
+    api.post.mockResolvedValue({ data: {} });
+    api.delete.mockResolvedValue({ data: {} });
+    mount();
+    await screen.findByText('Shift Submission Status');
 
-    it('reports failed shift lock / unlock', async () => {
-        api.post.mockRejectedValue(new Error('x'));
-        api.delete.mockRejectedValue(new Error('x'));
-        shiftLocks[0] = { ...shiftLocks[0], is_locked: true };
-        await mount();
-        const u = user();
-        await u.click((await screen.findAllByRole('button', { name: /^Lock$/ }))[0]);
-        await u.click(screen.getByRole('button', { name: 'Yes, Lock Shift' }));
-        expect(await screen.findByText('Failed to lock shift')).toBeInTheDocument();
-        await u.click(screen.getByRole('button', { name: 'OK' }));
-        await u.click(await screen.findByRole('button', { name: /Unlock$/ }));
-        await u.click(screen.getByRole('button', { name: 'Yes, Unlock Shift' }));
-        expect(await screen.findByText('Failed to unlock shift')).toBeInTheDocument();
-    });
+    // Midday is not locked → "Lock"
+    const status = screen.getByText('Shift Submission Status').parentElement;
+    fireEvent.click(within(status).getByRole('button', { name: /^lock$/i }));
+    expect(screen.getByText('Lock Midday Shift')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, Lock Shift' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/inventory/lock/shift-lock/2026-04-03/2'));
+    expect(await screen.findByText('Shift locked successfully')).toBeInTheDocument();
 
-    it('does not poll for lock status', async () => {
-        await mount();
-        const calls = api.get.mock.calls.length;
-        await act(async () => { await vi.advanceTimersByTimeAsync(180000); });
-        expect(api.get.mock.calls.length).toBe(calls);
-    });
+    // Morning is locked → "Unlock"
+    fireEvent.click(within(status).getByRole('button', { name: /^unlock$/i }));
+    expect(screen.getByText('Unlock Morning Shift')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, Unlock Shift' }));
+    await waitFor(() => expect(api.delete).toHaveBeenCalledWith('/api/inventory/lock/shift-lock/2026-04-03/1'));
+    expect(await screen.findByText('Shift unlocked successfully')).toBeInTheDocument();
+  });
+
+  it('reports failed shift lock / unlock', async () => {
+    shiftLocks = [shiftLock(morning, { is_locked: true }), shiftLock(midday)];
+    api.post.mockRejectedValue(new Error('x'));
+    api.delete.mockRejectedValue(new Error('x'));
+    mount();
+    await screen.findByText('Shift Submission Status');
+    const status = screen.getByText('Shift Submission Status').parentElement;
+    fireEvent.click(within(status).getByRole('button', { name: /^lock$/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, Lock Shift' }));
+    expect(await screen.findByText('Failed to lock shift')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'OK' }));
+    fireEvent.click(within(status).getByRole('button', { name: /^unlock$/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, Unlock Shift' }));
+    expect(await screen.findByText('Failed to unlock shift')).toBeInTheDocument();
+  });
 });
 
 describe('DailyInventory — salesperson', () => {
-    beforeEach(() => useAuth.mockReturnValue({ user: SALESPERSON }));
+  const asSales = (shift) => { currentUser = { role: 'salesperson', username: 'ravi', shift }; };
 
-    it('renders the entry form for the chosen date and shows their shift', async () => {
-        await mount();
-        expect(await screen.findByTestId('inventory-form')).toHaveTextContent('2026-04-03|false|true');
-        expect(screen.getByText('Morning Shift')).toBeInTheDocument();
-        expect(screen.queryByText(/Day Lock/)).not.toBeInTheDocument();
-        expect(screen.queryByText('Shift Submission Status')).not.toBeInTheDocument();
-    });
+  it('gets the entry form with their shift, the day lock and no admin controls', async () => {
+    asSales(morning);
+    mount();
+    expect(await screen.findByTestId('inventory-form')).toBeInTheDocument();
+    expect(screen.getByText('Morning Shift')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /lock day/i })).not.toBeInTheDocument();
+    expect(screen.queryByText('Shift Submission Status')).not.toBeInTheDocument();
+    await waitFor(() => expect(form.props.lockStatus).toEqual(dayLock));
+    expect(form.props).toMatchObject({ date: '2026-04-03', userShift: morning, prevShiftFinalized: true, shiftLocked: false });
+  });
 
-    it('tells the user when their shift is already submitted', async () => {
-        shiftLocks[0] = { ...shiftLocks[0], is_locked: true, locked_at: '2026-04-03T08:00:00Z' };
-        await mount();
-        expect(await screen.findByText(/Your shift has been submitted and locked/)).toBeInTheDocument();
-        expect(screen.getByText(/Submitted at/)).toBeInTheDocument();
-        expect(screen.getByTestId('inventory-form')).toHaveTextContent('|true|');
-    });
+  it('shows the submitted banner and marks the form locked once their shift is finalized', async () => {
+    asSales(morning);
+    shiftLocks = [shiftLock(morning, { is_locked: true, locked_at: '2026-04-03T03:00:00Z' }), shiftLock(midday)];
+    mount();
+    expect(await screen.findByText(/Your shift has been submitted and locked/)).toBeInTheDocument();
+    expect(screen.getByText(/Submitted at/)).toBeInTheDocument();
+    await waitFor(() => expect(form.props.shiftLocked).toBe(true));
+  });
 
-    it('computes the day total from the form callback', async () => {
-        await mount();
-        act(() => formProps.current.onTotalCalculated({ amount: 321, profit: 5 }));
-        expect(formProps.current.dailyTotal).toBe(321);
-    });
+  it('warns a later shift when the previous shift has not submitted, and blocks finalize', async () => {
+    asSales(midday);
+    mount();
+    expect(await screen.findByText(/The Morning shift has not submitted yet/)).toBeInTheDocument();
+    await waitFor(() => expect(form.props.prevShiftFinalized).toBe(false));
+  });
 
-    it('reloads lock status after the form saves', async () => {
-        await mount();
-        const before = api.get.mock.calls.length;
-        await act(async () => { await formProps.current.onSave(); });
-        expect(api.get.mock.calls.length).toBeGreaterThan(before);
-    });
+  it('no warning once the previous shift has submitted', async () => {
+    asSales(midday);
+    shiftLocks = [shiftLock(morning, { is_locked: true }), shiftLock(midday)];
+    mount();
+    await screen.findByTestId('inventory-form');
+    await waitFor(() => expect(form.props.prevShiftFinalized).toBe(true));
+    expect(screen.queryByText(/has not submitted yet/)).not.toBeInTheDocument();
+  });
 
-    it('registers a beforeunload guard only while there are unsaved changes', async () => {
-        await mount();
-        const evt = () => { const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); return e; };
-        expect(evt().defaultPrevented).toBe(false);
-        act(() => formProps.current.onDirtyChange(true));
-        expect(evt().defaultPrevented).toBe(true);
-        act(() => formProps.current.onDirtyChange(false));
-        expect(evt().defaultPrevented).toBe(false);
-    });
+  it('shows the day-lock banner', async () => {
+    asSales(morning);
+    dayLock = { is_locked: true, can_edit: false };
+    mount();
+    expect(await screen.findByText('This inventory sheet is locked for the day')).toBeInTheDocument();
+  });
+
+  it('displays the running total reported by the form', async () => {
+    asSales(morning);
+    mount();
+    await screen.findByTestId('inventory-form');
+    act(() => form.props.onTotalCalculated({ amount: 1234 }));
+    await waitFor(() => expect(form.props.dailyTotal).toBe(1234));
+  });
 });
 
-describe('DailyInventory — later-shift salesperson', () => {
-    beforeEach(() => useAuth.mockReturnValue({ user: MIDDAY_USER }));
+describe('DailyInventory — previous shift changes mid-session (60 s polling)', () => {
+  beforeEach(() => {
+    vi.useRealTimers();
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    vi.setSystemTime(new Date('2026-04-03T06:00:00Z'));
+    currentUser = { role: 'salesperson', username: 'sam', shift: midday };
+  });
 
-    it('is warned and blocked from finalizing while the previous shift is pending', async () => {
-        await mount();
-        expect(await screen.findByText(/The Morning shift has not submitted yet/)).toBeInTheDocument();
-        expect(screen.getByTestId('inventory-form')).toHaveTextContent('|false|false');
-        expect(formProps.current.prevShiftFinalized).toBe(false);
-    });
+  it('tells a later shift to reload when the previous shift finalizes', async () => {
+    shiftLocks = [shiftLock(morning), shiftLock(midday)];
+    mount();
+    await screen.findByText(/The Morning shift has not submitted yet/);
 
-    it('can finalize once the previous shift is locked', async () => {
-        shiftLocks[0] = { ...shiftLocks[0], is_locked: true };
-        await mount();
-        expect(screen.queryByText(/has not submitted yet/)).not.toBeInTheDocument();
-        expect(formProps.current.prevShiftFinalized).toBe(true);
-    });
+    shiftLocks = [shiftLock(morning, { is_locked: true }), shiftLock(midday)];
+    await act(async () => { await vi.advanceTimersByTimeAsync(60000); });
+    expect(await screen.findByText(/Previous shift has been finalized/)).toBeInTheDocument();
 
-    it('polls shift locks every 60 seconds and stops on unmount', async () => {
-        const { unmount } = await mount();
-        const calls = () => api.get.mock.calls.filter(([u]) => u.includes('/shift-lock/')).length;
-        const start = calls();
-        await act(async () => { await vi.advanceTimersByTimeAsync(60000); });
-        expect(calls()).toBe(start + 1);
-        await act(async () => { await vi.advanceTimersByTimeAsync(60000); });
-        expect(calls()).toBe(start + 2);
-        unmount();
-        await act(async () => { await vi.advanceTimersByTimeAsync(180000); });
-        expect(calls()).toBe(start + 2);
-    });
+    const reload = vi.fn();
+    const original = window.location;
+    delete window.location;
+    window.location = { reload };
+    fireEvent.click(screen.getByRole('button', { name: 'Reload Now' }));
+    expect(reload).toHaveBeenCalled();
+    window.location = original;
+  });
 
-    it('prompts a reload when the previous shift is finalized mid-session', async () => {
-        await mount();
-        shiftLocks = shiftLocks.map((s, i) => (i === 0 ? { ...s, is_locked: true } : s));
-        await act(async () => { await vi.advanceTimersByTimeAsync(60000); });
-        expect(await screen.findByText(/Previous shift has been finalized/)).toBeInTheDocument();
+  it('warns when an admin reopens the previous shift, and the banner can be dismissed', async () => {
+    shiftLocks = [shiftLock(morning, { is_locked: true }), shiftLock(midday)];
+    mount();
+    await screen.findByTestId('inventory-form');
+    await waitFor(() => expect(form.props.prevShiftFinalized).toBe(true));
 
-        const reload = vi.fn();
-        const original = window.location;
-        Object.defineProperty(window, 'location', { value: { reload }, writable: true, configurable: true });
-        try {
-            await user().click(screen.getByRole('button', { name: 'Reload Now' }));
-            expect(reload).toHaveBeenCalled();
-        } finally {
-            Object.defineProperty(window, 'location', { value: original, writable: true, configurable: true });
-        }
-    });
+    shiftLocks = [shiftLock(morning), shiftLock(midday)];
+    await act(async () => { await vi.advanceTimersByTimeAsync(60000); });
+    expect(await screen.findByText(/Admin has unlocked the previous shift/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(screen.queryByText(/Admin has unlocked the previous shift/)).not.toBeInTheDocument();
+  });
 
-    it('warns when an admin re-opens the previous shift, and the banner can be dismissed', async () => {
-        shiftLocks[0] = { ...shiftLocks[0], is_locked: true };
-        await mount();
-        shiftLocks = shiftLocks.map((s, i) => (i === 0 ? { ...s, is_locked: false } : s));
-        await act(async () => { await vi.advanceTimersByTimeAsync(60000); });
-        expect(await screen.findByText(/Admin has unlocked the previous shift/)).toBeInTheDocument();
-        await user().click(screen.getByRole('button', { name: 'Dismiss' }));
-        expect(screen.queryByText(/Admin has unlocked the previous shift/)).not.toBeInTheDocument();
-    });
+  it('does not poll for admins or for the first shift', async () => {
+    currentUser = { role: 'salesperson', shift: morning };
+    mount();
+    await screen.findByTestId('inventory-form');
+    const calls = api.get.mock.calls.length;
+    await act(async () => { await vi.advanceTimersByTimeAsync(180000); });
+    expect(api.get.mock.calls.length).toBe(calls);
+  });
+
+  it('stops polling when unmounted', async () => {
+    const { unmount } = mount();
+    await screen.findByTestId('inventory-form');
+    unmount();
+    const calls = api.get.mock.calls.length;
+    await act(async () => { await vi.advanceTimersByTimeAsync(180000); });
+    expect(api.get.mock.calls.length).toBe(calls);
+  });
 });
 
-describe('DailyInventory — first-shift salesperson', () => {
-    it('does not poll', async () => {
-        useAuth.mockReturnValue({ user: SALESPERSON });
-        await mount();
-        const calls = api.get.mock.calls.length;
-        await act(async () => { await vi.advanceTimersByTimeAsync(180000); });
-        expect(api.get.mock.calls.length).toBe(calls);
-    });
+describe('DailyInventory — unsaved changes guard', () => {
+  it('asks the browser to confirm leaving only while the form is dirty', async () => {
+    currentUser = { role: 'salesperson', shift: morning };
+    mount();
+    await screen.findByTestId('inventory-form');
+
+    const clean = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(clean);
+    expect(clean.defaultPrevented).toBe(false);
+
+    act(() => form.props.onDirtyChange(true));
+    const dirty = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(dirty);
+    expect(dirty.defaultPrevented).toBe(true);
+
+    act(() => form.props.onDirtyChange(false));
+    const cleanAgain = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(cleanAgain);
+    expect(cleanAgain.defaultPrevented).toBe(false);
+  });
 });

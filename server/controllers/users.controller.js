@@ -137,6 +137,17 @@ const resetPassword = asyncHandler(async (req, res) => {
     if (!data) return;
     const { password } = data;
 
+    // Regular admins must not be able to take over a super admin account by
+    // resetting its password (mirrors the protection in updateUser).
+    const target = await prisma.user.findUnique({
+        where: { id },
+        select: { is_super_admin: true }
+    });
+    if (!target) throw new AppError('User not found', 404);
+    if (target.is_super_admin && !req.user.is_super_admin) {
+        throw new AppError('You do not have permission to reset this user\'s password', 403);
+    }
+
     const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
 
     await prisma.user.update({

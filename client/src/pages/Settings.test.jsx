@@ -1,245 +1,227 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, within, waitFor, act } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+/**
+ * Settings page tests — profile view/edit, role restrictions, password change, layout tab.
+ * InventoryForm is stubbed (it has its own suite).
+ */
+import React from 'react';
+import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { mockApi, resolved, rejected, fieldByLabel } from '../test/helpers';
 
-vi.mock('../api/axios', () => ({ default: { get: vi.fn(), put: vi.fn(), post: vi.fn() } }));
-vi.mock('../context/AuthContext', () => ({ useAuth: vi.fn() }));
-const formProps = vi.hoisted(() => ({ current: null }));
+const api = mockApi();
+let currentUser;
+const formProps = { current: null };
+vi.mock('../api/axios', () => ({ default: api }));
+vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: currentUser }) }));
 vi.mock('../components/InventoryForm', () => ({
-    default: (props) => { formProps.current = props; return <div data-testid="layout-editor" />; },
+  default: (props) => { formProps.current = props; return <div data-testid="inventory-form">layout editor</div>; },
 }));
-import api from '../api/axios';
-import { useAuth } from '../context/AuthContext';
-import Settings from './Settings';
-import { ADMIN, SALESPERSON, fieldByLabel, apiError } from '../test/helpers';
 
-const PROFILE_ADMIN = { id: 1, username: 'boss', mobile: '9999999999', role: 'admin', is_super_admin: false };
-const PROFILE_SALES = { id: 2, username: 'amy', mobile: null, role: 'salesperson', is_super_admin: false };
+const { default: Settings } = await import('./Settings');
 
-const mount = async (profile = PROFILE_ADMIN) => {
-    api.get.mockResolvedValue({ data: profile });
-    render(<Settings />);
-    await screen.findByText('Profile Information');
-    await screen.findByText(profile.username);
-};
-const tab = (name) => userEvent.click(screen.getByRole('button', { name }));
-const form = () => document.querySelector('form');
+const adminProfile = { id: 1, username: 'manager', mobile: '9000000000', role: 'admin', is_super_admin: false };
+const salesProfile = { id: 2, username: 'ravi', mobile: null, role: 'salesperson', is_super_admin: false };
 
 beforeEach(() => {
-    Object.values(api).forEach((fn) => fn.mockReset());
-    api.put.mockResolvedValue({}); api.post.mockResolvedValue({});
-    useAuth.mockReturnValue({ user: ADMIN });
+  vi.clearAllMocks();
+  currentUser = { role: 'admin', username: 'manager' };
+  api.get.mockImplementation(() => resolved(adminProfile));
+});
+afterEach(() => vi.useRealTimers());
+
+const mount = () => render(<Settings />);
+
+describe('Settings — profile view', () => {
+  it('loads and shows the profile', async () => {
+    mount();
+    expect(await screen.findByText('manager')).toBeInTheDocument();
+    expect(api.get).toHaveBeenCalledWith('/api/settings/profile');
+    expect(screen.getByText('9000000000')).toBeInTheDocument();
+    expect(screen.getByText('Admin')).toBeInTheDocument();
+    expect(screen.queryByText('Super Admin')).not.toBeInTheDocument();
+  });
+
+  it('shows "Not set" for a missing mobile and the super-admin badge when applicable', async () => {
+    api.get.mockImplementation(() => resolved({ ...adminProfile, mobile: null, is_super_admin: true }));
+    mount();
+    expect(await screen.findByText('Not set')).toBeInTheDocument();
+    expect(screen.getByText('Super Admin')).toBeInTheDocument();
+  });
+
+  it('shows an error when the profile cannot be loaded', async () => {
+    api.get.mockImplementation(() => rejected('x', 500));
+    mount();
+    expect(await screen.findByText('Failed to load profile. Please refresh.')).toBeInTheDocument();
+  });
+
+  it('tells salespeople they cannot change their username', async () => {
+    currentUser = { role: 'salesperson' };
+    api.get.mockImplementation(() => resolved(salesProfile));
+    mount();
+    expect(await screen.findByText(/Contact an admin to change your username/)).toBeInTheDocument();
+    expect(screen.getByText('Salesperson')).toBeInTheDocument();
+  });
 });
 
-describe('Settings — tabs', () => {
-    it('admins see Profile, Password and Counter Layout tabs', async () => {
-        await mount();
-        expect(screen.getAllByRole('button').map((b) => b.textContent.trim()).filter((t) => ['Profile', 'Password', 'Counter Layout'].includes(t)))
-            .toEqual(['Profile', 'Password', 'Counter Layout']);
-    });
+describe('Settings — edit profile', () => {
+  const edit = async () => {
+    mount();
+    await screen.findByText('manager');
+    fireEvent.click(screen.getByRole('button', { name: /edit profile/i }));
+    return screen.getByRole('button', { name: /save changes/i }).closest('form');
+  };
 
-    it('salespeople do not get the layout tab', async () => {
-        useAuth.mockReturnValue({ user: SALESPERSON });
-        await mount(PROFILE_SALES);
-        expect(screen.queryByRole('button', { name: 'Counter Layout' })).not.toBeInTheDocument();
-    });
-});
+  it('saves a new username and mobile and shows the new values', async () => {
+    api.put.mockResolvedValue({ data: {} });
+    const f = await edit();
+    expect(fieldByLabel(f, 'Username')).toHaveValue('manager');
+    fireEvent.change(fieldByLabel(f, 'Username'), { target: { value: 'manager2' } });
+    fireEvent.change(fieldByLabel(f, 'Mobile Number'), { target: { value: '9111111111' } });
+    fireEvent.click(within(f).getByRole('button', { name: /save changes/i }));
 
-describe('Settings — profile', () => {
-    it('loads and displays the profile', async () => {
-        await mount();
-        expect(api.get).toHaveBeenCalledWith('/api/settings/profile');
-        expect(screen.getByText('9999999999')).toBeInTheDocument();
-        expect(screen.getByText('Admin')).toBeInTheDocument();
-        expect(screen.queryByText('Super Admin')).not.toBeInTheDocument();
-    });
+    await waitFor(() => expect(api.put).toHaveBeenCalledWith('/api/settings/profile', { username: 'manager2', mobile: '9111111111' }));
+    expect(await screen.findByText('Profile updated successfully!')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /save changes/i })).not.toBeInTheDocument();
+  });
 
-    it('flags super admins', async () => {
-        await mount({ ...PROFILE_ADMIN, is_super_admin: true });
-        expect(screen.getByText('Super Admin')).toBeInTheDocument();
-    });
+  it('Cancel discards edits', async () => {
+    const f = await edit();
+    fireEvent.change(fieldByLabel(f, 'Username'), { target: { value: 'changed' } });
+    fireEvent.click(within(f).getByRole('button', { name: 'Cancel' }));
+    expect(api.put).not.toHaveBeenCalled();
+    expect(screen.getByText('manager')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /edit profile/i }));
+    expect(fieldByLabel(screen.getByRole('button', { name: /save changes/i }).closest('form'), 'Username')).toHaveValue('manager');
+  });
 
-    it('shows "Not set" for a missing mobile number', async () => {
-        useAuth.mockReturnValue({ user: SALESPERSON });
-        await mount(PROFILE_SALES);
-        expect(screen.getByText('Not set')).toBeInTheDocument();
-        expect(screen.getByText(/Contact an admin to change your username/)).toBeInTheDocument();
-    });
+  it('shows the server message when the update fails', async () => {
+    api.put.mockImplementation(() => rejected('Username already exists'));
+    const f = await edit();
+    fireEvent.click(within(f).getByRole('button', { name: /save changes/i }));
+    expect(await screen.findByText('Username already exists')).toBeInTheDocument();
+  });
 
-    it('shows an error when the profile cannot be loaded', async () => {
-        api.get.mockRejectedValue(new Error('x'));
-        render(<Settings />);
-        expect(await screen.findByText('Failed to load profile. Please refresh.')).toBeInTheDocument();
-    });
+  it('a salesperson\'s username field is read-only', async () => {
+    currentUser = { role: 'salesperson' };
+    api.get.mockImplementation(() => resolved(salesProfile));
+    mount();
+    await screen.findByText('ravi');
+    fireEvent.click(screen.getByRole('button', { name: /edit profile/i }));
+    const f = screen.getByRole('button', { name: /save changes/i }).closest('form');
+    expect(fieldByLabel(f, 'Username')).toBeDisabled();
+    expect(within(f).getByText('(Read-only)')).toBeInTheDocument();
+    expect(fieldByLabel(f, 'Mobile Number')).toBeEnabled();
+  });
 
-    it('admins edit and save username + mobile', async () => {
-        await mount();
-        await userEvent.click(screen.getByRole('button', { name: /Edit Profile/ }));
-        const username = fieldByLabel(form(), 'Username');
-        await userEvent.clear(username);
-        await userEvent.type(username, 'chief');
-        const mobile = screen.getByPlaceholderText('+91 1234567890');
-        await userEvent.clear(mobile);
-        await userEvent.type(mobile, '8888888888');
-        await userEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
-
-        await waitFor(() => expect(api.put).toHaveBeenCalledWith('/api/settings/profile', { username: 'chief', mobile: '8888888888' }));
-        expect(await screen.findByText('Profile updated successfully!')).toBeInTheDocument();
-        // back to read-only mode with the new values
-        expect(screen.getByText('chief')).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: /Edit Profile/ })).toBeInTheDocument();
-    });
-
-    it('salespeople cannot edit their username', async () => {
-        useAuth.mockReturnValue({ user: SALESPERSON });
-        await mount(PROFILE_SALES);
-        await userEvent.click(screen.getByRole('button', { name: /Edit Profile/ }));
-        expect(within(form()).getByText('(Read-only)')).toBeInTheDocument();
-        expect(form().querySelector('input[type="text"]')).toBeDisabled();
-        expect(screen.getByPlaceholderText('+91 1234567890')).toBeEnabled();
-    });
-
-    it('Cancel discards edits', async () => {
-        await mount();
-        await userEvent.click(screen.getByRole('button', { name: /Edit Profile/ }));
-        await userEvent.type(form().querySelector('input[type="text"]'), 'XYZ');
-        await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-        expect(screen.getByText('boss')).toBeInTheDocument();
-        await userEvent.click(screen.getByRole('button', { name: /Edit Profile/ }));
-        expect(form().querySelector('input[type="text"]')).toHaveValue('boss');
-        expect(api.put).not.toHaveBeenCalled();
-    });
-
-    it('shows the server error (e.g. duplicate username) and stays in edit mode', async () => {
-        api.put.mockRejectedValue(apiError(400, 'Username already exists'));
-        await mount();
-        await userEvent.click(screen.getByRole('button', { name: /Edit Profile/ }));
-        await userEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
-        expect(await screen.findByText('Username already exists')).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Save Changes' })).toBeInTheDocument();
-    });
-
-    it('falls back to a generic message', async () => {
-        api.put.mockRejectedValue(new Error('x'));
-        await mount();
-        await userEvent.click(screen.getByRole('button', { name: /Edit Profile/ }));
-        await userEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
-        expect(await screen.findByText('Failed to update profile')).toBeInTheDocument();
-    });
+  it('clears the success notice after 3 seconds', async () => {
+    api.put.mockResolvedValue({ data: {} });
+    const f = await edit();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    fireEvent.click(within(f).getByRole('button', { name: /save changes/i }));
+    await vi.waitFor(() => expect(screen.getByText('Profile updated successfully!')).toBeInTheDocument());
+    await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+    expect(screen.queryByText('Profile updated successfully!')).not.toBeInTheDocument();
+  });
 });
 
 describe('Settings — change password', () => {
-    const fill = async (current = 'oldpass123', next = 'newpass123', confirm = next) => {
-        await tab('Password');
-        const f = form();
-        await userEvent.type(fieldByLabel(f, 'Current Password').querySelector('input') ?? fieldByLabel(f, 'Current Password'), current);
-        await userEvent.type(fieldByLabel(f, 'New Password').querySelector('input') ?? fieldByLabel(f, 'New Password'), next);
-        await userEvent.type(fieldByLabel(f, 'Confirm New Password').querySelector('input') ?? fieldByLabel(f, 'Confirm New Password'), confirm);
-    };
-    const submit = () => userEvent.click(screen.getByRole('button', { name: 'Change Password' }));
+  const open = async () => {
+    mount();
+    await screen.findByText('manager');
+    fireEvent.click(screen.getByRole('button', { name: /^password$/i }));
+    return screen.getByRole('button', { name: /change password/i }).closest('form');
+  };
+  const fillIn = (f, cur, next, confirm) => {
+    fireEvent.change(fieldByLabel(f, 'Current Password'), { target: { value: cur } });
+    fireEvent.change(fieldByLabel(f, 'New Password'), { target: { value: next } });
+    fireEvent.change(fieldByLabel(f, 'Confirm New Password'), { target: { value: confirm } });
+  };
 
-    it('posts current and new passwords, then clears the form', async () => {
-        await mount();
-        await fill();
-        await submit();
-        await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/settings/change-password', { currentPassword: 'oldpass123', newPassword: 'newpass123' }));
-        expect(await screen.findByText('Password changed successfully!')).toBeInTheDocument();
-        form().querySelectorAll('input').forEach((i) => expect(i).toHaveValue(''));
-    });
+  it('states the same minimum length the server enforces (8)', async () => {
+    const f = await open();
+    expect(screen.getByText('Minimum 8 characters')).toBeInTheDocument();
+    expect(fieldByLabel(f, 'New Password')).toHaveAttribute('minlength', '8');
+  });
 
-    it('never sends the confirmation field', async () => {
-        await mount();
-        await fill();
-        await submit();
-        await waitFor(() => expect(api.post).toHaveBeenCalled());
-        expect(Object.keys(api.post.mock.calls[0][1])).toEqual(['currentPassword', 'newPassword']);
-    });
+  it('blocks mismatched confirmation without calling the API', async () => {
+    const f = await open();
+    fillIn(f, 'oldpass123', 'newpass1234', 'different123');
+    fireEvent.submit(f);
+    expect(await screen.findByText('New passwords do not match')).toBeInTheDocument();
+    expect(api.post).not.toHaveBeenCalled();
+  });
 
-    it('rejects mismatched confirmation without calling the API', async () => {
-        await mount();
-        await fill('oldpass123', 'newpass123', 'different123');
-        await submit();
-        expect(await screen.findByText('New passwords do not match')).toBeInTheDocument();
-        expect(api.post).not.toHaveBeenCalled();
-    });
+  it('blocks a too-short password without calling the API', async () => {
+    const f = await open();
+    fillIn(f, 'oldpass123', 'short7!', 'short7!');
+    fireEvent.submit(f); // bypass the browser's own minlength check
+    expect(await screen.findByText('Password must be at least 8 characters')).toBeInTheDocument();
+    expect(api.post).not.toHaveBeenCalled();
+  });
 
-    it('rejects passwords shorter than the 8-character server minimum', async () => {
-        await mount();
-        await fill('oldpass123', 'abcdefg', 'abcdefg');
-        // jsdom does not enforce minlength, so this exercises the JS guard
-        await submit();
-        expect(await screen.findByText('Password must be at least 8 characters')).toBeInTheDocument();
-        expect(api.post).not.toHaveBeenCalled();
-    });
+  it('changes the password, confirms and clears the fields', async () => {
+    api.post.mockResolvedValue({ data: {} });
+    const f = await open();
+    fillIn(f, 'oldpass123', 'newpass1234', 'newpass1234');
+    fireEvent.click(within(f).getByRole('button', { name: /change password/i }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/settings/change-password', { currentPassword: 'oldpass123', newPassword: 'newpass1234' }));
+    expect(await screen.findByText('Password changed successfully!')).toBeInTheDocument();
+    expect(fieldByLabel(f, 'Current Password')).toHaveValue('');
+    expect(fieldByLabel(f, 'New Password')).toHaveValue('');
+  });
 
-    // Known gap (see audit): the field says "Minimum 6 characters" and uses minLength=6, but the app and the API
-    // both require 8. A 6–7 character password passes the browser check and is then rejected by the JS guard.
-    it.fails('the hint and the minlength attribute match the real minimum (8)', async () => {
-        await mount();
-        await tab('Password');
-        expect(screen.getByText('Minimum 8 characters')).toBeInTheDocument();
-    });
+  it('shows the server message for a wrong current password and keeps what was typed', async () => {
+    api.post.mockImplementation(() => rejected('Current password is incorrect'));
+    const f = await open();
+    fillIn(f, 'wrongold', 'newpass1234', 'newpass1234');
+    fireEvent.click(within(f).getByRole('button', { name: /change password/i }));
+    expect(await screen.findByText('Current password is incorrect')).toBeInTheDocument();
+    expect(fieldByLabel(f, 'New Password')).toHaveValue('newpass1234');
+  });
 
-    it('shows the server error (wrong current password)', async () => {
-        api.post.mockRejectedValue(apiError(400, 'Current password is incorrect'));
-        await mount();
-        await fill();
-        await submit();
-        expect(await screen.findByText('Current password is incorrect')).toBeInTheDocument();
-    });
-
-    it('falls back to a generic error', async () => {
-        api.post.mockRejectedValue(new Error('x'));
-        await mount();
-        await fill();
-        await submit();
-        expect(await screen.findByText('Failed to change password')).toBeInTheDocument();
-    });
-
-    it('each field has a show/hide toggle', async () => {
-        await mount();
-        await tab('Password');
-        const inputs = Array.from(form().querySelectorAll('input'));
-        expect(inputs.map((i) => i.type)).toEqual(['password', 'password', 'password']);
-        const toggles = within(form()).getAllByRole('button').filter((b) => b.type === 'button');
-        await userEvent.click(toggles[0]);
-        expect(inputs[0].type).toBe('text');
-        expect(inputs[1].type).toBe('password');
-        await userEvent.click(toggles[0]);
-        expect(inputs[0].type).toBe('password');
-    });
-
-    it('auto-dismisses the notification after 3 seconds', async () => {
-        vi.useFakeTimers({ shouldAdvanceTime: true });
-        try {
-            await mount();
-            await fill('oldpass123', 'newpass123', 'nope12345');
-            await submit();
-            expect(await screen.findByText('New passwords do not match')).toBeInTheDocument();
-            await act(async () => { await vi.advanceTimersByTimeAsync(3100); });
-            expect(screen.queryByText('New passwords do not match')).not.toBeInTheDocument();
-        } finally {
-            vi.useRealTimers();
-        }
-    });
+  it('each field has a show/hide toggle', async () => {
+    const f = await open();
+    const input = fieldByLabel(f, 'Current Password');
+    expect(input).toHaveAttribute('type', 'password');
+    fireEvent.click(input.parentElement.querySelector('button'));
+    expect(input).toHaveAttribute('type', 'text');
+    fireEvent.click(input.parentElement.querySelector('button'));
+    expect(input).toHaveAttribute('type', 'password');
+    const confirm = fieldByLabel(f, 'Confirm New Password');
+    fireEvent.click(confirm.parentElement.querySelector('button'));
+    expect(confirm).toHaveAttribute('type', 'text');
+  });
 });
 
-describe('Settings — counter layout (admin)', () => {
-    it('renders the drag-and-drop editor in layout-edit mode', async () => {
-        await mount();
-        await tab('Counter Layout');
-        expect(screen.getByTestId('layout-editor')).toBeInTheDocument();
-        expect(formProps.current).toMatchObject({
-            enableDragDrop: true, showLayoutSaveButton: true, hideSaveButton: true, readOnly: true, isAggregated: false,
-        });
-        expect(formProps.current.lockStatus).toEqual({ is_locked: false });
-        expect(formProps.current.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
-    });
+describe('Settings — counter layout tab', () => {
+  it('is offered to admins only', async () => {
+    mount();
+    await screen.findByText('manager');
+    expect(screen.getByRole('button', { name: /counter layout/i })).toBeInTheDocument();
+  });
 
-    it('announces a successful layout save', async () => {
-        await mount();
-        await tab('Counter Layout');
-        act(() => formProps.current.onSaveLayout());
-        expect(await screen.findByText(/Layout saved successfully/)).toBeInTheDocument();
-    });
+  it('is not offered to salespeople', async () => {
+    currentUser = { role: 'salesperson' };
+    api.get.mockImplementation(() => resolved(salesProfile));
+    mount();
+    await screen.findByText('ravi');
+    expect(screen.queryByRole('button', { name: /counter layout/i })).not.toBeInTheDocument();
+  });
+
+  it('renders the layout editor for today\'s India date, in drag-and-drop mode', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-04-02T20:00:00Z')); // already 3 April in India, still 2 April in UTC
+    mount();
+    await screen.findByText('manager');
+    fireEvent.click(screen.getByRole('button', { name: /counter layout/i }));
+    expect(screen.getByTestId('inventory-form')).toBeInTheDocument();
+    expect(formProps.current).toMatchObject({ date: '2026-04-03', enableDragDrop: true, readOnly: true, showLayoutSaveButton: true, hideSaveButton: true });
+  });
+
+  it('shows a confirmation when the layout is saved', async () => {
+    mount();
+    await screen.findByText('manager');
+    fireEvent.click(screen.getByRole('button', { name: /counter layout/i }));
+    formProps.current.onSaveLayout();
+    expect(await screen.findByText(/Layout saved successfully/)).toBeInTheDocument();
+  });
 });

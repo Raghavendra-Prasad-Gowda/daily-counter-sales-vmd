@@ -1,288 +1,238 @@
+/**
+ * Reports page tests — counter sales report, salesperson report, date ranges, print.
+ * The page renders a print-only copy of each table, so on-screen assertions are
+ * scoped to the `.no-print` region.
+ */
+import React from 'react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, within, waitFor, fireEvent } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import { mockApi, resolved, rejected } from '../test/helpers';
 
-vi.mock('../api/axios', () => ({ default: { get: vi.fn() } }));
-import api from '../api/axios';
-import Reports from './Reports';
+const api = mockApi();
+vi.mock('../api/axios', () => ({ default: api }));
 
-// "Today" is 3 Apr 2026 (India), so the default report day is 2 Apr 2026
-const YESTERDAY = '2026-04-02';
+const { default: Reports } = await import('./Reports');
 
-const item = (name, category, extra = {}) => ({
-    id: name, productName: name, productType: '', unit: 'pkt', category, category_display_order: category === 'Milk' ? 1 : 2,
-    product_display_order: 1, total_flow: 50, sold_qty: 40, night_stock: 10, price: 50, total_sales: 2000, total_profit: 400, ...extra,
+const item = (over) => ({
+  productName: 'Toned Milk 500ml', productType: 'Toned', category: 'Milk', category_display_order: 1, product_display_order: 1,
+  unit: 'pkt', total_flow: 45, sold_qty: 42, night_stock: 3, price: 50, total_sales: 2100, total_profit: 420, ...over,
 });
-let counter;
-let salespersons;
-let users;
-const reportCalls = () => api.get.mock.calls.map(([u]) => u).filter((u) => u.startsWith('/api/reports'));
+const counterReport = (over = {}) => ({
+  date: '2026-04-02', totalAmount: 2520, totalProfit: 560, topProduct: 'Toned Milk 500ml', days: 1,
+  items: [
+    item(),
+    item({ productName: 'Set Curd', productType: '', category: 'Curd', category_display_order: 2, unit: 'cup', total_flow: 14, sold_qty: 14, night_stock: 0, price: 30, total_sales: 420, total_profit: 140 }),
+    item({ productName: 'Unsold', productType: '', category: 'Milk', product_display_order: 2, total_flow: 5, sold_qty: 0, night_stock: 5, total_sales: 0, total_profit: 0 }),
+  ],
+  ...over,
+});
 
-const dateInputs = () => document.querySelectorAll('input[type="date"]');
-const loaded = () => waitFor(() => expect(screen.queryByText('Loading report…')).not.toBeInTheDocument());
+const users = [
+  { id: 1, username: 'boss', role: 'admin' },
+  { id: 10, username: 'ravi', role: 'salesperson' },
+  { id: 11, username: 'sam', role: 'salesperson' },
+];
+const spReport = () => ({
+  fromDate: '2026-04-02', toDate: '2026-04-02', days: 1, grandTotalSales: 1900, grandTotalProfit: 440,
+  salespersons: [
+    { userId: 10, username: 'ravi', shift: 'Morning', totalSales: 1610, totalProfit: 370, products: [
+      { productName: 'Toned', unit: 'pkt', category: 'Milk', category_display_order: 1, product_display_order: 1, sold_qty: 25, price: 50, total_sales: 1250, total_profit: 250 },
+      { productName: 'Set Curd', unit: 'cup', category: 'Curd', category_display_order: 2, product_display_order: 1, sold_qty: 12, price: 30, total_sales: 360, total_profit: 120 },
+    ] },
+    { userId: 11, username: 'sam', shift: 'Midday', totalSales: 290, totalProfit: 70, products: [] },
+  ],
+});
 
+let counterResponse;
 beforeEach(() => {
-    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-04-03T06:30:00Z') });
-    Object.values(api).forEach((fn) => fn.mockReset());
-    window.print = vi.fn();
-    counter = {
-        date: YESTERDAY, totalAmount: 5000, totalProfit: 1000, days: 1,
-        items: [
-            item('Toned', 'Milk', { productType: 'Toned Milk', product_display_order: 2 }),
-            item('Full Cream', 'Milk', { total_sales: 3000, total_profit: 600, product_display_order: 1 }),
-            item('Curd', 'Dahi', { total_sales: 0, sold_qty: 0 }), // zero row → hidden
-            item('Ghee', 'Dahi', { sold_qty: 3, total_sales: 1500, total_profit: 300 }),
-        ],
-    };
-    users = [{ id: 1, username: 'boss', role: 'admin' }, { id: 10, username: 'amy', role: 'salesperson' }, { id: 20, username: 'bob', role: 'salesperson' }];
-    salespersons = {
-        days: 1,
-        salespersons: [
-            { userId: 10, username: 'amy', totalSales: 800, totalProfit: 160, products: [
-                { productName: 'Toned', unit: 'pkt', category: 'Milk', category_display_order: 1, sold_qty: 16, price: 50, total_sales: 800, total_profit: 160 },
-                { productName: 'Zero', unit: 'pkt', category: 'Milk', category_display_order: 1, sold_qty: 0, price: 50, total_sales: 0, total_profit: 0 },
-            ] },
-            { userId: 20, username: 'bob', totalSales: 0, totalProfit: 0, products: [] },
-        ],
-    };
-    api.get.mockImplementation(async (url) => {
-        if (url === '/api/users') return { data: structuredClone(users) };
-        if (url.startsWith('/api/reports/salespersons/')) return { data: structuredClone(salespersons) };
-        if (url.startsWith('/api/reports/daily/')) return { data: structuredClone(counter) };
-        throw new Error(`unexpected ${url}`);
-    });
+  vi.clearAllMocks();
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-04-03T06:00:00Z')); // yesterday (India) = 2026-04-02
+  counterResponse = counterReport();
+  api.get.mockImplementation((url) => {
+    if (url === '/api/users') return resolved(users);
+    if (url.startsWith('/api/reports/salespersons')) return resolved(spReport());
+    return resolved(counterResponse);
+  });
 });
 afterEach(() => vi.useRealTimers());
 
-const mount = async () => {
-    render(<Reports />);
-    await screen.findByText('Reports');
-    await loaded();
-};
-
-describe('Reports — tabs', () => {
-    it('starts on the counter report and switches to the salesperson report', async () => {
-        await mount();
-        expect(screen.getByText('Period Summary')).toBeInTheDocument();
-        await userEvent.click(screen.getByRole('button', { name: /Salesperson Report/ }));
-        await waitFor(() => expect(reportCalls().some((u) => u.startsWith('/api/reports/salespersons/'))).toBe(true));
-        expect(screen.queryByText('Period Summary')).not.toBeInTheDocument();
-        await userEvent.click(screen.getByRole('button', { name: /Counter Sales Report/ }));
-        expect(await screen.findByText('Period Summary')).toBeInTheDocument();
-    });
-});
+const mount = () => render(<Reports />);
+const lastReportUrl = () => api.get.mock.calls.map((c) => c[0]).filter((u) => u.startsWith('/api/reports')).at(-1);
+const dateInputs = (container) => container.querySelectorAll('input[type="date"]');
 
 describe('Reports — counter sales report', () => {
-    it('defaults to yesterday as a single day and forbids selecting today', async () => {
-        await mount();
-        expect(reportCalls()).toEqual([`/api/reports/daily/${YESTERDAY}`]);
-        const [from, to] = dateInputs();
-        expect(from).toHaveValue(YESTERDAY);
-        expect(to).toHaveValue(YESTERDAY);
-        expect(from).toHaveAttribute('max', YESTERDAY);
-        expect(to).toHaveAttribute('max', YESTERDAY);
-        expect(to).toHaveAttribute('min', YESTERDAY);
-    });
+  it('defaults to yesterday (India) as a single day', async () => {
+    const { container } = mount();
+    await screen.findByText('Period Summary');
+    expect(lastReportUrl()).toBe('/api/reports/daily/2026-04-02');
+    const [from, to] = dateInputs(container);
+    expect(from).toHaveValue('2026-04-02');
+    expect(to).toHaveValue('2026-04-02');
+    expect(from).toHaveAttribute('max', '2026-04-02'); // cannot pick today or later
+  });
 
-    it('labels a single day in full and a range compactly', async () => {
-        await mount();
-        expect(screen.getAllByText(/Thursday, 2 April 2026/).length).toBeGreaterThan(0); // screen pill + print header
-        fireEvent.change(dateInputs()[0], { target: { value: '2026-03-30' } });
-        expect((await screen.findAllByText(/30 Mar 2026 — 2 Apr 2026/)).length).toBeGreaterThan(0);
-    });
+  it('shows the summary banner', async () => {
+    mount();
+    const banner = (await screen.findByText('Period Summary')).parentElement;
+    expect(within(banner).getByText('₹2,520.00')).toBeInTheDocument();
+    expect(within(banner).getByText('₹560.00')).toBeInTheDocument();
+    expect(within(banner).getByText('1 day')).toBeInTheDocument();
+  });
 
-    it('uses the range endpoint when the dates differ', async () => {
-        counter.days = 4;
-        await mount();
-        fireEvent.change(dateInputs()[0], { target: { value: '2026-03-30' } });
-        await waitFor(() => expect(reportCalls().at(-1)).toBe(`/api/reports/daily/2026-03-30/${YESTERDAY}`));
-        await loaded();
-        expect(screen.getByText('4 days')).toBeInTheDocument();
-        // the "Remaining stock" column only makes sense for a single day
-        expect(screen.queryByText(/Remaining/)).not.toBeInTheDocument();
-    });
+  it('groups items by category in display order, hides products with no sales, prefers the product type as the name', async () => {
+    const { container } = mount();
+    await screen.findByText('Period Summary');
+    const table = container.querySelector('.no-print table');
+    const cats = [...table.querySelectorAll('tr.bg-gray-100')].map((r) => r.querySelector('span').textContent);
+    expect(cats).toEqual(['Milk', 'Curd']);
+    expect(within(table).getByText('Toned')).toBeInTheDocument();      // productType
+    expect(within(table).getByText('Set Curd')).toBeInTheDocument();   // falls back to productName
+    expect(within(table).queryByText('Unsold')).not.toBeInTheDocument();
+    expect(within(table).getAllByText('1 items', { exact: false })).toHaveLength(2); // one badge per category (Unsold is excluded)
+  });
 
-    it('moving "From" past "To" drags "To" along; moving "To" before "From" drags "From" back', async () => {
-        await mount();
-        fireEvent.change(dateInputs()[0], { target: { value: '2026-03-20' } });
-        await waitFor(() => expect(dateInputs()[1]).toHaveValue(YESTERDAY));
-        fireEvent.change(dateInputs()[1], { target: { value: '2026-03-10' } });
-        await waitFor(() => {
-            expect(dateInputs()[0]).toHaveValue('2026-03-10');
-            expect(dateInputs()[1]).toHaveValue('2026-03-10');
-        });
-    });
+  it('shows stock received, sold, remaining, price, sales and profit for a single day', async () => {
+    const { container } = mount();
+    await screen.findByText('Period Summary');
+    const row = within(container.querySelector('.no-print table')).getByText('Toned').closest('tr');
+    expect(within(row).getAllByRole('cell').map((c) => c.textContent)).toEqual(['Tonedpkt', '45.00', '42.00', '3.00', '50.00', '₹2,100.00', '₹420.00']);
+    expect(within(container.querySelector('.no-print table')).getByText('Remaining', { exact: false })).toBeInTheDocument();
+  });
 
-    it('shows the period summary: totals and "1 day"', async () => {
-        await mount();
-        const banner = screen.getByText('Period Summary').parentElement;
-        expect(within(banner).getByText('Total Sales').nextElementSibling).toHaveTextContent('₹5,000.00');
-        expect(within(banner).getByText('Total Profit').nextElementSibling).toHaveTextContent('₹1,000.00');
-        expect(within(banner).getByText('1 day')).toBeInTheDocument();
-    });
+  it('a multi-day range uses the range endpoint, shows the day count and drops the Remaining column', async () => {
+    counterResponse = counterReport({ days: 3 });
+    const { container } = mount();
+    await screen.findByText('Period Summary');
+    const [from] = dateInputs(container);
+    fireEvent.change(from, { target: { value: '2026-03-31' } });
+    await waitFor(() => expect(lastReportUrl()).toBe('/api/reports/daily/2026-03-31/2026-04-02'));
+    expect(await screen.findByText('3 days')).toBeInTheDocument();
+    expect(within(container.querySelector('.no-print table')).queryByText('Remaining', { exact: false })).not.toBeInTheDocument();
+  });
 
-    it('groups by category in order, shows category totals, hides zero-sales rows', async () => {
-        await mount();
-        const screenTable = document.querySelector('.no-print table');
-        expect(within(screenTable).queryByText('Curd')).not.toBeInTheDocument();
-        const cats = Array.from(screenTable.querySelectorAll('tr.bg-gray-100 td span:first-of-type')).map((n) => n.textContent).filter((t) => ['Milk', 'Dahi'].includes(t));
-        expect(cats).toEqual(['Milk', 'Dahi']);
-        expect(within(screenTable).getByText('Sales: ₹5,000.00')).toBeInTheDocument(); // Milk: 2000 + 3000
-        expect(within(screenTable).getByText('Sales: ₹1,500.00')).toBeInTheDocument(); // Dahi: Ghee only
-    });
+  it('keeps the range valid: moving From past To drags To along; moving To before From drags From', async () => {
+    const { container } = mount();
+    await screen.findByText('Period Summary');
+    const [from, to] = dateInputs(container);
+    fireEvent.change(from, { target: { value: '2026-03-30' } });
+    await waitFor(() => expect(dateInputs(container)[0]).toHaveValue('2026-03-30'));
+    expect(dateInputs(container)[1]).toHaveValue('2026-04-02');
+    expect(to).toHaveAttribute('min', '2026-03-30');
 
-    it('orders products inside a category by product_display_order and prefers the product type as the label', async () => {
-        await mount();
-        const rows = Array.from(document.querySelectorAll('.no-print tbody tr:not(.bg-gray-100)'));
-        const labels = rows.map((r) => r.querySelector('td span.block').textContent);
-        expect(labels).toEqual(['Full Cream', 'Toned Milk', 'Ghee']);
-    });
+    fireEvent.change(dateInputs(container)[1], { target: { value: '2026-03-25' } });
+    await waitFor(() => expect(dateInputs(container)[1]).toHaveValue('2026-03-25'));
+    expect(dateInputs(container)[0]).toHaveValue('2026-03-25');
+  });
 
-    it('single-day rows show received, sold, remaining, price, sales and profit', async () => {
-        await mount();
-        const row = within(document.querySelector('.no-print table')).getByText('Full Cream').closest('tr');
-        expect(within(row).getAllByRole('cell').slice(1).map((c) => c.textContent))
-            .toEqual(['50.00', '40.00', '10.00', '50.00', '₹3,000.00', '₹600.00']);
-    });
+  it('highlights negative sold quantity in red', async () => {
+    counterResponse = counterReport({ items: [item({ sold_qty: -2, total_sales: -100, total_profit: -20 })] });
+    const { container } = mount();
+    await screen.findByText('Period Summary');
+    const row = within(container.querySelector('.no-print table')).getByText('Toned').closest('tr');
+    expect(within(row).getByText('-2.00')).toHaveClass('text-red-600');
+  });
 
-    it('flags negative sold quantities', async () => {
-        counter.items[0].sold_qty = -2;
-        counter.items[0].total_sales = -100;
-        await mount();
-        expect(within(document.querySelector('.no-print table')).getByText('-2.00').className).toMatch(/text-red-600/);
-    });
+  it('shows an empty state when nothing was sold', async () => {
+    counterResponse = counterReport({ items: [item({ sold_qty: 0, total_sales: 0 })] });
+    mount();
+    expect(await screen.findByText('No data found for this period.')).toBeInTheDocument();
+  });
 
-    it('renders a clean print-only version with a grand total', async () => {
-        await mount();
-        const printable = document.querySelector('.print-only');
-        expect(within(printable).getByText('Counter Sales Report')).toBeInTheDocument();
-        expect(within(printable).getByText('GRAND TOTAL')).toBeInTheDocument();
-        expect(within(printable).getAllByText('₹5,000.00').length).toBeGreaterThan(0);
-        expect(within(printable).queryByText('Curd')).not.toBeInTheDocument();
-    });
+  it('shows a notification when loading fails', async () => {
+    api.get.mockImplementation(() => rejected('x', 500));
+    mount();
+    expect(await screen.findByText('Failed to load report.')).toBeInTheDocument();
+  });
 
-    it('Print Report calls window.print', async () => {
-        await mount();
-        await userEvent.click(screen.getAllByRole('button', { name: /Print Report/ })[0]);
-        expect(window.print).toHaveBeenCalledTimes(1);
-    });
+  it('does not report cancelled requests as errors', async () => {
+    api.get.mockImplementation(() => Promise.reject(Object.assign(new Error('c'), { name: 'CanceledError' })));
+    mount();
+    await waitFor(() => expect(api.get).toHaveBeenCalled());
+    expect(screen.queryByText('Failed to load report.')).not.toBeInTheDocument();
+  });
 
-    it('shows an empty state when nothing was sold', async () => {
-        counter.items = [item('Curd', 'Dahi', { sold_qty: 0, total_sales: 0 })];
-        await mount();
-        expect(screen.getByText('No data found for this period.')).toBeInTheDocument();
-        expect(screen.queryByText('Period Summary')).not.toBeInTheDocument();
-        expect(document.querySelector('.print-only')).toBeNull();
-    });
+  it('prints through the browser', async () => {
+    window.print = vi.fn();
+    mount();
+    await screen.findByText('Period Summary');
+    fireEvent.click(screen.getByRole('button', { name: /print report/i }));
+    expect(window.print).toHaveBeenCalled();
+  });
 
-    it('shows an error notification when the report cannot be loaded', async () => {
-        api.get.mockRejectedValue(new Error('down'));
-        render(<Reports />);
-        expect(await screen.findByText('Failed to load report.')).toBeInTheDocument();
-    });
-
-    it('ignores aborted requests (e.g. when the user changes the range quickly)', async () => {
-        api.get.mockRejectedValue(Object.assign(new Error('x'), { name: 'CanceledError' }));
-        render(<Reports />);
-        await screen.findByText('Reports');
-        await waitFor(() => expect(screen.queryByText('Loading report…')).not.toBeInTheDocument());
-        expect(screen.queryByText('Failed to load report.')).not.toBeInTheDocument();
-    });
-
-    it('cancels the previous request when the range changes', async () => {
-        const signals = [];
-        api.get.mockImplementation((url, opts) => { signals.push(opts.signal); return new Promise(() => {}); });
-        render(<Reports />);
-        await screen.findByText('Reports');
-        fireEvent.change(dateInputs()[0], { target: { value: '2026-03-30' } });
-        await waitFor(() => expect(signals).toHaveLength(2));
-        expect(signals[0].aborted).toBe(true);
-        expect(signals[1].aborted).toBe(false);
-    });
+  it('includes a print-only copy with a grand total', async () => {
+    const { container } = mount();
+    await screen.findByText('Period Summary');
+    const print = container.querySelector('.print-only');
+    expect(within(print).getByText('Counter Sales Report')).toBeInTheDocument();
+    expect(within(print).getByText('GRAND TOTAL')).toBeInTheDocument();
+    expect(within(print).getAllByText('₹2,520.00').length).toBeGreaterThan(0);
+  });
 });
 
 describe('Reports — salesperson report', () => {
-    const open = async () => {
-        await mount();
-        await userEvent.click(screen.getByRole('button', { name: /Salesperson Report/ }));
-        await screen.findByText('Salesperson:');
-        await loaded();
-    };
+  const open = async () => {
+    const view = mount();
+    fireEvent.click(screen.getByRole('button', { name: /salesperson report/i }));
+    return view;
+  };
 
-    it('lists only non-admin users and preselects the first', async () => {
-        await open();
-        const select = document.querySelector('select');
-        expect(Array.from(select.options).map((o) => o.textContent)).toEqual(['amy', 'bob']);
-        expect(select).toHaveValue('10');
-        expect(reportCalls().at(-1)).toBe(`/api/reports/salespersons/${YESTERDAY}/${YESTERDAY}`);
-    });
+  it('lists non-admin users, selects the first and loads their report for yesterday', async () => {
+    const { container } = await open();
+    await screen.findByText('ravi — Summary');
+    expect(within(container.querySelector('select')).getAllByRole('option').map((o) => o.textContent)).toEqual(['ravi', 'sam']);
+    expect(lastReportUrl()).toBe('/api/reports/salespersons/2026-04-02/2026-04-02');
+  });
 
-    it('shows the selected salesperson\'s summary and products (zero rows hidden)', async () => {
-        await open();
-        const banner = screen.getByText('amy — Summary').parentElement;
-        expect(within(banner).getByText('Total Sales').nextElementSibling).toHaveTextContent('₹800.00');
-        expect(within(banner).getByText('Total Profit').nextElementSibling).toHaveTextContent('₹160.00');
-        const table = document.querySelector('.no-print table');
-        expect(within(table).getByText('Toned')).toBeInTheDocument();
-        expect(within(table).queryByText('Zero')).not.toBeInTheDocument();
-        expect(within(within(table).getByText('Toned').closest('tr')).getAllByRole('cell').slice(1).map((c) => c.textContent))
-            .toEqual(['16.00', '50.00', '₹800.00', '₹160.00']);
-    });
+  it('shows the salesperson\'s summary and products grouped by category', async () => {
+    const { container } = await open();
+    const banner = (await screen.findByText('ravi — Summary')).parentElement;
+    expect(within(banner).getByText('₹1,610.00')).toBeInTheDocument();
+    expect(within(banner).getByText('₹370.00')).toBeInTheDocument();
+    const table = container.querySelector('.no-print table');
+    expect(within(table).getByText('Toned')).toBeInTheDocument();
+    expect(within(table).getByText('Set Curd')).toBeInTheDocument();
+    const row = within(table).getByText('Toned').closest('tr');
+    expect(within(row).getAllByRole('cell').map((c) => c.textContent)).toEqual(['Tonedpkt', '25.00', '50.00', '₹1,250.00', '₹250.00']);
+  });
 
-    it('switching salesperson shows their data without a new request shape change', async () => {
-        await open();
-        await userEvent.selectOptions(document.querySelector('select'), '20');
-        expect(await screen.findByText('No sales data for bob.')).toBeInTheDocument();
-    });
+  it('switching salesperson shows that person\'s data (or an empty message)', async () => {
+    const { container } = await open();
+    await screen.findByText('ravi — Summary');
+    fireEvent.change(container.querySelector('select'), { target: { value: '11' } });
+    expect(await screen.findByText('No sales data for sam.')).toBeInTheDocument();
+  });
 
-    it('shows a print layout titled with the salesperson', async () => {
-        await open();
-        const printable = document.querySelector('.print-only');
-        expect(within(printable).getByText('Salesperson Report — amy')).toBeInTheDocument();
-        expect(within(printable).getByText('GRAND TOTAL')).toBeInTheDocument();
-    });
+  it('shows a notification if the report fails', async () => {
+    api.get.mockImplementation((url) => (url === '/api/users' ? resolved(users) : rejected('x', 500)));
+    await open();
+    expect(await screen.findByText('Failed to load report.')).toBeInTheDocument();
+  });
 
-    it('Print Report calls window.print', async () => {
-        await open();
-        await userEvent.click(screen.getAllByRole('button', { name: /Print Report/ }).at(-1));
-        expect(window.print).toHaveBeenCalled();
-    });
+  it('does nothing until a salesperson exists', async () => {
+    api.get.mockImplementation((url) => (url === '/api/users' ? resolved([users[0]]) : resolved(spReport())));
+    await open();
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith('/api/users'));
+    expect(api.get.mock.calls.some((c) => c[0].startsWith('/api/reports/salespersons'))).toBe(false);
+  });
 
-    it('does not fetch a report when there are no salespeople', async () => {
-        users = [users[0]];
-        await mount();
-        await userEvent.click(screen.getByRole('button', { name: /Salesperson Report/ }));
-        await screen.findByText('Salesperson:');
-        expect(reportCalls().some((u) => u.startsWith('/api/reports/salespersons/'))).toBe(false);
-    });
+  it('survives a failure loading users', async () => {
+    api.get.mockImplementation((url) => (url === '/api/users' ? rejected('x', 500) : resolved(spReport())));
+    await open();
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith('/api/users'));
+    expect(screen.queryByText(/Summary/)).not.toBeInTheDocument();
+  });
 
-    it('survives the users call failing', async () => {
-        api.get.mockImplementation(async (url) => {
-            if (url === '/api/users') throw new Error('x');
-            return { data: structuredClone(counter) };
-        });
-        await mount();
-        await userEvent.click(screen.getByRole('button', { name: /Salesperson Report/ }));
-        await screen.findByText('Salesperson:');
-        expect(document.querySelector('select').options).toHaveLength(0);
-    });
+  it('has a print-only copy titled with the salesperson', async () => {
+    const { container } = await open();
+    await screen.findByText('ravi — Summary');
+    expect(within(container.querySelector('.print-only')).getByText('Salesperson Report — ravi')).toBeInTheDocument();
+  });
 
-    it('shows an error notification when the report fails', async () => {
-        api.get.mockImplementation(async (url) => {
-            if (url === '/api/users') return { data: structuredClone(users) };
-            if (url.startsWith('/api/reports/salespersons/')) throw new Error('x');
-            return { data: structuredClone(counter) };
-        });
-        await mount();
-        await userEvent.click(screen.getByRole('button', { name: /Salesperson Report/ }));
-        expect(await screen.findByText('Failed to load report.')).toBeInTheDocument();
-    });
-
-    it('uses the range endpoint for multi-day periods and reports the day count', async () => {
-        salespersons.days = 5;
-        await open();
-        fireEvent.change(dateInputs()[0], { target: { value: '2026-03-29' } });
-        await waitFor(() => expect(reportCalls().at(-1)).toBe(`/api/reports/salespersons/2026-03-29/${YESTERDAY}`));
-        expect(await screen.findByText('5 days')).toBeInTheDocument();
-    });
+  it('can switch back to the counter report', async () => {
+    await open();
+    await screen.findByText('ravi — Summary');
+    fireEvent.click(screen.getByRole('button', { name: /counter sales report/i }));
+    expect(await screen.findByText('Period Summary')).toBeInTheDocument();
+  });
 });

@@ -1,122 +1,102 @@
+/**
+ * VersionChecker — detects a new deployment by comparing the hashed bundle
+ * name in index.html. The baseline is module-level state, so every test
+ * re-imports a fresh copy of the module.
+ */
+import React from 'react';
+import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, act } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 
 const html = (hash) => `<html><script type="module" src="/assets/index-${hash}.js"></script></html>`;
-const respond = (text) => ({ text: async () => text });
+let current;
 
-/** VersionChecker keeps the first-seen bundle in module state, so load a fresh copy per test. */
-const load = async () => (await import('./VersionChecker')).default;
+const flush = () => act(async () => { await Promise.resolve(); await Promise.resolve(); });
 
-let fetchMock;
+async function mount() {
+  vi.resetModules();
+  const { default: VersionChecker } = await import('./VersionChecker');
+  const utils = render(<VersionChecker />);
+  await flush();
+  return utils;
+}
+
 beforeEach(() => {
-    vi.resetModules();
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    fetchMock = vi.fn();
-    vi.stubGlobal('fetch', fetchMock);
+  vi.useFakeTimers();
+  current = html('aaa111');
+  vi.stubGlobal('fetch', vi.fn(async () => ({ text: async () => current })));
 });
-afterEach(() => {
-    vi.unstubAllGlobals();
-});
-
-const flush = () => act(async () => { await vi.advanceTimersByTimeAsync(0); });
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 describe('VersionChecker', () => {
-    it('stays silent on the first check and when the bundle is unchanged', async () => {
-        fetchMock.mockResolvedValue(respond(html('abc123')));
-        const VersionChecker = await load();
-        const { container } = render(<VersionChecker />);
-        await flush();
-        expect(fetchMock).toHaveBeenCalledTimes(1);
-        expect(fetchMock.mock.calls[0][0]).toMatch(/^\/\?t=\d+$/);
-        expect(fetchMock.mock.calls[0][1]).toEqual({ cache: 'no-store' });
+  it('shows nothing on first load (records the baseline)', async () => {
+    const { container } = await mount();
+    expect(container).toBeEmptyDOMElement();
+    expect(fetch).toHaveBeenCalledWith(expect.stringMatching(/^\/\?t=\d+/), { cache: 'no-store' });
+  });
 
-        await act(async () => { await vi.advanceTimersByTimeAsync(5 * 60 * 1000); });
-        expect(fetchMock).toHaveBeenCalledTimes(2);
-        expect(container).toBeEmptyDOMElement();
-    });
+  it('stays quiet while the bundle hash is unchanged', async () => {
+    const { container } = await mount();
+    await act(async () => { await vi.advanceTimersByTimeAsync(5 * 60 * 1000); });
+    expect(container).toBeEmptyDOMElement();
+  });
 
-    it('announces a new deployment when the bundle hash changes (5-minute poll)', async () => {
-        fetchMock.mockResolvedValueOnce(respond(html('old1')));
-        fetchMock.mockResolvedValue(respond(html('new2')));
-        const VersionChecker = await load();
-        render(<VersionChecker />);
-        await flush();
-        await act(async () => { await vi.advanceTimersByTimeAsync(5 * 60 * 1000); });
-        expect(await screen.findByText('New Update Available!')).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: /Refresh Now/ })).toBeInTheDocument();
-    });
+  it('prompts to refresh when a new bundle is deployed (5-minute poll)', async () => {
+    await mount();
+    current = html('bbb222');
+    await act(async () => { await vi.advanceTimersByTimeAsync(5 * 60 * 1000); });
+    expect(screen.getByText('New Update Available!')).toBeInTheDocument();
+  });
 
-    it('re-checks when the tab becomes visible again', async () => {
-        fetchMock.mockResolvedValueOnce(respond(html('old1')));
-        fetchMock.mockResolvedValue(respond(html('new2')));
-        const VersionChecker = await load();
-        render(<VersionChecker />);
-        await flush();
+  it('also re-checks when the tab becomes visible again', async () => {
+    await mount();
+    current = html('ccc333');
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); await Promise.resolve(); await Promise.resolve(); });
+    expect(screen.getByText('New Update Available!')).toBeInTheDocument();
+  });
 
-        Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
-        await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
-        expect(await screen.findByText('New Update Available!')).toBeInTheDocument();
-    });
+  it('does not check while the tab is hidden', async () => {
+    await mount();
+    const calls = fetch.mock.calls.length;
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    expect(fetch.mock.calls.length).toBe(calls);
+  });
 
-    it('ignores visibility changes to hidden', async () => {
-        fetchMock.mockResolvedValue(respond(html('old1')));
-        const VersionChecker = await load();
-        render(<VersionChecker />);
-        await flush();
-        Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
-        await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
-        expect(fetchMock).toHaveBeenCalledTimes(1);
-    });
+  it('Refresh Now reloads the page', async () => {
+    const reload = vi.fn();
+    const original = window.location;
+    delete window.location;
+    window.location = { reload };
+    await mount();
+    current = html('ddd444');
+    await act(async () => { await vi.advanceTimersByTimeAsync(5 * 60 * 1000); });
+    fireEvent.click(screen.getByRole('button', { name: /refresh now/i }));
+    expect(reload).toHaveBeenCalled();
+    window.location = original;
+  });
 
-    it('does not warn when the page has no recognisable bundle (e.g. dev server)', async () => {
-        fetchMock.mockResolvedValueOnce(respond(html('old1')));
-        fetchMock.mockResolvedValue(respond('<html>no bundle</html>'));
-        const VersionChecker = await load();
-        const { container } = render(<VersionChecker />);
-        await flush();
-        await act(async () => { await vi.advanceTimersByTimeAsync(5 * 60 * 1000); });
-        expect(container).toBeEmptyDOMElement();
-    });
+  it('ignores a response with no recognisable bundle (e.g. an error page)', async () => {
+    const { container } = await mount();
+    current = '<html>502 Bad Gateway</html>';
+    await act(async () => { await vi.advanceTimersByTimeAsync(5 * 60 * 1000); });
+    expect(container).toBeEmptyDOMElement();
+  });
 
-    it('swallows network failures and keeps polling', async () => {
-        const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
-        fetchMock.mockRejectedValueOnce(new Error('offline'));
-        fetchMock.mockResolvedValue(respond(html('abc')));
-        const VersionChecker = await load();
-        const { container } = render(<VersionChecker />);
-        await flush();
-        expect(spy).toHaveBeenCalledWith('Version check failed:', expect.any(Error));
-        await act(async () => { await vi.advanceTimersByTimeAsync(5 * 60 * 1000); });
-        expect(fetchMock).toHaveBeenCalledTimes(2);
-        expect(container).toBeEmptyDOMElement();
-    });
+  it('survives a failed fetch without crashing or prompting', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    fetch.mockRejectedValue(new Error('offline'));
+    const { container } = await mount();
+    expect(container).toBeEmptyDOMElement();
+    expect(spy).toHaveBeenCalledWith('Version check failed:', expect.any(Error));
+    spy.mockRestore();
+  });
 
-    it('the Refresh button reloads the page', async () => {
-        fetchMock.mockResolvedValueOnce(respond(html('old1')));
-        fetchMock.mockResolvedValue(respond(html('new2')));
-        const reload = vi.fn();
-        const original = window.location;
-        Object.defineProperty(window, 'location', { value: { reload }, writable: true, configurable: true });
-        try {
-            const VersionChecker = await load();
-            render(<VersionChecker />);
-            await flush();
-            await act(async () => { await vi.advanceTimersByTimeAsync(5 * 60 * 1000); });
-            await userEvent.click(await screen.findByRole('button', { name: /Refresh Now/ }));
-            expect(reload).toHaveBeenCalled();
-        } finally {
-            Object.defineProperty(window, 'location', { value: original, writable: true, configurable: true });
-        }
-    });
-
-    it('stops polling after unmount', async () => {
-        fetchMock.mockResolvedValue(respond(html('abc')));
-        const VersionChecker = await load();
-        const { unmount } = render(<VersionChecker />);
-        await flush();
-        unmount();
-        await act(async () => { await vi.advanceTimersByTimeAsync(20 * 60 * 1000); });
-        expect(fetchMock).toHaveBeenCalledTimes(1);
-    });
+  it('stops polling on unmount', async () => {
+    const { unmount } = await mount();
+    const calls = fetch.mock.calls.length;
+    unmount();
+    await act(async () => { await vi.advanceTimersByTimeAsync(15 * 60 * 1000); });
+    expect(fetch.mock.calls.length).toBe(calls);
+  });
 });
