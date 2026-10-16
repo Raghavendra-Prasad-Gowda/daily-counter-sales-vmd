@@ -318,9 +318,11 @@ All routes are `[verifyToken, isAdmin]`. Balance = `SUM(signed_amount)`; entries
 | PUT | `/:id` | Mobile only |
 | DELETE | `/:id` | Soft delete; refused unless balance is exactly 0 |
 | PATCH | `/:id/restore` | Re-activates; refused if an active customer holds the name |
-| GET | `/:id/ledger` | `?page=&limit=`; returns `{ customer, balance, entries[], pagination }` with entries **newest first** (page of 25 by default), each with running balance (computed over the full history), `products[{id,name}]` and `created_by_name`. `balance` is the full total |
+| GET | `/:id/ledger` | `?page=&limit=`; returns `{ customer, balance, entries[], pagination, entries_total, filter_options }` with entries **newest first** (page of 25 by default), each with running balance (computed over the full history), `products[{id,name}]` and `created_by_name`. `balance` is the full total |
 | POST | `/:id/entries` | `CREDIT_GIVEN` (optional `product_ids[]`, all must be active products; stored in `customer_ledger_entry_products`) or `PAYMENT` (+ `payment_mode`); `note` ≤ 2000 chars; payments may never take the balance below 0 at any date |
 | POST | `/:id/entries/:entryId/reverse` | One reversal per entry; refused if it would make the balance negative |
+
+Ledger column filters (`utils/ledgerFilters.js`, query params on `GET /:id/ledger`): `type` (OPENING|CREDIT_GIVEN|PAYMENT|REVERSAL), `from` / `to` (YYYY-MM-DD, inclusive), `product_id`, `created_by` (user id), `q` (note contains, case-insensitive, max 100 chars), `min_amount` / `max_amount` (absolute amount, so payments match on size). Blank values are ignored; invalid values or `from > to` / `min > max` return 400. Filters are applied **after** running balances are computed over the full history, so a filtered row keeps its true balance and `balance` stays the full total. `pagination.total` is the filtered count, `entries_total` the unfiltered one, and `filter_options` (`{ users[], products[] }`) lists only people/products present in that ledger.
 
 Pagination contract (`utils/pagination.js`, same as audit logs): 1-based `page`, `limit` default 25 / max 100, response block `{ total, page, limit, totalPages }`; a page past the end is clamped to the last page.
 

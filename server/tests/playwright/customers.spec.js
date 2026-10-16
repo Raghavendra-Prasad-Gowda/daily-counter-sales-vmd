@@ -81,7 +81,7 @@ test.beforeEach(() => {
     const e = {
       id: entries.length + 1, created_at: new Date(), payment_mode: null, note: null, reverses_entry_id: null, ...data,
       products: (data.products?.create || []).map(({ product_id }) => ({ product_id, product: { name: products.find((p) => p.id === product_id).name } })),
-      creator: { username: 'admin' },
+      creator: { username: data.created_by === 1 ? 'admin' : 'priya' },
     };
     entries.push(e);
     return e;
@@ -321,6 +321,81 @@ test.describe('GET /api/customers/:id/ledger — pagination', () => {
     await seedEntries2(request);
     const clamped = await ledgerPage(request, '?page=50&limit=1');
     expect(clamped.pagination.page).toBe(clamped.pagination.totalPages);
+  });
+});
+
+test.describe('GET /api/customers/:id/ledger — column filters', () => {
+  const asPriya = () => ({ Authorization: `Bearer ${makeToken(5, 'admin')}` });
+  const addAs = (request, headers, body) => request.post('/api/customers/1/entries', { headers, data: body });
+
+  // Chronological: 01-10 credit 300 (admin, Milk), 02-10 credit 150 (priya, Curd), 03-10 payment 200 (priya), today opening 500 (admin)
+  test.beforeEach(async ({ request }) => {
+    await createCustomer(request, { name: 'F', opening_balance: 500 });
+    await addAs(request, asAdmin(), { type: 'CREDIT_GIVEN', amount: 300, entry_date: '2026-01-10', product_ids: [10], note: 'Milk for wedding' });
+    await addAs(request, asPriya(), { type: 'CREDIT_GIVEN', amount: 150, entry_date: '2026-02-10', product_ids: [12], note: 'Curd' });
+    await addAs(request, asPriya(), { type: 'PAYMENT', amount: 200, payment_mode: 'CASH', entry_date: '2026-03-10', note: 'part payment' });
+  });
+  const get = async (request, qs = '') => (await request.get(`/api/customers/1/ledger${qs}`, { headers: asAdmin() })).json();
+  const notes = (body) => body.entries.map((e) => e.note);
+
+  test('without filters returns everything plus the dropdown options', async ({ request }) => {
+    const body = await get(request);
+    expect(body.entries_total).toBe(4);
+    expect(body.pagination.total).toBe(4);
+    expect(body.filter_options).toEqual({
+      users: [{ id: 1, name: 'admin' }, { id: 5, name: 'priya' }],
+      products: [{ id: 12, name: 'Curd 1kg' }, { id: 10, name: 'Milk 500ml' }],
+    });
+  });
+
+  test('filters by type and keeps the true running balance and full total', async ({ request }) => {
+    const body = await get(request, '?type=CREDIT_GIVEN');
+    expect(notes(body)).toEqual(['Curd', 'Milk for wedding']);
+    expect(body.entries.map((e) => e.running_balance)).toEqual([450, 300]);
+    expect(body.balance).toBe(750);
+    expect(body.pagination.total).toBe(2);
+    expect(body.entries_total).toBe(4);
+  });
+
+  test('filters by date range, person, product, note text and amount', async ({ request }) => {
+    expect(notes(await get(request, '?from=2026-02-01&to=2026-03-31'))).toEqual(['part payment', 'Curd']);
+    expect(notes(await get(request, '?created_by=5'))).toEqual(['part payment', 'Curd']);
+    expect(notes(await get(request, '?product_id=10'))).toEqual(['Milk for wedding']);
+    expect(notes(await get(request, '?q=CURD'))).toEqual(['Curd']);
+    expect(notes(await get(request, '?min_amount=200&max_amount=300'))).toEqual(['part payment', 'Milk for wedding']);
+  });
+
+  test('combines filters, paginates the matches and clamps the page', async ({ request }) => {
+    expect(notes(await get(request, '?type=CREDIT_GIVEN&created_by=5'))).toEqual(['Curd']);
+    const p2 = await get(request, '?created_by=5&limit=1&page=2');
+    expect(notes(p2)).toEqual(['Curd']);
+    expect(p2.pagination).toEqual({ total: 2, page: 2, limit: 1, totalPages: 2 });
+    expect((await get(request, '?created_by=5&limit=1&page=9')).pagination.page).toBe(2);
+  });
+
+  test('flags a reversed entry even when its reversal is filtered out', async ({ request }) => {
+    await request.post('/api/customers/1/entries/2/reverse', { headers: asAdmin(), data: {} });
+    const body = await get(request, '?q=wedding');
+    expect(body.entries[0]).toMatchObject({ note: 'Milk for wedding', is_reversed: true });
+  });
+
+  test('a filter that matches nothing returns no rows but still the options and totals', async ({ request }) => {
+    const body = await get(request, '?q=zzz');
+    expect(body.entries).toEqual([]);
+    expect(body.pagination).toEqual({ total: 0, page: 1, limit: 25, totalPages: 1 });
+    expect(body.entries_total).toBe(4);
+    expect(body.filter_options.users).toHaveLength(2);
+  });
+
+  test('ignores blank filter values', async ({ request }) => {
+    expect((await get(request, '?type=&q=%20&from=')).pagination.total).toBe(4);
+  });
+
+  test('rejects invalid filter values with 400', async ({ request }) => {
+    for (const qs of ['?type=BOGUS', '?from=2026-02-30', '?from=2026-04-01&to=2026-03-01', '?product_id=abc', '?created_by=0', '?min_amount=-1', '?min_amount=9&max_amount=1']) {
+      const res = await request.get(`/api/customers/1/ledger${qs}`, { headers: asAdmin() });
+      expect(res.status(), qs).toBe(400);
+    }
   });
 });
 

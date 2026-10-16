@@ -6,10 +6,13 @@ import Notification from '../components/Notification';
 import ConfirmationModal from '../components/ConfirmationModal';
 import ProductPicker from '../components/ProductPicker';
 import Pagination from '../components/Pagination';
+import LedgerFilters from '../components/LedgerFilters';
+import { EMPTY_FILTERS, filtersToParams, countActiveFilters } from '../utils/ledgerFilters';
 import { formatRupees, PAYMENT_MODES } from '../utils/constants';
 import { getIndiaDate, formatShortDate } from '../utils/dateUtils';
 
 const PAGE_SIZE = 25;
+const FILTER_DEBOUNCE_MS = 300;
 
 const TYPE_LABELS = {
     OPENING: 'Opening balance',
@@ -25,6 +28,10 @@ const CustomerLedger = () => {
     const [entries, setEntries] = useState([]);
     const [page, setPage] = useState(1);
     const [pagination, setPagination] = useState(null);
+    const [entriesTotal, setEntriesTotal] = useState(0);
+    const [filterOptions, setFilterOptions] = useState({ users: [], products: [] });
+    const [filters, setFilters] = useState(EMPTY_FILTERS);
+    const [appliedFilters, setAppliedFilters] = useState(EMPTY_FILTERS);
     const [loading, setLoading] = useState(true);
     const [entryType, setEntryType] = useState(null); // 'CREDIT_GIVEN' | 'PAYMENT' | null
     const [form, setForm] = useState({ amount: '', entry_date: '', payment_mode: 'CASH', note: '', product_ids: [] });
@@ -35,22 +42,33 @@ const CustomerLedger = () => {
 
     const fetchLedger = useCallback(async () => {
         try {
-            const res = await api.get(`/api/customers/${id}/ledger`, { params: { page, limit: PAGE_SIZE } });
+            const res = await api.get(`/api/customers/${id}/ledger`, { params: { page, limit: PAGE_SIZE, ...filtersToParams(appliedFilters) } });
             setCustomer(res.data.customer);
             setBalance(res.data.balance);
             setEntries(res.data.entries);
             setPagination(res.data.pagination || null);
+            setEntriesTotal(res.data.entries_total ?? res.data.entries.length);
+            if (res.data.filter_options) setFilterOptions(res.data.filter_options);
             if (res.data.pagination && res.data.pagination.page !== page) setPage(res.data.pagination.page);
         } catch (err) {
             setNotification({ type: 'error', message: err.response?.data?.message || 'Failed to load ledger. Please refresh.' });
         } finally {
             setLoading(false);
         }
-    }, [id, page]);
+    }, [id, page, appliedFilters]);
 
     useEffect(() => {
         fetchLedger();
     }, [fetchLedger]);
+
+    // Filters run on the server (they must cover every page); wait for typing to settle, then go back to page 1.
+    useEffect(() => {
+        const timer = setTimeout(() => {
+            setAppliedFilters(filters);
+            setPage(1);
+        }, FILTER_DEBOUNCE_MS);
+        return () => clearTimeout(timer);
+    }, [filters]);
 
     // Products enabled in the daily sales counter (active only)
     useEffect(() => {
@@ -156,6 +174,9 @@ const CustomerLedger = () => {
                 </div>
             )}
 
+            <LedgerFilters filters={filters} onChange={setFilters} options={filterOptions}
+                matching={pagination?.total ?? 0} total={entriesTotal} />
+
             <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-x-auto">
                 <table className="min-w-full divide-y divide-gray-200">
                     <thead className="bg-blue-50 border-b border-blue-100">
@@ -172,7 +193,7 @@ const CustomerLedger = () => {
                     </thead>
                     <tbody className="divide-y divide-gray-200">
                         {!loading && history.length === 0 && (
-                            <tr><td colSpan="8" className="px-6 py-8 text-center text-gray-500">No entries yet</td></tr>
+                            <tr><td colSpan="8" className="px-6 py-8 text-center text-gray-500">{countActiveFilters(appliedFilters) > 0 ? 'No entries match these filters' : 'No entries yet'}</td></tr>
                         )}
                         {history.map((e) => (
                             <tr key={e.id} className={e.is_reversed || e.type === 'REVERSAL' ? 'bg-gray-50 text-gray-400' : 'hover:bg-gray-50'}>
@@ -192,7 +213,11 @@ const CustomerLedger = () => {
                                     ) : '—'}
                                 </td>
                                 <td className="px-4 py-3 text-sm whitespace-pre-wrap break-words max-w-xs">{e.note || '—'}</td>
-                                <td className="px-4 py-3 text-sm whitespace-nowrap">{e.created_by_name || '—'}</td>
+                                <td className="px-4 py-3 text-sm whitespace-nowrap">
+                                    {e.created_by_name ? (
+                                        <span className="px-2 py-0.5 text-xs font-medium rounded-full bg-purple-100 text-purple-800">{e.created_by_name}</span>
+                                    ) : '—'}
+                                </td>
                                 <td className={`px-4 py-3 text-sm text-right font-medium whitespace-nowrap ${e.signed_amount > 0 ? 'text-red-600' : 'text-green-600'}`}>
                                     {e.signed_amount > 0 ? '+' : '−'}{formatRupees(e.amount)}
                                 </td>

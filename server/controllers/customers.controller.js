@@ -17,6 +17,7 @@ const { schemas, validate, parseId } = require('../utils/validate');
 const { DB_TRANSACTION_TIMEOUT_MS, LEDGER_TYPES } = require('../utils/constants');
 const { createAuditLog, AUDIT_ACTIONS } = require('../utils/auditLog');
 const { parsePaging, buildPagination } = require('../utils/pagination');
+const { parseLedgerFilters, applyLedgerFilters, buildFilterOptions } = require('../utils/ledgerFilters');
 const { toPaise, fromPaise, withRunningBalance, sumBalance, isLedgerNonNegative } = require('../utils/customerLedger');
 
 const getIndiaDate = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
@@ -268,37 +269,30 @@ const restoreCustomer = asyncHandler(async (req, res) => {
 const getCustomerLedger = asyncHandler(async (req, res) => {
     const id = parseId(req.params.id, 'Customer ID');
     const paging = parsePaging(req.query);
+    const filters = parseLedgerFilters(req.query);
 
     const customer = await prisma.customer.findUnique({ where: { id } });
     if (!customer) throw new AppError('Customer not found', 404);
 
-    // Running balances depend on the whole history, so compute them over every entry
-    // (light columns only) and then load the full rows for just the requested page.
+    // Running balances depend on the whole history, so they are computed over every entry
+    // first; filters and paging only narrow which rows are returned.
     const all = await prisma.customerLedgerEntry.findMany({
         where: { customer_id: id },
-        select: { id: true, entry_date: true, signed_amount: true, reverses_entry_id: true }
+        include: ENTRY_INCLUDE
     });
 
     const reversedIds = new Set(all.filter(e => e.reverses_entry_id).map(e => e.reverses_entry_id));
-    const newestFirst = withRunningBalance(all).reverse();
-    const pagination = buildPagination({ ...paging, total: newestFirst.length });
-    const pageRows = newestFirst.slice((pagination.page - 1) * pagination.limit, pagination.page * pagination.limit);
-
-    const details = pageRows.length
-        ? await prisma.customerLedgerEntry.findMany({
-            where: { id: { in: pageRows.map(e => e.id) } },
-            include: ENTRY_INCLUDE
-        })
-        : [];
-    const detailById = new Map(details.map(e => [e.id, e]));
-
-    const entries = pageRows.map(r => formatEntry({ ...detailById.get(r.id), running_balance: r.running_balance }, reversedIds));
+    const matching = applyLedgerFilters(withRunningBalance(all).reverse(), filters); // newest first
+    const pagination = buildPagination({ ...paging, total: matching.length });
+    const pageRows = matching.slice((pagination.page - 1) * pagination.limit, pagination.page * pagination.limit);
 
     res.status(200).json({
         customer,
         balance: sumBalance(all),
-        entries, // newest first
-        pagination
+        entries: pageRows.map(e => formatEntry(e, reversedIds)),
+        pagination,
+        entries_total: all.length,
+        filter_options: buildFilterOptions(all)
     });
 });
 
