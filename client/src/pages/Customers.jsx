@@ -172,16 +172,17 @@ const Customers = () => {
                         <tr>
                             <th className="px-4 md:px-6 py-3 text-left text-sm font-bold text-blue-800 uppercase tracking-wide">Name</th>
                             <th className="px-4 md:px-6 py-3 text-left text-sm font-bold text-blue-800 uppercase tracking-wide">Mobile</th>
+                            <th className="px-4 md:px-6 py-3 text-left text-sm font-bold text-blue-800 uppercase tracking-wide">Created By</th>
                             <th className="px-4 md:px-6 py-3 text-right text-sm font-bold text-blue-800 uppercase tracking-wide">Balance Owed</th>
                             <th className="px-4 md:px-6 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide">Actions</th>
                         </tr>
                     </thead>
                     <tbody className="bg-white divide-y divide-gray-200">
                         {loading && (
-                            <tr><td colSpan="4" className="px-6 py-8 text-center text-gray-500">Loading…</td></tr>
+                            <tr><td colSpan="5" className="px-6 py-8 text-center text-gray-500">Loading…</td></tr>
                         )}
                         {!loading && customers.length === 0 && (
-                            <tr><td colSpan="4" className="px-6 py-8 text-center text-gray-500">No customers found</td></tr>
+                            <tr><td colSpan="5" className="px-6 py-8 text-center text-gray-500">No customers found</td></tr>
                         )}
                         {customers.map((c) => (
                             <tr key={c.id} className={c.is_active ? 'hover:bg-gray-50' : 'bg-gray-50 text-gray-400'}>
@@ -190,6 +191,11 @@ const Customers = () => {
                                     {!c.is_active && <span className="ml-2 px-2 text-xs font-semibold rounded-full bg-red-100 text-red-800">Deleted</span>}
                                 </td>
                                 <td className="px-4 md:px-6 py-4 text-sm">{c.mobile || '—'}</td>
+                                <td className="px-4 md:px-6 py-4 text-sm whitespace-nowrap">
+                                    {c.created_by_name ? (
+                                        <span className="px-2 py-0.5 text-xs font-medium rounded-full bg-purple-100 text-purple-800">{c.created_by_name}</span>
+                                    ) : '—'}
+                                </td>
                                 <td className={`px-4 md:px-6 py-4 text-sm text-right font-semibold ${c.balance > 0 ? 'text-red-600' : 'text-green-600'}`}>
                                     {formatRupees(c.balance)}
                                 </td>

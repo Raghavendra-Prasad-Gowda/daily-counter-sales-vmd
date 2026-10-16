@@ -56,7 +56,10 @@ test.beforeEach(() => {
   m.customer.findUnique.mockImplementation(async ({ where }) => customers.find((c) => c.id === where.id) || null);
   m.customer.findFirst.mockImplementation(async ({ where }) => customers.find((c) => matchesWhere(c, where)) || null);
   m.customer.create.mockImplementation(async ({ data }) => {
-    const c = { id: customers.length + 1, is_active: true, created_at: new Date(), updated_at: new Date(), mobile: null, ...data };
+    const c = {
+      id: customers.length + 1, is_active: true, created_at: new Date(), updated_at: new Date(), mobile: null, created_by: null, ...data,
+      creator: data.created_by ? { username: data.created_by === 1 ? 'admin' : 'priya' } : null,
+    };
     customers.push(c);
     return c;
   });
@@ -164,6 +167,46 @@ test.describe('POST /api/customers with products', () => {
     const res = await createCustomer(request, { name: 'P', opening_balance: 10, product_ids: [11] });
     expect(res.status()).toBe(400);
     expect(entries).toHaveLength(0);
+  });
+});
+
+test.describe('customer created-by', () => {
+  const asPriya = () => ({ Authorization: `Bearer ${makeToken(5, 'admin')}` });
+  const list = async (request, qs = '') => (await request.get(`/api/customers${qs}`, { headers: asAdmin() })).json();
+
+  test('the create response names who created the customer, and it is stored on the row', async ({ request }) => {
+    const res = await createCustomer(request, { name: 'Made By Admin', opening_balance: 10 });
+    expect(res.status()).toBe(201);
+    const body = await res.json();
+    expect(body).toMatchObject({ name: 'Made By Admin', created_by: 1, created_by_name: 'admin' });
+    expect(body).not.toHaveProperty('creator');
+    expect(customers[0].created_by).toBe(1);
+  });
+
+  test('records the person who is signed in, not always the admin', async ({ request }) => {
+    const res = await request.post('/api/customers', { headers: asPriya(), data: { name: 'Made By Priya' } });
+    expect(await res.json()).toMatchObject({ created_by: 5, created_by_name: 'priya' });
+  });
+
+  test('the list shows the creator of each customer', async ({ request }) => {
+    await createCustomer(request, { name: 'A One' });
+    await request.post('/api/customers', { headers: asPriya(), data: { name: 'B Two' } });
+    const body = await list(request);
+    expect(body.customers.map((c) => [c.name, c.created_by_name])).toEqual([['A One', 'admin'], ['B Two', 'priya']]);
+    body.customers.forEach((c) => expect(c).not.toHaveProperty('creator'));
+  });
+
+  test('customers created before this was tracked show no creator', async ({ request }) => {
+    await createCustomer(request, { name: 'New One' });
+    customers.push({ id: 2, name: 'Legacy', mobile: null, is_active: true, created_by: null, creator: null });
+    const legacy = (await list(request)).customers.find((c) => c.name === 'Legacy');
+    expect(legacy.created_by_name).toBeNull();
+  });
+
+  test('a failed create (duplicate name) stores nothing', async ({ request }) => {
+    await createCustomer(request, { name: 'Dup' });
+    expect((await createCustomer(request, { name: 'dup' })).status()).toBe(400);
+    expect(customers).toHaveLength(1);
   });
 });
 

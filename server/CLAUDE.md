@@ -313,8 +313,8 @@ All routes are under `/api/`. All routes require `verifyToken` unless explicitly
 All routes are `[verifyToken, isAdmin]`. Balance = `SUM(signed_amount)`; entries are append-only (fix mistakes with a reversal).
 | Method | Path | Notes |
 |--------|------|-------|
-| GET | `/` | `?search=&include_inactive=true&page=&limit=`; search matches name or mobile on the server; returns `{ customers[], total_outstanding, pagination }`. `total_outstanding` always covers **all** active customers, not just the page |
-| POST | `/` | `{ name, mobile?, opening_balance?, product_ids? }`; `product_ids` need an opening balance and must all be active products; active names are unique (case-insensitive) |
+| GET | `/` | `?search=&include_inactive=true&page=&limit=`; search matches name or mobile on the server; returns `{ customers[], total_outstanding, pagination }`; each customer has `created_by_name` (null for customers created before creators were tracked). `total_outstanding` always covers **all** active customers, not just the page |
+| POST | `/` | `{ name, mobile?, opening_balance?, product_ids? }`; stores `created_by` = the signed-in user; `product_ids` need an opening balance and must all be active products; active names are unique (case-insensitive) |
 | PUT | `/:id` | Mobile only |
 | DELETE | `/:id` | Soft delete; refused unless balance is exactly 0 |
 | PATCH | `/:id/restore` | Re-activates; refused if an active customer holds the name |
