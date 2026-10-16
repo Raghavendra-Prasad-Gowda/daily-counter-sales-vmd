@@ -171,6 +171,7 @@ const CustomerLedger = () => {
                             <th className="px-4 py-3 text-left text-sm font-bold text-blue-800 uppercase tracking-wide">Date</th>
                             <th className="px-4 py-3 text-left text-sm font-bold text-blue-800 uppercase tracking-wide">Type</th>
                             <th className="px-4 py-3 text-left text-sm font-bold text-blue-800 uppercase tracking-wide">Note</th>
+                            <th className="px-4 py-3 text-left text-sm font-bold text-blue-800 uppercase tracking-wide">Added By</th>
                             <th className="px-4 py-3 text-right text-sm font-bold text-blue-800 uppercase tracking-wide">Amount</th>
                             <th className="px-4 py-3 text-right text-sm font-bold text-blue-800 uppercase tracking-wide">Balance</th>
                             <th className="px-4 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide">Action</th>
@@ -178,7 +179,7 @@ const CustomerLedger = () => {
                     </thead>
                     <tbody className="divide-y divide-gray-200">
                         {!loading && history.length === 0 && (
-                            <tr><td colSpan="6" className="px-6 py-8 text-center text-gray-500">No entries yet</td></tr>
+                            <tr><td colSpan="7" className="px-6 py-8 text-center text-gray-500">No entries yet</td></tr>
                         )}
                         {history.map((e) => (
                             <tr key={e.id} className={e.is_reversed || e.type === 'REVERSAL' ? 'bg-gray-50 text-gray-400' : 'hover:bg-gray-50'}>
@@ -192,6 +193,7 @@ const CustomerLedger = () => {
                                     {e.product_name && <span className="mr-2 px-2 py-0.5 text-xs font-semibold rounded-full bg-blue-100 text-blue-800">{e.product_name}</span>}
                                     {e.note || (e.product_name ? '' : '—')}
                                 </td>
+                                <td className="px-4 py-3 text-sm whitespace-nowrap">{e.created_by_name || '—'}</td>
                                 <td className={`px-4 py-3 text-sm text-right font-medium whitespace-nowrap ${e.signed_amount > 0 ? 'text-red-600' : 'text-green-600'}`}>
                                     {e.signed_amount > 0 ? '+' : '−'}{formatRupees(e.amount)}
                                 </td>

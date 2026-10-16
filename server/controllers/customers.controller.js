@@ -35,6 +35,7 @@ const formatEntry = (e, reversedIds = new Set()) => ({
     reverses_entry_id: e.reverses_entry_id,
     is_reversed: reversedIds.has(e.id),
     created_by: e.created_by,
+    created_by_name: e.creator?.username ?? null,
     created_at: e.created_at,
     ...(e.running_balance !== undefined && { running_balance: e.running_balance })
 });
@@ -228,7 +229,7 @@ const getCustomerLedger = asyncHandler(async (req, res) => {
 
     const entries = await prisma.customerLedgerEntry.findMany({
         where: { customer_id: id },
-        include: { product: { select: { name: true } } },
+        include: { product: { select: { name: true } }, creator: { select: { username: true } } },
         orderBy: [{ entry_date: 'asc' }, { id: 'asc' }]
     });
 
@@ -283,7 +284,7 @@ const createLedgerEntry = asyncHandler(async (req, res) => {
                 entry_date: toDbDate(entryDate),
                 created_by: req.user.id
             },
-            include: { product: { select: { name: true } } }
+            include: { product: { select: { name: true } }, creator: { select: { username: true } } }
         });
 
         await createAuditLog({
