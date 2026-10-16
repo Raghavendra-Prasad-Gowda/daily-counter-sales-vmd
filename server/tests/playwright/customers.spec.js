@@ -23,8 +23,11 @@ let products;
 const matchesWhere = (row, where = {}) =>
   Object.entries(where).every(([k, v]) => {
     if (k === 'NOT') return row.id !== v.id;
+    if (k === 'OR') return v.some((w) => matchesWhere(row, w));
+    if (k === 'customer') return matchesWhere(customers.find((c) => c.id === row.customer_id) || {}, v);
+    if (v && typeof v === 'object' && 'in' in v) return v.in.includes(row[k]);
     if (v && typeof v === 'object' && 'equals' in v) return String(row[k]).toLowerCase() === v.equals.toLowerCase();
-    if (v && typeof v === 'object' && 'contains' in v) return String(row[k]).toLowerCase().includes(v.contains.toLowerCase());
+    if (v && typeof v === 'object' && 'contains' in v) return String(row[k] ?? '').toLowerCase().includes(v.contains.toLowerCase());
     return row[k] === v;
   });
 
@@ -45,7 +48,11 @@ test.beforeEach(() => {
   m.$transaction.mockImplementation(async (cb) => cb(m));
   m.auditLog.create.mockResolvedValue({});
 
-  m.customer.findMany.mockImplementation(async ({ where } = {}) => customers.filter((c) => matchesWhere(c, where)));
+  m.customer.count.mockImplementation(async ({ where } = {}) => customers.filter((c) => matchesWhere(c, where)).length);
+  m.customer.findMany.mockImplementation(async ({ where, skip = 0, take } = {}) => {
+    const rows = customers.filter((c) => matchesWhere(c, where)).sort((a, b) => a.name.localeCompare(b.name));
+    return take === undefined ? rows : rows.slice(skip, skip + take);
+  });
   m.customer.findUnique.mockImplementation(async ({ where }) => customers.find((c) => c.id === where.id) || null);
   m.customer.findFirst.mockImplementation(async ({ where }) => customers.find((c) => matchesWhere(c, where)) || null);
   m.customer.create.mockImplementation(async ({ data }) => {
@@ -59,9 +66,9 @@ test.beforeEach(() => {
     return c;
   });
 
-  m.customerLedgerEntry.groupBy.mockImplementation(async () => {
+  m.customerLedgerEntry.groupBy.mockImplementation(async ({ where } = {}) => {
     const byCustomer = {};
-    entries.forEach((e) => { byCustomer[e.customer_id] = (byCustomer[e.customer_id] || 0) + Number(e.signed_amount); });
+    entries.filter((e) => matchesWhere(e, where)).forEach((e) => { byCustomer[e.customer_id] = (byCustomer[e.customer_id] || 0) + Number(e.signed_amount); });
     return Object.entries(byCustomer).map(([cid, sum]) => ({ customer_id: Number(cid), _sum: { signed_amount: sum } }));
   });
   m.customerLedgerEntry.findMany.mockImplementation(async ({ where } = {}) => entries.filter((e) => matchesWhere(e, where)));
@@ -160,6 +167,120 @@ test.describe('POST /api/customers with products', () => {
   });
 });
 
+test.describe('GET /api/customers — pagination and search', () => {
+  const seed = async (request, n) => {
+    for (let i = 1; i <= n; i++) {
+      await createCustomer(request, { name: `Cust ${String(i).padStart(2, '0')}`, mobile: `90000000${String(i).padStart(2, '0')}`, opening_balance: 10 });
+    }
+  };
+  const list = async (request, qs = '') => (await request.get(`/api/customers${qs}`, { headers: asAdmin() })).json();
+
+  test('returns the first page with metadata, ordered by name', async ({ request }) => {
+    await seed(request, 7);
+    const body = await list(request, '?page=1&limit=3');
+    expect(body.customers.map((c) => c.name)).toEqual(['Cust 01', 'Cust 02', 'Cust 03']);
+    expect(body.pagination).toEqual({ total: 7, page: 1, limit: 3, totalPages: 3 });
+  });
+
+  test('returns later pages, including a short last page', async ({ request }) => {
+    await seed(request, 7);
+    expect((await list(request, '?page=2&limit=3')).customers.map((c) => c.name)).toEqual(['Cust 04', 'Cust 05', 'Cust 06']);
+    expect((await list(request, '?page=3&limit=3')).customers.map((c) => c.name)).toEqual(['Cust 07']);
+  });
+
+  test('clamps a page past the end to the last page', async ({ request }) => {
+    await seed(request, 4);
+    const body = await list(request, '?page=99&limit=3');
+    expect(body.pagination.page).toBe(2);
+    expect(body.customers.map((c) => c.name)).toEqual(['Cust 04']);
+  });
+
+  test('defaults to 25 per page, caps the limit at 100 and ignores junk values', async ({ request }) => {
+    await seed(request, 3);
+    expect((await list(request)).pagination).toMatchObject({ page: 1, limit: 25 });
+    expect((await list(request, '?limit=5000')).pagination.limit).toBe(100);
+    expect((await list(request, '?page=abc&limit=-4')).pagination).toMatchObject({ page: 1, limit: 1 });
+    expect((await list(request, '?page=0&limit=zzz')).pagination).toMatchObject({ page: 1, limit: 25 });
+  });
+
+  test('balances are those of the page rows, while total outstanding covers every active customer', async ({ request }) => {
+    await seed(request, 5); // 10 each
+    const body = await list(request, '?page=1&limit=2');
+    expect(body.customers.map((c) => c.balance)).toEqual([10, 10]);
+    expect(body.total_outstanding).toBe(50);
+  });
+
+  test('search is applied on the server by name or mobile and paginates the matches', async ({ request }) => {
+    await seed(request, 12);
+    const byName = await list(request, '?search=cust 1&limit=5'); // Cust 10, 11, 12
+    expect(byName.customers.map((c) => c.name)).toEqual(['Cust 10', 'Cust 11', 'Cust 12']);
+    expect(byName.pagination.total).toBe(3);
+    const byMobile = await list(request, '?search=9000000005');
+    expect(byMobile.customers.map((c) => c.name)).toEqual(['Cust 05']);
+    expect(byMobile.total_outstanding).toBe(120); // total is not narrowed by the search
+  });
+
+  test('deleted customers are excluded from the page and the total unless asked for', async ({ request }) => {
+    await seed(request, 3);
+    customers[0].is_active = false;
+    const hidden = await list(request);
+    expect(hidden.pagination.total).toBe(2);
+    expect(hidden.total_outstanding).toBe(20);
+    const shown = await list(request, '?include_inactive=true');
+    expect(shown.pagination.total).toBe(3);
+    expect(shown.total_outstanding).toBe(20);
+  });
+});
+
+const seedEntries2 = async (request) => { await addEntry(request, 1, { type: 'CREDIT_GIVEN', amount: 1 }); await addEntry(request, 1, { type: 'CREDIT_GIVEN', amount: 2 }); };
+
+test.describe('GET /api/customers/:id/ledger — pagination', () => {
+  const seedEntries = async (request, n) => {
+    await createCustomer(request, { name: 'L' });
+    for (let i = 1; i <= n; i++) {
+      await addEntry(request, 1, { type: 'CREDIT_GIVEN', amount: i, entry_date: `2026-01-${String(i).padStart(2, '0')}`, note: `n${i}` });
+    }
+  };
+  const ledgerPage = async (request, qs = '') => (await request.get(`/api/customers/1/ledger${qs}`, { headers: asAdmin() })).json();
+
+  test('returns the newest entries first with running balances over the full history', async ({ request }) => {
+    await seedEntries(request, 7); // amounts 1..7, balance after n entries = n(n+1)/2
+    const body = await ledgerPage(request, '?page=1&limit=3');
+    expect(body.entries.map((e) => e.note)).toEqual(['n7', 'n6', 'n5']);
+    expect(body.entries.map((e) => e.running_balance)).toEqual([28, 21, 15]);
+    expect(body.balance).toBe(28);
+    expect(body.pagination).toEqual({ total: 7, page: 1, limit: 3, totalPages: 3 });
+  });
+
+  test('later pages keep the correct running balance, last page is short', async ({ request }) => {
+    await seedEntries(request, 7);
+    const second = await ledgerPage(request, '?page=2&limit=3');
+    expect(second.entries.map((e) => [e.note, e.running_balance])).toEqual([['n4', 10], ['n3', 6], ['n2', 3]]);
+    const third = await ledgerPage(request, '?page=3&limit=3');
+    expect(third.entries.map((e) => [e.note, e.running_balance])).toEqual([['n1', 1]]);
+  });
+
+  test('flags an entry as reversed even when its reversal is on another page', async ({ request }) => {
+    await createCustomer(request, { name: 'R' });
+    await addEntry(request, 1, { type: 'CREDIT_GIVEN', amount: 10, entry_date: '2026-01-01', note: 'old' });
+    await request.post('/api/customers/1/entries/1/reverse', { headers: asAdmin(), data: {} });
+    await addEntry(request, 1, { type: 'CREDIT_GIVEN', amount: 5, note: 'new' });
+    const page2 = await ledgerPage(request, '?page=2&limit=2'); // newest first: new, reversal | old
+    expect(page2.entries).toHaveLength(1);
+    expect(page2.entries[0]).toMatchObject({ note: 'old', is_reversed: true });
+  });
+
+  test('an empty ledger returns no rows and a single page; a page past the end is clamped', async ({ request }) => {
+    await createCustomer(request, { name: 'E' });
+    const empty = await ledgerPage(request, '?page=4');
+    expect(empty.entries).toEqual([]);
+    expect(empty.pagination).toEqual({ total: 0, page: 1, limit: 25, totalPages: 1 });
+    await seedEntries2(request);
+    const clamped = await ledgerPage(request, '?page=50&limit=1');
+    expect(clamped.pagination.page).toBe(clamped.pagination.totalPages);
+  });
+});
+
 test.describe('GET /api/customers', () => {
   test('lists customers with balances and total outstanding', async ({ request }) => {
     await createCustomer(request, { name: 'A', opening_balance: 300 });
@@ -183,7 +304,7 @@ test.describe('POST /api/customers/:id/entries', () => {
 
     const ledger = await (await request.get('/api/customers/1/ledger', { headers: asAdmin() })).json();
     expect(ledger.balance).toBe(600);
-    expect(ledger.entries.map((e) => e.running_balance)).toEqual([1000, 600]);
+    expect(ledger.entries.map((e) => e.running_balance)).toEqual([600, 1000]); // newest first
   });
 
   test('records several products on a credit and returns them in the ledger', async ({ request }) => {
@@ -261,7 +382,7 @@ test.describe('POST /api/customers/:id/entries', () => {
     await addEntry(request, 1, { type: 'CREDIT_GIVEN', amount: 100, entry_date: TODAY });
     await addEntry(request, 1, { type: 'CREDIT_GIVEN', amount: 50, entry_date: '2025-01-01' });
     const ledger = await (await request.get('/api/customers/1/ledger', { headers: asAdmin() })).json();
-    expect(ledger.entries.map((e) => [e.entry_date, e.running_balance])).toEqual([['2025-01-01', 50], [TODAY, 150]]);
+    expect(ledger.entries.map((e) => [e.entry_date, e.running_balance])).toEqual([[TODAY, 150], ['2025-01-01', 50]]); // newest first, balance still chronological
   });
 
   test('requires a payment mode for payments and rejects it for credit', async ({ request }) => {

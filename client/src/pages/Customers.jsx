@@ -5,8 +5,11 @@ import { Plus, Search, Trash2, RotateCcw, BookOpen } from 'lucide-react';
 import Notification from '../components/Notification';
 import ConfirmationModal from '../components/ConfirmationModal';
 import ProductPicker from '../components/ProductPicker';
+import Pagination from '../components/Pagination';
 import { formatRupees } from '../utils/constants';
 
+const PAGE_SIZE = 25;
+const SEARCH_DEBOUNCE_MS = 300;
 const EMPTY_FORM = { name: '', mobile: '', opening_balance: '', product_ids: [] };
 
 const Customers = () => {
@@ -15,6 +18,9 @@ const Customers = () => {
     const [totalOutstanding, setTotalOutstanding] = useState(0);
     const [loading, setLoading] = useState(true);
     const [searchTerm, setSearchTerm] = useState('');
+    const [debouncedSearch, setDebouncedSearch] = useState('');
+    const [page, setPage] = useState(1);
+    const [pagination, setPagination] = useState(null);
     const [showInactive, setShowInactive] = useState(false);
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [formData, setFormData] = useState(EMPTY_FORM);
@@ -24,19 +30,33 @@ const Customers = () => {
 
     const fetchCustomers = useCallback(async () => {
         try {
-            const res = await api.get('/api/customers', { params: { include_inactive: showInactive } });
+            const params = { include_inactive: showInactive, page, limit: PAGE_SIZE };
+            if (debouncedSearch) params.search = debouncedSearch;
+            const res = await api.get('/api/customers', { params });
             setCustomers(res.data.customers);
             setTotalOutstanding(res.data.total_outstanding);
+            setPagination(res.data.pagination || null);
+            // The server clamps a page past the end (e.g. after deleting the last row on it).
+            if (res.data.pagination && res.data.pagination.page !== page) setPage(res.data.pagination.page);
         } catch (err) {
             setNotification({ type: 'error', message: err.response?.data?.message || 'Failed to load customers. Please refresh.' });
         } finally {
             setLoading(false);
         }
-    }, [showInactive]);
+    }, [showInactive, page, debouncedSearch]);
 
     useEffect(() => {
         fetchCustomers();
     }, [fetchCustomers]);
+
+    // Search runs on the server so it covers every customer, not just the current page.
+    useEffect(() => {
+        const timer = setTimeout(() => {
+            setDebouncedSearch(searchTerm.trim());
+            setPage(1);
+        }, SEARCH_DEBOUNCE_MS);
+        return () => clearTimeout(timer);
+    }, [searchTerm]);
 
     // Products enabled in the daily sales counter (active only)
     useEffect(() => {
@@ -92,9 +112,6 @@ const Customers = () => {
     const handleRestore = (customer) =>
         runAction(() => api.patch(`/api/customers/${customer.id}/restore`), 'Customer restored', 'Failed to restore customer');
 
-    const search = searchTerm.trim().toLowerCase();
-    const filtered = customers.filter(c => !search || c.name.toLowerCase().includes(search) || (c.mobile || '').includes(search));
-
     return (
         <div className="space-y-6">
             {submitting && (
@@ -142,7 +159,7 @@ const Customers = () => {
                     <input
                         type="checkbox"
                         checked={showInactive}
-                        onChange={(e) => setShowInactive(e.target.checked)}
+                        onChange={(e) => { setShowInactive(e.target.checked); setPage(1); }}
                         className="h-4 w-4 mr-2 text-blue-600 border-gray-300 rounded"
                     />
                     Show deleted customers
@@ -163,10 +180,10 @@ const Customers = () => {
                         {loading && (
                             <tr><td colSpan="4" className="px-6 py-8 text-center text-gray-500">Loading…</td></tr>
                         )}
-                        {!loading && filtered.length === 0 && (
+                        {!loading && customers.length === 0 && (
                             <tr><td colSpan="4" className="px-6 py-8 text-center text-gray-500">No customers found</td></tr>
                         )}
-                        {filtered.map((c) => (
+                        {customers.map((c) => (
                             <tr key={c.id} className={c.is_active ? 'hover:bg-gray-50' : 'bg-gray-50 text-gray-400'}>
                                 <td className="px-4 md:px-6 py-4 text-sm font-medium">
                                     {c.name}
@@ -195,6 +212,8 @@ const Customers = () => {
                     </tbody>
                 </table>
             </div>
+
+            <Pagination pagination={pagination} onPageChange={setPage} noun="customers" />
 
             {isModalOpen && (
                 <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">

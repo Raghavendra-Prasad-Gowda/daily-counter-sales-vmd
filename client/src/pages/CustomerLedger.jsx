@@ -5,8 +5,11 @@ import { ArrowLeft, Plus, Wallet, Undo2 } from 'lucide-react';
 import Notification from '../components/Notification';
 import ConfirmationModal from '../components/ConfirmationModal';
 import ProductPicker from '../components/ProductPicker';
+import Pagination from '../components/Pagination';
 import { formatRupees, PAYMENT_MODES } from '../utils/constants';
 import { getIndiaDate, formatShortDate } from '../utils/dateUtils';
+
+const PAGE_SIZE = 25;
 
 const TYPE_LABELS = {
     OPENING: 'Opening balance',
@@ -20,6 +23,8 @@ const CustomerLedger = () => {
     const [customer, setCustomer] = useState(null);
     const [balance, setBalance] = useState(0);
     const [entries, setEntries] = useState([]);
+    const [page, setPage] = useState(1);
+    const [pagination, setPagination] = useState(null);
     const [loading, setLoading] = useState(true);
     const [entryType, setEntryType] = useState(null); // 'CREDIT_GIVEN' | 'PAYMENT' | null
     const [form, setForm] = useState({ amount: '', entry_date: '', payment_mode: 'CASH', note: '', product_ids: [] });
@@ -30,16 +35,18 @@ const CustomerLedger = () => {
 
     const fetchLedger = useCallback(async () => {
         try {
-            const res = await api.get(`/api/customers/${id}/ledger`);
+            const res = await api.get(`/api/customers/${id}/ledger`, { params: { page, limit: PAGE_SIZE } });
             setCustomer(res.data.customer);
             setBalance(res.data.balance);
             setEntries(res.data.entries);
+            setPagination(res.data.pagination || null);
+            if (res.data.pagination && res.data.pagination.page !== page) setPage(res.data.pagination.page);
         } catch (err) {
             setNotification({ type: 'error', message: err.response?.data?.message || 'Failed to load ledger. Please refresh.' });
         } finally {
             setLoading(false);
         }
-    }, [id]);
+    }, [id, page]);
 
     useEffect(() => {
         fetchLedger();
@@ -72,7 +79,8 @@ const CustomerLedger = () => {
             await api.post(`/api/customers/${id}/entries`, payload);
             setEntryType(null);
             setNotification({ type: 'success', message: entryType === 'PAYMENT' ? 'Payment recorded' : 'Credit recorded' });
-            fetchLedger();
+            // New entries are the newest, so jump back to the first page to show them.
+            if (page === 1) fetchLedger(); else setPage(1);
         } catch (err) {
             setNotification({ type: 'error', message: err.response?.data?.message || 'Failed to save entry. Please try again.' });
         } finally {
@@ -104,7 +112,7 @@ const CustomerLedger = () => {
     };
 
     const canAdd = customer?.is_active;
-    const history = [...entries].reverse(); // newest first for reading
+    const history = entries; // the server returns newest first
 
     return (
         <div className="space-y-6">
@@ -201,6 +209,8 @@ const CustomerLedger = () => {
                     </tbody>
                 </table>
             </div>
+
+            <Pagination pagination={pagination} onPageChange={setPage} noun="entries" />
 
             {entryType && (
                 <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">

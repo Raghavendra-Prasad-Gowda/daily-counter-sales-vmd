@@ -16,6 +16,7 @@ const AppError = require('../utils/AppError');
 const { schemas, validate, parseId } = require('../utils/validate');
 const { DB_TRANSACTION_TIMEOUT_MS, LEDGER_TYPES } = require('../utils/constants');
 const { createAuditLog, AUDIT_ACTIONS } = require('../utils/auditLog');
+const { parsePaging, buildPagination } = require('../utils/pagination');
 const { toPaise, fromPaise, withRunningBalance, sumBalance, isLedgerNonNegative } = require('../utils/customerLedger');
 
 const getIndiaDate = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
@@ -76,30 +77,51 @@ const assertNameAvailable = async (tx, name, excludeId = null) => {
 
 const getCustomers = asyncHandler(async (req, res) => {
     const { search, include_inactive } = req.query;
+    const paging = parsePaging(req.query);
+
+    const term = search ? String(search).trim() : '';
+    const where = {
+        ...(include_inactive !== 'true' && { is_active: true }),
+        ...(term && {
+            OR: [
+                { name: { contains: term, mode: 'insensitive' } },
+                { mobile: { contains: term } }
+            ]
+        })
+    };
+
+    const total = await prisma.customer.count({ where });
+    const pagination = buildPagination({ ...paging, total });
 
     const customers = await prisma.customer.findMany({
-        where: {
-            ...(include_inactive !== 'true' && { is_active: true }),
-            ...(search && { name: { contains: String(search), mode: 'insensitive' } })
-        },
-        orderBy: { name: 'asc' }
+        where,
+        orderBy: { name: 'asc' },
+        skip: (pagination.page - 1) * pagination.limit,
+        take: pagination.limit
     });
 
-    const sums = await prisma.customerLedgerEntry.groupBy({
-        by: ['customer_id'],
-        _sum: { signed_amount: true }
-    });
-    const balanceById = new Map(sums.map(s => [s.customer_id, toPaise(s._sum.signed_amount || 0)]));
+    // Balances for the rows on this page, and the outstanding total across ALL active customers.
+    const [pageSums, activeSums] = await Promise.all([
+        prisma.customerLedgerEntry.groupBy({
+            by: ['customer_id'],
+            where: { customer_id: { in: customers.map(c => c.id) } },
+            _sum: { signed_amount: true }
+        }),
+        prisma.customerLedgerEntry.groupBy({
+            by: ['customer_id'],
+            where: { customer: { is_active: true } },
+            _sum: { signed_amount: true }
+        })
+    ]);
+    const balanceById = new Map(pageSums.map(s => [s.customer_id, toPaise(s._sum.signed_amount || 0)]));
 
     const rows = customers.map(c => ({
         ...c,
         balance: fromPaise(balanceById.get(c.id) || 0)
     }));
-    const totalOutstanding = fromPaise(
-        rows.filter(c => c.is_active).reduce((acc, c) => acc + toPaise(c.balance), 0)
-    );
+    const totalOutstanding = fromPaise(activeSums.reduce((acc, s) => acc + toPaise(s._sum.signed_amount || 0), 0));
 
-    res.status(200).json({ customers: rows, total_outstanding: totalOutstanding });
+    res.status(200).json({ customers: rows, total_outstanding: totalOutstanding, pagination });
 });
 
 const createCustomer = asyncHandler(async (req, res) => {
@@ -239,23 +261,38 @@ const restoreCustomer = asyncHandler(async (req, res) => {
 
 const getCustomerLedger = asyncHandler(async (req, res) => {
     const id = parseId(req.params.id, 'Customer ID');
+    const paging = parsePaging(req.query);
 
     const customer = await prisma.customer.findUnique({ where: { id } });
     if (!customer) throw new AppError('Customer not found', 404);
 
-    const entries = await prisma.customerLedgerEntry.findMany({
+    // Running balances depend on the whole history, so compute them over every entry
+    // (light columns only) and then load the full rows for just the requested page.
+    const all = await prisma.customerLedgerEntry.findMany({
         where: { customer_id: id },
-        include: ENTRY_INCLUDE,
-        orderBy: [{ entry_date: 'asc' }, { id: 'asc' }]
+        select: { id: true, entry_date: true, signed_amount: true, reverses_entry_id: true }
     });
 
-    const reversedIds = new Set(entries.filter(e => e.reverses_entry_id).map(e => e.reverses_entry_id));
-    const rows = withRunningBalance(entries).map(e => formatEntry(e, reversedIds));
+    const reversedIds = new Set(all.filter(e => e.reverses_entry_id).map(e => e.reverses_entry_id));
+    const newestFirst = withRunningBalance(all).reverse();
+    const pagination = buildPagination({ ...paging, total: newestFirst.length });
+    const pageRows = newestFirst.slice((pagination.page - 1) * pagination.limit, pagination.page * pagination.limit);
+
+    const details = pageRows.length
+        ? await prisma.customerLedgerEntry.findMany({
+            where: { id: { in: pageRows.map(e => e.id) } },
+            include: ENTRY_INCLUDE
+        })
+        : [];
+    const detailById = new Map(details.map(e => [e.id, e]));
+
+    const entries = pageRows.map(r => formatEntry({ ...detailById.get(r.id), running_balance: r.running_balance }, reversedIds));
 
     res.status(200).json({
         customer,
-        balance: sumBalance(entries),
-        entries: rows
+        balance: sumBalance(all),
+        entries, // newest first
+        pagination
     });
 });
 

@@ -313,14 +313,16 @@ All routes are under `/api/`. All routes require `verifyToken` unless explicitly
 All routes are `[verifyToken, isAdmin]`. Balance = `SUM(signed_amount)`; entries are append-only (fix mistakes with a reversal).
 | Method | Path | Notes |
 |--------|------|-------|
-| GET | `/` | `?search=&include_inactive=true`; returns `{ customers[], total_outstanding }` |
+| GET | `/` | `?search=&include_inactive=true&page=&limit=`; search matches name or mobile on the server; returns `{ customers[], total_outstanding, pagination }`. `total_outstanding` always covers **all** active customers, not just the page |
 | POST | `/` | `{ name, mobile?, opening_balance?, product_ids? }`; `product_ids` need an opening balance and must all be active products; active names are unique (case-insensitive) |
 | PUT | `/:id` | Mobile only |
 | DELETE | `/:id` | Soft delete; refused unless balance is exactly 0 |
 | PATCH | `/:id/restore` | Re-activates; refused if an active customer holds the name |
-| GET | `/:id/ledger` | Entries with running balance, `products[{id,name}]` and `created_by_name` |
+| GET | `/:id/ledger` | `?page=&limit=`; returns `{ customer, balance, entries[], pagination }` with entries **newest first** (page of 25 by default), each with running balance (computed over the full history), `products[{id,name}]` and `created_by_name`. `balance` is the full total |
 | POST | `/:id/entries` | `CREDIT_GIVEN` (optional `product_ids[]`, all must be active products; stored in `customer_ledger_entry_products`) or `PAYMENT` (+ `payment_mode`); `note` ≤ 2000 chars; payments may never take the balance below 0 at any date |
 | POST | `/:id/entries/:entryId/reverse` | One reversal per entry; refused if it would make the balance negative |
+
+Pagination contract (`utils/pagination.js`, same as audit logs): 1-based `page`, `limit` default 25 / max 100, response block `{ total, page, limit, totalPages }`; a page past the end is clamped to the last page.
 
 ### Shifts & Health
 | Method | Path | Middleware | Notes |
