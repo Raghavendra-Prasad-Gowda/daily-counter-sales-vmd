@@ -38,6 +38,7 @@ model User {
   inventory_locks   InventoryLock[]
   shift_locks       ShiftLock[]
   ledger_entries    CustomerLedgerEntry[]
+  customers_created Customer[]
 
   @@map("users")
 }
@@ -187,6 +188,8 @@ model Customer {
   is_active      Boolean               @default(true)
   created_at     DateTime              @default(now())
   updated_at     DateTime              @updatedAt
+  created_by     Int? // who added the customer; null for customers created before this was tracked
+  creator        User?                 @relation(fields: [created_by], references: [id], onDelete: SetNull)
   ledger_entries CustomerLedgerEntry[]
 
   @@index([is_active, name])

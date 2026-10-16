@@ -12,8 +12,8 @@ vi.mock('../api/axios', () => ({ default: api }));
 
 const { default: Customers } = await import('./Customers');
 
-const ravi = { id: 1, name: 'Ravi Kumar', mobile: '9876543210', is_active: true, balance: 1500 };
-const sita = { id: 2, name: 'Sita Devi', mobile: null, is_active: true, balance: 0 };
+const ravi = { id: 1, name: 'Ravi Kumar', mobile: '9876543210', is_active: true, balance: 1500, created_by_name: 'admin' };
+const sita = { id: 2, name: 'Sita Devi', mobile: null, is_active: true, balance: 0, created_by_name: 'priya' };
 const old = { id: 3, name: 'Old Customer', mobile: '1111111111', is_active: false, balance: 0 };
 
 const PRODUCTS = [
@@ -66,6 +66,34 @@ describe('Customers — list', () => {
     const rows = screen.getAllByRole('row');
     expect(within(rows[1]).getByText('₹1,500.00').className).toMatch(/text-red-600/);
     expect(within(rows[2]).getByText('₹0.00').className).toMatch(/text-green-600/);
+  });
+});
+
+describe('Customers — created by', () => {
+  it('has a Created By column showing who added each customer as a purple chip', async () => {
+    api.get.mockImplementation((url) => (url === '/api/products' ? resolved(PRODUCTS) : listResponse([ravi, sita])));
+    mount();
+    await screen.findByText('Ravi Kumar');
+    expect(screen.getByRole('columnheader', { name: 'Created By' })).toBeInTheDocument();
+    const rows = screen.getAllByRole('row'); // header, Ravi, Sita
+    expect(within(rows[1]).getByText('admin')).toHaveClass('bg-purple-100', 'rounded-full');
+    expect(within(rows[2]).getByText('priya')).toHaveClass('bg-purple-100', 'rounded-full');
+  });
+
+  it('shows "—" with no chip for customers created before this was tracked', async () => {
+    api.get.mockImplementation((url) => (url === '/api/products' ? resolved(PRODUCTS) : listResponse([{ ...sita, created_by_name: null }])));
+    mount();
+    await screen.findByText('Sita Devi');
+    const row = screen.getAllByRole('row')[1];
+    expect(within(row).getAllByText('—')).toHaveLength(2); // no mobile, no creator
+    expect(row.querySelector('.bg-purple-100')).toBeNull();
+  });
+
+  it('keeps the empty and loading rows spanning every column', async () => {
+    api.get.mockImplementation((url) => (url === '/api/products' ? resolved(PRODUCTS) : listResponse([], 0, pageOf(1, 0))));
+    mount();
+    const cell = (await screen.findByText('No customers found')).closest('td');
+    expect(cell).toHaveAttribute('colspan', '5');
   });
 });
 

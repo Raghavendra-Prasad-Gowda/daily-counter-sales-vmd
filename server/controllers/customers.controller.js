@@ -95,6 +95,7 @@ const getCustomers = asyncHandler(async (req, res) => {
 
     const customers = await prisma.customer.findMany({
         where,
+        include: { creator: { select: { username: true } } },
         orderBy: { name: 'asc' },
         skip: (pagination.page - 1) * pagination.limit,
         take: pagination.limit
@@ -115,8 +116,9 @@ const getCustomers = asyncHandler(async (req, res) => {
     ]);
     const balanceById = new Map(pageSums.map(s => [s.customer_id, toPaise(s._sum.signed_amount || 0)]));
 
-    const rows = customers.map(c => ({
+    const rows = customers.map(({ creator, ...c }) => ({
         ...c,
+        created_by_name: creator?.username ?? null,
         balance: fromPaise(balanceById.get(c.id) || 0)
     }));
     const totalOutstanding = fromPaise(activeSums.reduce((acc, s) => acc + toPaise(s._sum.signed_amount || 0), 0));
@@ -134,7 +136,10 @@ const createCustomer = asyncHandler(async (req, res) => {
         await assertNameAvailable(tx, name);
         await assertActiveProducts(tx, product_ids);
 
-        const created = await tx.customer.create({ data: { name, mobile: mobile || null } });
+        const created = await tx.customer.create({
+            data: { name, mobile: mobile || null, created_by: req.user.id },
+            include: { creator: { select: { username: true } } }
+        });
 
         if (opening_balance) {
             await tx.customerLedgerEntry.create({
@@ -163,7 +168,8 @@ const createCustomer = asyncHandler(async (req, res) => {
         return created;
     }, { timeout: DB_TRANSACTION_TIMEOUT_MS });
 
-    res.status(201).json({ ...customer, balance: opening_balance || 0 });
+    const { creator, ...created } = customer;
+    res.status(201).json({ ...created, created_by_name: creator?.username ?? null, balance: opening_balance || 0 });
 });
 
 const updateCustomer = asyncHandler(async (req, res) => {
