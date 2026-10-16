@@ -444,6 +444,7 @@ Supabase (PostgreSQL)
 | `server/controllers/inventory-lock.controller.js` | Day-level lock + auto-lock logic |
 | `server/controllers/customers.controller.js` | Admin-only customer credit ledger (append-only; balance = SUM of `signed_amount`) |
 | `server/utils/pagination.js` | `parsePaging()` / `buildPagination()` — shared page/limit contract for list endpoints |
+| `server/utils/ledgerFilters.js` | Ledger column filters: `parseLedgerFilters()`, `applyLedgerFilters()`, `buildFilterOptions()` |
 | `server/utils/customerLedger.js` | Pure ledger helpers: running balance, non-negative check (integer paise) |
 | `client/src/App.jsx` | Route tree, `ProtectedRoute`, `AdminRoute` |
 | `client/src/context/AuthContext.jsx` | Global auth state, `useAuth()` hook |

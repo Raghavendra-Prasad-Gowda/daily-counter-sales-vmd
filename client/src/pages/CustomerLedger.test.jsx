@@ -397,6 +397,96 @@ describe('CustomerLedger — pagination', () => {
   });
 });
 
+describe('CustomerLedger — column filters', () => {
+  const OPTIONS = { users: [{ id: 1, name: 'admin' }, { id: 5, name: 'priya' }], products: [{ id: 10, name: 'Milk 500ml' }] };
+  const withOptions = (over = {}) => ledger({ filter_options: OPTIONS, entries_total: 60, ...over });
+  const lastLedgerParams = () => api.get.mock.calls.filter(([u]) => u.endsWith('/ledger')).at(-1)[1].params;
+  const ledgerCalls = () => api.get.mock.calls.filter(([u]) => u.endsWith('/ledger')).length;
+  const openFilters = async () => {
+    mount();
+    await screen.findByText('Ravi Kumar');
+    fireEvent.click(screen.getByRole('button', { name: /^filters/i }));
+  };
+
+  it('offers the people and products that appear in this ledger', async () => {
+    api.get.mockImplementation((url) => (url === '/api/products' ? resolved(PRODUCTS) : resolved(withOptions())));
+    await openFilters();
+    expect(screen.getByRole('option', { name: 'priya' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Milk 500ml' })).toBeInTheDocument();
+  });
+
+  it('sends a filter to the server (debounced), resets to page 1 and says how many match', async () => {
+    api.get.mockImplementation((url) => (url === '/api/products' ? resolved(PRODUCTS) : resolved(withOptions())));
+    await openFilters();
+    fireEvent.change(screen.getByLabelText('Type'), { target: { value: 'PAYMENT' } });
+    await waitFor(() => expect(lastLedgerParams()).toEqual({ page: 1, limit: 25, type: 'PAYMENT' }));
+    expect(screen.getByText('2 of 60 entries match')).toBeInTheDocument();
+  });
+
+  it('combines several filters and leaves the blank ones out', async () => {
+    api.get.mockImplementation((url) => (url === '/api/products' ? resolved(PRODUCTS) : resolved(withOptions())));
+    await openFilters();
+    fireEvent.change(screen.getByLabelText('Added by'), { target: { value: '5' } });
+    fireEvent.change(screen.getByLabelText('Product'), { target: { value: '10' } });
+    fireEvent.change(screen.getByLabelText('Note contains'), { target: { value: ' wedding ' } });
+    fireEvent.change(screen.getByLabelText('Min amount (₹)'), { target: { value: '100' } });
+    await waitFor(() => expect(lastLedgerParams()).toEqual({ page: 1, limit: 25, created_by: '5', product_id: '10', q: 'wedding', min_amount: '100' }));
+  });
+
+  it('sends one request for a burst of keystrokes', async () => {
+    api.get.mockImplementation((url) => (url === '/api/products' ? resolved(PRODUCTS) : resolved(withOptions())));
+    await openFilters();
+    const before = ledgerCalls();
+    ['w', 'we', 'wed'].forEach((v) => fireEvent.change(screen.getByLabelText('Note contains'), { target: { value: v } }));
+    await waitFor(() => expect(lastLedgerParams().q).toBe('wed'));
+    expect(ledgerCalls()).toBe(before + 1);
+  });
+
+  it('goes back to page 1 when a filter changes', async () => {
+    api.get.mockImplementation((url, cfg) => (url === '/api/products'
+      ? resolved(PRODUCTS)
+      : resolved(withOptions({ ...paged([entry({ id: cfg.params.page, note: `page ${cfg.params.page} row` })], cfg.params.page, 25, 60) }))));
+    mount();
+    await screen.findByText('page 1 row');
+    fireEvent.click(screen.getByRole('button', { name: /next/i }));
+    await screen.findByText('page 2 row');
+    fireEvent.click(screen.getByRole('button', { name: /^filters/i }));
+    fireEvent.change(screen.getByLabelText('Type'), { target: { value: 'CREDIT_GIVEN' } });
+    await waitFor(() => expect(lastLedgerParams()).toEqual({ page: 1, limit: 25, type: 'CREDIT_GIVEN' }));
+  });
+
+  it('says the filters are the reason when nothing matches, and Clear filters restores the list', async () => {
+    api.get.mockImplementation((url, cfg) => {
+      if (url === '/api/products') return resolved(PRODUCTS);
+      return resolved(cfg.params.q ? withOptions({ ...paged([], 1, 25, 0) }) : withOptions());
+    });
+    await openFilters();
+    fireEvent.change(screen.getByLabelText('Note contains'), { target: { value: 'zzz' } });
+    expect(await screen.findByText('No entries match these filters')).toBeInTheDocument();
+    expect(screen.queryByText('No entries yet')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /clear filters/i }));
+    await waitFor(() => expect(lastLedgerParams()).toEqual({ page: 1, limit: 25 }));
+    expect(await screen.findByText('Part payment')).toBeInTheDocument();
+  });
+
+  it('keeps the dropdown options while a filter matches nothing', async () => {
+    api.get.mockImplementation((url, cfg) => (url === '/api/products'
+      ? resolved(PRODUCTS)
+      : resolved(cfg.params.q ? ledger({ ...paged([], 1, 25, 0), entries_total: 60, filter_options: OPTIONS }) : withOptions())));
+    await openFilters();
+    fireEvent.change(screen.getByLabelText('Note contains'), { target: { value: 'zzz' } });
+    await screen.findByText('No entries match these filters');
+    expect(screen.getByRole('option', { name: 'priya' })).toBeInTheDocument();
+  });
+
+  it('works with an older server response that has no filter fields', async () => {
+    await openFilters();
+    expect(screen.getByLabelText('Product')).toBeInTheDocument();
+    expect(screen.queryByText(/entries match/)).not.toBeInTheDocument();
+  });
+});
+
 describe('CustomerLedger — reverse an entry', () => {
   it('confirms, posts the reversal and reloads', async () => {
     api.post.mockResolvedValue({ data: {} });
