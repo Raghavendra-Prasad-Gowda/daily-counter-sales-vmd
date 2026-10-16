@@ -192,7 +192,11 @@ const CustomerLedger = () => {
                                     ) : '—'}
                                 </td>
                                 <td className="px-4 py-3 text-sm whitespace-pre-wrap break-words max-w-xs">{e.note || '—'}</td>
-                                <td className="px-4 py-3 text-sm whitespace-nowrap">{e.created_by_name || '—'}</td>
+                                <td className="px-4 py-3 text-sm whitespace-nowrap">
+                                    {e.created_by_name ? (
+                                        <span className="px-2 py-0.5 text-xs font-medium rounded-full bg-purple-100 text-purple-800">{e.created_by_name}</span>
+                                    ) : '—'}
+                                </td>
                                 <td className={`px-4 py-3 text-sm text-right font-medium whitespace-nowrap ${e.signed_amount > 0 ? 'text-red-600' : 'text-green-600'}`}>
                                     {e.signed_amount > 0 ? '+' : '−'}{formatRupees(e.amount)}
                                 </td>

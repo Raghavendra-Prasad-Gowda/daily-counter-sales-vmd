@@ -588,6 +588,6 @@ Thresholds live in `vite.config.js` (`statements 92 / branches 82 / functions 86
 - Payload field is `product_ids` (array); it is **omitted when empty**, and never sent for a payment or for a customer without an opening balance.
 - **Record Payment** has no product field (the server rejects one).
 - **Note** is a multi-line `<textarea>` (5 rows, `maxLength` 2000, matching the server schema).
-- The history table has separate **Products** (chips, from `entry.products`), **Note** (plain text) and **Added By** (`created_by_name`) columns — never mix products into the note text.
+- The history table has separate **Products** (chips, from `entry.products`), **Note** (plain text) and **Added By** (`created_by_name`) columns — products are blue chips, the person is a purple chip — — never mix products into the note text.
 - `Layout.jsx`'s content wrapper has `min-w-0` so wide tables scroll inside their own card instead of stretching the whole page on phones. Keep it.
 - **Pagination:** both the customer list and the ledger page through `components/Pagination.jsx` (props `pagination` = server block `{ total, page, limit, totalPages }`, `onPageChange`, `noun`; 25 rows per page). Customer search is **server-side** and debounced (300 ms) so it covers every page; changing search or the "deleted" toggle resets to page 1. After adding a ledger entry the page jumps to 1 (newest first); after a reversal it stays put. If the server clamps the page, the client adopts the returned page. The ledger arrives **newest first** — never `reverse()` it on the client.

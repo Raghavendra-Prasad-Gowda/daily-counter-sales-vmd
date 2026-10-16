@@ -91,6 +91,10 @@ describe('CustomerLedger — display', () => {
     expect(within(rows[2]).getByText('Curd 1kg')).toBeInTheDocument();
     expect(within(rows[2]).getByText('Two packets')).toBeInTheDocument(); // note stays plain text, products are separate chips
     expect(within(rows[3]).getByText('admin')).toBeInTheDocument();
+    // people are purple chips, products are blue chips
+    expect(within(rows[2]).getByText('priya')).toHaveClass('bg-purple-100', 'rounded-full');
+    expect(within(rows[2]).getByText('Milk 500ml')).toHaveClass('bg-blue-100', 'rounded-full');
+    expect(within(rows[1]).queryByText('—', { selector: 'span' })).not.toBeInTheDocument(); // no chip when nobody is recorded
   });
 
   it('has a link back to the customer list', async () => {
