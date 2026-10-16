@@ -463,6 +463,24 @@ Supabase (PostgreSQL)
   - Bad: `fixed the thing`, `WIP`, `changes`
 - **Never commit:** `.env`, `node_modules/`, `logs/`, `prisma/migrations/*.sql` (only commit auto-generated migration files, never hand-edit them)
 - **Test before pushing:** Run `npm test` in `server/` **and** `client/` and verify no failures.
+- **Base branch:** Feature work targets `develop` (PRs into `main` come from `develop`). Branch from and merge `origin/develop` — `main` lacks the UI test job and coverage gates, so a branch cut from it will fail CI.
+
+---
+
+## 14. Definition of Done — Every Feature
+
+A change is not finished until all of this is true. Run it yourself; do not rely on CI to find out.
+
+1. **Tests written with the feature**, in the same commit: server → matching `tests/playwright/*.spec.js` (plus `access-control.spec.js` row for any new route); client → the page/component's `*.test.jsx`. Cover the new branches, not just the happy path.
+2. **Both suites green with the coverage gate**, exactly as CI runs them:
+   ```bash
+   cd server && npm run test:coverage
+   cd client && npm run test:coverage
+   ```
+3. **Existing tests updated** when behaviour intentionally changes (e.g. a raised limit) — never loosen or delete an assertion to get green.
+4. **API contract changes** → update the route table in `server/CLAUDE.md`; UI/structure changes → `client/CLAUDE.md`; architecture/files → this file.
+5. **Schema changes** → add a new Prisma migration (never edit existing ones) and note that `npx prisma migrate deploy` + `npx prisma generate` are required.
+6. **Check CI on the PR** after pushing and fix failures before reporting done.
 
 ---
 

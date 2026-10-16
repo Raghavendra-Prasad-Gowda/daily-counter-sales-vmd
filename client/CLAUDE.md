@@ -578,3 +578,13 @@ Thresholds live in `vite.config.js` (`statements 92 / branches 82 / functions 86
 ---
 
 *Keep this document current. If you add a page, change auth flow, add a utility, or change a UI pattern, update this file in the same commit.*
+
+---
+
+## 16. Customer Ledger Page (`pages/CustomerLedger.jsx`)
+
+- **Add Credit** form has an optional **Product** search dropdown, populated from `GET /api/products` (active products only — the ones enabled in the daily counter). Leave it blank for plain money. Typing after picking a product clears the selection so a stale `product_id` is never sent; `product_id` is omitted from the payload when empty.
+- **Record Payment** has no product field (the server rejects one).
+- **Note** is a multi-line `<textarea>` (5 rows, `maxLength` 2000, matching the server schema).
+- The history table shows **Added By** (`created_by_name`) and a product tag (`product_name`) when present.
+- The products request must tolerate a non-array response (`Array.isArray` guard); test mocks must route `api.get` by URL (`/api/products` vs `/api/customers/:id/ledger`).
