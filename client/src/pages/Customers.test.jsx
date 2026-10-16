@@ -21,7 +21,9 @@ const PRODUCTS = [
   { id: 11, name: 'Curd 1kg', unit: 'cup' },
 ];
 
-const listResponse = (customers, total = 1500) => resolved({ customers, total_outstanding: total });
+const pageOf = (n, total, limit = 25) => ({ total, page: n, limit, totalPages: Math.max(1, Math.ceil(total / limit)) });
+const listResponse = (customers, total = 1500, pagination = pageOf(1, customers.length)) =>
+  resolved({ customers, total_outstanding: total, pagination });
 const mount = () => render(<MemoryRouter><Customers /></MemoryRouter>);
 
 beforeEach(() => {
@@ -37,7 +39,7 @@ describe('Customers — list', () => {
     expect(screen.getAllByText('₹1,500.00').length).toBeGreaterThanOrEqual(2); // total + row
     expect(screen.getByText('₹0.00')).toBeInTheDocument();
     expect(screen.getAllByRole('link', { name: /ledger/i })[0]).toHaveAttribute('href', '/customers/1');
-    expect(api.get).toHaveBeenCalledWith('/api/customers', { params: { include_inactive: false } });
+    expect(api.get).toHaveBeenCalledWith('/api/customers', { params: { include_inactive: false, page: 1, limit: 25 } });
   });
 
   it('shows "—" for a missing mobile number', async () => {
@@ -68,18 +70,34 @@ describe('Customers — list', () => {
 });
 
 describe('Customers — search and inactive toggle', () => {
-  it('filters by name or mobile as you type', async () => {
+  it('searches on the server (debounced) so it covers every page', async () => {
     mount();
     await screen.findByText('Ravi Kumar');
+    api.get.mockImplementation(() => listResponse([sita], 1500));
     const box = screen.getByPlaceholderText(/search by name or mobile/i);
-    fireEvent.change(box, { target: { value: 'sita' } });
-    expect(screen.queryByText('Ravi Kumar')).not.toBeInTheDocument();
+    fireEvent.change(box, { target: { value: ' sita ' } });
+    await waitFor(() => expect(screen.queryByText('Ravi Kumar')).not.toBeInTheDocument()); // waits out the debounce
     expect(screen.getByText('Sita Devi')).toBeInTheDocument();
-    fireEvent.change(box, { target: { value: '98765' } });
-    expect(screen.getByText('Ravi Kumar')).toBeInTheDocument();
-    expect(screen.queryByText('Sita Devi')).not.toBeInTheDocument();
-    fireEvent.change(box, { target: { value: 'zzz' } });
-    expect(screen.getByText('No customers found')).toBeInTheDocument();
+    expect(api.get).toHaveBeenLastCalledWith('/api/customers', { params: { include_inactive: false, page: 1, limit: 25, search: 'sita' } });
+  });
+
+  it('sends one request for a burst of keystrokes', async () => {
+    mount();
+    await screen.findByText('Ravi Kumar');
+    const before = api.get.mock.calls.filter(([u]) => u === '/api/customers').length;
+    const box = screen.getByPlaceholderText(/search by name or mobile/i);
+    ['s', 'si', 'sit', 'sita'].forEach((v) => fireEvent.change(box, { target: { value: v } }));
+    await waitFor(() => expect(api.get).toHaveBeenLastCalledWith('/api/customers', expect.objectContaining({ params: expect.objectContaining({ search: 'sita' }) })));
+    expect(api.get.mock.calls.filter(([u]) => u === '/api/customers').length).toBe(before + 1);
+  });
+
+  it('shows the empty state when the search matches nobody', async () => {
+    mount();
+    await screen.findByText('Ravi Kumar');
+    api.get.mockImplementation(() => listResponse([], 1500, pageOf(1, 0)));
+    fireEvent.change(screen.getByPlaceholderText(/search by name or mobile/i), { target: { value: 'zzz' } });
+    expect(await screen.findByText('No customers found')).toBeInTheDocument();
+    expect(screen.queryByText(/Showing/)).not.toBeInTheDocument();
   });
 
   it('reloads with include_inactive and offers Restore (not Delete) for deleted customers', async () => {
@@ -88,11 +106,77 @@ describe('Customers — search and inactive toggle', () => {
     api.get.mockImplementation(() => listResponse([ravi, old]));
     fireEvent.click(screen.getByLabelText('Show deleted customers'));
     expect(await screen.findByText('Old Customer')).toBeInTheDocument();
-    expect(api.get).toHaveBeenLastCalledWith('/api/customers', { params: { include_inactive: true } });
+    expect(api.get).toHaveBeenLastCalledWith('/api/customers', { params: { include_inactive: true, page: 1, limit: 25 } });
     expect(screen.getByText('Deleted')).toBeInTheDocument();
     expect(screen.getByLabelText('Restore Old Customer')).toBeInTheDocument();
     expect(screen.queryByLabelText('Delete Old Customer')).not.toBeInTheDocument();
     expect(screen.getByLabelText('Delete Ravi Kumar')).toBeInTheDocument();
+  });
+});
+
+describe('Customers — pagination', () => {
+  const pagedList = (page, total = 60) => listResponse([{ ...ravi, id: page, name: `Person ${page}` }], 9999, pageOf(page, total));
+  const serve = () => api.get.mockImplementation((url, cfg) => (url === '/api/products' ? resolved(PRODUCTS) : pagedList(cfg?.params?.page ?? 1)));
+
+  it('shows the range and total and pages forward and back', async () => {
+    serve();
+    mount();
+    expect(await screen.findByText('Person 1')).toBeInTheDocument();
+    expect(screen.getByText('1–25')).toBeInTheDocument();
+    expect(screen.getByText('60')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /prev/i })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('button', { name: /next/i }));
+    expect(await screen.findByText('Person 2')).toBeInTheDocument();
+    expect(api.get).toHaveBeenLastCalledWith('/api/customers', { params: { include_inactive: false, page: 2, limit: 25 } });
+    expect(screen.getByText('26–50')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /next/i }));
+    expect(await screen.findByText('Person 3')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /next/i })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: /prev/i }));
+    expect(await screen.findByText('Person 2')).toBeInTheDocument();
+  });
+
+  it('keeps the total outstanding for all customers while paging', async () => {
+    serve();
+    mount();
+    await screen.findByText('Person 1');
+    expect(screen.getByText('₹9,999.00')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /next/i }));
+    await screen.findByText('Person 2');
+    expect(screen.getByText('₹9,999.00')).toBeInTheDocument();
+  });
+
+  it('goes back to page 1 when the search or the deleted toggle changes', async () => {
+    serve();
+    mount();
+    await screen.findByText('Person 1');
+    fireEvent.click(screen.getByRole('button', { name: /next/i }));
+    await screen.findByText('Person 2');
+
+    fireEvent.click(screen.getByLabelText('Show deleted customers'));
+    await waitFor(() => expect(api.get).toHaveBeenLastCalledWith('/api/customers', { params: { include_inactive: true, page: 1, limit: 25 } }));
+
+    fireEvent.click(screen.getByRole('button', { name: /next/i }));
+    await screen.findByText('Person 2');
+    fireEvent.change(screen.getByPlaceholderText(/search by name or mobile/i), { target: { value: 'pers' } });
+    await waitFor(() => expect(api.get).toHaveBeenLastCalledWith('/api/customers', { params: { include_inactive: true, page: 1, limit: 25, search: 'pers' } }));
+  });
+
+  it('hides the pager buttons when everything fits on one page', async () => {
+    mount();
+    await screen.findByText('Ravi Kumar');
+    expect(screen.getByText('1–2')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /next/i })).not.toBeInTheDocument();
+  });
+
+  it('follows the server when it clamps the page (e.g. the last row of a page was deleted)', async () => {
+    api.get.mockImplementation((url, cfg) => {
+      if (url === '/api/products') return resolved(PRODUCTS);
+      return listResponse([ravi], 1500, pageOf(cfg.params.page === 1 ? 1 : 1, 1));
+    });
+    mount();
+    expect(await screen.findByText('Ravi Kumar')).toBeInTheDocument();
   });
 });
 

@@ -443,6 +443,7 @@ Supabase (PostgreSQL)
 | `server/controllers/inventory.controller.js` | Core domain logic (907 lines) |
 | `server/controllers/inventory-lock.controller.js` | Day-level lock + auto-lock logic |
 | `server/controllers/customers.controller.js` | Admin-only customer credit ledger (append-only; balance = SUM of `signed_amount`) |
+| `server/utils/pagination.js` | `parsePaging()` / `buildPagination()` — shared page/limit contract for list endpoints |
 | `server/utils/customerLedger.js` | Pure ledger helpers: running balance, non-negative check (integer paise) |
 | `client/src/App.jsx` | Route tree, `ProtectedRoute`, `AdminRoute` |
 | `client/src/context/AuthContext.jsx` | Global auth state, `useAuth()` hook |
@@ -463,6 +464,7 @@ Supabase (PostgreSQL)
   - Bad: `fixed the thing`, `WIP`, `changes`
 - **Never commit:** `.env`, `node_modules/`, `logs/`, `prisma/migrations/*.sql` (only commit auto-generated migration files, never hand-edit them)
 - **Test before pushing:** Run `npm test` in `server/` **and** `client/` and verify no failures.
+- **Pull requests always target `develop` — never `main`.** Open the PR as soon as the branch is pushed; only the maintainer promotes `develop` → `main`.
 - **Base branch:** Feature work targets `develop` (PRs into `main` come from `develop`). Branch from and merge `origin/develop` — `main` lacks the UI test job and coverage gates, so a branch cut from it will fail CI.
 
 ---

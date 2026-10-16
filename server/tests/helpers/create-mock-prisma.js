@@ -70,6 +70,7 @@ function createMockPrisma() {
       findMany: mockFn(),
       findUnique: mockFn(),
       findFirst: mockFn(),
+      count: mockFn(),
       create: mockFn(),
       update: mockFn(),
     },

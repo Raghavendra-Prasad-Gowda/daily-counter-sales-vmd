@@ -17,15 +17,23 @@ const entry = (over) => ({
   entry_date: '2026-03-01', is_reversed: false, running_balance: 1000, ...over,
 });
 
-const ledger = (over = {}) => ({
+// Tests list entries oldest → newest; like the server, the helper returns them newest first.
+const paged = (entries, page = 1, limit = 25, total = entries.length) => ({
+  entries: [...entries].reverse(),
+  pagination: { total, page, limit, totalPages: Math.max(1, Math.ceil(total / limit)) },
+});
+
+const ledger = ({ entries = DEFAULT_ENTRIES, ...over } = {}) => ({
   customer: { id: 7, name: 'Ravi Kumar', mobile: '9876543210', is_active: true },
   balance: 700,
-  entries: [
-    entry(),
-    entry({ id: 2, type: 'PAYMENT', amount: 300, signed_amount: -300, payment_mode: 'UPI', note: 'Part payment', entry_date: '2026-03-05', running_balance: 700 }),
-  ],
+  ...paged(entries),
   ...over,
 });
+
+const DEFAULT_ENTRIES = [
+  entry(),
+  entry({ id: 2, type: 'PAYMENT', amount: 300, signed_amount: -300, payment_mode: 'UPI', note: 'Part payment', entry_date: '2026-03-05', running_balance: 700 }),
+];
 
 const PRODUCTS = [
   { id: 10, name: 'Milk 500ml', unit: 'pkt' },
@@ -51,7 +59,7 @@ describe('CustomerLedger — display', () => {
   it('shows the customer, their balance and the history newest-first with running balances', async () => {
     mount();
     expect(await screen.findByText('Ravi Kumar')).toBeInTheDocument();
-    expect(api.get).toHaveBeenCalledWith('/api/customers/7/ledger');
+    expect(api.get).toHaveBeenCalledWith('/api/customers/7/ledger', { params: { page: 1, limit: 25 } });
     expect(screen.getByText('9876543210')).toBeInTheDocument();
     expect(screen.getAllByText('₹700.00').length).toBeGreaterThanOrEqual(2); // header + running balance
     const rows = screen.getAllByRole('row');
@@ -298,6 +306,90 @@ describe('CustomerLedger — add credit', () => {
     mount();
     await screen.findByText('Ravi Kumar');
     expect(screen.getByRole('button', { name: /add credit/i })).toBeEnabled();
+  });
+});
+
+describe('CustomerLedger — pagination', () => {
+  const pagedLedger = (page, total = 60) => ledger({
+    ...paged([entry({ id: page, note: `page ${page} row` })], page, 25, total),
+  });
+  const serve = (pageFor = (page) => pagedLedger(page)) =>
+    api.get.mockImplementation((url, cfg) => (url === '/api/products' ? resolved(PRODUCTS) : resolved(pageFor(cfg?.params?.page ?? 1))));
+
+  it('shows the range and total, and pages forward and back', async () => {
+    serve();
+    mount();
+    expect(await screen.findByText('page 1 row')).toBeInTheDocument();
+    expect(screen.getByText('1–25')).toBeInTheDocument();
+    expect(screen.getByText('60')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /prev/i })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('button', { name: /next/i }));
+    expect(await screen.findByText('page 2 row')).toBeInTheDocument();
+    expect(api.get).toHaveBeenLastCalledWith('/api/customers/7/ledger', { params: { page: 2, limit: 25 } });
+    expect(screen.getByText('26–50')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /next/i }));
+    expect(await screen.findByText('page 3 row')).toBeInTheDocument();
+    expect(screen.getByText('51–60')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /next/i })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('button', { name: /prev/i }));
+    expect(await screen.findByText('page 2 row')).toBeInTheDocument();
+  });
+
+  it('shows no pager buttons when everything fits on one page', async () => {
+    mount();
+    await screen.findByText('Ravi Kumar');
+    expect(screen.getByText('1–2')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /next/i })).not.toBeInTheDocument();
+  });
+
+  it('shows no pager for an empty ledger', async () => {
+    api.get.mockImplementation((url) => url === '/api/products' ? resolved(PRODUCTS) : resolved(ledger({ entries: [], balance: 0 })));
+    mount();
+    expect(await screen.findByText('No entries yet')).toBeInTheDocument();
+    expect(screen.queryByText(/Showing/)).not.toBeInTheDocument();
+  });
+
+  it('jumps back to page 1 after adding an entry so the new one is visible', async () => {
+    serve();
+    api.post.mockResolvedValue({ data: {} });
+    mount();
+    await screen.findByText('page 1 row');
+    fireEvent.click(screen.getByRole('button', { name: /next/i }));
+    await screen.findByText('page 2 row');
+
+    fireEvent.click(screen.getByRole('button', { name: /add credit/i }));
+    const form = modalForm('Add Credit');
+    fireEvent.change(fieldByLabel(form, 'Amount'), { target: { value: '5' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('page 1 row')).toBeInTheDocument();
+    expect(api.get).toHaveBeenLastCalledWith('/api/customers/7/ledger', { params: { page: 1, limit: 25 } });
+  });
+
+  it('stays on the current page after reversing an entry', async () => {
+    serve((page) => ledger({ ...paged([entry({ id: 40 + page, type: 'CREDIT_GIVEN', note: `page ${page} row` })], page, 25, 60) }));
+    api.post.mockResolvedValue({ data: {} });
+    mount();
+    await screen.findByText('page 1 row');
+    fireEvent.click(screen.getByRole('button', { name: /next/i }));
+    await screen.findByText('page 2 row');
+
+    fireEvent.click(screen.getByLabelText('Reverse entry'));
+    fireEvent.click(screen.getByRole('button', { name: 'Reverse' }));
+    await screen.findByText('Entry reversed');
+    expect(api.get).toHaveBeenLastCalledWith('/api/customers/7/ledger', { params: { page: 2, limit: 25 } });
+  });
+
+  it('follows the server when it clamps a page past the end', async () => {
+    api.get.mockImplementation((url, cfg) => {
+      if (url === '/api/products') return resolved(PRODUCTS);
+      return resolved(cfg.params.page === 1 ? ledger({ ...paged([entry({ note: 'last page row' })], 1, 25, 1) }) : ledger({ ...paged([entry({ note: 'x' })], 1, 25, 1) }));
+    });
+    mount();
+    expect(await screen.findByText('last page row')).toBeInTheDocument();
+    expect(api.get.mock.calls.filter(([u]) => u !== '/api/products')).toHaveLength(1);
   });
 });
 
