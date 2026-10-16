@@ -4,6 +4,7 @@ import api from '../api/axios';
 import { ArrowLeft, Plus, Wallet, Undo2 } from 'lucide-react';
 import Notification from '../components/Notification';
 import ConfirmationModal from '../components/ConfirmationModal';
+import ProductPicker from '../components/ProductPicker';
 import { formatRupees, PAYMENT_MODES } from '../utils/constants';
 import { getIndiaDate, formatShortDate } from '../utils/dateUtils';
 
@@ -21,10 +22,8 @@ const CustomerLedger = () => {
     const [entries, setEntries] = useState([]);
     const [loading, setLoading] = useState(true);
     const [entryType, setEntryType] = useState(null); // 'CREDIT_GIVEN' | 'PAYMENT' | null
-    const [form, setForm] = useState({ amount: '', entry_date: '', payment_mode: 'CASH', note: '', product_id: '' });
+    const [form, setForm] = useState({ amount: '', entry_date: '', payment_mode: 'CASH', note: '', product_ids: [] });
     const [products, setProducts] = useState([]);
-    const [productQuery, setProductQuery] = useState('');
-    const [productOpen, setProductOpen] = useState(false);
     const [notification, setNotification] = useState(null);
     const [confirmation, setConfirmation] = useState({ isOpen: false });
     const [submitting, setSubmitting] = useState(false);
@@ -54,9 +53,7 @@ const CustomerLedger = () => {
     }, []);
 
     const openEntryModal = (type) => {
-        setForm({ amount: '', entry_date: getIndiaDate(), payment_mode: 'CASH', note: '', product_id: '' });
-        setProductQuery('');
-        setProductOpen(false);
+        setForm({ amount: '', entry_date: getIndiaDate(), payment_mode: 'CASH', note: '', product_ids: [] });
         setEntryType(type);
     };
 
@@ -71,7 +68,7 @@ const CustomerLedger = () => {
                 note: form.note || undefined,
             };
             if (entryType === 'PAYMENT') payload.payment_mode = form.payment_mode;
-            if (entryType === 'CREDIT_GIVEN' && form.product_id) payload.product_id = Number(form.product_id);
+            if (entryType === 'CREDIT_GIVEN' && form.product_ids.length > 0) payload.product_ids = form.product_ids;
             await api.post(`/api/customers/${id}/entries`, payload);
             setEntryType(null);
             setNotification({ type: 'success', message: entryType === 'PAYMENT' ? 'Payment recorded' : 'Credit recorded' });
@@ -104,19 +101,6 @@ const CustomerLedger = () => {
             action: () => reverseEntry(entry),
             isDanger: true
         });
-    };
-
-    const filteredProducts = products.filter(p =>
-        p.name.toLowerCase().includes(productQuery.trim().toLowerCase())
-    );
-    const selectProduct = (p) => {
-        setForm({ ...form, product_id: String(p.id) });
-        setProductQuery(p.name);
-        setProductOpen(false);
-    };
-    const clearProduct = () => {
-        setForm({ ...form, product_id: '' });
-        setProductQuery('');
     };
 
     const canAdd = customer?.is_active;
@@ -170,6 +154,7 @@ const CustomerLedger = () => {
                         <tr>
                             <th className="px-4 py-3 text-left text-sm font-bold text-blue-800 uppercase tracking-wide">Date</th>
                             <th className="px-4 py-3 text-left text-sm font-bold text-blue-800 uppercase tracking-wide">Type</th>
+                            <th className="px-4 py-3 text-left text-sm font-bold text-blue-800 uppercase tracking-wide">Products</th>
                             <th className="px-4 py-3 text-left text-sm font-bold text-blue-800 uppercase tracking-wide">Note</th>
                             <th className="px-4 py-3 text-left text-sm font-bold text-blue-800 uppercase tracking-wide">Added By</th>
                             <th className="px-4 py-3 text-right text-sm font-bold text-blue-800 uppercase tracking-wide">Amount</th>
@@ -179,7 +164,7 @@ const CustomerLedger = () => {
                     </thead>
                     <tbody className="divide-y divide-gray-200">
                         {!loading && history.length === 0 && (
-                            <tr><td colSpan="7" className="px-6 py-8 text-center text-gray-500">No entries yet</td></tr>
+                            <tr><td colSpan="8" className="px-6 py-8 text-center text-gray-500">No entries yet</td></tr>
                         )}
                         {history.map((e) => (
                             <tr key={e.id} className={e.is_reversed || e.type === 'REVERSAL' ? 'bg-gray-50 text-gray-400' : 'hover:bg-gray-50'}>
@@ -189,10 +174,16 @@ const CustomerLedger = () => {
                                     {e.payment_mode && <span className="ml-1 text-xs text-gray-500">({e.payment_mode})</span>}
                                     {e.is_reversed && <span className="ml-2 text-xs font-semibold text-amber-600">Reversed</span>}
                                 </td>
-                                <td className="px-4 py-3 text-sm whitespace-pre-wrap break-words max-w-xs">
-                                    {e.product_name && <span className="mr-2 px-2 py-0.5 text-xs font-semibold rounded-full bg-blue-100 text-blue-800">{e.product_name}</span>}
-                                    {e.note || (e.product_name ? '' : '—')}
+                                <td className="px-4 py-3 text-sm">
+                                    {e.products?.length > 0 ? (
+                                        <div className="flex flex-wrap gap-1 min-w-[8rem]">
+                                            {e.products.map(p => (
+                                                <span key={p.id} className="px-2 py-0.5 text-xs font-medium rounded-full bg-blue-100 text-blue-800 whitespace-nowrap">{p.name}</span>
+                                            ))}
+                                        </div>
+                                    ) : '—'}
                                 </td>
+                                <td className="px-4 py-3 text-sm whitespace-pre-wrap break-words max-w-xs">{e.note || '—'}</td>
                                 <td className="px-4 py-3 text-sm whitespace-nowrap">{e.created_by_name || '—'}</td>
                                 <td className={`px-4 py-3 text-sm text-right font-medium whitespace-nowrap ${e.signed_amount > 0 ? 'text-red-600' : 'text-green-600'}`}>
                                     {e.signed_amount > 0 ? '+' : '−'}{formatRupees(e.amount)}
@@ -251,40 +242,8 @@ const CustomerLedger = () => {
                                 </div>
                             )}
                             {entryType === 'CREDIT_GIVEN' && (
-                                <div className="relative">
-                                    <label className="block text-sm font-medium text-gray-700">Product (optional)</label>
-                                    <div className="mt-1 flex">
-                                        <input
-                                            type="text"
-                                            value={productQuery}
-                                            placeholder="Search product, or leave blank for plain money"
-                                            onChange={e => {
-                                                setProductQuery(e.target.value);
-                                                setForm({ ...form, product_id: '' });
-                                                setProductOpen(true);
-                                            }}
-                                            onFocus={() => setProductOpen(true)}
-                                            onBlur={() => setTimeout(() => setProductOpen(false), 150)}
-                                            className="block w-full border border-gray-300 rounded-md shadow-sm p-2"
-                                        />
-                                        {(form.product_id || productQuery) && (
-                                            <button type="button" onClick={clearProduct} className="ml-2 px-3 border border-gray-300 rounded-md text-gray-600 hover:bg-gray-50" aria-label="Clear product">✕</button>
-                                        )}
-                                    </div>
-                                    {productOpen && (
-                                        <ul className="absolute z-10 mt-1 w-full max-h-48 overflow-y-auto bg-white border border-gray-200 rounded-md shadow-lg">
-                                            {filteredProducts.length === 0 ? (
-                                                <li className="px-3 py-2 text-sm text-gray-500">No matching products</li>
-                                            ) : filteredProducts.map(p => (
-                                                <li key={p.id}
-                                                    onMouseDown={() => selectProduct(p)}
-                                                    className="px-3 py-2 text-sm cursor-pointer hover:bg-blue-50">
-                                                    {p.name}{p.unit ? <span className="text-gray-400"> · {p.unit}</span> : null}
-                                                </li>
-                                            ))}
-                                        </ul>
-                                    )}
-                                </div>
+                                <ProductPicker products={products} value={form.product_ids}
+                                    onChange={ids => setForm({ ...form, product_ids: ids })} />
                             )}
                             <div>
                                 <label className="block text-sm font-medium text-gray-700">Note (optional)</label>

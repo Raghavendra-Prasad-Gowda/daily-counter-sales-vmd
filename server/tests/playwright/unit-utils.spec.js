@@ -243,10 +243,10 @@ test.describe('Zod schemas', () => {
     expect(ok('createLedgerEntry', { type: 'PAYMENT', amount: -1, payment_mode: 'CASH' })).toBe(false);
     expect(ok('createLedgerEntry', { type: 'PAYMENT', amount: 1, payment_mode: 'CASH', entry_date: '2025-01-01', note: 'x'.repeat(2001) })).toBe(false);
     expect(ok('createLedgerEntry', { type: 'CREDIT_GIVEN', amount: 1, note: 'x'.repeat(2000) })).toBe(true);
-    expect(ok('createLedgerEntry', { type: 'CREDIT_GIVEN', amount: 1, product_id: 5 })).toBe(true);
-    expect(ok('createLedgerEntry', { type: 'CREDIT_GIVEN', amount: 1, product_id: null })).toBe(true);
-    expect(ok('createLedgerEntry', { type: 'CREDIT_GIVEN', amount: 1, product_id: 0 })).toBe(false);
-    expect(ok('createLedgerEntry', { type: 'PAYMENT', amount: 1, payment_mode: 'CASH', product_id: 5 })).toBe(false);
+    expect(ok('createLedgerEntry', { type: 'CREDIT_GIVEN', amount: 1, product_ids: [5, 6] })).toBe(true);
+    expect(ok('createLedgerEntry', { type: 'CREDIT_GIVEN', amount: 1, product_ids: [] })).toBe(true);
+    expect(ok('createLedgerEntry', { type: 'CREDIT_GIVEN', amount: 1, product_ids: [0] })).toBe(false);
+    expect(ok('createLedgerEntry', { type: 'PAYMENT', amount: 1, payment_mode: 'CASH', product_ids: [5] })).toBe(false);
     expect(ok('createLedgerEntry', { type: 'PAYMENT', amount: 1, payment_mode: 'BANK', entry_date: '01/01/2025' })).toBe(false);
     expect(ok('reverseLedgerEntry', {})).toBe(true);
     expect(ok('reverseLedgerEntry', { note: 'x'.repeat(501) })).toBe(false);

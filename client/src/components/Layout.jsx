@@ -184,7 +184,7 @@ const Layout = () => {
             </div>
 
             {/* Main Content Area */}
-            <div className="flex-1 flex flex-col lg:ml-64">
+            <div className="flex-1 min-w-0 flex flex-col lg:ml-64">
                 {/* Top Navigation Bar - Desktop Only */}
                 <div id="top-nav-bar" className="hidden lg:flex items-center justify-between px-8 py-4 bg-gradient-to-r from-[#2C5282] via-[#3668a0] to-[#3668a0] sticky top-0 z-40 shadow-lg border-b border-white/20">
                     <div className="flex items-center gap-2">
