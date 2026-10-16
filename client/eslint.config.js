@@ -26,4 +26,15 @@ export default defineConfig([
       'no-unused-vars': ['error', { varsIgnorePattern: '^[A-Z_]' }],
     },
   },
+  {
+    // Test files: Node globals (process, global) are available and helper modules may export non-components
+    files: ['src/test/**/*.{js,jsx}', 'src/**/*.test.{js,jsx}'],
+    languageOptions: { globals: { ...globals.browser, ...globals.node } },
+    rules: {
+      'react-refresh/only-export-components': 'off',
+      // Probe components deliberately capture context values into outer variables for assertions
+      'react-hooks/immutability': 'off',
+      'react-hooks/globals': 'off',
+    },
+  },
 ])

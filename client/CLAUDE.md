@@ -104,7 +104,7 @@ const { user, login, logout, loading } = useAuth();
 
 | Property | Type | Description |
 |----------|------|-------------|
-| `user` | `object \| null` | `{ id, username, role, is_super_admin, shift_id, ... }` |
+| `user` | `object \| null` | `{ id, username, mobile, role, isSuperAdmin, shift }` (camelCase `isSuperAdmin`; `shift` is an object or `null`) |
 | `loading` | `boolean` | `true` while restoring session from localStorage on mount |
 | `login(username, password)` | `async fn` | Authenticates, stores token + user in localStorage, sets `user` state |
 | `logout()` | `async fn` | Calls `POST /api/auth/logout`, clears localStorage, sets `user = null` |
@@ -142,9 +142,10 @@ import api from '../api/axios';  // always this import — never create new inst
     accessToken: "eyJ...",    // stored as localStorage.getItem('token')
     id: 5,
     username: "salesperson1",
+    mobile: "9999999999",
     role: "salesperson",       // "admin" | "salesperson"
-    is_super_admin: false,
-    shift_id: 2
+    isSuperAdmin: false,
+    shift: { id: 2, name: "Midday", login_time: "12:00", display_order: 2, is_last_shift: false } // or null
 }
 ```
 
@@ -291,7 +292,7 @@ const { user } = useAuth();
 )}
 
 // Super-admin-only:
-{user?.role === 'admin' && user?.is_super_admin && (
+{user?.role === 'admin' && user?.isSuperAdmin && (
     <button onClick={handleBackdate}>Set Historical Rate</button>
 )}
 ```
@@ -548,16 +549,6 @@ This app uses **local component state only** (no Redux, no Zustand, no MobX).
 | Reduce the 90-second Axios timeout | Render cold starts need this tolerance |
 | Navigate programmatically after `window.location.href = '/login'` | Axios interceptor already handles forced logout |
 | Show stack traces to users | Security risk; show `err.response?.data?.message` only |
-
----
-
-## 14. Environment Variables
-
-| Variable | Required | Default | Purpose |
-|----------|:---:|---------|---------|
-| `VITE_API_URL` | Yes | `http://localhost:5001` | Backend base URL for Axios |
-
-Access in code: `import.meta.env.VITE_API_URL` (never `process.env` in Vite projects).
 
 ---
 
