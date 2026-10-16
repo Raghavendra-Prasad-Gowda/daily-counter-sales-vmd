@@ -2,7 +2,9 @@ const { z } = require('zod');
 const { MIN_PASSWORD_LENGTH, PAYMENT_MODES } = require('./constants');
 const AppError = require('./AppError');
 
-const dateString = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be in YYYY-MM-DD format');
+const dateString = z.string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be in YYYY-MM-DD format')
+    .refine((v) => isRealCalendarDate(v), 'Date must be a valid calendar date');
 
 // Rupee amount: positive, max 2 decimal places, fits Decimal(12,2)
 const moneyAmount = z.number({ invalid_type_error: 'Amount must be a number' })
@@ -54,13 +56,13 @@ const schemas = {
         product_id: z.number().int().positive('Product ID must be a positive integer'),
         purchase_price: z.number().nonnegative('Purchase price cannot be negative'),
         selling_price: z.number().nonnegative('Selling price cannot be negative'),
-        effective_date: z.string().min(1, 'Effective date is required'),
+        effective_date: dateString,
     }),
 
     updateRate: z.object({
         purchase_price: z.number().nonnegative().optional(),
         selling_price: z.number().nonnegative().optional(),
-        effective_date: z.string().optional(),
+        effective_date: dateString.optional(),
         is_current: z.boolean().optional(),
     }),
 
@@ -188,4 +190,33 @@ const parseId = (value, name = 'ID') => {
     return n;
 };
 
-module.exports = { schemas, validate, parseId };
+/**
+ * isRealCalendarDate — V8 happily rolls '2026-02-31' over to 3 March, so a
+ * YYYY-MM-DD string must round-trip to be a real calendar day. Strings in other
+ * (still parseable) formats are not subject to this check.
+ */
+const isRealCalendarDate = (value) => {
+    if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return true;
+    const d = new Date(value);
+    return !isNaN(d.getTime()) && d.toISOString().slice(0, 10) === value;
+};
+
+/**
+ * parseDateParam — safely parses a date route/query parameter into a Date.
+ *
+ * `new Date('garbage')` yields an Invalid Date that Prisma rejects with an
+ * unhandled error (HTTP 500). This throws AppError(400) before the DB is hit.
+ *
+ * Usage:
+ *   const targetDate = parseDateParam(req.params.date);
+ *   const start = parseDateParam(req.query.startDate, 'startDate');
+ */
+const parseDateParam = (value, name = 'date') => {
+    const d = new Date(value);
+    if (!value || isNaN(d.getTime()) || !isRealCalendarDate(value)) {
+        throw new AppError(`Invalid ${name} format. Use YYYY-MM-DD`, 400);
+    }
+    return d;
+};
+
+module.exports = { schemas, validate, parseId, parseDateParam, isRealCalendarDate };

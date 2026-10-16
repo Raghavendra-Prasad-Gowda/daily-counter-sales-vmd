@@ -2,7 +2,7 @@ const prisma = require('../lib/prisma');
 const asyncHandler = require('../middleware/asyncHandler');
 const AppError = require('../utils/AppError');
 const { getRatesMapForDate } = require('../utils/ratesHelper');
-const { schemas, validate } = require('../utils/validate');
+const { schemas, validate, parseDateParam } = require('../utils/validate');
 const { SYSTEM_USER_ID, DB_TRANSACTION_TIMEOUT_MS } = require('../utils/constants');
 const { createAuditLog, AUDIT_ACTIONS } = require('../utils/auditLog');
 const { notifySlack, SLACK_EVENTS } = require('../utils/slack');
@@ -651,7 +651,8 @@ const getAggregatedInventory = asyncHandler(async (req, res) => {
                     opening: 0, intake: 0, route_return: undefined,
                     night_stock: 0, total_flow: 0, sold_qty: 0
                 };
-                totalIntake += pd.intake;
+                // Midday's 3 PM intake is stored separately (intake_3pm) but is part of what was received
+                totalIntake += pd.intake + (pd.intake_3pm || 0);
                 if (pd.route_return !== undefined) totalRouteReturn += pd.route_return;
                 if (pd.sold_qty !== null && pd.sold_qty !== undefined) {
                     totalSold += pd.sold_qty;
@@ -717,7 +718,7 @@ const getAggregatedInventory = asyncHandler(async (req, res) => {
 // ---------------------------------------------------------------------------
 const getShiftsSummary = asyncHandler(async (req, res) => {
     const { date } = req.params;
-    const targetDate = new Date(date);
+    const targetDate = parseDateParam(date);
 
     const shifts = await prisma.shift.findMany({ orderBy: { display_order: 'asc' } });
     const products = await prisma.product.findMany({
@@ -862,8 +863,8 @@ const getRangeAggregatedInventory = asyncHandler(async (req, res) => {
     const { startDate, endDate, userId } = req.query;
     if (!startDate || !endDate) throw new AppError('startDate and endDate are required', 400);
 
-    const start = new Date(startDate);
-    const end   = new Date(endDate);
+    const start = parseDateParam(startDate, 'startDate');
+    const end   = parseDateParam(endDate, 'endDate');
     if (start > end) throw new AppError('startDate must be before or equal to endDate', 400);
 
     const filterUserId = userId ? parseInt(userId, 10) : null;

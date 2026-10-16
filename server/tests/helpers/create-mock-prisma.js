@@ -21,6 +21,7 @@ function createMockPrisma() {
       findUnique: mockFn(),
       create: mockFn(),
       update: mockFn(),
+      updateMany: mockFn(),
       aggregate: mockFn(),
     },
     rateSheet: {
@@ -63,6 +64,7 @@ function createMockPrisma() {
     shift: {
       findMany: mockFn(),
       findFirst: mockFn(),
+      findUnique: mockFn(),
     },
     customer: {
       findMany: mockFn(),

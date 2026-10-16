@@ -56,6 +56,9 @@ async function createTestServer(mockPrisma, mockBcrypt) {
   // 4. Load the app fresh (controllers will pick up mocked modules)
   const app = require('../../app');
 
+  // Keep test output readable: silence Winston (console + log files)
+  require('../../config/logger').transports.forEach((t) => { t.silent = true; });
+
   // 5. Start server on a random free port
   const server = http.createServer(app);
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));

@@ -84,7 +84,7 @@ daily-counter-sales-vmd/
 │   │   ├── lock-previous-dates.js     # Runs at startup to auto-lock past dates
 │   │   └── copy-prod-data.js          # Dev utility to copy production data
 │   ├── tests/
-│   │   └── playwright/                # 11 e2e API-level test specs
+│   │   └── playwright/                # 23 API-level specs (see server/CLAUDE.md §13); `npm run test:coverage` gates CI
 │   └── package.json
 │
 └── client/                            # React 19 frontend (port 5173)
@@ -372,7 +372,12 @@ npm run dev                    # http://localhost:5173
 ### Run Tests
 ```bash
 cd server
-npm test                       # Playwright e2e, sequential, single worker
+npm test                       # Playwright API tests (mock Prisma), sequential, single worker
+npm run test:coverage          # same, with the c8 coverage gate used in CI
+
+cd client
+npm test                       # Vitest + React Testing Library (jsdom)
+npm run test:coverage          # same, with the coverage gate used in CI
 ```
 
 ---
@@ -457,7 +462,7 @@ Supabase (PostgreSQL)
   - Good: `Add opening stock auto-propagation on day lock`
   - Bad: `fixed the thing`, `WIP`, `changes`
 - **Never commit:** `.env`, `node_modules/`, `logs/`, `prisma/migrations/*.sql` (only commit auto-generated migration files, never hand-edit them)
-- **Test before pushing:** Run `npm test` in `server/` and verify no failures.
+- **Test before pushing:** Run `npm test` in `server/` **and** `client/` and verify no failures.
 
 ---
 

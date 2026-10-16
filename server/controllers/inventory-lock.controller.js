@@ -4,10 +4,11 @@ const { AUTO_LOCK_HOUR, SYSTEM_USER_ID, DB_TRANSACTION_TIMEOUT_MS } = require('.
 const { propagateOpeningStockFromLastShift } = require('./inventory.controller');
 const { createAuditLog, AUDIT_ACTIONS } = require('../utils/auditLog');
 const { notifySlack, SLACK_EVENTS } = require('../utils/slack');
+const { parseDateParam } = require('../utils/validate');
 
 const getLockStatus = asyncHandler(async (req, res) => {
     const { date } = req.params;
-    const lockDate = new Date(date);
+    const lockDate = parseDateParam(date);
 
     // Get current time in India (Asia/Kolkata)
     const indiaTimeStr = new Intl.DateTimeFormat('en-US', {
@@ -83,7 +84,7 @@ const getLockStatus = asyncHandler(async (req, res) => {
 
 const lockInventory = asyncHandler(async (req, res) => {
     const { date } = req.params;
-    const lockDate = new Date(date);
+    const lockDate = parseDateParam(date);
 
     // Lock upsert and stock propagation are a single atomic operation so a
     // server crash between the two can never leave the day locked but with
@@ -143,7 +144,7 @@ const clearNextDayOpeningStock = async (lockDate, tx = prisma) => {
 
 const unlockInventory = asyncHandler(async (req, res) => {
     const { date } = req.params;
-    const lockDate = new Date(date);
+    const lockDate = parseDateParam(date);
 
     // Unlock upsert and clearing next day's opening stock are a single atomic
     // operation — a server crash between the two can never leave the day
