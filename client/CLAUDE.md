@@ -581,10 +581,12 @@ Thresholds live in `vite.config.js` (`statements 92 / branches 82 / functions 86
 
 ---
 
-## 16. Customer Ledger Page (`pages/CustomerLedger.jsx`)
+## 16. Customer Ledger & Product Picker
 
-- **Add Credit** form has an optional **Product** search dropdown, populated from `GET /api/products` (active products only — the ones enabled in the daily counter). Leave it blank for plain money. Typing after picking a product clears the selection so a stale `product_id` is never sent; `product_id` is omitted from the payload when empty.
+- **`components/ProductPicker.jsx`** — shared optional multi-select: search input, dropdown of unselected matches, removable chips. Props `products` (`[{id,name,unit}]`), `value` (array of ids), `onChange(ids)`, optional `label`. Used by the ledger's **Add Credit** form and the **Add New Customer** form (shown only once an opening balance is entered).
+- Products come from `GET /api/products` (active only — those enabled in the daily counter). The request must tolerate a non-array response (`Array.isArray` guard); test mocks must route `api.get` by URL.
+- Payload field is `product_ids` (array); it is **omitted when empty**, and never sent for a payment or for a customer without an opening balance.
 - **Record Payment** has no product field (the server rejects one).
 - **Note** is a multi-line `<textarea>` (5 rows, `maxLength` 2000, matching the server schema).
-- The history table shows **Added By** (`created_by_name`) and a product tag (`product_name`) when present.
-- The products request must tolerate a non-array response (`Array.isArray` guard); test mocks must route `api.get` by URL (`/api/products` vs `/api/customers/:id/ledger`).
+- The history table has separate **Products** (chips, from `entry.products`), **Note** (plain text) and **Added By** (`created_by_name`) columns — never mix products into the note text.
+- `Layout.jsx`'s content wrapper has `min-w-0` so wide tables scroll inside their own card instead of stretching the whole page on phones. Keep it.

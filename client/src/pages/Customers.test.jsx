@@ -16,12 +16,17 @@ const ravi = { id: 1, name: 'Ravi Kumar', mobile: '9876543210', is_active: true,
 const sita = { id: 2, name: 'Sita Devi', mobile: null, is_active: true, balance: 0 };
 const old = { id: 3, name: 'Old Customer', mobile: '1111111111', is_active: false, balance: 0 };
 
+const PRODUCTS = [
+  { id: 10, name: 'Milk 500ml', unit: 'pkt' },
+  { id: 11, name: 'Curd 1kg', unit: 'cup' },
+];
+
 const listResponse = (customers, total = 1500) => resolved({ customers, total_outstanding: total });
 const mount = () => render(<MemoryRouter><Customers /></MemoryRouter>);
 
 beforeEach(() => {
   vi.clearAllMocks();
-  api.get.mockImplementation(() => listResponse([ravi, sita]));
+  api.get.mockImplementation((url) => (url === '/api/products' ? resolved(PRODUCTS) : listResponse([ravi, sita])));
 });
 
 describe('Customers — list', () => {
@@ -111,6 +116,45 @@ describe('Customers — create', () => {
     expect(await screen.findByText('Customer created successfully')).toBeInTheDocument();
     expect(screen.queryByText('Add New Customer')).not.toBeInTheDocument();
     expect(api.get.mock.calls.length).toBeGreaterThanOrEqual(2); // initial + reload
+  });
+
+  it('offers products only once an opening balance is entered, and sends several', async () => {
+    api.post.mockResolvedValue({ data: {} });
+    const form = await openForm();
+    expect(within(form).queryByPlaceholderText(/search and add products/i)).not.toBeInTheDocument();
+
+    fireEvent.change(fieldByLabel(form, 'Name'), { target: { value: 'With Goods' } });
+    fireEvent.change(fieldByLabel(form, 'Opening balance'), { target: { value: '300' } });
+    const search = within(form).getByPlaceholderText(/search and add products/i);
+    fireEvent.change(search, { target: { value: 'milk' } });
+    fireEvent.mouseDown(screen.getByText('Milk 500ml'));
+    fireEvent.change(search, { target: { value: 'curd' } });
+    fireEvent.mouseDown(screen.getByText('Curd 1kg'));
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/customers', {
+      name: 'With Goods', mobile: undefined, opening_balance: 300, product_ids: [10, 11],
+    }));
+  });
+
+  it('does not send chosen products if the opening balance is cleared again', async () => {
+    api.post.mockResolvedValue({ data: {} });
+    const form = await openForm();
+    fireEvent.change(fieldByLabel(form, 'Name'), { target: { value: 'Changed Mind' } });
+    fireEvent.change(fieldByLabel(form, 'Opening balance'), { target: { value: '300' } });
+    fireEvent.change(within(form).getByPlaceholderText(/search and add products/i), { target: { value: 'milk' } });
+    fireEvent.mouseDown(screen.getByText('Milk 500ml'));
+    fireEvent.change(fieldByLabel(form, 'Opening balance'), { target: { value: '' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/customers', { name: 'Changed Mind', mobile: undefined }));
+  });
+
+  it('still works when the products cannot be loaded', async () => {
+    api.get.mockImplementation((url) => (url === '/api/products' ? rejected('nope') : listResponse([ravi])));
+    const form = await openForm();
+    fireEvent.change(fieldByLabel(form, 'Opening balance'), { target: { value: '300' } });
+    fireEvent.change(within(form).getByPlaceholderText(/search and add products/i), { target: { value: 'a' } });
+    expect(screen.getByText('No matching products')).toBeInTheDocument();
   });
 
   it('omits an empty mobile and an empty opening balance', async () => {

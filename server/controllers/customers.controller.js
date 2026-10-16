@@ -22,6 +22,21 @@ const getIndiaDate = () => new Date().toLocaleDateString('en-CA', { timeZone: 'A
 const toDbDate = (yyyyMmDd) => new Date(`${yyyyMmDd}T00:00:00.000Z`);
 const toDateString = (d) => new Date(d).toISOString().slice(0, 10);
 
+// Relations loaded with every ledger entry so formatEntry can name the products and the creator.
+const ENTRY_INCLUDE = {
+    products: { include: { product: { select: { name: true } } } },
+    creator: { select: { username: true } }
+};
+
+/** Returns the ids if every one is an active product; otherwise throws 400. */
+const assertActiveProducts = async (tx, ids = []) => {
+    if (ids.length === 0) return;
+    const found = await tx.product.findMany({ where: { id: { in: ids }, is_active: true }, select: { id: true } });
+    if (found.length !== ids.length) throw new AppError('One or more selected products are not available', 400);
+};
+
+const productLinks = (ids = []) => (ids.length ? { products: { create: ids.map(product_id => ({ product_id })) } } : {});
+
 const formatEntry = (e, reversedIds = new Set()) => ({
     id: e.id,
     type: e.type,
@@ -29,8 +44,7 @@ const formatEntry = (e, reversedIds = new Set()) => ({
     signed_amount: Number(e.signed_amount),
     payment_mode: e.payment_mode,
     note: e.note,
-    product_id: e.product_id ?? null,
-    product_name: e.product?.name ?? null,
+    products: (e.products || []).map(p => ({ id: p.product_id, name: p.product?.name ?? null })),
     entry_date: toDateString(e.entry_date),
     reverses_entry_id: e.reverses_entry_id,
     is_reversed: reversedIds.has(e.id),
@@ -92,10 +106,11 @@ const createCustomer = asyncHandler(async (req, res) => {
     const data = validate(schemas.createCustomer, req, res);
     if (!data) return;
 
-    const { name, mobile, opening_balance } = data;
+    const { name, mobile, opening_balance, product_ids = [] } = data;
 
     const customer = await prisma.$transaction(async (tx) => {
         await assertNameAvailable(tx, name);
+        await assertActiveProducts(tx, product_ids);
 
         const created = await tx.customer.create({ data: { name, mobile: mobile || null } });
 
@@ -107,7 +122,8 @@ const createCustomer = asyncHandler(async (req, res) => {
                     signed_amount: opening_balance,
                     note: 'Opening balance',
                     entry_date: toDbDate(getIndiaDate()),
-                    created_by: req.user.id
+                    created_by: req.user.id,
+                    ...productLinks(product_ids)
                 }
             });
         }
@@ -117,7 +133,7 @@ const createCustomer = asyncHandler(async (req, res) => {
             action: AUDIT_ACTIONS.CUSTOMER_CREATED,
             tableName: 'customers',
             recordId: created.id,
-            newValues: { name: created.name, mobile: created.mobile, opening_balance: opening_balance || 0 },
+            newValues: { name: created.name, mobile: created.mobile, opening_balance: opening_balance || 0, product_ids },
             ipAddress: req.ip,
             tx
         });
@@ -229,7 +245,7 @@ const getCustomerLedger = asyncHandler(async (req, res) => {
 
     const entries = await prisma.customerLedgerEntry.findMany({
         where: { customer_id: id },
-        include: { product: { select: { name: true } }, creator: { select: { username: true } } },
+        include: ENTRY_INCLUDE,
         orderBy: [{ entry_date: 'asc' }, { id: 'asc' }]
     });
 
@@ -257,11 +273,7 @@ const createLedgerEntry = asyncHandler(async (req, res) => {
         const customer = await lockCustomer(tx, id);
         if (!customer.is_active) throw new AppError('Customer is deleted. Restore the customer first.', 400);
 
-        let product = null;
-        if (data.product_id) {
-            product = await tx.product.findUnique({ where: { id: data.product_id }, select: { id: true, name: true, is_active: true } });
-            if (!product || !product.is_active) throw new AppError('Selected product is not available', 400);
-        }
+        await assertActiveProducts(tx, data.product_ids);
 
         const existing = await tx.customerLedgerEntry.findMany({
             where: { customer_id: id },
@@ -280,11 +292,11 @@ const createLedgerEntry = asyncHandler(async (req, res) => {
                 signed_amount: signed,
                 payment_mode: data.payment_mode || null,
                 note: data.note || null,
-                product_id: product ? product.id : null,
                 entry_date: toDbDate(entryDate),
-                created_by: req.user.id
+                created_by: req.user.id,
+                ...productLinks(data.product_ids)
             },
-            include: { product: { select: { name: true } }, creator: { select: { username: true } } }
+            include: ENTRY_INCLUDE
         });
 
         await createAuditLog({
@@ -297,7 +309,7 @@ const createLedgerEntry = asyncHandler(async (req, res) => {
                 type: data.type,
                 amount: data.amount,
                 payment_mode: data.payment_mode || null,
-                product_id: product ? product.id : null,
+                product_ids: data.product_ids || [],
                 entry_date: entryDate
             },
             ipAddress: req.ip,
