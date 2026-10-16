@@ -29,6 +29,8 @@ const formatEntry = (e, reversedIds = new Set()) => ({
     signed_amount: Number(e.signed_amount),
     payment_mode: e.payment_mode,
     note: e.note,
+    product_id: e.product_id ?? null,
+    product_name: e.product?.name ?? null,
     entry_date: toDateString(e.entry_date),
     reverses_entry_id: e.reverses_entry_id,
     is_reversed: reversedIds.has(e.id),
@@ -226,6 +228,7 @@ const getCustomerLedger = asyncHandler(async (req, res) => {
 
     const entries = await prisma.customerLedgerEntry.findMany({
         where: { customer_id: id },
+        include: { product: { select: { name: true } } },
         orderBy: [{ entry_date: 'asc' }, { id: 'asc' }]
     });
 
@@ -253,6 +256,12 @@ const createLedgerEntry = asyncHandler(async (req, res) => {
         const customer = await lockCustomer(tx, id);
         if (!customer.is_active) throw new AppError('Customer is deleted. Restore the customer first.', 400);
 
+        let product = null;
+        if (data.product_id) {
+            product = await tx.product.findUnique({ where: { id: data.product_id }, select: { id: true, name: true, is_active: true } });
+            if (!product || !product.is_active) throw new AppError('Selected product is not available', 400);
+        }
+
         const existing = await tx.customerLedgerEntry.findMany({
             where: { customer_id: id },
             select: { id: true, entry_date: true, signed_amount: true }
@@ -270,9 +279,11 @@ const createLedgerEntry = asyncHandler(async (req, res) => {
                 signed_amount: signed,
                 payment_mode: data.payment_mode || null,
                 note: data.note || null,
+                product_id: product ? product.id : null,
                 entry_date: toDbDate(entryDate),
                 created_by: req.user.id
-            }
+            },
+            include: { product: { select: { name: true } } }
         });
 
         await createAuditLog({
@@ -285,6 +296,7 @@ const createLedgerEntry = asyncHandler(async (req, res) => {
                 type: data.type,
                 amount: data.amount,
                 payment_mode: data.payment_mode || null,
+                product_id: product ? product.id : null,
                 entry_date: entryDate
             },
             ipAddress: req.ip,
