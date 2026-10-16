@@ -34,10 +34,12 @@ test.beforeEach(() => {
   products = [
     { id: 10, name: 'Milk 500ml', is_active: true },
     { id: 11, name: 'Old Curd', is_active: false },
+    { id: 12, name: 'Curd 1kg', is_active: true },
   ];
   const m = ctx.mockPrisma;
 
-  m.product.findUnique.mockImplementation(async ({ where }) => products.find((p) => p.id === where.id) || null);
+  m.product.findMany.mockImplementation(async ({ where }) =>
+    products.filter((p) => where.id.in.includes(p.id) && p.is_active === where.is_active).map((p) => ({ id: p.id })));
 
   m.$queryRaw.mockResolvedValue([]);
   m.$transaction.mockImplementation(async (cb) => cb(m));
@@ -67,8 +69,8 @@ test.beforeEach(() => {
   m.customerLedgerEntry.findFirst.mockImplementation(async ({ where }) => entries.find((e) => matchesWhere(e, where)) || null);
   m.customerLedgerEntry.create.mockImplementation(async ({ data }) => {
     const e = {
-      id: entries.length + 1, created_at: new Date(), payment_mode: null, note: null, reverses_entry_id: null, product_id: null, ...data,
-      product: products.find((p) => p.id === data.product_id) || null,
+      id: entries.length + 1, created_at: new Date(), payment_mode: null, note: null, reverses_entry_id: null, ...data,
+      products: (data.products?.create || []).map(({ product_id }) => ({ product_id, product: { name: products.find((p) => p.id === product_id).name } })),
       creator: { username: 'admin' },
     };
     entries.push(e);
@@ -132,6 +134,32 @@ test.describe('POST /api/customers', () => {
   });
 });
 
+test.describe('POST /api/customers with products', () => {
+  test('stores the products on the opening balance entry', async ({ request }) => {
+    const res = await createCustomer(request, { name: 'P', opening_balance: 500, product_ids: [10, 12] });
+    expect(res.status()).toBe(201);
+    const ledger = await (await request.get('/api/customers/1/ledger', { headers: asAdmin() })).json();
+    expect(ledger.entries[0].type).toBe('OPENING');
+    expect(ledger.entries[0].products.map((p) => p.name)).toEqual(['Milk 500ml', 'Curd 1kg']);
+  });
+
+  test('products need an opening balance', async ({ request }) => {
+    const res = await createCustomer(request, { name: 'P', product_ids: [10] });
+    expect(res.status()).toBe(400);
+    expect(customers).toHaveLength(0);
+  });
+
+  test('an empty product list without a balance is fine', async ({ request }) => {
+    expect((await createCustomer(request, { name: 'P', product_ids: [] })).status()).toBe(201);
+  });
+
+  test('rejects inactive products and creates nothing', async ({ request }) => {
+    const res = await createCustomer(request, { name: 'P', opening_balance: 10, product_ids: [11] });
+    expect(res.status()).toBe(400);
+    expect(entries).toHaveLength(0);
+  });
+});
+
 test.describe('GET /api/customers', () => {
   test('lists customers with balances and total outstanding', async ({ request }) => {
     await createCustomer(request, { name: 'A', opening_balance: 300 });
@@ -158,38 +186,48 @@ test.describe('POST /api/customers/:id/entries', () => {
     expect(ledger.entries.map((e) => e.running_balance)).toEqual([1000, 600]);
   });
 
-  test('records the product a credit was given for and returns it in the ledger', async ({ request }) => {
+  test('records several products on a credit and returns them in the ledger', async ({ request }) => {
     await createCustomer(request, { name: 'A' });
-    const res = await addEntry(request, 1, { type: 'CREDIT_GIVEN', amount: 250, product_id: 10, note: 'Two crates\nfor the wedding' });
+    const res = await addEntry(request, 1, { type: 'CREDIT_GIVEN', amount: 250, product_ids: [10, 12], note: 'Two crates\nfor the wedding' });
     expect(res.status()).toBe(201);
-    const created = await res.json();
-    expect(created).toMatchObject({ product_id: 10, product_name: 'Milk 500ml', created_by_name: 'admin' });
+    expect(await res.json()).toMatchObject({
+      products: [{ id: 10, name: 'Milk 500ml' }, { id: 12, name: 'Curd 1kg' }],
+      created_by_name: 'admin',
+    });
 
     const ledger = await (await request.get('/api/customers/1/ledger', { headers: asAdmin() })).json();
-    expect(ledger.entries[0]).toMatchObject({ product_id: 10, product_name: 'Milk 500ml', created_by_name: 'admin', note: 'Two crates\nfor the wedding' });
+    expect(ledger.entries[0]).toMatchObject({ created_by_name: 'admin', note: 'Two crates\nfor the wedding' });
+    expect(ledger.entries[0].products.map((p) => p.name)).toEqual(['Milk 500ml', 'Curd 1kg']);
   });
 
-  test('a credit without a product (plain money) is still accepted', async ({ request }) => {
+  test('collapses duplicate product ids', async ({ request }) => {
+    await createCustomer(request, { name: 'A' });
+    const res = await addEntry(request, 1, { type: 'CREDIT_GIVEN', amount: 10, product_ids: [10, 10, 10] });
+    expect(res.status()).toBe(201);
+    expect((await res.json()).products).toHaveLength(1);
+  });
+
+  test('a credit without products (plain money) is still accepted', async ({ request }) => {
     await createCustomer(request, { name: 'A' });
     expect((await addEntry(request, 1, { type: 'CREDIT_GIVEN', amount: 100 })).status()).toBe(201);
-    const res = await addEntry(request, 1, { type: 'CREDIT_GIVEN', amount: 50, product_id: null });
+    const res = await addEntry(request, 1, { type: 'CREDIT_GIVEN', amount: 50, product_ids: [] });
     expect(res.status()).toBe(201);
-    expect(await res.json()).toMatchObject({ product_id: null, product_name: null });
+    expect((await res.json()).products).toEqual([]);
   });
 
-  test('rejects an inactive or unknown product', async ({ request }) => {
+  test('rejects the whole entry if any product is inactive or unknown', async ({ request }) => {
     await createCustomer(request, { name: 'A' });
-    for (const product_id of [11, 999]) {
-      const res = await addEntry(request, 1, { type: 'CREDIT_GIVEN', amount: 10, product_id });
+    for (const product_ids of [[11], [999], [10, 11]]) {
+      const res = await addEntry(request, 1, { type: 'CREDIT_GIVEN', amount: 10, product_ids });
       expect(res.status()).toBe(400);
-      expect((await res.json()).message).toMatch(/product is not available/i);
+      expect((await res.json()).message).toMatch(/products are not available/i);
     }
     expect(entries).toHaveLength(0);
   });
 
-  test('a payment cannot carry a product', async ({ request }) => {
+  test('a payment cannot carry products', async ({ request }) => {
     await createCustomer(request, { name: 'A', opening_balance: 100 });
-    const res = await addEntry(request, 1, { type: 'PAYMENT', amount: 10, payment_mode: 'CASH', product_id: 10 });
+    const res = await addEntry(request, 1, { type: 'PAYMENT', amount: 10, payment_mode: 'CASH', product_ids: [10] });
     expect(res.status()).toBe(400);
   });
 

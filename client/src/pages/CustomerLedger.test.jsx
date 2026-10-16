@@ -67,7 +67,7 @@ describe('CustomerLedger — display', () => {
     api.get.mockImplementation((url) => url === '/api/products' ? resolved(PRODUCTS) : resolved(ledger({
       entries: [
         entry({ id: 1, created_by_name: 'admin' }),
-        entry({ id: 2, type: 'CREDIT_GIVEN', amount: 90, signed_amount: 90, note: 'Two packets', product_name: 'Milk 500ml', created_by_name: 'priya', running_balance: 1090, entry_date: '2026-03-04' }),
+        entry({ id: 2, type: 'CREDIT_GIVEN', amount: 90, signed_amount: 90, note: 'Two packets', products: [{ id: 10, name: 'Milk 500ml' }, { id: 11, name: 'Curd 1kg' }], created_by_name: 'priya', running_balance: 1090, entry_date: '2026-03-04' }),
         entry({ id: 3, type: 'CREDIT_GIVEN', amount: 10, signed_amount: 10, note: null, created_by_name: null, running_balance: 1100, entry_date: '2026-03-05' }),
       ],
       balance: 1100,
@@ -76,10 +76,12 @@ describe('CustomerLedger — display', () => {
     await screen.findByText('Ravi Kumar');
     expect(screen.getByRole('columnheader', { name: 'Added By' })).toBeInTheDocument();
     const rows = screen.getAllByRole('row'); // header, newest first: #3, #2, #1
-    expect(within(rows[1]).getAllByText('—').length).toBeGreaterThanOrEqual(1); // no name, no note
+    expect(within(rows[1]).getAllByText('—')).toHaveLength(3); // no products, no note, no name
     expect(within(rows[2]).getByText('priya')).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Products' })).toBeInTheDocument();
     expect(within(rows[2]).getByText('Milk 500ml')).toBeInTheDocument();
-    expect(within(rows[2]).getByText('Two packets')).toBeInTheDocument();
+    expect(within(rows[2]).getByText('Curd 1kg')).toBeInTheDocument();
+    expect(within(rows[2]).getByText('Two packets')).toBeInTheDocument(); // note stays plain text, products are separate chips
     expect(within(rows[3]).getByText('admin')).toBeInTheDocument();
   });
 
@@ -200,7 +202,7 @@ describe('CustomerLedger — record payment', () => {
 
   it('has no product field for a payment', async () => {
     const form = await open();
-    expect(within(form).queryByPlaceholderText(/search product/i)).not.toBeInTheDocument();
+    expect(within(form).queryByPlaceholderText(/search and add products/i)).not.toBeInTheDocument();
   });
 
   it('Cancel closes without saving', async () => {
@@ -230,67 +232,55 @@ describe('CustomerLedger — add credit', () => {
     expect(await screen.findByText('Credit recorded')).toBeInTheDocument();
   });
 
-  it('lets you search and pick a product, and sends its id', async () => {
+  it('lets you pick several products and sends their ids', async () => {
     api.post.mockResolvedValue({ data: {} });
     mount();
     await screen.findByText('Ravi Kumar');
     expect(api.get).toHaveBeenCalledWith('/api/products');
     fireEvent.click(screen.getByRole('button', { name: /add credit/i }));
     const form = modalForm('Add Credit');
-    const search = within(form).getByPlaceholderText(/search product/i);
-
-    fireEvent.focus(search);
-    expect(screen.getByText('Milk 500ml')).toBeInTheDocument();
-    expect(screen.getByText('Curd 1kg')).toBeInTheDocument();
+    const search = within(form).getByPlaceholderText(/search and add products/i);
 
     fireEvent.change(search, { target: { value: 'curd' } });
-    expect(screen.queryByText('Milk 500ml')).not.toBeInTheDocument();
     fireEvent.mouseDown(screen.getByText('Curd 1kg'));
-    expect(search).toHaveValue('Curd 1kg');
+    fireEvent.change(search, { target: { value: 'milk' } });
+    fireEvent.mouseDown(screen.getByText('Milk 500ml'));
 
     fireEvent.change(fieldByLabel(form, 'Amount'), { target: { value: '80' } });
     fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(api.post).toHaveBeenCalled());
-    expect(api.post.mock.calls[0][1]).toMatchObject({ type: 'CREDIT_GIVEN', amount: 80, product_id: 11 });
+    expect(api.post.mock.calls[0][1]).toMatchObject({ type: 'CREDIT_GIVEN', amount: 80, product_ids: [11, 10] });
   });
 
-  it('shows a no-match message and clearing the product sends none', async () => {
+  it('sends no products when none are picked, or after removing them (plain money)', async () => {
     api.post.mockResolvedValue({ data: {} });
     mount();
     await screen.findByText('Ravi Kumar');
     fireEvent.click(screen.getByRole('button', { name: /add credit/i }));
     const form = modalForm('Add Credit');
-    const search = within(form).getByPlaceholderText(/search product/i);
-
-    fireEvent.change(search, { target: { value: 'zzz' } });
-    expect(screen.getByText('No matching products')).toBeInTheDocument();
-
+    const search = within(form).getByPlaceholderText(/search and add products/i);
     fireEvent.change(search, { target: { value: 'milk' } });
     fireEvent.mouseDown(screen.getByText('Milk 500ml'));
-    fireEvent.click(within(form).getByRole('button', { name: 'Clear product' }));
-    expect(search).toHaveValue('');
+    fireEvent.click(within(form).getByRole('button', { name: 'Remove Milk 500ml' }));
 
     fireEvent.change(fieldByLabel(form, 'Amount'), { target: { value: '50' } });
     fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(api.post).toHaveBeenCalled());
-    expect(api.post.mock.calls[0][1]).not.toHaveProperty('product_id');
+    expect(api.post.mock.calls[0][1]).not.toHaveProperty('product_ids');
   });
 
-  it('typing after picking a product drops the selection (no stale product id)', async () => {
-    api.post.mockResolvedValue({ data: {} });
+  it('starts every new entry form with no products selected', async () => {
     mount();
     await screen.findByText('Ravi Kumar');
     fireEvent.click(screen.getByRole('button', { name: /add credit/i }));
-    const form = modalForm('Add Credit');
-    const search = within(form).getByPlaceholderText(/search product/i);
-    fireEvent.change(search, { target: { value: 'milk' } });
+    let form = modalForm('Add Credit');
+    fireEvent.change(within(form).getByPlaceholderText(/search and add products/i), { target: { value: 'milk' } });
     fireEvent.mouseDown(screen.getByText('Milk 500ml'));
-    fireEvent.change(search, { target: { value: 'Milk 5' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Cancel' }));
 
-    fireEvent.change(fieldByLabel(form, 'Amount'), { target: { value: '10' } });
-    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(api.post).toHaveBeenCalled());
-    expect(api.post.mock.calls[0][1]).not.toHaveProperty('product_id');
+    fireEvent.click(screen.getByRole('button', { name: /add credit/i }));
+    form = modalForm('Add Credit');
+    expect(within(form).queryByRole('button', { name: /^Remove / })).not.toBeInTheDocument();
   });
 
   it('uses a multi-line note box that allows 2000 characters', async () => {

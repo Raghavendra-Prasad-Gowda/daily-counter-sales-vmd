@@ -12,6 +12,11 @@ const moneyAmount = z.number({ invalid_type_error: 'Amount must be a number' })
     .max(9999999999.99, 'Amount is too large')
     .refine((v) => Math.abs(v * 100 - Math.round(v * 100)) < 1e-6, 'Amount cannot have more than 2 decimal places');
 
+// Optional list of product ids a ledger entry was for; duplicates are collapsed.
+const productIds = z.array(z.number().int().positive('Product ID must be a positive integer'))
+    .max(50, 'Too many products selected')
+    .transform((ids) => [...new Set(ids)]);
+
 const schemas = {
     login: z.object({
         username: z.string().min(1, 'Username is required'),
@@ -119,6 +124,11 @@ const schemas = {
         name: z.string().trim().min(1, 'Customer name is required').max(255, 'Customer name cannot exceed 255 characters'),
         mobile: z.string().trim().max(20, 'Mobile number cannot exceed 20 characters').optional(),
         opening_balance: moneyAmount.optional(),
+        product_ids: productIds.optional(),
+    }).superRefine((v, ctx) => {
+        if (v.product_ids?.length && !v.opening_balance) {
+            ctx.addIssue({ code: 'custom', path: ['product_ids'], message: 'Products can only be added together with an opening balance' });
+        }
     }),
 
     updateCustomer: z.object({
@@ -131,10 +141,10 @@ const schemas = {
         entry_date: dateString.optional(),
         payment_mode: z.enum(PAYMENT_MODES, { errorMap: () => ({ message: 'Payment mode must be CASH, UPI or BANK' }) }).optional(),
         note: z.string().trim().max(2000, 'Note cannot exceed 2000 characters').optional(),
-        product_id: z.number().int().positive('Product ID must be a positive integer').nullable().optional(),
+        product_ids: productIds.optional(),
     }).superRefine((v, ctx) => {
-        if (v.type === 'PAYMENT' && v.product_id) {
-            ctx.addIssue({ code: 'custom', path: ['product_id'], message: 'Product applies to credit entries only' });
+        if (v.type === 'PAYMENT' && v.product_ids?.length) {
+            ctx.addIssue({ code: 'custom', path: ['product_ids'], message: 'Products apply to credit entries only' });
         }
         if (v.type === 'PAYMENT' && !v.payment_mode) {
             ctx.addIssue({ code: 'custom', path: ['payment_mode'], message: 'Payment mode is required for a payment' });

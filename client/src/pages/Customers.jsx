@@ -4,12 +4,14 @@ import api from '../api/axios';
 import { Plus, Search, Trash2, RotateCcw, BookOpen } from 'lucide-react';
 import Notification from '../components/Notification';
 import ConfirmationModal from '../components/ConfirmationModal';
+import ProductPicker from '../components/ProductPicker';
 import { formatRupees } from '../utils/constants';
 
-const EMPTY_FORM = { name: '', mobile: '', opening_balance: '' };
+const EMPTY_FORM = { name: '', mobile: '', opening_balance: '', product_ids: [] };
 
 const Customers = () => {
     const [customers, setCustomers] = useState([]);
+    const [products, setProducts] = useState([]);
     const [totalOutstanding, setTotalOutstanding] = useState(0);
     const [loading, setLoading] = useState(true);
     const [searchTerm, setSearchTerm] = useState('');
@@ -36,12 +38,22 @@ const Customers = () => {
         fetchCustomers();
     }, [fetchCustomers]);
 
+    // Products enabled in the daily sales counter (active only)
+    useEffect(() => {
+        api.get('/api/products')
+            .then(res => setProducts(Array.isArray(res.data) ? res.data : []))
+            .catch(() => setProducts([]));
+    }, []);
+
     const handleCreate = async (e) => {
         e.preventDefault();
         setSubmitting(true);
         try {
             const payload = { name: formData.name, mobile: formData.mobile || undefined };
-            if (formData.opening_balance !== '') payload.opening_balance = Number(formData.opening_balance);
+            if (formData.opening_balance !== '') {
+                payload.opening_balance = Number(formData.opening_balance);
+                if (formData.product_ids.length > 0) payload.product_ids = formData.product_ids;
+            }
             await api.post('/api/customers', payload);
             setIsModalOpen(false);
             setFormData(EMPTY_FORM);
@@ -221,6 +233,10 @@ const Customers = () => {
                                     className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2"
                                 />
                             </div>
+                            {formData.opening_balance !== '' && (
+                                <ProductPicker products={products} value={formData.product_ids} label="Products for this balance (optional)"
+                                    onChange={ids => setFormData({ ...formData, product_ids: ids })} />
+                            )}
                             <div className="flex justify-end space-x-3 mt-6">
                                 <button type="button" onClick={() => setIsModalOpen(false)} className="px-4 py-2 border border-gray-300 rounded-md text-gray-700 hover:bg-gray-50">
                                     Cancel

@@ -578,3 +578,15 @@ Thresholds live in `vite.config.js` (`statements 92 / branches 82 / functions 86
 ---
 
 *Keep this document current. If you add a page, change auth flow, add a utility, or change a UI pattern, update this file in the same commit.*
+
+---
+
+## 16. Customer Ledger & Product Picker
+
+- **`components/ProductPicker.jsx`** — shared optional multi-select: search input, dropdown of unselected matches, removable chips. Props `products` (`[{id,name,unit}]`), `value` (array of ids), `onChange(ids)`, optional `label`. Used by the ledger's **Add Credit** form and the **Add New Customer** form (shown only once an opening balance is entered).
+- Products come from `GET /api/products` (active only — those enabled in the daily counter). The request must tolerate a non-array response (`Array.isArray` guard); test mocks must route `api.get` by URL.
+- Payload field is `product_ids` (array); it is **omitted when empty**, and never sent for a payment or for a customer without an opening balance.
+- **Record Payment** has no product field (the server rejects one).
+- **Note** is a multi-line `<textarea>` (5 rows, `maxLength` 2000, matching the server schema).
+- The history table has separate **Products** (chips, from `entry.products`), **Note** (plain text) and **Added By** (`created_by_name`) columns — never mix products into the note text.
+- `Layout.jsx`'s content wrapper has `min-w-0` so wide tables scroll inside their own card instead of stretching the whole page on phones. Keep it.

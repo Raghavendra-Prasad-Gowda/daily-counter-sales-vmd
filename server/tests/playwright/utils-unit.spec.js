@@ -186,8 +186,8 @@ test.describe('schemas', () => {
     expect(parse(schemas.createLedgerEntry, { ...credit, entry_date: '2026-02-30' }).success).toBe(false);
     expect(parse(schemas.createLedgerEntry, { ...credit, note: 'x'.repeat(2001) }).success).toBe(false);
     expect(parse(schemas.createLedgerEntry, { ...credit, note: 'x'.repeat(2000) }).success).toBe(true);
-    expect(parse(schemas.createLedgerEntry, { ...credit, product_id: 3 }).success).toBe(true);
-    expect(parse(schemas.createLedgerEntry, { type: 'PAYMENT', amount: 5, payment_mode: 'CASH', product_id: 3 }).success).toBe(false);
+    expect(parse(schemas.createLedgerEntry, { ...credit, product_ids: [3] }).success).toBe(true);
+    expect(parse(schemas.createLedgerEntry, { type: 'PAYMENT', amount: 5, payment_mode: 'CASH', product_ids: [3] }).success).toBe(false);
   });
 
   test('updateCustomer allows clearing the mobile; reorder schemas need non-empty valid ids', () => {
