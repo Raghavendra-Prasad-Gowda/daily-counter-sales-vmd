@@ -438,6 +438,8 @@ describe('InventoryForm — aggregated view', () => {
     const p = props({ isAggregated: true, userShift: null });
     render(<InventoryForm {...p} />);
     await screen.findByText('TOTALS');
+    // category rows are rendered by an effect after the first data render (same wait as mount())
+    await waitFor(() => expect(document.querySelector('tr[id^="category-"]')).toBeTruthy());
     expect(api.get).toHaveBeenCalledWith('/api/inventory/daily/2026-04-03/aggregate');
     expect(screen.queryByRole('button', { name: /^save$/i })).not.toBeInTheDocument();
     expect(within(rowOf('Toned')).getAllByRole('spinbutton').every((i) => i.disabled)).toBe(true);
