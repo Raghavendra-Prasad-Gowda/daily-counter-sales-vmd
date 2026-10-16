@@ -18,6 +18,7 @@ const asAdmin = () => ({ Authorization: `Bearer ${makeAdminToken()}` });
 
 let customers;
 let entries;
+let products;
 
 const matchesWhere = (row, where = {}) =>
   Object.entries(where).every(([k, v]) => {
@@ -30,7 +31,13 @@ const matchesWhere = (row, where = {}) =>
 test.beforeEach(() => {
   customers = [];
   entries = [];
+  products = [
+    { id: 10, name: 'Milk 500ml', is_active: true },
+    { id: 11, name: 'Old Curd', is_active: false },
+  ];
   const m = ctx.mockPrisma;
+
+  m.product.findUnique.mockImplementation(async ({ where }) => products.find((p) => p.id === where.id) || null);
 
   m.$queryRaw.mockResolvedValue([]);
   m.$transaction.mockImplementation(async (cb) => cb(m));
@@ -59,7 +66,11 @@ test.beforeEach(() => {
   m.customerLedgerEntry.findUnique.mockImplementation(async ({ where }) => entries.find((e) => e.id === where.id) || null);
   m.customerLedgerEntry.findFirst.mockImplementation(async ({ where }) => entries.find((e) => matchesWhere(e, where)) || null);
   m.customerLedgerEntry.create.mockImplementation(async ({ data }) => {
-    const e = { id: entries.length + 1, created_at: new Date(), payment_mode: null, note: null, reverses_entry_id: null, ...data };
+    const e = {
+      id: entries.length + 1, created_at: new Date(), payment_mode: null, note: null, reverses_entry_id: null, product_id: null, ...data,
+      product: products.find((p) => p.id === data.product_id) || null,
+      creator: { username: 'admin' },
+    };
     entries.push(e);
     return e;
   });
@@ -145,6 +156,47 @@ test.describe('POST /api/customers/:id/entries', () => {
     const ledger = await (await request.get('/api/customers/1/ledger', { headers: asAdmin() })).json();
     expect(ledger.balance).toBe(600);
     expect(ledger.entries.map((e) => e.running_balance)).toEqual([1000, 600]);
+  });
+
+  test('records the product a credit was given for and returns it in the ledger', async ({ request }) => {
+    await createCustomer(request, { name: 'A' });
+    const res = await addEntry(request, 1, { type: 'CREDIT_GIVEN', amount: 250, product_id: 10, note: 'Two crates\nfor the wedding' });
+    expect(res.status()).toBe(201);
+    const created = await res.json();
+    expect(created).toMatchObject({ product_id: 10, product_name: 'Milk 500ml', created_by_name: 'admin' });
+
+    const ledger = await (await request.get('/api/customers/1/ledger', { headers: asAdmin() })).json();
+    expect(ledger.entries[0]).toMatchObject({ product_id: 10, product_name: 'Milk 500ml', created_by_name: 'admin', note: 'Two crates\nfor the wedding' });
+  });
+
+  test('a credit without a product (plain money) is still accepted', async ({ request }) => {
+    await createCustomer(request, { name: 'A' });
+    expect((await addEntry(request, 1, { type: 'CREDIT_GIVEN', amount: 100 })).status()).toBe(201);
+    const res = await addEntry(request, 1, { type: 'CREDIT_GIVEN', amount: 50, product_id: null });
+    expect(res.status()).toBe(201);
+    expect(await res.json()).toMatchObject({ product_id: null, product_name: null });
+  });
+
+  test('rejects an inactive or unknown product', async ({ request }) => {
+    await createCustomer(request, { name: 'A' });
+    for (const product_id of [11, 999]) {
+      const res = await addEntry(request, 1, { type: 'CREDIT_GIVEN', amount: 10, product_id });
+      expect(res.status()).toBe(400);
+      expect((await res.json()).message).toMatch(/product is not available/i);
+    }
+    expect(entries).toHaveLength(0);
+  });
+
+  test('a payment cannot carry a product', async ({ request }) => {
+    await createCustomer(request, { name: 'A', opening_balance: 100 });
+    const res = await addEntry(request, 1, { type: 'PAYMENT', amount: 10, payment_mode: 'CASH', product_id: 10 });
+    expect(res.status()).toBe(400);
+  });
+
+  test('accepts a note up to 2000 characters and rejects longer', async ({ request }) => {
+    await createCustomer(request, { name: 'A' });
+    expect((await addEntry(request, 1, { type: 'CREDIT_GIVEN', amount: 10, note: 'x'.repeat(2000) })).status()).toBe(201);
+    expect((await addEntry(request, 1, { type: 'CREDIT_GIVEN', amount: 10, note: 'x'.repeat(2001) })).status()).toBe(400);
   });
 
   test('blocks a payment larger than the balance', async ({ request }) => {

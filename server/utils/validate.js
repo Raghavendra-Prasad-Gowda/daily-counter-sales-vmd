@@ -130,8 +130,12 @@ const schemas = {
         amount: moneyAmount,
         entry_date: dateString.optional(),
         payment_mode: z.enum(PAYMENT_MODES, { errorMap: () => ({ message: 'Payment mode must be CASH, UPI or BANK' }) }).optional(),
-        note: z.string().trim().max(500, 'Note cannot exceed 500 characters').optional(),
+        note: z.string().trim().max(2000, 'Note cannot exceed 2000 characters').optional(),
+        product_id: z.number().int().positive('Product ID must be a positive integer').nullable().optional(),
     }).superRefine((v, ctx) => {
+        if (v.type === 'PAYMENT' && v.product_id) {
+            ctx.addIssue({ code: 'custom', path: ['product_id'], message: 'Product applies to credit entries only' });
+        }
         if (v.type === 'PAYMENT' && !v.payment_mode) {
             ctx.addIssue({ code: 'custom', path: ['payment_mode'], message: 'Payment mode is required for a payment' });
         }

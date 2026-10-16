@@ -68,6 +68,7 @@ model Product {
   inventory     DailyInventory[]
   category      Category?        @relation(fields: [category_id], references: [id])
   rates         RateSheet[]
+  ledger_entries CustomerLedgerEntry[]
 
   @@map("products")
 }
@@ -201,12 +202,14 @@ model CustomerLedgerEntry {
   signed_amount     Decimal              @db.Decimal(12, 2)
   payment_mode      String? // CASH | UPI | BANK (PAYMENT only)
   note              String?
+  product_id        Int? // optional: product the credit was given for (CREDIT_GIVEN only)
   entry_date        DateTime             @db.Date
   reverses_entry_id Int?                 @unique
   created_by        Int
   created_at        DateTime             @default(now())
   customer          Customer             @relation(fields: [customer_id], references: [id])
   creator           User                 @relation(fields: [created_by], references: [id])
+  product           Product?             @relation(fields: [product_id], references: [id])
   reverses          CustomerLedgerEntry? @relation("EntryReversal", fields: [reverses_entry_id], references: [id])
   reversed_by       CustomerLedgerEntry? @relation("EntryReversal")
 
