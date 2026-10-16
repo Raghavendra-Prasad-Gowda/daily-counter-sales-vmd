@@ -318,8 +318,8 @@ All routes are `[verifyToken, isAdmin]`. Balance = `SUM(signed_amount)`; entries
 | PUT | `/:id` | Mobile only |
 | DELETE | `/:id` | Soft delete; refused unless balance is exactly 0 |
 | PATCH | `/:id/restore` | Re-activates; refused if an active customer holds the name |
-| GET | `/:id/ledger` | Entries with running balance |
-| POST | `/:id/entries` | `CREDIT_GIVEN` or `PAYMENT` (+ `payment_mode`); payments may never take the balance below 0 at any date |
+| GET | `/:id/ledger` | Entries with running balance, `product_name` and `created_by_name` |
+| POST | `/:id/entries` | `CREDIT_GIVEN` (optional `product_id` of an active product) or `PAYMENT` (+ `payment_mode`); `note` ≤ 2000 chars; payments may never take the balance below 0 at any date |
 | POST | `/:id/entries/:entryId/reverse` | One reversal per entry; refused if it would make the balance negative |
 
 ### Shifts & Health

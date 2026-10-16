@@ -27,6 +27,11 @@ const ledger = (over = {}) => ({
   ...over,
 });
 
+const PRODUCTS = [
+  { id: 10, name: 'Milk 500ml', unit: 'pkt' },
+  { id: 11, name: 'Curd 1kg', unit: 'cup' },
+];
+
 const mount = () =>
   render(
     <MemoryRouter initialEntries={['/customers/7']}>
@@ -38,7 +43,7 @@ const modalForm = (title) => screen.getByRole('heading', { name: title }).parent
 
 beforeEach(() => {
   vi.clearAllMocks();
-  api.get.mockImplementation(() => resolved(ledger()));
+  api.get.mockImplementation((url) => resolved(url === '/api/products' ? PRODUCTS : ledger()));
 });
 afterEach(() => vi.useRealTimers());
 
@@ -58,6 +63,26 @@ describe('CustomerLedger — display', () => {
     expect(within(rows[1]).getByText('05 Mar 2026')).toBeInTheDocument();
   });
 
+  it('shows who added each entry and the product a credit was for', async () => {
+    api.get.mockImplementation((url) => url === '/api/products' ? resolved(PRODUCTS) : resolved(ledger({
+      entries: [
+        entry({ id: 1, created_by_name: 'admin' }),
+        entry({ id: 2, type: 'CREDIT_GIVEN', amount: 90, signed_amount: 90, note: 'Two packets', product_name: 'Milk 500ml', created_by_name: 'priya', running_balance: 1090, entry_date: '2026-03-04' }),
+        entry({ id: 3, type: 'CREDIT_GIVEN', amount: 10, signed_amount: 10, note: null, created_by_name: null, running_balance: 1100, entry_date: '2026-03-05' }),
+      ],
+      balance: 1100,
+    })));
+    mount();
+    await screen.findByText('Ravi Kumar');
+    expect(screen.getByRole('columnheader', { name: 'Added By' })).toBeInTheDocument();
+    const rows = screen.getAllByRole('row'); // header, newest first: #3, #2, #1
+    expect(within(rows[1]).getAllByText('—').length).toBeGreaterThanOrEqual(1); // no name, no note
+    expect(within(rows[2]).getByText('priya')).toBeInTheDocument();
+    expect(within(rows[2]).getByText('Milk 500ml')).toBeInTheDocument();
+    expect(within(rows[2]).getByText('Two packets')).toBeInTheDocument();
+    expect(within(rows[3]).getByText('admin')).toBeInTheDocument();
+  });
+
   it('has a link back to the customer list', async () => {
     mount();
     await screen.findByText('Ravi Kumar');
@@ -65,19 +90,19 @@ describe('CustomerLedger — display', () => {
   });
 
   it('shows an empty state with no entries', async () => {
-    api.get.mockImplementation(() => resolved(ledger({ entries: [], balance: 0 })));
+    api.get.mockImplementation((url) => url === '/api/products' ? resolved(PRODUCTS) : resolved(ledger({ entries: [], balance: 0 })));
     mount();
     expect(await screen.findByText('No entries yet')).toBeInTheDocument();
   });
 
   it('shows an error if the ledger cannot be loaded', async () => {
-    api.get.mockImplementation(() => rejected('Customer not found', 404));
+    api.get.mockImplementation((url) => url === '/api/products' ? resolved(PRODUCTS) : rejected('Customer not found', 404));
     mount();
     expect(await screen.findByText('Customer not found')).toBeInTheDocument();
   });
 
   it('greys out reversed entries and their reversal rows, and offers Reverse only on live entries', async () => {
-    api.get.mockImplementation(() => resolved(ledger({
+    api.get.mockImplementation((url) => url === '/api/products' ? resolved(PRODUCTS) : resolved(ledger({
       entries: [
         entry({ id: 1, is_reversed: true }),
         entry({ id: 2, type: 'REVERSAL', amount: 1000, signed_amount: -1000, note: 'Reversal of entry #1', running_balance: 0, entry_date: '2026-03-02' }),
@@ -94,7 +119,7 @@ describe('CustomerLedger — display', () => {
 
 describe('CustomerLedger — deleted customer', () => {
   it('is read-only: badge shown, no add / reverse actions', async () => {
-    api.get.mockImplementation(() => resolved(ledger({ customer: { id: 7, name: 'Old One', mobile: null, is_active: false }, balance: 0 })));
+    api.get.mockImplementation((url) => url === '/api/products' ? resolved(PRODUCTS) : resolved(ledger({ customer: { id: 7, name: 'Old One', mobile: null, is_active: false }, balance: 0 })));
     mount();
     expect(await screen.findByText('Deleted')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /record payment/i })).not.toBeInTheDocument();
@@ -112,7 +137,7 @@ describe('CustomerLedger — record payment', () => {
   };
 
   it('is disabled when nothing is owed', async () => {
-    api.get.mockImplementation(() => resolved(ledger({ balance: 0 })));
+    api.get.mockImplementation((url) => url === '/api/products' ? resolved(PRODUCTS) : resolved(ledger({ balance: 0 })));
     mount();
     await screen.findByText('Ravi Kumar');
     expect(screen.getByRole('button', { name: /record payment/i })).toBeDisabled();
@@ -173,6 +198,11 @@ describe('CustomerLedger — record payment', () => {
     expect(screen.getByRole('heading', { name: 'Record Payment' })).toBeInTheDocument();
   });
 
+  it('has no product field for a payment', async () => {
+    const form = await open();
+    expect(within(form).queryByPlaceholderText(/search product/i)).not.toBeInTheDocument();
+  });
+
   it('Cancel closes without saving', async () => {
     const form = await open();
     fireEvent.click(within(form).getByRole('button', { name: 'Cancel' }));
@@ -200,8 +230,81 @@ describe('CustomerLedger — add credit', () => {
     expect(await screen.findByText('Credit recorded')).toBeInTheDocument();
   });
 
+  it('lets you search and pick a product, and sends its id', async () => {
+    api.post.mockResolvedValue({ data: {} });
+    mount();
+    await screen.findByText('Ravi Kumar');
+    expect(api.get).toHaveBeenCalledWith('/api/products');
+    fireEvent.click(screen.getByRole('button', { name: /add credit/i }));
+    const form = modalForm('Add Credit');
+    const search = within(form).getByPlaceholderText(/search product/i);
+
+    fireEvent.focus(search);
+    expect(screen.getByText('Milk 500ml')).toBeInTheDocument();
+    expect(screen.getByText('Curd 1kg')).toBeInTheDocument();
+
+    fireEvent.change(search, { target: { value: 'curd' } });
+    expect(screen.queryByText('Milk 500ml')).not.toBeInTheDocument();
+    fireEvent.mouseDown(screen.getByText('Curd 1kg'));
+    expect(search).toHaveValue('Curd 1kg');
+
+    fireEvent.change(fieldByLabel(form, 'Amount'), { target: { value: '80' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalled());
+    expect(api.post.mock.calls[0][1]).toMatchObject({ type: 'CREDIT_GIVEN', amount: 80, product_id: 11 });
+  });
+
+  it('shows a no-match message and clearing the product sends none', async () => {
+    api.post.mockResolvedValue({ data: {} });
+    mount();
+    await screen.findByText('Ravi Kumar');
+    fireEvent.click(screen.getByRole('button', { name: /add credit/i }));
+    const form = modalForm('Add Credit');
+    const search = within(form).getByPlaceholderText(/search product/i);
+
+    fireEvent.change(search, { target: { value: 'zzz' } });
+    expect(screen.getByText('No matching products')).toBeInTheDocument();
+
+    fireEvent.change(search, { target: { value: 'milk' } });
+    fireEvent.mouseDown(screen.getByText('Milk 500ml'));
+    fireEvent.click(within(form).getByRole('button', { name: 'Clear product' }));
+    expect(search).toHaveValue('');
+
+    fireEvent.change(fieldByLabel(form, 'Amount'), { target: { value: '50' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalled());
+    expect(api.post.mock.calls[0][1]).not.toHaveProperty('product_id');
+  });
+
+  it('typing after picking a product drops the selection (no stale product id)', async () => {
+    api.post.mockResolvedValue({ data: {} });
+    mount();
+    await screen.findByText('Ravi Kumar');
+    fireEvent.click(screen.getByRole('button', { name: /add credit/i }));
+    const form = modalForm('Add Credit');
+    const search = within(form).getByPlaceholderText(/search product/i);
+    fireEvent.change(search, { target: { value: 'milk' } });
+    fireEvent.mouseDown(screen.getByText('Milk 500ml'));
+    fireEvent.change(search, { target: { value: 'Milk 5' } });
+
+    fireEvent.change(fieldByLabel(form, 'Amount'), { target: { value: '10' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalled());
+    expect(api.post.mock.calls[0][1]).not.toHaveProperty('product_id');
+  });
+
+  it('uses a multi-line note box that allows 2000 characters', async () => {
+    mount();
+    await screen.findByText('Ravi Kumar');
+    fireEvent.click(screen.getByRole('button', { name: /add credit/i }));
+    const note = fieldByLabel(modalForm('Add Credit'), 'Note');
+    expect(note.tagName).toBe('TEXTAREA');
+    expect(note).toHaveAttribute('maxlength', '2000');
+    expect(Number(note.getAttribute('rows'))).toBeGreaterThanOrEqual(4);
+  });
+
   it('can add credit even when the balance is zero', async () => {
-    api.get.mockImplementation(() => resolved(ledger({ balance: 0 })));
+    api.get.mockImplementation((url) => url === '/api/products' ? resolved(PRODUCTS) : resolved(ledger({ balance: 0 })));
     mount();
     await screen.findByText('Ravi Kumar');
     expect(screen.getByRole('button', { name: /add credit/i })).toBeEnabled();

@@ -49,7 +49,7 @@ const CustomerLedger = () => {
     // Products enabled in the daily sales counter (active only)
     useEffect(() => {
         api.get('/api/products')
-            .then(res => setProducts(res.data))
+            .then(res => setProducts(Array.isArray(res.data) ? res.data : []))
             .catch(() => setProducts([]));
     }, []);
 
