@@ -18,37 +18,6 @@ const Card = ({ label, value, tone = 'text-gray-900' }) => (
     </div>
 );
 
-const SummaryTable = ({ title, nameHeader, rows, rowKey }) => (
-    <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-x-auto">
-        <h3 className="px-4 pt-4 text-sm font-bold text-gray-700">{title}</h3>
-        <table className="min-w-full divide-y divide-gray-200 mt-2">
-            <thead className="bg-blue-50 border-b border-blue-100">
-                <tr>
-                    <th className={`${TH} text-left`}>{nameHeader}</th>
-                    <th className={`${TH} text-right`}>Credit given</th>
-                    <th className={`${TH} text-right`}>Recovered</th>
-                </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-200">
-                {rows.map((r) => (
-                    <tr key={r[rowKey]}>
-                        <td className="px-3 md:px-4 py-3 text-sm">
-                            <div className="font-medium text-gray-900">{r.name}</div>
-                            {r.mobile && <div className="text-xs text-gray-500">{r.mobile}</div>}
-                        </td>
-                        <td className={`px-3 md:px-4 py-3 text-sm text-right whitespace-nowrap ${r.credit_given > 0 ? 'font-semibold text-red-600' : 'text-gray-400'}`}>
-                            {r.credit_given > 0 ? formatRupees(r.credit_given) : '—'}
-                        </td>
-                        <td className={`px-3 md:px-4 py-3 text-sm text-right whitespace-nowrap ${r.recovered > 0 ? 'font-semibold text-green-600' : 'text-gray-400'}`}>
-                            {r.recovered > 0 ? formatRupees(r.recovered) : '—'}
-                        </td>
-                    </tr>
-                ))}
-            </tbody>
-        </table>
-    </div>
-);
-
 /**
  * Customer credit report (admin): every credit given and payment recovered between two dates, optionally for
  * one "added by" person — who gave credit to whom, with products, quantities and notes, and what was recovered.
@@ -140,13 +109,6 @@ const CustomerCreditReport = () => {
                         <Card label="Credit given" value={formatRupees(totals.credit_given)} tone="text-red-600" />
                         <Card label="Recovered" value={formatRupees(totals.recovered)} tone="text-green-600" />
                         <Card label="Entries" value={totals.entries} />
-                    </div>
-
-                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                        <SummaryTable title="By customer" nameHeader="Customer" rows={data.by_customer} rowKey="customer_id" />
-                        {data.by_person.length > 1 && (
-                            <SummaryTable title="By person" nameHeader="Added by" rows={data.by_person} rowKey="user_id" />
-                        )}
                     </div>
 
                     <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-x-auto">

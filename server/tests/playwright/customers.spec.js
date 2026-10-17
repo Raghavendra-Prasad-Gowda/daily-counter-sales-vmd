@@ -506,24 +506,11 @@ test.describe('GET /api/customers/report', () => {
     expect(body.totals).toEqual({ credit_given: 820, recovered: 250, entries: 6 });
   });
 
-  test('summarises the range per customer and per person', async ({ request }) => {
-    const body = await report(request, '?from=2026-10-10&to=2026-10-16');
-    expect(body.by_customer).toEqual([
-      { customer_id: 1, name: 'A Anil', mobile: '9000000001', credit_given: 320, recovered: 200 },
-      { customer_id: 2, name: 'B Bhanu', mobile: '9000000002', credit_given: 500, recovered: 50 },
-    ]);
-    expect(body.by_person).toEqual([
-      { user_id: 1, name: 'admin', credit_given: 720, recovered: 200 },
-      { user_id: 5, name: 'priya', credit_given: 100, recovered: 50 },
-    ]);
-  });
-
   test('filters by the person who added the entries: only their credit and recovery, and the dropdown still lists everyone', async ({ request }) => {
     const body = await report(request, '?from=2026-10-10&to=2026-10-16&created_by=5');
     expect(body.created_by).toBe(5);
     expect(body.rows.map((r) => [r.customer_name, r.type, r.amount])).toEqual([['B Bhanu', 'CREDIT_GIVEN', 100], ['B Bhanu', 'PAYMENT', 50]]);
     expect(body.totals).toEqual({ credit_given: 100, recovered: 50, entries: 2 });
-    expect(body.by_person).toHaveLength(1);
     expect(body.filter_options.users).toEqual([{ id: 1, name: 'admin' }, { id: 5, name: 'priya' }]);
   });
 
@@ -546,7 +533,7 @@ test.describe('GET /api/customers/report', () => {
     expect(body.totals).toEqual({ credit_given: 720, recovered: 250, entries: 5 });
   });
 
-  test('pages the detailed rows but totals and summaries cover the whole range', async ({ request }) => {
+  test('pages the rows but the totals cover the whole range', async ({ request }) => {
     const first = await report(request, '?from=2026-10-10&to=2026-10-16&limit=4');
     expect(first.rows).toHaveLength(4);
     expect(first.pagination).toEqual({ total: 6, page: 1, limit: 4, totalPages: 2 });
@@ -560,7 +547,6 @@ test.describe('GET /api/customers/report', () => {
     const body = await report(request, '?from=2026-09-01&to=2026-09-02');
     expect(body.rows).toEqual([]);
     expect(body.totals).toEqual({ credit_given: 0, recovered: 0, entries: 0 });
-    expect(body.by_customer).toEqual([]);
     expect(body.pagination.total).toBe(0);
   });
 

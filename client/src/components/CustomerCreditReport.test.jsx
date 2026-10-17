@@ -24,14 +24,6 @@ const report = (over = {}) => ({
   ],
   pagination: { total: 3, page: 1, limit: 25, totalPages: 1 },
   totals: { credit_given: 380, recovered: 120, entries: 3 },
-  by_customer: [
-    { customer_id: 2, name: 'A Anil', mobile: '9000000001', credit_given: 300, recovered: 120 },
-    { customer_id: 3, name: 'B Bhanu', mobile: null, credit_given: 80, recovered: 0 },
-  ],
-  by_person: [
-    { user_id: 1, name: 'admin', credit_given: 380, recovered: 0 },
-    { user_id: 5, name: 'priya', credit_given: 0, recovered: 120 },
-  ],
   filter_options: { users: [{ id: 1, name: 'admin' }, { id: 5, name: 'priya' }] },
   ...over,
 });
@@ -97,19 +89,6 @@ describe('CustomerCreditReport', () => {
     expect(third.queryByText(/Kg/)).not.toBeInTheDocument();
   });
 
-  it('summarises the period by customer and by person', async () => {
-    mount();
-    await screen.findByText('All entries');
-    const byCustomer = within(screen.getByText('By customer').closest('div'));
-    expect(byCustomer.getByText('A Anil')).toBeInTheDocument();
-    expect(byCustomer.getByText('₹300.00')).toBeInTheDocument();
-    expect(byCustomer.getByText('₹120.00')).toBeInTheDocument();
-    expect(byCustomer.getAllByText('—')).toHaveLength(1); // B Bhanu recovered nothing
-    const byPerson = within(screen.getByText('By person').closest('div'));
-    expect(byPerson.getByText('priya')).toBeInTheDocument();
-    expect(byPerson.getByText('₹380.00')).toBeInTheDocument();
-  });
-
   it('offers everyone who has recorded entries in "Added by", and filters to the chosen person from page 1', async () => {
     mount();
     await screen.findByText('All entries');
@@ -117,12 +96,11 @@ describe('CustomerCreditReport', () => {
     expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual(['Everyone', 'admin', 'priya']);
     api.get.mockImplementation(() => resolved(report({
       created_by: 5, rows: [report().rows[1]], totals: { credit_given: 0, recovered: 120, entries: 1 },
-      pagination: { total: 1, page: 1, limit: 25, totalPages: 1 }, by_person: [report().by_person[1]],
+      pagination: { total: 1, page: 1, limit: 25, totalPages: 1 },
     })));
     fireEvent.change(select, { target: { value: '5' } });
     await waitFor(() => expect(lastParams()).toMatchObject({ created_by: '5', page: 1 }));
     await waitFor(() => expect(within(allEntries()).getAllByRole('row')).toHaveLength(2));
-    expect(screen.queryByText('By person')).not.toBeInTheDocument(); // only one person: no point
     expect(screen.getByText('priya', { selector: 'span.font-semibold' })).toBeInTheDocument(); // header line names them
     fireEvent.change(select, { target: { value: '' } });
     await waitFor(() => expect(lastParams()).not.toHaveProperty('created_by'));
@@ -167,7 +145,7 @@ describe('CustomerCreditReport', () => {
   });
 
   it('says so when there is nothing in the period, naming the person when one is chosen', async () => {
-    api.get.mockImplementation(() => resolved(report({ rows: [], totals: { credit_given: 0, recovered: 0, entries: 0 }, by_customer: [], by_person: [], pagination: { total: 0, page: 1, limit: 25, totalPages: 1 } })));
+    api.get.mockImplementation(() => resolved(report({ rows: [], totals: { credit_given: 0, recovered: 0, entries: 0 }, pagination: { total: 0, page: 1, limit: 25, totalPages: 1 } })));
     mount();
     expect(await screen.findByText('No credit given or payments received in this period.')).toBeInTheDocument();
     expect(screen.queryByText('All entries')).not.toBeInTheDocument();

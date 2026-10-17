@@ -173,7 +173,7 @@ describe('Reports — counter sales report', () => {
 describe('Reports — customer credit report tab', () => {
   it('is a third tab that opens the customer credit report', async () => {
     api.get.mockImplementation((url) => (url === '/api/customers/report'
-      ? resolved({ rows: [], totals: { credit_given: 0, recovered: 0, entries: 0 }, by_customer: [], by_person: [], pagination: { total: 0, page: 1, limit: 25, totalPages: 1 }, filter_options: { users: [] } })
+      ? resolved({ rows: [], totals: { credit_given: 0, recovered: 0, entries: 0 }, pagination: { total: 0, page: 1, limit: 25, totalPages: 1 }, filter_options: { users: [] } })
       : resolved(counterResponse)));
     mount();
     await screen.findByText('Period Summary');

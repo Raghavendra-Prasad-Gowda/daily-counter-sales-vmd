@@ -229,7 +229,7 @@ const reportDate = (raw, fallback, label) => {
 /**
  * Customer credit report: every credit given and payment recovered between two dates, optionally for one
  * "added by" person — who gave credit to whom (with products, quantities and note) and how much they recovered.
- * Totals and the per-customer / per-person summaries cover the whole range; only the detailed rows are paged.
+ * Totals cover the whole range; only the detailed rows are paged.
  * Entries an old reversal cancelled never happened and are left out; opening balances are not credit given.
  */
 const getCustomerReport = asyncHandler(async (req, res) => {
@@ -276,26 +276,12 @@ const getCustomerReport = asyncHandler(async (req, res) => {
     const cancelled = new Set(reversals.map(r => r.reverses_entry_id));
     const live = found.filter(e => !cancelled.has(e.id));
 
-    const byCustomer = new Map();
-    const byPerson = new Map();
     let credit = 0;
     let recovered = 0;
     live.forEach((e) => {
         const paise = Math.abs(toPaise(e.signed_amount));
-        const isPayment = e.type === LEDGER_TYPES.PAYMENT;
-        if (isPayment) recovered += paise; else credit += paise;
-        const add = (map, key, base) => {
-            const row = map.get(key) || { ...base, credit: 0, recovered: 0 };
-            if (isPayment) row.recovered += paise; else row.credit += paise;
-            map.set(key, row);
-        };
-        add(byCustomer, e.customer_id, { customer_id: e.customer_id, name: e.customer.name, mobile: e.customer.mobile });
-        add(byPerson, e.created_by, { user_id: e.created_by, name: e.creator?.username ?? null });
+        if (e.type === LEDGER_TYPES.PAYMENT) recovered += paise; else credit += paise;
     });
-
-    const summary = (map, sortKey) => [...map.values()]
-        .map(({ credit: c, recovered: r, ...rest }) => ({ ...rest, credit_given: fromPaise(c), recovered: fromPaise(r) }))
-        .sort((a, b) => String(a[sortKey]).localeCompare(String(b[sortKey])));
 
     const pagination = buildPagination({ ...parsePaging(req.query), total: live.length });
     const pageRows = live.slice((pagination.page - 1) * pagination.limit, pagination.page * pagination.limit);
@@ -316,8 +302,6 @@ const getCustomerReport = asyncHandler(async (req, res) => {
         })),
         pagination,
         totals: { credit_given: fromPaise(credit), recovered: fromPaise(recovered), entries: live.length },
-        by_customer: summary(byCustomer, 'name'),
-        by_person: summary(byPerson, 'name'),
         filter_options: { users: users.map(u => ({ id: u.id, name: u.username })) }
     });
 });
