@@ -160,14 +160,24 @@ test.describe('schemas', () => {
     expect(parse(schemas.upsertInventory, { date: '2026-04-03', items: [{ product_id: 'x1' }] }).success).toBe(false);
   });
 
-  test('createCustomer: trims names, money rules on opening balance', () => {
-    expect(parse(schemas.createCustomer, { name: '  Ravi  ' }).data.name).toBe('Ravi');
-    expect(parse(schemas.createCustomer, { name: '   ' }).success).toBe(false);
-    expect(parse(schemas.createCustomer, { name: 'A', opening_balance: 0 }).success).toBe(false);
-    expect(parse(schemas.createCustomer, { name: 'A', opening_balance: 10.005 }).success).toBe(false);
-    expect(parse(schemas.createCustomer, { name: 'A', opening_balance: '10' }).success).toBe(false);
-    expect(parse(schemas.createCustomer, { name: 'A', opening_balance: 9999999999.99 }).success).toBe(true);
-    expect(parse(schemas.createCustomer, { name: 'A', opening_balance: 10000000000 }).success).toBe(false);
+  test('createCustomer: name and mobile are both mandatory and trimmed; nothing else is accepted', () => {
+    const ok = (d) => parse(schemas.createCustomer, d).success;
+    expect(parse(schemas.createCustomer, { name: '  Ravi  ', mobile: ' 9876543210 ' }).data).toEqual({ name: 'Ravi', mobile: '9876543210' });
+    expect(ok({ name: '   ', mobile: '9876543210' })).toBe(false);
+    expect(ok({ name: 'A'.repeat(256), mobile: '9876543210' })).toBe(false);
+    expect(ok({ name: 'A' })).toBe(false);
+    expect(ok({ name: 'A', mobile: '' })).toBe(false);
+    expect(ok({ name: 'A', mobile: '   ' })).toBe(false);
+    expect(ok({ name: 'A', mobile: null })).toBe(false);
+    expect(ok({ name: 'A', mobile: 9876543210 })).toBe(false);
+    expect(ok({ mobile: '9876543210' })).toBe(false);
+    // format: optional leading +, spaces/dashes allowed, 10–15 digits in total
+    for (const good of ['9876543210', '+919876543210', '+91 98765 43210', '98765-43210', '9'.repeat(15)]) expect(ok({ name: 'A', mobile: good }), good).toBe(true);
+    for (const bad of ['123456789', '9'.repeat(16), 'abcdefghij', '98765x3210', '(987)6543210', '++919876543210', '9876543210+', '+']) expect(ok({ name: 'A', mobile: bad }), bad).toBe(false);
+    expect(ok({ name: 'A', mobile: '9'.repeat(21) })).toBe(false);
+    // removed options are rejected rather than silently dropped
+    expect(ok({ name: 'A', mobile: '9876543210', opening_balance: 10 })).toBe(false);
+    expect(ok({ name: 'A', mobile: '9876543210', product_ids: [1] })).toBe(false);
   });
 
   test('createLedgerEntry: type enum, payment mode coupling, amount rules, date', () => {
@@ -207,8 +217,10 @@ test.describe('schemas', () => {
     expect(ok({ note: 'x'.repeat(2001) })).toBe(false);
   });
 
-  test('updateCustomer allows clearing the mobile; reorder schemas need non-empty valid ids', () => {
-    expect(parse(schemas.updateCustomer, { mobile: null }).success).toBe(true);
+  test('updateCustomer needs a valid mobile (it cannot be cleared); reorder schemas need non-empty valid ids', () => {
+    expect(parse(schemas.updateCustomer, { mobile: '9876543210' }).success).toBe(true);
+    expect(parse(schemas.updateCustomer, { mobile: null }).success).toBe(false);
+    expect(parse(schemas.updateCustomer, { mobile: '12' }).success).toBe(false);
     expect(parse(schemas.updateCustomer, {}).success).toBe(false);
     expect(parse(schemas.reorderProducts, { productOrders: [{ id: 1, display_order: 0 }] }).success).toBe(true);
     expect(parse(schemas.reorderProducts, { productOrders: [{ id: 0, display_order: 0 }] }).success).toBe(false);
