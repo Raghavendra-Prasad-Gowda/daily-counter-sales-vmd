@@ -69,6 +69,15 @@ describe('Customers — list', () => {
   });
 });
 
+describe('Customers — daily summary link', () => {
+  it('has a Daily Summary button next to Add Customer that opens the summary page', async () => {
+    mount();
+    await screen.findByText('Ravi Kumar');
+    expect(screen.getByRole('link', { name: /daily summary/i })).toHaveAttribute('href', '/customers/daily-summary');
+    expect(screen.getByRole('button', { name: /add customer/i })).toBeInTheDocument();
+  });
+});
+
 describe('Customers — created by', () => {
   it('has a Created By column showing who added each customer as a purple chip', async () => {
     api.get.mockImplementation((url) => (url === '/api/products' ? resolved(PRODUCTS) : listResponse([ravi, sita])));
