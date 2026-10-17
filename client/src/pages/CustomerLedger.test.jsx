@@ -182,6 +182,26 @@ describe('CustomerLedger — record payment', () => {
     expect(fieldByLabel(form, 'Payment mode')).toHaveValue('CASH');
   });
 
+  it('has a Full amount button that fills in everything owed, and it is saved as the payment', async () => {
+    api.post.mockResolvedValue({ data: {} });
+    const form = await open();
+    const btn = within(form).getByRole('button', { name: 'Full amount ₹700.00' });
+    expect(fieldByLabel(form, 'Amount')).toHaveValue(null); // empty until clicked
+    fireEvent.click(btn);
+    expect(fieldByLabel(form, 'Amount')).toHaveValue(700);
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalled());
+    expect(api.post.mock.calls[0][1]).toMatchObject({ type: 'PAYMENT', amount: 700 });
+  });
+
+  it('the Full amount button overwrites a partly typed amount and keeps pence', async () => {
+    api.get.mockImplementation((url) => url === '/api/products' ? resolved(PRODUCTS) : resolved(ledger({ balance: 1234.5 })));
+    const form = await open();
+    fireEvent.change(fieldByLabel(form, 'Amount'), { target: { value: '50' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Full amount ₹1,234.50' }));
+    expect(fieldByLabel(form, 'Amount')).toHaveValue(1234.5);
+  });
+
   it('posts amount, date, mode and note, then reloads and confirms', async () => {
     api.post.mockResolvedValue({ data: {} });
     const form = await open();
@@ -575,6 +595,9 @@ describe('CustomerLedger — edit and delete entries', () => {
     const form = modalForm('Edit Payment');
     expect(fieldByLabel(form, 'Amount')).toHaveValue(300);
     expect(fieldByLabel(form, 'Amount')).toHaveAttribute('max', '1000'); // owed 700 + this payment 300
+    fireEvent.click(within(form).getByRole('button', { name: 'Full amount ₹1,000.00' })); // editing: the most it can be
+    expect(fieldByLabel(form, 'Amount')).toHaveValue(1000);
+    fireEvent.change(fieldByLabel(form, 'Amount'), { target: { value: '300' } });
     expect(fieldByLabel(form, 'Date')).toHaveValue('2026-03-05');
     expect(fieldByLabel(form, 'Payment mode')).toHaveValue('UPI');
     expect(fieldByLabel(form, 'Note')).toHaveValue('Part payment');
@@ -673,6 +696,7 @@ describe('CustomerLedger — edit and delete entries', () => {
     const form = modalForm('Edit Opening Balance');
     expect(fieldByLabel(form, 'Amount')).toHaveValue(1000);
     expect(within(form).queryByText('Payment mode')).not.toBeInTheDocument();
+    expect(within(form).queryByRole('button', { name: /full amount/i })).not.toBeInTheDocument(); // payments only
     fireEvent.change(fieldByLabel(form, 'Amount'), { target: { value: '1200' } });
     fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(api.put).toHaveBeenCalledWith('/api/customers/7/entries/1', { amount: 1200, entry_date: '2026-03-01', note: 'Opening balance', products: [] }));

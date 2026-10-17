@@ -177,6 +177,8 @@ const CustomerLedger = () => {
     };
 
     // Products already on the entry are always selectable, even if the product has been switched off since.
+    // The most a payment can be: everything owed (plus the payment's own amount while editing it).
+    const fullPayment = entryType === 'PAYMENT' ? (editing ? Number((balance + editing.amount).toFixed(2)) : balance) : undefined;
     const pickerProducts = [...products, ...(editing?.products || []).filter(p => !products.some(x => x.id === p.id))];
 
     const canAdd = customer?.is_active;
@@ -307,12 +309,18 @@ const CustomerLedger = () => {
                                 <label className="block text-sm font-medium text-gray-700">Amount (₹)</label>
                                 <input
                                     type="number" min="0.01" step="0.01"
-                                    max={entryType === 'PAYMENT' ? (editing ? Number((balance + editing.amount).toFixed(2)) : balance) : undefined}
+                                    max={fullPayment}
                                     value={form.amount}
                                     onChange={e => setForm({ ...form, amount: e.target.value })}
                                     className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2"
                                     required autoFocus
                                 />
+                                {entryType === 'PAYMENT' && fullPayment > 0 && (
+                                    <button type="button" onClick={() => setForm({ ...form, amount: String(fullPayment) })}
+                                        className="mt-2 px-3 py-1.5 text-sm font-semibold rounded-md border border-green-600 text-green-700 hover:bg-green-50">
+                                        Full amount {formatRupees(fullPayment)}
+                                    </button>
+                                )}
                             </div>
                             <div>
                                 <label className="block text-sm font-medium text-gray-700">Date</label>
