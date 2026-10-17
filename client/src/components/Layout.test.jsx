@@ -33,6 +33,16 @@ const salesperson = { id: 2, username: 'ravi', role: 'salesperson' };
 
 beforeEach(() => { vi.clearAllMocks(); currentUser = admin; });
 
+describe('Layout — desktop sidebar', () => {
+  it('stretches the full page height with a sticky inner panel, so the blue never stops short on a long page', () => {
+    const { container } = mount();
+    const aside = container.querySelector('aside');
+    expect(aside).toHaveClass('shrink-0');
+    expect(aside).not.toHaveClass('fixed'); // a fixed, viewport-high sidebar left white space below it
+    expect(aside.firstElementChild).toHaveClass('sticky', 'top-0', 'h-screen');
+  });
+});
+
 describe('Layout — navigation by role', () => {
   it('admin sees every admin page including Customer Credit, but not Audit Logs', () => {
     mount();

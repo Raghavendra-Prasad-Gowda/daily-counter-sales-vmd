@@ -215,6 +215,10 @@ test.describe('schemas', () => {
     expect(ok({ payment_mode: 'CHEQUE' })).toBe(false);
     expect(ok({ entry_date: '2026-02-30' })).toBe(false);
     expect(ok({ note: 'x'.repeat(2001) })).toBe(false);
+    expect(ok({ product_ids: [3, 4] })).toBe(true);
+    expect(ok({ product_ids: [] })).toBe(true); // clears the products
+    expect(ok({ product_ids: [0] })).toBe(false);
+    expect(ok({ product_ids: ['a'] })).toBe(false);
   });
 
   test('updateCustomer needs a valid mobile (it cannot be cleared); reorder schemas need non-empty valid ids', () => {

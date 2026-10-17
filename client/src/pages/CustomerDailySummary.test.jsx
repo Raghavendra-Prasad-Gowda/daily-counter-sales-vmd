@@ -1,0 +1,224 @@
+/**
+ * CustomerDailySummary page tests — per-customer credit given / recovered / owed for one day.
+ */
+import React from 'react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { mockApi, resolved, rejected } from '../test/helpers';
+
+const api = mockApi();
+vi.mock('../api/axios', () => ({ default: api }));
+
+const { default: CustomerDailySummary } = await import('./CustomerDailySummary');
+
+const TODAY = '2026-10-16';
+
+const summary = (over = {}) => ({
+  date: TODAY,
+  rows: [
+    { customer_id: 2, name: 'A Anil', mobile: '9000000001', credit_given: 320, recovered: 200, balance_owed: 620 },
+    { customer_id: 1, name: 'B Bhanu', mobile: null, credit_given: 0, recovered: 150, balance_owed: 0 },
+  ],
+  totals: { credit_given: 320, recovered: 350, balance_owed: 620 },
+  total_outstanding: 1570,
+  ...over,
+});
+
+const mount = () => render(<MemoryRouter><CustomerDailySummary /></MemoryRouter>);
+const lastDate = () => api.get.mock.calls.at(-1)[1].params.date;
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-10-16T08:00:00+05:30')); // 16 Oct in India
+  api.get.mockImplementation(() => resolved(summary()));
+});
+afterEach(() => vi.useRealTimers());
+
+describe('CustomerDailySummary', () => {
+  it('loads today (India date) by default and says so', async () => {
+    mount();
+    expect(await screen.findByText('A Anil')).toBeInTheDocument();
+    expect(api.get).toHaveBeenCalledWith('/api/customers/daily-summary', { params: { date: TODAY, page: 1, limit: 25 } });
+    expect(screen.getByText(/Today · Friday, October 16, 2026/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Date')).toHaveValue(TODAY);
+    expect(screen.getByLabelText('Date')).toHaveAttribute('max', TODAY);
+    expect(screen.queryByRole('button', { name: 'Today' })).not.toBeInTheDocument();
+  });
+
+  it('shows a table with each customer, credit given, recovered and what they owe, headed for today', async () => {
+    mount();
+    await screen.findByText('A Anil');
+    const rows = screen.getAllByRole('row'); // header, A, B, footer
+    expect(screen.getByRole('columnheader', { name: 'Credit given today' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Recovered today' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Owes till now' })).toBeInTheDocument();
+    expect(within(rows[1]).getByText('A Anil')).toBeInTheDocument();
+    expect(within(rows[1]).getByText('9000000001')).toBeInTheDocument();
+    expect(within(rows[1]).getByText('₹320.00')).toBeInTheDocument();
+    expect(within(rows[1]).getByText('₹200.00')).toBeInTheDocument();
+    expect(within(rows[1]).getByText('₹620.00')).toHaveClass('text-red-600');
+  });
+
+  it('heads the columns with the chosen date for a past day', async () => {
+    mount();
+    await screen.findByText('A Anil');
+    fireEvent.change(screen.getByLabelText('Date'), { target: { value: '2026-10-15' } });
+    await waitFor(() => expect(lastDate()).toBe('2026-10-15'));
+    expect(screen.getByRole('columnheader', { name: 'Credit given on 15 Oct 2026' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Recovered on 15 Oct 2026' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Owes till 15 Oct 2026' })).toBeInTheDocument();
+    expect(screen.queryByText('Credit given today', { selector: 'th' })).not.toBeInTheDocument();
+  });
+
+  it('shows a dash for a column with nothing that day, and green for a customer who owes nothing', async () => {
+    mount();
+    await screen.findByText('B Bhanu');
+    const row = screen.getAllByRole('row')[2];
+    expect(within(row).getAllByText('—')).toHaveLength(1); // no credit given
+    expect(within(row).getByText('₹150.00')).toBeInTheDocument();
+    expect(within(row).getByText('₹0.00')).toHaveClass('text-green-600');
+  });
+
+  it('has summary cards and a totals row', async () => {
+    mount();
+    await screen.findByText('A Anil');
+    expect(screen.getAllByText('Credit given today').length).toBeGreaterThanOrEqual(2); // card + column header
+    expect(screen.getByText('Total outstanding (all customers)')).toBeInTheDocument();
+    expect(screen.getByText('₹1,570.00')).toBeInTheDocument();
+    const footer = screen.getAllByRole('row').at(-1);
+    expect(within(footer).getByText('Total (2 customers)')).toBeInTheDocument();
+    expect(within(footer).getByText('₹320.00')).toBeInTheDocument();
+    expect(within(footer).getByText('₹350.00')).toBeInTheDocument();
+    expect(within(footer).getByText('₹620.00')).toBeInTheDocument();
+  });
+
+  describe('pagination', () => {
+    const paged = (page) => summary({
+      rows: [summary().rows[page === 1 ? 0 : 1]],
+      pagination: { total: 2, page, limit: 25, totalPages: 2 },
+    });
+
+    it('shows the pager and counts every customer in the total, not just this page', async () => {
+      api.get.mockImplementation(() => resolved(paged(1)));
+      mount();
+      await screen.findByText('A Anil');
+      expect(api.get).toHaveBeenCalledWith('/api/customers/daily-summary', { params: { date: TODAY, page: 1, limit: 25 } });
+      expect(screen.getByText(/Page/)).toBeInTheDocument();
+      expect(screen.getByText('Total (2 customers)')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Prev/ })).toBeDisabled();
+    });
+
+    it('loads the next page and goes back to page 1 when the date changes', async () => {
+      api.get.mockImplementation((url, { params }) => resolved(paged(params.page)));
+      mount();
+      await screen.findByText('A Anil');
+      fireEvent.click(screen.getByRole('button', { name: /Next/ }));
+      expect(await screen.findByText('B Bhanu')).toBeInTheDocument();
+      expect(api.get.mock.calls.at(-1)[1].params.page).toBe(2);
+      fireEvent.change(screen.getByLabelText('Date'), { target: { value: '2026-10-14' } });
+      await waitFor(() => expect(api.get.mock.calls.at(-1)[1].params).toMatchObject({ date: '2026-10-14', page: 1 }));
+    });
+
+    it('goes back to page 1 when "Today" is pressed', async () => {
+      api.get.mockImplementation((url, { params }) => resolved(paged(params.page)));
+      mount();
+      await screen.findByText('A Anil');
+      fireEvent.change(screen.getByLabelText('Date'), { target: { value: '2026-10-14' } });
+      await screen.findByText('A Anil');
+      fireEvent.click(screen.getByRole('button', { name: /Next/ }));
+      await screen.findByText('B Bhanu');
+      fireEvent.click(screen.getByRole('button', { name: 'Today' }));
+      await waitFor(() => expect(api.get.mock.calls.at(-1)[1].params).toMatchObject({ date: TODAY, page: 1 }));
+    });
+
+    it('adopts the page the server clamps to', async () => {
+      api.get.mockImplementation((url, { params }) => resolved(paged(params.page === 1 ? 2 : params.page)));
+      mount();
+      expect(await screen.findByText('B Bhanu')).toBeInTheDocument();
+      await waitFor(() => expect(api.get.mock.calls.at(-1)[1].params.page).toBe(2));
+    });
+  });
+
+  it('says "customer" for a single row', async () => {
+    api.get.mockImplementation(() => resolved(summary({ rows: [summary().rows[0]] })));
+    mount();
+    expect(await screen.findByText('Total (1 customer)')).toBeInTheDocument();
+  });
+
+  it('has a ledger icon per customer that opens that customer\'s ledger', async () => {
+    mount();
+    await screen.findByText('A Anil');
+    expect(screen.getByLabelText('Open ledger for A Anil')).toHaveAttribute('href', '/customers/2');
+    expect(screen.getByLabelText('Open ledger for B Bhanu')).toHaveAttribute('href', '/customers/1');
+  });
+
+  it('has a link back to the customer list', async () => {
+    mount();
+    await screen.findByText('A Anil');
+    expect(screen.getByRole('link', { name: /back to customers/i })).toHaveAttribute('href', '/customers');
+  });
+
+  it('shows an empty state and no totals row when nobody had activity', async () => {
+    api.get.mockImplementation(() => resolved(summary({ rows: [], totals: { credit_given: 0, recovered: 0, balance_owed: 0 } })));
+    mount();
+    expect(await screen.findByText('No credit given or payments received on this day')).toBeInTheDocument();
+    expect(screen.queryByText(/^Total \(/)).not.toBeInTheDocument();
+    expect(screen.getByText('₹1,570.00')).toBeInTheDocument(); // overall outstanding still shown
+  });
+
+  it('shows Loading while it fetches', async () => {
+    let finish;
+    api.get.mockImplementation(() => new Promise((r) => { finish = () => r({ data: summary() }); }));
+    mount();
+    expect(screen.getByText('Loading…')).toBeInTheDocument();
+    finish();
+    expect(await screen.findByText('A Anil')).toBeInTheDocument();
+    expect(screen.queryByText('Loading…')).not.toBeInTheDocument();
+  });
+
+  it('loads another day when the date changes, and offers a way back to today', async () => {
+    mount();
+    await screen.findByText('A Anil');
+    api.get.mockImplementation(() => resolved(summary({ date: '2026-10-14', rows: [summary().rows[1]] })));
+    fireEvent.change(screen.getByLabelText('Date'), { target: { value: '2026-10-14' } });
+    await waitFor(() => expect(lastDate()).toBe('2026-10-14'));
+    await waitFor(() => expect(screen.queryByText('A Anil')).not.toBeInTheDocument());
+    expect(screen.getByText(/Wednesday, October 14, 2026/)).toBeInTheDocument();
+    expect(screen.queryByText(/Today ·/)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Today' }));
+    await waitFor(() => expect(lastDate()).toBe(TODAY));
+    expect(screen.queryByRole('button', { name: 'Today' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the last date if the date field is cleared', async () => {
+    mount();
+    await screen.findByText('A Anil');
+    const calls = api.get.mock.calls.length;
+    fireEvent.change(screen.getByLabelText('Date'), { target: { value: '' } });
+    expect(screen.getByLabelText('Date')).toHaveValue(TODAY);
+    expect(api.get.mock.calls.length).toBe(calls);
+  });
+
+  it('shows the server message and an empty table when loading fails', async () => {
+    api.get.mockImplementation(() => rejected('Date cannot be in the future'));
+    mount();
+    expect(await screen.findByText('Date cannot be in the future')).toBeInTheDocument();
+    expect(screen.getByText('No credit given or payments received on this day')).toBeInTheDocument();
+  });
+
+  it('falls back to a generic message when the failure has no server text', async () => {
+    api.get.mockRejectedValue(new Error('network'));
+    mount();
+    expect(await screen.findByText('Failed to load the daily summary. Please try again.')).toBeInTheDocument();
+  });
+
+  it('copes with a response that lacks the optional fields', async () => {
+    api.get.mockImplementation(() => resolved({ rows: [], date: TODAY }));
+    mount();
+    expect(await screen.findByText('No credit given or payments received on this day')).toBeInTheDocument();
+    expect(screen.getAllByText('₹0.00').length).toBeGreaterThanOrEqual(3);
+  });
+});

@@ -27,6 +27,7 @@ vi.mock('./pages/Settings', () => stub('Settings'));
 vi.mock('./pages/AuditLogs', () => stub('AuditLogs'));
 vi.mock('./pages/Customers', () => stub('Customers'));
 vi.mock('./pages/CustomerLedger', () => stub('CustomerLedger'));
+vi.mock('./pages/CustomerDailySummary', () => stub('CustomerDailySummary'));
 
 const { default: App } = await import('./App');
 
@@ -54,6 +55,7 @@ const ADMIN_ONLY = [
   ['/reports', 'Reports'],
   ['/customers', 'Customers'],
   ['/customers/7', 'CustomerLedger'],
+  ['/customers/daily-summary', 'CustomerDailySummary'], // must not be swallowed by /customers/:id
 ];
 
 beforeEach(() => { vi.clearAllMocks(); });
@@ -65,7 +67,7 @@ describe('App routing — logged out', () => {
     expect(screen.queryByTestId('layout')).not.toBeInTheDocument();
   });
 
-  it.each(['/', '/inventory', '/settings', '/users', '/customers', '/audit-logs'])('%s redirects to login', (path) => {
+  it.each(['/', '/inventory', '/settings', '/users', '/customers', '/customers/daily-summary', '/audit-logs'])('%s redirects to login', (path) => {
     goto(path);
     expect(page()).toBe('Login');
   });

@@ -251,8 +251,6 @@ test.describe('Zod schemas', () => {
     expect(ok('createLedgerEntry', { type: 'CREDIT_GIVEN', amount: 1, product_ids: [0] })).toBe(false);
     expect(ok('createLedgerEntry', { type: 'PAYMENT', amount: 1, payment_mode: 'CASH', product_ids: [5] })).toBe(false);
     expect(ok('createLedgerEntry', { type: 'PAYMENT', amount: 1, payment_mode: 'BANK', entry_date: '01/01/2025' })).toBe(false);
-    expect(ok('reverseLedgerEntry', {})).toBe(true);
-    expect(ok('reverseLedgerEntry', { note: 'x'.repeat(501) })).toBe(false);
   });
 });
 

@@ -442,7 +442,7 @@ Supabase (PostgreSQL)
 | `server/config/logger.js` | Winston logger — use instead of `console.log` |
 | `server/controllers/inventory.controller.js` | Core domain logic (907 lines) |
 | `server/controllers/inventory-lock.controller.js` | Day-level lock + auto-lock logic |
-| `server/controllers/customers.controller.js` | Admin-only customer credit ledger (balance = SUM of `signed_amount`; credits/opening fixed by reversal, payments edited or deleted with an audit trail) |
+| `server/controllers/customers.controller.js` | Admin-only customer credit ledger (balance = SUM of `signed_amount`; every entry is corrected by edit or delete, audited; no reversals) |
 | `server/utils/pagination.js` | `parsePaging()` / `buildPagination()` — shared page/limit contract for list endpoints |
 | `server/utils/ledgerFilters.js` | Ledger column filters: `parseLedgerFilters()`, `applyLedgerFilters()`, `buildFilterOptions()` |
 | `server/utils/customerLedger.js` | Pure ledger helpers: running balance, non-negative check (integer paise) |
@@ -465,6 +465,7 @@ Supabase (PostgreSQL)
   - Bad: `fixed the thing`, `WIP`, `changes`
 - **Never commit:** `.env`, `node_modules/`, `logs/`, `prisma/migrations/*.sql` (only commit auto-generated migration files, never hand-edit them)
 - **Test before pushing:** Run `npm test` in `server/` **and** `client/` and verify no failures.
+- **One branch, one PR.** If a branch already has an **open** PR into `develop`, push follow-up changes to that same branch so they land in that PR — do not open a second PR or a new branch for the same work. Only start a fresh branch from `origin/develop` (and open a new PR) once the earlier PR has been merged or closed; check for an open PR before pushing.
 - **Pull requests always target `develop` — never `main`.** Open the PR as soon as the branch is pushed; only the maintainer promotes `develop` → `main`.
 - **Base branch:** Feature work targets `develop` (PRs into `main` come from `develop`). Branch from and merge `origin/develop` — `main` lacks the UI test job and coverage gates, so a branch cut from it will fail CI.
 
