@@ -26,6 +26,8 @@ const matchesWhere = (row, where = {}) =>
     if (k === 'NOT') return row.id !== v.id;
     if (k === 'OR') return v.some((w) => matchesWhere(row, w));
     if (k === 'customer') return matchesWhere(customers.find((c) => c.id === row.customer_id) || {}, v);
+    if (v instanceof Date) return row[k] instanceof Date && row[k].getTime() === v.getTime();
+    if (v && typeof v === 'object' && 'lte' in v) return new Date(row[k]).getTime() <= v.lte.getTime();
     if (v && typeof v === 'object' && 'in' in v) return v.in.includes(row[k]);
     if (v && typeof v === 'object' && 'equals' in v) return String(row[k]).toLowerCase() === v.equals.toLowerCase();
     if (v && typeof v === 'object' && 'contains' in v) return String(row[k] ?? '').toLowerCase().includes(v.contains.toLowerCase());
@@ -437,6 +439,114 @@ test.describe('GET /api/customers/:id/ledger — column filters', () => {
       const res = await request.get(`/api/customers/1/ledger${qs}`, { headers: asAdmin() });
       expect(res.status(), qs).toBe(400);
     }
+  });
+});
+
+// ─── Daily summary ────────────────────────────────────────────────────────────
+
+test.describe('GET /api/customers/daily-summary', () => {
+  const DAY = '2026-10-15';
+  const summary = async (request, qs = '') => (await request.get(`/api/customers/daily-summary${qs}`, { headers: asAdmin() })).json();
+  const rowFor = (body, name) => body.rows.find((r) => r.name === name);
+
+  // A: opened 10-10 with 500, then 10-15: credits 300 + 20, payment 200, and a credit 50 on 10-16 (after the day)
+  // B: credit 400 on 10-01, payment 150 on 10-15            C: credit 700 on 10-14 only (no activity on 10-15)
+  test.beforeEach(async ({ request }) => {
+    for (const [name, mobile] of [['B Bhanu', '9000000002'], ['A Anil', '9000000001'], ['C Chitra', '9000000003']]) await createCustomer(request, { name, mobile });
+    const A = customers.find((c) => c.name === 'A Anil').id;
+    const B = customers.find((c) => c.name === 'B Bhanu').id;
+    const C = customers.find((c) => c.name === 'C Chitra').id;
+    const post = (id, body) => addEntry(request, id, body);
+    await post(A, { type: 'CREDIT_GIVEN', amount: 500, entry_date: '2026-10-10' });
+    await post(A, { type: 'CREDIT_GIVEN', amount: 300, entry_date: DAY });
+    await post(A, { type: 'CREDIT_GIVEN', amount: 20, entry_date: DAY });
+    await post(A, { type: 'PAYMENT', amount: 200, payment_mode: 'CASH', entry_date: DAY });
+    await post(A, { type: 'CREDIT_GIVEN', amount: 50, entry_date: '2026-10-16' });
+    await post(B, { type: 'CREDIT_GIVEN', amount: 400, entry_date: '2026-10-01' });
+    await post(B, { type: 'PAYMENT', amount: 150, payment_mode: 'UPI', entry_date: DAY });
+    await post(C, { type: 'CREDIT_GIVEN', amount: 700, entry_date: '2026-10-14' });
+  });
+
+  test('lists each customer with activity that day: credit given, recovered, and what they owe by the end of it', async ({ request }) => {
+    const body = await summary(request, `?date=${DAY}`);
+    expect(body.date).toBe(DAY);
+    expect(body.rows).toEqual([
+      { customer_id: 2, name: 'A Anil', mobile: '9000000001', credit_given: 320, recovered: 200, balance_owed: 620 }, // 500 + 320 − 200; the 10-16 credit is not counted yet
+      { customer_id: 1, name: 'B Bhanu', mobile: '9000000002', credit_given: 0, recovered: 150, balance_owed: 250 },
+    ]);
+  });
+
+  test('has totals, and the outstanding of every active customer including those with no activity', async ({ request }) => {
+    const body = await summary(request, `?date=${DAY}`);
+    expect(body.totals).toEqual({ credit_given: 320, recovered: 350, balance_owed: 870 }); // listed customers only
+    expect(body.total_outstanding).toBe(1570); // 620 + 250 + 700 (Chitra owes too, she just had no activity)
+  });
+
+  test('a customer with no activity that day is not listed', async ({ request }) => {
+    expect(rowFor(await summary(request, `?date=${DAY}`), 'C Chitra')).toBeUndefined();
+    const other = await summary(request, '?date=2026-10-14');
+    expect(other.rows.map((r) => [r.name, r.credit_given, r.recovered, r.balance_owed])).toEqual([['C Chitra', 700, 0, 700]]);
+  });
+
+  test('rows are sorted by name', async ({ request }) => {
+    expect((await summary(request, `?date=${DAY}`)).rows.map((r) => r.name)).toEqual(['A Anil', 'B Bhanu']);
+  });
+
+  test('defaults to today (India) and includes entries dated today', async ({ request }) => {
+    await addEntry(request, 1, { type: 'CREDIT_GIVEN', amount: 80 });
+    await addEntry(request, 1, { type: 'PAYMENT', amount: 30, payment_mode: 'CASH' });
+    const body = await summary(request);
+    expect(body.date).toBe(TODAY);
+    expect(body.rows).toEqual([{ customer_id: 1, name: 'B Bhanu', mobile: '9000000002', credit_given: 80, recovered: 30, balance_owed: 300 }]); // 400 + 80 − 150 − 30 → 300
+  });
+
+  test('an opening balance is not "credit given" that day, but it is part of what they owe', async ({ request }) => {
+    const opening = { id: entries.length + 1, customer_id: 1, type: 'OPENING', signed_amount: 1000, entry_date: new Date(`${DAY}T00:00:00.000Z`), reverses_entry_id: null, created_by: 1, products: [], creator: { username: 'admin' } };
+    entries.push(opening);
+    const row = rowFor(await summary(request, `?date=${DAY}`), 'B Bhanu');
+    expect(row).toMatchObject({ credit_given: 0, recovered: 150, balance_owed: 1250 });
+  });
+
+  test('entries cancelled by an old reversal are left out of the day, and a customer left with nothing is not listed', async ({ request }) => {
+    const cancel = (id) => entries.push({ id: entries.length + 1, customer_id: entries.find((e) => e.id === id).customer_id, type: 'REVERSAL', signed_amount: -Number(entries.find((e) => e.id === id).signed_amount), entry_date: new Date(`${DAY}T00:00:00.000Z`), reverses_entry_id: id, created_by: 1, products: [], creator: { username: 'admin' } });
+    const bPayment = entries.find((e) => e.customer_id === 1 && e.type === 'PAYMENT').id;
+    cancel(bPayment);
+    const body = await summary(request, `?date=${DAY}`);
+    expect(rowFor(body, 'B Bhanu')).toBeUndefined(); // only activity was cancelled
+    expect(body.total_outstanding).toBe(1570 + 150); // the balance still includes every entry, like the ledger: the reversal puts the payment back
+  });
+
+  test('an empty day returns no rows, zero totals and still the overall outstanding', async ({ request }) => {
+    const body = await summary(request, '?date=2026-09-01');
+    expect(body.rows).toEqual([]);
+    expect(body.totals).toEqual({ credit_given: 0, recovered: 0, balance_owed: 0 });
+    expect(body.total_outstanding).toBe(0); // nothing existed yet on 09-01
+  });
+
+  test('a deleted customer with activity is listed but not counted in the overall outstanding', async ({ request }) => {
+    customers.find((c) => c.name === 'A Anil').is_active = false;
+    const body = await summary(request, `?date=${DAY}`);
+    expect(rowFor(body, 'A Anil')).toBeTruthy();
+    expect(body.total_outstanding).toBe(250 + 700);
+  });
+
+  test('adds money exactly (no floating-point drift)', async ({ request }) => {
+    const C = customers.find((c) => c.name === 'C Chitra').id;
+    await addEntry(request, C, { type: 'CREDIT_GIVEN', amount: 0.1, entry_date: DAY });
+    await addEntry(request, C, { type: 'CREDIT_GIVEN', amount: 0.2, entry_date: DAY });
+    expect(rowFor(await summary(request, `?date=${DAY}`), 'C Chitra')).toMatchObject({ credit_given: 0.3, balance_owed: 700.3 });
+  });
+
+  test('rejects a bad, ambiguous or future date', async ({ request }) => {
+    for (const qs of ['?date=abc', '?date=2026-02-30', '?date=10/15/2026', '?date=October%2015,%202026', '?date=2026-10-15T10:00:00Z', '?date=2999-01-01', '?date=2026-10-15&date=2026-10-14', '?date=']) {
+      const res = await request.get(`/api/customers/daily-summary${qs}`, { headers: asAdmin() });
+      expect(res.status(), qs).toBe(400);
+    }
+  });
+
+  test('is admin only', async ({ request }) => {
+    expect((await request.get('/api/customers/daily-summary', { headers: { Authorization: `Bearer ${makeSalespersonToken()}` } })).status()).toBe(403);
+    expect((await request.get('/api/customers/daily-summary')).status()).toBe(403);
   });
 });
 
