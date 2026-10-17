@@ -584,9 +584,9 @@ Thresholds live in `vite.config.js` (`statements 92 / branches 82 / functions 86
 
 ## 16. Customer Ledger & Product Picker
 
-- **`components/ProductPicker.jsx`** — shared optional multi-select: search input, dropdown of unselected matches, removable chips. Props `products` (`[{id,name,unit}]`), `value` (array of ids), `onChange(ids)`, optional `label`. Used by the ledger's **Add Credit** form.
+- **`components/ProductPicker.jsx`** — shared optional multi-select: search input, dropdown of unselected matches, and one row per chosen product with a **quantity box** (number, shown with the product's own unit — packets, litres, … — or "qty" when it has none) and a remove button. Props `products` (`[{id,name,unit}]`), `value` (array of `{ id, quantity }`, `quantity` being the typed text, `''` = none), `onChange(items)`, optional `label`. Used by the ledger's **Add Credit** form.
 - Products come from `GET /api/products` (active only — those enabled in the daily counter). The request must tolerate a non-array response (`Array.isArray` guard); test mocks must route `api.get` by URL.
-- Payload field is `product_ids` (array); it is **omitted when empty**, and never sent for a payment.
+- Payload field is `products` (`[{ product_id, quantity? }]`; a blank quantity is left out — it is optional); it is **omitted when empty** on create (an edit sends `[]` to clear), and never sent for a payment. History chips read "Milk × 4 Packets" when a quantity was saved.
 - **Record Payment** has no product field (the server rejects one).
 - **Note** is a multi-line `<textarea>` (5 rows, `maxLength` 2000, matching the server schema).
 - The history table has separate **Products** (chips, from `entry.products`), **Note** (plain text) and **Added By** (`created_by_name`) columns — products are blue chips, the person is a purple chip — never mix products into the note text.

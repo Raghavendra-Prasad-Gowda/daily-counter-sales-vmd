@@ -38,9 +38,9 @@ test.beforeEach(() => {
   customers = [];
   entries = [];
   products = [
-    { id: 10, name: 'Milk 500ml', is_active: true },
+    { id: 10, name: 'Milk 500ml', unit: 'Packets', is_active: true },
     { id: 11, name: 'Old Curd', is_active: false },
-    { id: 12, name: 'Curd 1kg', is_active: true },
+    { id: 12, name: 'Curd 1kg', unit: 'Liters', is_active: true },
   ];
   const m = ctx.mockPrisma;
 
@@ -84,7 +84,7 @@ test.beforeEach(() => {
   m.customerLedgerEntry.create.mockImplementation(async ({ data }) => {
     const e = {
       id: entries.length + 1, created_at: new Date(), payment_mode: null, note: null, reverses_entry_id: null, ...data,
-      products: (data.products?.create || []).map(({ product_id }) => ({ product_id, product: { name: products.find((p) => p.id === product_id).name } })),
+      products: (data.products?.create || []).map(({ product_id, quantity = null }) => ({ product_id, quantity, product: { name: products.find((p) => p.id === product_id).name, unit: products.find((p) => p.id === product_id).unit ?? null } })),
       creator: { username: data.created_by === 1 ? 'admin' : 'priya' },
     };
     entries.push(e);
@@ -94,7 +94,7 @@ test.beforeEach(() => {
     const e = entries.find((x) => x.id === where.id);
     Object.assign(e, data);
     if (nested) {
-      e.products = (nested.create || []).map(({ product_id }) => ({ product_id, product: { name: products.find((p) => p.id === product_id).name } }));
+      e.products = (nested.create || []).map(({ product_id, quantity = null }) => ({ product_id, quantity, product: { name: products.find((p) => p.id === product_id).name, unit: products.find((p) => p.id === product_id).unit ?? null } }));
     }
     return e;
   });
@@ -612,13 +612,62 @@ test.describe('POST /api/customers/:id/entries', () => {
     const res = await addEntry(request, 1, { type: 'CREDIT_GIVEN', amount: 250, product_ids: [10, 12], note: 'Two crates\nfor the wedding' });
     expect(res.status()).toBe(201);
     expect(await res.json()).toMatchObject({
-      products: [{ id: 10, name: 'Milk 500ml' }, { id: 12, name: 'Curd 1kg' }],
+      products: [{ id: 10, name: 'Milk 500ml', unit: 'Packets', quantity: null }, { id: 12, name: 'Curd 1kg', unit: 'Liters', quantity: null }],
       created_by_name: 'admin',
     });
 
     const ledger = await (await request.get('/api/customers/1/ledger', { headers: asAdmin() })).json();
     expect(ledger.entries[0]).toMatchObject({ created_by_name: 'admin', note: 'Two crates\nfor the wedding' });
     expect(ledger.entries[0].products.map((p) => p.name)).toEqual(['Milk 500ml', 'Curd 1kg']);
+  });
+
+  test('records a quantity per product (in the product\'s own unit) and returns it with the unit', async ({ request }) => {
+    await createCustomer(request, { name: 'A' });
+    const res = await addEntry(request, 1, { type: 'CREDIT_GIVEN', amount: 250, products: [{ product_id: 10, quantity: 4 }, { product_id: 12, quantity: 1.5 }] });
+    expect(res.status()).toBe(201);
+    expect((await res.json()).products).toEqual([
+      { id: 10, name: 'Milk 500ml', unit: 'Packets', quantity: 4 },
+      { id: 12, name: 'Curd 1kg', unit: 'Liters', quantity: 1.5 },
+    ]);
+    const ledger = await (await request.get('/api/customers/1/ledger', { headers: asAdmin() })).json();
+    expect(ledger.entries[0].products.map((p) => p.quantity)).toEqual([4, 1.5]);
+    const [log] = auditLogs.filter((a) => a.action === 'LEDGER_ENTRY_CREATED');
+    expect(JSON.parse(log.new_values)).toMatchObject({ product_ids: [10, 12], products: [{ product_id: 10, quantity: 4 }, { product_id: 12, quantity: 1.5 }] });
+  });
+
+  test('the quantity is optional, and plain product_ids (older clients) mean no quantity', async ({ request }) => {
+    await createCustomer(request, { name: 'A' });
+    const a = await addEntry(request, 1, { type: 'CREDIT_GIVEN', amount: 10, products: [{ product_id: 10 }, { product_id: 12, quantity: null }] });
+    expect((await a.json()).products.map((p) => p.quantity)).toEqual([null, null]);
+    const b = await addEntry(request, 1, { type: 'CREDIT_GIVEN', amount: 10, product_ids: [10] });
+    expect((await b.json()).products[0].quantity).toBeNull();
+  });
+
+  test('rejects a bad quantity, a repeated product, both product formats at once, and quantities on a payment', async ({ request }) => {
+    await createCustomer(request, { name: 'A' });
+    await addEntry(request, 1, { type: 'CREDIT_GIVEN', amount: 500 });
+    const bad = [
+      { products: [{ product_id: 10, quantity: 0 }] },
+      { products: [{ product_id: 10, quantity: -2 }] },
+      { products: [{ product_id: 10, quantity: '3' }] },
+      { products: [{ product_id: 10, quantity: 1.2345 }] },
+      { products: [{ product_id: 10, quantity: 1000000 }] },
+      { products: [{ product_id: 10, quantity: 1 }, { product_id: 10, quantity: 2 }] },
+      { products: [{ product_id: 10, quantity: 1 }], product_ids: [10] },
+    ];
+    for (const extra of bad) {
+      const res = await addEntry(request, 1, { type: 'CREDIT_GIVEN', amount: 10, ...extra });
+      expect(res.status(), JSON.stringify(extra)).toBe(400);
+    }
+    const pay = await addEntry(request, 1, { type: 'PAYMENT', amount: 10, payment_mode: 'CASH', products: [{ product_id: 10, quantity: 1 }] });
+    expect(pay.status()).toBe(400);
+    expect((await pay.json()).message).toMatch(/credit entries only/i);
+  });
+
+  test('an inactive product is refused with a quantity too', async ({ request }) => {
+    await createCustomer(request, { name: 'A' });
+    const res = await addEntry(request, 1, { type: 'CREDIT_GIVEN', amount: 10, products: [{ product_id: 11, quantity: 2 }] });
+    expect(res.status()).toBe(400);
   });
 
   test('collapses duplicate product ids', async ({ request }) => {
@@ -891,6 +940,28 @@ test.describe('PUT and DELETE /api/customers/:id/entries/:entryId — credits an
     expect((await (await edit(request, { product_ids: [12] }, CREDIT)).json()).products.map((p) => p.id)).toEqual([12]);
     expect((await (await edit(request, { product_ids: [] }, CREDIT)).json()).products).toEqual([]);
     expect((await ledger(request)).entries.find((e) => e.id === CREDIT).products).toEqual([]);
+  });
+
+  test('edits a credit\'s quantities, keeps the old ones when only the note changes, and audits old and new quantities', async ({ request }) => {
+    const res = await edit(request, { products: [{ product_id: 10, quantity: 6 }, { product_id: 12, quantity: 2.5 }] }, CREDIT);
+    expect(res.status()).toBe(200);
+    expect((await res.json()).products).toEqual([
+      { id: 10, name: 'Milk 500ml', unit: 'Packets', quantity: 6 },
+      { id: 12, name: 'Curd 1kg', unit: 'Liters', quantity: 2.5 },
+    ]);
+    const [upd] = audit('LEDGER_ENTRY_UPDATED');
+    expect(JSON.parse(upd.old_values)).toMatchObject({ products: [{ product_id: 10, quantity: null }] });
+    expect(JSON.parse(upd.new_values)).toMatchObject({ products: [{ product_id: 10, quantity: 6 }, { product_id: 12, quantity: 2.5 }] });
+    const note = await edit(request, { note: 'only the note' }, CREDIT);
+    expect((await note.json()).products.map((p) => p.quantity)).toEqual([6, 2.5]);
+  });
+
+  test('a payment cannot be given product quantities; products and product_ids cannot be mixed', async ({ request }) => {
+    const pay = await edit(request, { products: [{ product_id: 10, quantity: 1 }] }, 3);
+    expect(pay.status()).toBe(400);
+    expect((await pay.json()).message).toMatch(/products apply to credits/i);
+    const both = await edit(request, { products: [], product_ids: [] }, CREDIT);
+    expect(both.status()).toBe(400);
   });
 
   test('duplicate product ids collapse; an inactive or unknown product being added is refused', async ({ request }) => {

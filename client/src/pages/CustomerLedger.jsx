@@ -16,6 +16,11 @@ const PAGE_SIZE = 25;
 const FILTER_DEBOUNCE_MS = 300;
 
 // Names used in the edit form's title ("Edit Credit") — the table column uses TYPE_LABELS below.
+// Picker rows -> API items; a blank quantity is simply left out (the quantity is optional).
+const toPayloadProducts = (items) => items.map(({ id, quantity }) => (
+    quantity === '' ? { product_id: id } : { product_id: id, quantity: Number(quantity) }
+));
+
 const EDIT_LABELS = {
     OPENING: 'Opening Balance',
     CREDIT_GIVEN: 'Credit',
@@ -43,7 +48,7 @@ const CustomerLedger = () => {
     const [loading, setLoading] = useState(true);
     const [entryType, setEntryType] = useState(null); // 'CREDIT_GIVEN' | 'PAYMENT' | 'OPENING' (editing only) | null
     const [editing, setEditing] = useState(null); // the entry being edited, or null when adding
-    const [form, setForm] = useState({ amount: '', entry_date: '', payment_mode: 'CASH', note: '', product_ids: [] });
+    const [form, setForm] = useState({ amount: '', entry_date: '', payment_mode: 'CASH', note: '', products: [] });
     const [products, setProducts] = useState([]);
     const [notification, setNotification] = useState(null);
     const [confirmation, setConfirmation] = useState({ isOpen: false });
@@ -88,7 +93,7 @@ const CustomerLedger = () => {
 
     const openEntryModal = (type) => {
         setEditing(null);
-        setForm({ amount: '', entry_date: getIndiaDate(), payment_mode: 'CASH', note: '', product_ids: [] });
+        setForm({ amount: '', entry_date: getIndiaDate(), payment_mode: 'CASH', note: '', products: [] });
         setEntryType(type);
     };
 
@@ -99,7 +104,7 @@ const CustomerLedger = () => {
             entry_date: entry.entry_date,
             payment_mode: entry.payment_mode || 'CASH',
             note: entry.note || '',
-            product_ids: (entry.products || []).map(p => p.id),
+            products: (entry.products || []).map(p => ({ id: p.id, quantity: p.quantity == null ? '' : String(p.quantity) })),
         });
         setEntryType(entry.type);
     };
@@ -120,7 +125,7 @@ const CustomerLedger = () => {
                     note: form.note, // an empty note clears it
                 };
                 if (editing.type === 'PAYMENT') changes.payment_mode = form.payment_mode;
-                else changes.product_ids = form.product_ids; // an empty list clears the products
+                else changes.products = toPayloadProducts(form.products); // an empty list clears the products
                 await api.put(`/api/customers/${id}/entries/${editing.id}`, changes);
                 closeEntryModal();
                 setNotification({ type: 'success', message: `${EDIT_LABELS[editing.type]} updated` });
@@ -134,7 +139,7 @@ const CustomerLedger = () => {
                 note: form.note || undefined,
             };
             if (entryType === 'PAYMENT') payload.payment_mode = form.payment_mode;
-            if (entryType === 'CREDIT_GIVEN' && form.product_ids.length > 0) payload.product_ids = form.product_ids;
+            if (entryType === 'CREDIT_GIVEN' && form.products.length > 0) payload.products = toPayloadProducts(form.products);
             await api.post(`/api/customers/${id}/entries`, payload);
             closeEntryModal();
             setNotification({ type: 'success', message: entryType === 'PAYMENT' ? 'Payment recorded' : 'Credit recorded' });
@@ -255,7 +260,9 @@ const CustomerLedger = () => {
                                     {e.products?.length > 0 ? (
                                         <div className="flex flex-wrap gap-1 min-w-[8rem]">
                                             {e.products.map(p => (
-                                                <span key={p.id} className="px-2 py-0.5 text-xs font-medium rounded-full bg-blue-100 text-blue-800 whitespace-nowrap">{p.name}</span>
+                                                <span key={p.id} className="px-2 py-0.5 text-xs font-medium rounded-full bg-blue-100 text-blue-800 whitespace-nowrap">
+                                                    {p.name}{p.quantity != null && <span className="font-semibold"> × {p.quantity}{p.unit ? ` ${p.unit}` : ''}</span>}
+                                                </span>
                                             ))}
                                         </div>
                                     ) : '—'}
@@ -330,8 +337,8 @@ const CustomerLedger = () => {
                                 </div>
                             )}
                             {entryType !== 'PAYMENT' && (
-                                <ProductPicker products={pickerProducts} value={form.product_ids}
-                                    onChange={ids => setForm({ ...form, product_ids: ids })} />
+                                <ProductPicker products={pickerProducts} value={form.products}
+                                    onChange={items => setForm({ ...form, products: items })} />
                             )}
                             <div>
                                 <label className="block text-sm font-medium text-gray-700">Note (optional)</label>
