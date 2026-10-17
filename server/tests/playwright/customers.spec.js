@@ -90,9 +90,12 @@ test.beforeEach(() => {
     entries.push(e);
     return e;
   });
-  m.customerLedgerEntry.update.mockImplementation(async ({ where, data }) => {
+  m.customerLedgerEntry.update.mockImplementation(async ({ where, data: { products: nested, ...data } }) => {
     const e = entries.find((x) => x.id === where.id);
     Object.assign(e, data);
+    if (nested) {
+      e.products = (nested.create || []).map(({ product_id }) => ({ product_id, product: { name: products.find((p) => p.id === product_id).name } }));
+    }
     return e;
   });
   m.customerLedgerEntry.delete.mockImplementation(async ({ where }) => {
@@ -120,6 +123,16 @@ const createCustomer = async (request, { opening_balance, product_ids = [], ...b
     });
   }
   return res;
+};
+
+// Reversals can no longer be created, but old data still has them: seed one the way the old endpoint stored it.
+const seedReversal = (originalId) => {
+  const original = entries.find((e) => e.id === originalId);
+  entries.push({
+    id: entries.length + 1, customer_id: original.customer_id, type: 'REVERSAL', signed_amount: -Number(original.signed_amount), payment_mode: null,
+    note: `Reversal of entry #${originalId}`, entry_date: new Date(`${TODAY}T00:00:00.000Z`), reverses_entry_id: originalId, created_by: 1,
+    created_at: new Date(), products: [], creator: { username: 'admin' },
+  });
 };
 
 const addEntry = (request, id, body) =>
@@ -349,7 +362,7 @@ test.describe('GET /api/customers/:id/ledger — pagination', () => {
   test('flags an entry as reversed even when its reversal is on another page', async ({ request }) => {
     await createCustomer(request, { name: 'R' });
     await addEntry(request, 1, { type: 'CREDIT_GIVEN', amount: 10, entry_date: '2026-01-01', note: 'old' });
-    await request.post('/api/customers/1/entries/1/reverse', { headers: asAdmin(), data: {} });
+    seedReversal(1);
     await addEntry(request, 1, { type: 'CREDIT_GIVEN', amount: 5, note: 'new' });
     const page2 = await ledgerPage(request, '?page=2&limit=2'); // newest first: new, reversal | old
     expect(page2.entries).toHaveLength(1);
@@ -417,7 +430,7 @@ test.describe('GET /api/customers/:id/ledger — column filters', () => {
   });
 
   test('flags a reversed entry even when its reversal is filtered out', async ({ request }) => {
-    await request.post('/api/customers/1/entries/2/reverse', { headers: asAdmin(), data: {} });
+    seedReversal(2);
     const body = await get(request, '?q=wedding');
     expect(body.entries[0]).toMatchObject({ note: 'Milk for wedding', is_reversed: true });
   });
@@ -681,50 +694,29 @@ test.describe('POST /api/customers/:id/entries', () => {
 
 // ─── Reversal ─────────────────────────────────────────────────────────────────
 
-test.describe('POST /api/customers/:id/entries/:entryId/reverse', () => {
-  test('reversing a credit restores the balance, and only once', async ({ request }) => {
+test.describe('reversing entries is gone', () => {
+  test('POST …/reverse no longer exists — entries are edited or deleted instead', async ({ request }) => {
     await createCustomer(request, { name: 'A', opening_balance: 500 });
     await addEntry(request, 1, { type: 'CREDIT_GIVEN', amount: 200 });
-
-    const res = await request.post('/api/customers/1/entries/2/reverse', { headers: asAdmin(), data: {} });
-    expect(res.status()).toBe(201);
-
-    const ledger = await (await request.get('/api/customers/1/ledger', { headers: asAdmin() })).json();
-    expect(ledger.balance).toBe(500);
-    expect(ledger.entries.find((e) => e.id === 2).is_reversed).toBe(true);
-
-    const again = await request.post('/api/customers/1/entries/2/reverse', { headers: asAdmin(), data: {} });
-    expect(again.status()).toBe(400);
-  });
-
-  test('payments are edited or deleted, never reversed', async ({ request }) => {
-    await createCustomer(request, { name: 'A', opening_balance: 500 });
-    await addEntry(request, 1, { type: 'PAYMENT', amount: 200, payment_mode: 'CASH' });
-    const res = await request.post('/api/customers/1/entries/2/reverse', { headers: asAdmin(), data: {} });
-    expect(res.status()).toBe(400);
-    expect((await res.json()).message).toMatch(/edited or deleted/i);
+    for (const id of [1, 2]) {
+      expect((await request.post(`/api/customers/1/entries/${id}/reverse`, { headers: asAdmin(), data: {} })).status()).toBe(404);
+    }
     expect(entries).toHaveLength(2);
   });
 
-  test('blocks reversing a credit that has already been paid off', async ({ request }) => {
+  test('old reversals still show up in the ledger as history, flagged on the entry they cancelled', async ({ request }) => {
     await createCustomer(request, { name: 'A', opening_balance: 500 });
-    await addEntry(request, 1, { type: 'PAYMENT', amount: 500, payment_mode: 'CASH' });
-    const res = await request.post('/api/customers/1/entries/1/reverse', { headers: asAdmin(), data: {} });
-    expect(res.status()).toBe(400);
-  });
-
-  test('cannot reverse a reversal; unknown entry returns 404', async ({ request }) => {
-    await createCustomer(request, { name: 'A', opening_balance: 500 });
-    await addEntry(request, 1, { type: 'CREDIT_GIVEN', amount: 100 });
-    await request.post('/api/customers/1/entries/2/reverse', { headers: asAdmin(), data: {} });
-    expect((await request.post('/api/customers/1/entries/3/reverse', { headers: asAdmin(), data: {} })).status()).toBe(400);
-    expect((await request.post('/api/customers/1/entries/99/reverse', { headers: asAdmin(), data: {} })).status()).toBe(404);
+    await addEntry(request, 1, { type: 'CREDIT_GIVEN', amount: 200 });
+    seedReversal(2);
+    const ledger = await (await request.get('/api/customers/1/ledger', { headers: asAdmin() })).json();
+    expect(ledger.balance).toBe(500);
+    expect(ledger.entries.map((e) => [e.type, e.is_reversed])).toEqual([['REVERSAL', false], ['CREDIT_GIVEN', true], ['OPENING', false]]);
   });
 });
 
 // ─── Edit / delete a payment ──────────────────────────────────────────────────
 
-test.describe('PUT and DELETE /api/customers/:id/entries/:entryId (payments)', () => {
+test.describe('PUT and DELETE /api/customers/:id/entries/:entryId — payments', () => {
   // Chronological: 01-10 credit 300 → 300; 03-10 payment 200 → 100; today opening 500 → 600
   test.beforeEach(async ({ request }) => {
     await createCustomer(request, { name: 'P', opening_balance: 500 });
@@ -784,23 +776,19 @@ test.describe('PUT and DELETE /api/customers/:id/entries/:entryId (payments)', (
     expect((await edit(request, { note: 'x'.repeat(2001) })).status()).toBe(400);
   });
 
-  test('only payments can be edited or deleted', async ({ request }) => {
-    for (const id of [1, 2]) { // opening balance, credit
-      const e = await edit(request, { note: 'x' }, id);
-      expect(e.status()).toBe(400);
-      expect((await e.json()).message).toMatch(/only payments/i);
-      expect((await remove(request, id)).status()).toBe(400);
-    }
-    expect(entries).toHaveLength(3);
-  });
-
   test('a payment that was already reversed (old behaviour) can no longer be changed', async ({ request }) => {
-    entries.push({ id: 4, customer_id: 1, type: 'REVERSAL', signed_amount: 200, entry_date: new Date(), reverses_entry_id: PAYMENT, created_by: 1, products: [], creator: { username: 'admin' } });
+    seedReversal(PAYMENT);
     expect((await edit(request, { note: 'x' })).status()).toBe(400);
     const del = await remove(request);
     expect(del.status()).toBe(400);
     expect((await del.json()).message).toMatch(/already reversed/i);
     expect(entries.find((e) => e.id === PAYMENT)).toBeTruthy();
+  });
+
+  test('a payment cannot be given products', async ({ request }) => {
+    const res = await edit(request, { product_ids: [10] });
+    expect(res.status()).toBe(400);
+    expect((await res.json()).message).toMatch(/products apply to credits/i);
   });
 
   test('404 for an unknown entry or one that belongs to another customer; 400 for a deleted customer', async ({ request }) => {
@@ -834,6 +822,130 @@ test.describe('PUT and DELETE /api/customers/:id/entries/:entryId (payments)', (
     const [del] = audit('LEDGER_ENTRY_DELETED');
     expect(del).toMatchObject({ user_id: 1, record_id: PAYMENT });
     expect(JSON.parse(del.old_values)).toMatchObject({ customer_id: 1, amount: 250, payment_mode: 'UPI', created_by: 1 });
+  });
+});
+
+// ─── Edit / delete credits and the opening balance ────────────────────────────
+
+test.describe('PUT and DELETE /api/customers/:id/entries/:entryId — credits and opening balance', () => {
+  // Chronological: 01-10 credit 300 → 300; 03-10 payment 200 → 100; today opening 500 → 600
+  test.beforeEach(async ({ request }) => {
+    await createCustomer(request, { name: 'C', opening_balance: 500 });
+    await addEntry(request, 1, { type: 'CREDIT_GIVEN', amount: 300, entry_date: '2026-01-10', product_ids: [10], note: 'wedding' });
+    await addEntry(request, 1, { type: 'PAYMENT', amount: 200, payment_mode: 'CASH', entry_date: '2026-03-10' });
+  });
+  const OPENING = 1;
+  const CREDIT = 2;
+  const edit = (request, body, entryId) => request.put(`/api/customers/1/entries/${entryId}`, { headers: asAdmin(), data: body });
+  const remove = (request, entryId) => request.delete(`/api/customers/1/entries/${entryId}`, { headers: asAdmin() });
+  const ledger = async (request) => (await request.get('/api/customers/1/ledger', { headers: asAdmin() })).json();
+  const audit = (action) => auditLogs.filter((a) => a.action === action);
+
+  test('edits a credit: amount, date and note, and the balance follows', async ({ request }) => {
+    const res = await edit(request, { amount: 450, entry_date: '2026-01-05', note: 'bigger order' }, CREDIT);
+    expect(res.status()).toBe(200);
+    expect(await res.json()).toMatchObject({ id: CREDIT, type: 'CREDIT_GIVEN', amount: 450, signed_amount: 450, entry_date: '2026-01-05', note: 'bigger order' });
+    expect((await ledger(request)).balance).toBe(750);
+  });
+
+  test('edits the opening balance', async ({ request }) => {
+    const res = await edit(request, { amount: 700, note: 'carried forward' }, OPENING);
+    expect(await res.json()).toMatchObject({ type: 'OPENING', signed_amount: 700, note: 'carried forward' });
+    expect((await ledger(request)).balance).toBe(800);
+  });
+
+  test('lowering a credit is allowed down to exactly what a later payment needs, and no further', async ({ request }) => {
+    expect((await edit(request, { amount: 200 }, CREDIT)).status()).toBe(200); // 200 owed, 200 paid on 03-10
+    entries.find((e) => e.id === CREDIT).signed_amount = 300; // reset
+    const res = await edit(request, { amount: 199.99 }, CREDIT);
+    expect(res.status()).toBe(400);
+    expect((await res.json()).message).toMatch(/later payment|payment larger/i);
+    expect(entries.find((e) => e.id === CREDIT).signed_amount).toBe(300);
+    expect(audit('LEDGER_ENTRY_UPDATED')).toHaveLength(1); // only the allowed one
+  });
+
+  test('moving a credit to after the payment it funds is refused', async ({ request }) => {
+    expect((await edit(request, { entry_date: '2026-04-01' }, CREDIT)).status()).toBe(400);
+  });
+
+  test('a credit takes products; they can be replaced and cleared', async ({ request }) => {
+    expect((await (await edit(request, { product_ids: [10, 12] }, CREDIT)).json()).products.map((p) => p.name)).toEqual(['Milk 500ml', 'Curd 1kg']);
+    expect((await (await edit(request, { product_ids: [12] }, CREDIT)).json()).products.map((p) => p.id)).toEqual([12]);
+    expect((await (await edit(request, { product_ids: [] }, CREDIT)).json()).products).toEqual([]);
+    expect((await ledger(request)).entries.find((e) => e.id === CREDIT).products).toEqual([]);
+  });
+
+  test('duplicate product ids collapse; an inactive or unknown product being added is refused', async ({ request }) => {
+    expect((await (await edit(request, { product_ids: [12, 12] }, CREDIT)).json()).products).toHaveLength(1);
+    for (const product_ids of [[11], [999], [10, 11]]) {
+      const res = await edit(request, { product_ids }, CREDIT);
+      expect(res.status(), JSON.stringify(product_ids)).toBe(400);
+      expect((await res.json()).message).toMatch(/products are not available/i);
+    }
+  });
+
+  test('a product that was switched off since still stays on the entry, so notes can be edited', async ({ request }) => {
+    products.find((p) => p.id === 10).is_active = false;
+    const res = await edit(request, { note: 'still fine' }, CREDIT);
+    expect(res.status()).toBe(200);
+    expect((await res.json()).products.map((p) => p.id)).toEqual([10]);
+    expect((await edit(request, { product_ids: [10, 12] }, CREDIT)).status()).toBe(200); // 10 kept, 12 newly added (active)
+    expect((await edit(request, { product_ids: [10, 11] }, CREDIT)).status()).toBe(400); // 11 is newly added but inactive
+  });
+
+  test('payment mode only applies to payments', async ({ request }) => {
+    const res = await edit(request, { payment_mode: 'UPI' }, CREDIT);
+    expect(res.status()).toBe(400);
+    expect((await res.json()).message).toMatch(/payments only/i);
+  });
+
+  test('deleting a credit is refused while a later payment depends on it', async ({ request }) => {
+    const res = await remove(request, CREDIT);
+    expect(res.status()).toBe(400);
+    expect((await res.json()).message).toMatch(/cannot delete/i);
+    expect(entries.find((e) => e.id === CREDIT)).toBeTruthy();
+    expect(audit('LEDGER_ENTRY_DELETED')).toHaveLength(0);
+  });
+
+  test('deleting a credit works once nothing later depends on it, and the balance goes down', async ({ request }) => {
+    await remove(request, 3); // the payment first
+    const res = await remove(request, CREDIT);
+    expect(res.status()).toBe(200);
+    expect(entries.find((e) => e.id === CREDIT)).toBeUndefined();
+    expect((await ledger(request)).balance).toBe(500);
+  });
+
+  test('deleting the opening balance works when later entries still hold up', async ({ request }) => {
+    expect((await remove(request, OPENING)).status()).toBe(200);
+    expect((await ledger(request)).balance).toBe(100);
+  });
+
+  test('deleting records the type, amount and products in the audit log', async ({ request }) => {
+    await remove(request, 3);
+    await remove(request, CREDIT);
+    const [, del] = audit('LEDGER_ENTRY_DELETED');
+    expect(del).toMatchObject({ user_id: 1, record_id: CREDIT });
+    expect(JSON.parse(del.old_values)).toMatchObject({ customer_id: 1, type: 'CREDIT_GIVEN', amount: 300, note: 'wedding', entry_date: '2026-01-10', product_ids: [10] });
+  });
+
+  test('editing records old and new values, including products, in the audit log', async ({ request }) => {
+    await edit(request, { amount: 350, product_ids: [12] }, CREDIT);
+    const [upd] = audit('LEDGER_ENTRY_UPDATED');
+    expect(JSON.parse(upd.old_values)).toMatchObject({ type: 'CREDIT_GIVEN', amount: 300, product_ids: [10] });
+    expect(JSON.parse(upd.new_values)).toMatchObject({ type: 'CREDIT_GIVEN', amount: 350, product_ids: [12] });
+  });
+
+  test('old reversal rows, and entries an old reversal cancelled, are read-only history', async ({ request }) => {
+    seedReversal(OPENING);
+    const reversalId = entries.length;
+    for (const [id, pattern] of [[reversalId, /history/i], [OPENING, /already reversed/i]]) {
+      const e = await edit(request, { note: 'x' }, id);
+      expect(e.status()).toBe(400);
+      expect((await e.json()).message).toMatch(pattern);
+      const d = await remove(request, id);
+      expect(d.status()).toBe(400);
+      expect((await d.json()).message).toMatch(pattern);
+    }
   });
 });
 

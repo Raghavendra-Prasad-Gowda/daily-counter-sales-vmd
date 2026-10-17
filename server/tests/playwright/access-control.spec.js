@@ -47,7 +47,6 @@ const ROUTES = [
   ['POST', '/api/customers/1/entries', 'admin'],
   ['PUT', '/api/customers/1/entries/1', 'admin'],
   ['DELETE', '/api/customers/1/entries/1', 'admin'],
-  ['POST', '/api/customers/1/entries/1/reverse', 'admin'],
   // inventory
   ['GET', `/api/inventory/daily/${D}`, 'user'],
   ['GET', `/api/inventory/daily/${D}/aggregate`, 'admin'],

@@ -3,10 +3,11 @@
  *
  * Customers owe the shop money for goods taken on credit. The balance is never
  * stored: it is always SUM(signed_amount) over the customer's ledger entries,
- * so it carries forward automatically. A mistake in a credit or the opening
- * balance is corrected with a REVERSAL entry. PAYMENT entries may instead be
- * edited or hard-deleted; every edit and delete is written to the audit log
- * with the old values, and may never take the balance below zero at any date.
+ * so it carries forward automatically. Every entry — credit, payment or opening
+ * balance — is corrected by editing or hard-deleting it; each edit and delete is
+ * written to the audit log with the old values and may never take the balance
+ * below zero at any date. (Old REVERSAL rows from before this are kept as
+ * read-only history; new reversals can no longer be created.)
  *
  * Every write that touches a customer's ledger first locks the customer row
  * (SELECT ... FOR UPDATE) so concurrent payments cannot overpay.
@@ -422,23 +423,39 @@ const createLedgerEntry = asyncHandler(async (req, res) => {
     res.status(201).json(formatEntry(entry));
 });
 
-/** Loads a payment that may still be changed: it must belong to the customer, be a payment, and not be reversed. */
-const loadChangeablePayment = async (tx, customerId, entryId) => {
-    const entry = await tx.customerLedgerEntry.findUnique({ where: { id: entryId } });
+/**
+ * Loads an entry that may still be changed: it must belong to the customer and be a live PAYMENT,
+ * CREDIT_GIVEN or OPENING entry. Legacy REVERSAL rows, and entries that an old reversal already
+ * cancelled, are history and stay as they are.
+ */
+const loadChangeableEntry = async (tx, customerId, entryId) => {
+    const entry = await tx.customerLedgerEntry.findUnique({
+        where: { id: entryId },
+        include: { products: { select: { product_id: true } } }
+    });
     if (!entry || entry.customer_id !== customerId) throw new AppError('Ledger entry not found', 404);
-    if (entry.type !== LEDGER_TYPES.PAYMENT) throw new AppError('Only payments can be edited or deleted', 400);
+    if (entry.type === LEDGER_TYPES.REVERSAL) throw new AppError('Reversal entries are history and cannot be changed', 400);
 
     const reversal = await tx.customerLedgerEntry.findFirst({ where: { reverses_entry_id: entry.id }, select: { id: true } });
-    if (reversal) throw new AppError('This payment was already reversed, so it can no longer be changed', 400);
+    if (reversal) throw new AppError('This entry was already reversed, so it can no longer be changed', 400);
     return entry;
 };
 
-const paymentSnapshot = (e) => ({
+const entrySnapshot = (e) => ({
+    type: e.type,
     amount: Math.abs(Number(e.signed_amount)),
     payment_mode: e.payment_mode,
     note: e.note,
-    entry_date: toDateString(e.entry_date)
+    entry_date: toDateString(e.entry_date),
+    product_ids: (e.products || []).map(p => p.product_id)
 });
+
+/** What a failed balance check means for this entry type, in words the person editing can act on. */
+const NEGATIVE_BALANCE_MESSAGE = {
+    [LEDGER_TYPES.PAYMENT]: 'Payment exceeds the amount owed by this customer',
+    default: 'This change would leave a payment larger than the amount owed at that date. Adjust or delete that payment first.'
+};
+const negativeBalanceMessage = (type) => NEGATIVE_BALANCE_MESSAGE[type] || NEGATIVE_BALANCE_MESSAGE.default;
 
 const updateLedgerEntry = asyncHandler(async (req, res) => {
     const id = parseId(req.params.id, 'Customer ID');
@@ -452,22 +469,34 @@ const updateLedgerEntry = asyncHandler(async (req, res) => {
         const customer = await lockCustomer(tx, id);
         if (!customer.is_active) throw new AppError('Customer is deleted. Restore the customer first.', 400);
 
-        const entry = await loadChangeablePayment(tx, id, entryId);
-        const before = paymentSnapshot(entry); // taken first so the audit trail always shows the true old values
+        const entry = await loadChangeableEntry(tx, id, entryId);
+        const isPayment = entry.type === LEDGER_TYPES.PAYMENT;
+        if (!isPayment && data.payment_mode !== undefined) throw new AppError('Payment mode applies to payments only', 400);
+        if (isPayment && data.product_ids !== undefined) throw new AppError('Products apply to credits, not payments', 400);
+
+        const before = entrySnapshot(entry); // taken first so the audit trail always shows the true old values
 
         const changes = {};
-        if (data.amount !== undefined) changes.signed_amount = -data.amount;
+        if (data.amount !== undefined) changes.signed_amount = isPayment ? -data.amount : data.amount;
         if (data.entry_date !== undefined) changes.entry_date = toDbDate(data.entry_date);
         if (data.payment_mode !== undefined) changes.payment_mode = data.payment_mode;
         if ('note' in data) changes.note = data.note || null;
 
-        // The edited payment must still never take the balance below zero at any point in time.
+        // Products already on the entry stay allowed even if the product was switched off since;
+        // only products being newly added have to be active.
+        if (data.product_ids !== undefined) {
+            const already = new Set(before.product_ids);
+            await assertActiveProducts(tx, data.product_ids.filter(pid => !already.has(pid)));
+            changes.products = { deleteMany: {}, create: data.product_ids.map(product_id => ({ product_id })) };
+        }
+
+        // The ledger must still never go below zero at any point in time.
         const all = await tx.customerLedgerEntry.findMany({
             where: { customer_id: id },
             select: { id: true, entry_date: true, signed_amount: true }
         });
         const after = all.map(e => (e.id === entryId ? { ...e, ...changes } : e));
-        if (!isLedgerNonNegative(after)) throw new AppError('Payment exceeds the amount owed by this customer', 400);
+        if (!isLedgerNonNegative(after)) throw new AppError(negativeBalanceMessage(entry.type), 400);
 
         const result = await tx.customerLedgerEntry.update({ where: { id: entryId }, data: changes, include: ENTRY_INCLUDE });
 
@@ -477,7 +506,7 @@ const updateLedgerEntry = asyncHandler(async (req, res) => {
             tableName: 'customer_ledger_entries',
             recordId: entryId,
             oldValues: { customer_id: id, ...before },
-            newValues: { customer_id: id, ...paymentSnapshot(result) },
+            newValues: { customer_id: id, ...entrySnapshot(result) },
             ipAddress: req.ip,
             tx
         });
@@ -496,9 +525,19 @@ const deleteLedgerEntry = asyncHandler(async (req, res) => {
         const customer = await lockCustomer(tx, id);
         if (!customer.is_active) throw new AppError('Customer is deleted. Restore the customer first.', 400);
 
-        const entry = await loadChangeablePayment(tx, id, entryId);
+        const entry = await loadChangeableEntry(tx, id, entryId);
 
-        // Removing a payment only ever raises the balance owed, so it can never make the ledger negative.
+        // Removing money owed (a credit or the opening balance) can leave a later payment larger than
+        // what was owed at that date; removing a payment only ever raises the balance, so it always passes.
+        const all = await tx.customerLedgerEntry.findMany({
+            where: { customer_id: id },
+            select: { id: true, entry_date: true, signed_amount: true }
+        });
+        if (!isLedgerNonNegative(all.filter(e => e.id !== entryId))) {
+            throw new AppError('Cannot delete: a later payment would then be larger than the amount owed. Adjust or delete that payment first.', 400);
+        }
+
+        // Product links go with the entry (ON DELETE CASCADE).
         await tx.customerLedgerEntry.delete({ where: { id: entryId } });
 
         await createAuditLog({
@@ -506,75 +545,13 @@ const deleteLedgerEntry = asyncHandler(async (req, res) => {
             action: AUDIT_ACTIONS.LEDGER_ENTRY_DELETED,
             tableName: 'customer_ledger_entries',
             recordId: entryId,
-            oldValues: { customer_id: id, created_by: entry.created_by, ...paymentSnapshot(entry) },
+            oldValues: { customer_id: id, created_by: entry.created_by, ...entrySnapshot(entry) },
             ipAddress: req.ip,
             tx
         });
     }, { timeout: DB_TRANSACTION_TIMEOUT_MS });
 
-    res.status(200).json({ message: 'Payment deleted' });
-});
-
-const reverseLedgerEntry = asyncHandler(async (req, res) => {
-    const id = parseId(req.params.id, 'Customer ID');
-    const entryId = parseId(req.params.entryId, 'Entry ID');
-    const data = validate(schemas.reverseLedgerEntry, req, res);
-    if (!data) return;
-
-    const reversal = await prisma.$transaction(async (tx) => {
-        const customer = await lockCustomer(tx, id);
-        if (!customer.is_active) throw new AppError('Customer is deleted. Restore the customer first.', 400);
-
-        const original = await tx.customerLedgerEntry.findUnique({ where: { id: entryId } });
-        if (!original || original.customer_id !== id) throw new AppError('Ledger entry not found', 404);
-        if (original.type === LEDGER_TYPES.REVERSAL) throw new AppError('A reversal entry cannot be reversed', 400);
-        if (original.type === LEDGER_TYPES.PAYMENT) throw new AppError('Payments are edited or deleted, not reversed', 400);
-
-        const alreadyReversed = await tx.customerLedgerEntry.findFirst({
-            where: { reverses_entry_id: entryId },
-            select: { id: true }
-        });
-        if (alreadyReversed) throw new AppError('This entry has already been reversed', 400);
-
-        const existing = await tx.customerLedgerEntry.findMany({
-            where: { customer_id: id },
-            select: { id: true, entry_date: true, signed_amount: true }
-        });
-
-        const today = getIndiaDate();
-        const signed = -Number(original.signed_amount);
-        const candidate = { id: Number.MAX_SAFE_INTEGER, entry_date: toDbDate(today), signed_amount: signed };
-        if (!isLedgerNonNegative([...existing, candidate])) {
-            throw new AppError('Cannot reverse: the balance would go below zero', 400);
-        }
-
-        const created = await tx.customerLedgerEntry.create({
-            data: {
-                customer_id: id,
-                type: LEDGER_TYPES.REVERSAL,
-                signed_amount: signed,
-                note: data.note || `Reversal of entry #${entryId}`,
-                entry_date: toDbDate(today),
-                reverses_entry_id: entryId,
-                created_by: req.user.id
-            }
-        });
-
-        await createAuditLog({
-            userId: req.user.id,
-            action: AUDIT_ACTIONS.LEDGER_ENTRY_REVERSED,
-            tableName: 'customer_ledger_entries',
-            recordId: created.id,
-            oldValues: { reversed_entry_id: entryId, type: original.type, signed_amount: Number(original.signed_amount) },
-            newValues: { customer_id: id, signed_amount: signed },
-            ipAddress: req.ip,
-            tx
-        });
-
-        return created;
-    }, { timeout: DB_TRANSACTION_TIMEOUT_MS });
-
-    res.status(201).json(formatEntry(reversal));
+    res.status(200).json({ message: 'Entry deleted' });
 });
 
 module.exports = {
@@ -587,6 +564,5 @@ module.exports = {
     getCustomerLedger,
     createLedgerEntry,
     updateLedgerEntry,
-    deleteLedgerEntry,
-    reverseLedgerEntry
+    deleteLedgerEntry
 };
