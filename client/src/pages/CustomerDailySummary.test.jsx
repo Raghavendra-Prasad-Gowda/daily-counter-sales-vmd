@@ -47,40 +47,52 @@ describe('CustomerDailySummary', () => {
     expect(screen.queryByRole('button', { name: 'Today' })).not.toBeInTheDocument();
   });
 
-  it('shows each customer with credit given, recovered and what they owe till date', async () => {
+  const card = (name) => screen.getByText(name).closest('div.bg-white');
+
+  it('shows each customer card with credit given, recovered and what they owe, labelled for today', async () => {
     mount();
     await screen.findByText('A Anil');
-    const rows = screen.getAllByRole('row'); // header, A, B, footer
-    expect(screen.getByRole('columnheader', { name: 'Credit Given' })).toBeInTheDocument();
-    expect(screen.getByRole('columnheader', { name: 'Recovered' })).toBeInTheDocument();
-    expect(screen.getByRole('columnheader', { name: 'Owes Till Date' })).toBeInTheDocument();
-    expect(within(rows[1]).getByText('A Anil')).toBeInTheDocument();
-    expect(within(rows[1]).getByText('9000000001')).toBeInTheDocument();
-    expect(within(rows[1]).getByText('₹320.00')).toBeInTheDocument();
-    expect(within(rows[1]).getByText('₹200.00')).toBeInTheDocument();
-    expect(within(rows[1]).getByText('₹620.00')).toHaveClass('text-red-600');
+    const c = card('A Anil');
+    expect(within(c).getByText('9000000001')).toBeInTheDocument();
+    expect(within(c).getByText('Credit given today')).toBeInTheDocument();
+    expect(within(c).getByText('Recovered today')).toBeInTheDocument();
+    expect(within(c).getByText('Owes till now')).toBeInTheDocument();
+    expect(within(c).getByText('₹320.00')).toHaveClass('text-red-600');
+    expect(within(c).getByText('₹200.00')).toHaveClass('text-green-600');
+    expect(within(c).getByText('₹620.00')).toHaveClass('text-red-600');
   });
 
-  it('shows a dash for a column with nothing that day, and green for a customer who owes nothing', async () => {
+  it('labels every figure with the chosen date for a past day', async () => {
+    mount();
+    await screen.findByText('A Anil');
+    fireEvent.change(screen.getByLabelText('Date'), { target: { value: '2026-10-15' } });
+    await waitFor(() => expect(lastDate()).toBe('2026-10-15'));
+    const c = card('A Anil');
+    expect(within(c).getByText('Credit given on 15 Oct 2026')).toBeInTheDocument();
+    expect(within(c).getByText('Recovered on 15 Oct 2026')).toBeInTheDocument();
+    expect(within(c).getByText('Owes till 15 Oct 2026')).toBeInTheDocument();
+    expect(screen.queryByText('Credit given today')).not.toBeInTheDocument();
+  });
+
+  it('shows a dash for an amount with nothing that day, and green for a customer who owes nothing', async () => {
     mount();
     await screen.findByText('B Bhanu');
-    const row = screen.getAllByRole('row')[2];
-    expect(within(row).getAllByText('—')).toHaveLength(1); // no credit given
-    expect(within(row).getByText('₹150.00')).toBeInTheDocument();
-    expect(within(row).getByText('₹0.00')).toHaveClass('text-green-600');
+    const c = card('B Bhanu');
+    expect(within(c).getAllByText('—')).toHaveLength(1); // no credit given
+    expect(within(c).getByText('₹150.00')).toBeInTheDocument();
+    expect(within(c).getByText('₹0.00')).toHaveClass('text-green-600');
   });
 
-  it('has summary cards and a totals row', async () => {
+  it('has summary cards and a totals card', async () => {
     mount();
     await screen.findByText('A Anil');
-    expect(screen.getByText('Credit given')).toBeInTheDocument(); // card label
+    expect(screen.getAllByText('Credit given today').length).toBeGreaterThanOrEqual(2); // summary card + per-customer
     expect(screen.getByText('Total outstanding (all customers)')).toBeInTheDocument();
     expect(screen.getByText('₹1,570.00')).toBeInTheDocument();
-    const footer = screen.getAllByRole('row').at(-1);
-    expect(within(footer).getByText('Total (2 customers)')).toBeInTheDocument();
-    expect(within(footer).getByText('₹320.00')).toBeInTheDocument();
-    expect(within(footer).getByText('₹350.00')).toBeInTheDocument();
-    expect(within(footer).getByText('₹620.00')).toBeInTheDocument();
+    const total = screen.getByText('Total (2 customers)').closest('div.bg-slate-50');
+    expect(within(total).getByText('₹320.00')).toBeInTheDocument();
+    expect(within(total).getByText('₹350.00')).toBeInTheDocument();
+    expect(within(total).getByText('₹620.00')).toBeInTheDocument();
   });
 
   it('says "customer" for a single row', async () => {
