@@ -17,6 +17,12 @@ const productIds = z.array(z.number().int().positive('Product ID must be a posit
     .max(50, 'Too many products selected')
     .transform((ids) => [...new Set(ids)]);
 
+const customerMobile = z.string({ error: 'Mobile number is required' }) // zod 4: one message for missing / null / non-string
+    .trim()
+    .min(1, 'Mobile number is required')
+    .max(20, 'Mobile number cannot exceed 20 characters')
+    .refine((v) => /^\+?[0-9 -]+$/.test(v) && /^\d{10,15}$/.test(v.replace(/[^0-9]/g, '')), 'Enter a valid mobile number (10–15 digits)');
+
 const schemas = {
     login: z.object({
         username: z.string().min(1, 'Username is required'),
@@ -120,19 +126,14 @@ const schemas = {
         })).min(1, 'At least one item is required'),
     }),
 
+    // Mobile is mandatory: 10–15 digits, optionally with a leading + and spaces/dashes (stored as typed, trimmed).
     createCustomer: z.object({
         name: z.string().trim().min(1, 'Customer name is required').max(255, 'Customer name cannot exceed 255 characters'),
-        mobile: z.string().trim().max(20, 'Mobile number cannot exceed 20 characters').optional(),
-        opening_balance: moneyAmount.optional(),
-        product_ids: productIds.optional(),
-    }).superRefine((v, ctx) => {
-        if (v.product_ids?.length && !v.opening_balance) {
-            ctx.addIssue({ code: 'custom', path: ['product_ids'], message: 'Products can only be added together with an opening balance' });
-        }
-    }),
+        mobile: customerMobile,
+    }).strict(), // an old client still sending opening_balance gets a clear 400 instead of silently losing it
 
     updateCustomer: z.object({
-        mobile: z.string().trim().max(20, 'Mobile number cannot exceed 20 characters').nullable(),
+        mobile: customerMobile,
     }),
 
     createLedgerEntry: z.object({
