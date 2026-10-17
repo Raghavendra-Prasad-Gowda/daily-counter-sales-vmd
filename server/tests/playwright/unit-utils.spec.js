@@ -221,15 +221,18 @@ test.describe('Zod schemas', () => {
   });
 
   test('customer schemas', () => {
-    expect(ok('createCustomer', { name: ' Ravi ' })).toBe(true);
-    expect(schemas.createCustomer.parse({ name: ' Ravi ' }).name).toBe('Ravi');
-    expect(ok('createCustomer', { name: '   ' })).toBe(false);
-    expect(ok('createCustomer', { name: 'R', opening_balance: 100.5 })).toBe(true);
-    expect(ok('createCustomer', { name: 'R', opening_balance: 0 })).toBe(false);
-    expect(ok('createCustomer', { name: 'R', opening_balance: 1.234 })).toBe(false);
-    expect(ok('createCustomer', { name: 'R', opening_balance: 1e11 })).toBe(false);
-    expect(ok('updateCustomer', { mobile: null })).toBe(true);
-    expect(ok('updateCustomer', { mobile: '123' })).toBe(true);
+    expect(ok('createCustomer', { name: ' Ravi ', mobile: '9876543210' })).toBe(true);
+    expect(schemas.createCustomer.parse({ name: ' Ravi ', mobile: ' 9876543210 ' })).toEqual({ name: 'Ravi', mobile: '9876543210' });
+    expect(ok('createCustomer', { name: '   ', mobile: '9876543210' })).toBe(false);
+    expect(ok('createCustomer', { name: 'R' })).toBe(false); // mobile is mandatory
+    expect(ok('createCustomer', { name: 'R', mobile: '' })).toBe(false);
+    expect(ok('createCustomer', { name: 'R', mobile: '12345' })).toBe(false);
+    expect(ok('createCustomer', { name: 'R', mobile: '+91 98765-43210' })).toBe(true);
+    expect(ok('createCustomer', { name: 'R', mobile: '9876543210', opening_balance: 100.5 })).toBe(false); // option removed
+    expect(ok('createCustomer', { name: 'R', mobile: '9876543210', product_ids: [] })).toBe(false);
+    expect(ok('updateCustomer', { mobile: '9876543210' })).toBe(true);
+    expect(ok('updateCustomer', { mobile: null })).toBe(false);
+    expect(ok('updateCustomer', { mobile: '123' })).toBe(false);
     expect(ok('updateCustomer', {})).toBe(false);
   });
 

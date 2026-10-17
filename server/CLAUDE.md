@@ -314,8 +314,8 @@ All routes are `[verifyToken, isAdmin]`. Balance = `SUM(signed_amount)`. **One c
 | Method | Path | Notes |
 |--------|------|-------|
 | GET | `/` | `?search=&include_inactive=true&page=&limit=`; search matches name or mobile on the server; returns `{ customers[], total_outstanding, pagination }`; each customer has `created_by_name` (null for customers created before creators were tracked). `total_outstanding` always covers **all** active customers, not just the page |
-| POST | `/` | `{ name, mobile?, opening_balance?, product_ids? }`; stores `created_by` = the signed-in user; `product_ids` need an opening balance and must all be active products; active names are unique (case-insensitive) |
-| PUT | `/:id` | Mobile only |
+| POST | `/` | `{ name, mobile }` — **both mandatory**. `mobile`: optional leading `+`, spaces/dashes allowed, 10–15 digits, ≤ 20 chars (trimmed). The schema is **strict**: `opening_balance` / `product_ids` (removed) are rejected with 400, never silently dropped. Stores `created_by` = the signed-in user; active names are unique (case-insensitive). Starts with a zero balance; balances come from ledger entries |
+| PUT | `/:id` | Mobile only; same rules as create (it cannot be cleared) |
 | DELETE | `/:id` | Soft delete; refused unless balance is exactly 0 |
 | PATCH | `/:id/restore` | Re-activates; refused if an active customer holds the name |
 | GET | `/:id/ledger` | `?page=&limit=`; returns `{ customer, balance, entries[], pagination, entries_total, filter_options }` with entries **newest first** (page of 25 by default), each with running balance (computed over the full history), `products[{id,name}]` and `created_by_name`. `balance` is the full total |
