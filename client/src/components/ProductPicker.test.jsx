@@ -14,11 +14,23 @@ const PRODUCTS = [
 
 const Harness = ({ initial = [], onChange = () => {}, products = PRODUCTS }) => {
   const [value, setValue] = useState(initial);
-  return <ProductPicker products={products} value={value} onChange={(ids) => { setValue(ids); onChange(ids); }} />;
+  return <ProductPicker products={products} value={value} onChange={(items) => { setValue(items); onChange(items); }} />;
 };
 const search = () => screen.getByPlaceholderText(/search and add products/i);
 
 describe('ProductPicker', () => {
+  it('shows a quantity box with the product\'s unit for each chosen product, and reports what is typed', () => {
+    const onChange = vi.fn();
+    render(<Harness initial={[{ id: 1, quantity: '' }, { id: 2, quantity: '' }]} onChange={onChange} />);
+    expect(screen.getByText('pkt')).toBeInTheDocument();
+    expect(screen.getByText('qty')).toBeInTheDocument(); // product without a unit
+    const box = screen.getByLabelText('Quantity of Milk 500ml');
+    expect(box).toHaveAttribute('type', 'number');
+    fireEvent.change(box, { target: { value: '2.5' } });
+    expect(onChange).toHaveBeenLastCalledWith([{ id: 1, quantity: '2.5' }, { id: 2, quantity: '' }]);
+    expect(box).toHaveValue(2.5);
+  });
+
   it('lists every product on focus, with the unit when there is one', () => {
     render(<Harness />);
     fireEvent.focus(search());
@@ -50,7 +62,7 @@ describe('ProductPicker', () => {
     fireEvent.change(search(), { target: { value: 'paneer' } });
     fireEvent.mouseDown(screen.getByText('Paneer'));
 
-    expect(onChange).toHaveBeenLastCalledWith([1, 3]);
+    expect(onChange).toHaveBeenLastCalledWith([{ id: 1, quantity: '' }, { id: 3, quantity: '' }]);
     expect(screen.getByRole('button', { name: 'Remove Milk 500ml' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Remove Paneer' })).toBeInTheDocument();
 
@@ -61,14 +73,14 @@ describe('ProductPicker', () => {
 
   it('removes a product with its chip button', () => {
     const onChange = vi.fn();
-    render(<Harness initial={[1, 2]} onChange={onChange} />);
+    render(<Harness initial={[{ id: 1, quantity: '' }, { id: 2, quantity: '' }]} onChange={onChange} />);
     fireEvent.click(screen.getByRole('button', { name: 'Remove Milk 500ml' }));
-    expect(onChange).toHaveBeenCalledWith([2]);
+    expect(onChange).toHaveBeenCalledWith([{ id: 2, quantity: '' }]);
     expect(screen.queryByRole('button', { name: 'Remove Milk 500ml' })).not.toBeInTheDocument();
   });
 
   it('ignores selected ids that are no longer in the product list', () => {
-    render(<Harness initial={[1, 99]} />);
+    render(<Harness initial={[{ id: 1, quantity: '' }, { id: 99, quantity: '' }]} />);
     expect(screen.getAllByRole('button', { name: /^Remove / })).toHaveLength(1);
   });
 

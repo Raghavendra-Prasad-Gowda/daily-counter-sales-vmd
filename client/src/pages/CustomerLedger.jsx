@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import api from '../api/axios';
 import { ArrowLeft, Plus, Wallet, Pencil, Trash2 } from 'lucide-react';
 import Notification from '../components/Notification';
+import InlineLoader from '../components/InlineLoader';
 import ConfirmationModal from '../components/ConfirmationModal';
 import ProductPicker from '../components/ProductPicker';
 import Pagination from '../components/Pagination';
@@ -15,6 +16,11 @@ const PAGE_SIZE = 25;
 const FILTER_DEBOUNCE_MS = 300;
 
 // Names used in the edit form's title ("Edit Credit") — the table column uses TYPE_LABELS below.
+// Picker rows -> API items; a blank quantity is simply left out (the quantity is optional).
+const toPayloadProducts = (items) => items.map(({ id, quantity }) => (
+    quantity === '' ? { product_id: id } : { product_id: id, quantity: Number(quantity) }
+));
+
 const EDIT_LABELS = {
     OPENING: 'Opening Balance',
     CREDIT_GIVEN: 'Credit',
@@ -42,7 +48,7 @@ const CustomerLedger = () => {
     const [loading, setLoading] = useState(true);
     const [entryType, setEntryType] = useState(null); // 'CREDIT_GIVEN' | 'PAYMENT' | 'OPENING' (editing only) | null
     const [editing, setEditing] = useState(null); // the entry being edited, or null when adding
-    const [form, setForm] = useState({ amount: '', entry_date: '', payment_mode: 'CASH', note: '', product_ids: [] });
+    const [form, setForm] = useState({ amount: '', entry_date: '', payment_mode: 'CASH', note: '', products: [] });
     const [products, setProducts] = useState([]);
     const [notification, setNotification] = useState(null);
     const [confirmation, setConfirmation] = useState({ isOpen: false });
@@ -87,7 +93,7 @@ const CustomerLedger = () => {
 
     const openEntryModal = (type) => {
         setEditing(null);
-        setForm({ amount: '', entry_date: getIndiaDate(), payment_mode: 'CASH', note: '', product_ids: [] });
+        setForm({ amount: '', entry_date: getIndiaDate(), payment_mode: 'CASH', note: '', products: [] });
         setEntryType(type);
     };
 
@@ -98,7 +104,7 @@ const CustomerLedger = () => {
             entry_date: entry.entry_date,
             payment_mode: entry.payment_mode || 'CASH',
             note: entry.note || '',
-            product_ids: (entry.products || []).map(p => p.id),
+            products: (entry.products || []).map(p => ({ id: p.id, quantity: p.quantity == null ? '' : String(p.quantity) })),
         });
         setEntryType(entry.type);
     };
@@ -119,7 +125,7 @@ const CustomerLedger = () => {
                     note: form.note, // an empty note clears it
                 };
                 if (editing.type === 'PAYMENT') changes.payment_mode = form.payment_mode;
-                else changes.product_ids = form.product_ids; // an empty list clears the products
+                else changes.products = toPayloadProducts(form.products); // an empty list clears the products
                 await api.put(`/api/customers/${id}/entries/${editing.id}`, changes);
                 closeEntryModal();
                 setNotification({ type: 'success', message: `${EDIT_LABELS[editing.type]} updated` });
@@ -133,7 +139,7 @@ const CustomerLedger = () => {
                 note: form.note || undefined,
             };
             if (entryType === 'PAYMENT') payload.payment_mode = form.payment_mode;
-            if (entryType === 'CREDIT_GIVEN' && form.product_ids.length > 0) payload.product_ids = form.product_ids;
+            if (entryType === 'CREDIT_GIVEN' && form.products.length > 0) payload.products = toPayloadProducts(form.products);
             await api.post(`/api/customers/${id}/entries`, payload);
             closeEntryModal();
             setNotification({ type: 'success', message: entryType === 'PAYMENT' ? 'Payment recorded' : 'Credit recorded' });
@@ -171,6 +177,8 @@ const CustomerLedger = () => {
     };
 
     // Products already on the entry are always selectable, even if the product has been switched off since.
+    // The most a payment can be: everything owed (plus the payment's own amount while editing it).
+    const fullPayment = entryType === 'PAYMENT' ? (editing ? Number((balance + editing.amount).toFixed(2)) : balance) : undefined;
     const pickerProducts = [...products, ...(editing?.products || []).filter(p => !products.some(x => x.id === p.id))];
 
     const canAdd = customer?.is_active;
@@ -194,7 +202,7 @@ const CustomerLedger = () => {
             <div className="bg-slate-50/80 rounded-xl shadow-sm border border-slate-200 p-4 md:p-6 flex flex-col sm:flex-row gap-4 sm:justify-between sm:items-center">
                 <div>
                     <h2 className="text-2xl md:text-3xl font-extrabold text-gray-900 tracking-tight">
-                        {customer?.name || (loading ? 'Loading…' : 'Customer')}
+                        {customer?.name || 'Customer'}
                         {customer && !customer.is_active && <span className="ml-3 px-2 text-xs font-semibold rounded-full bg-red-100 text-red-800 align-middle">Deleted</span>}
                     </h2>
                     {customer?.mobile && <p className="text-sm text-gray-500 mt-1">{customer.mobile}</p>}
@@ -236,6 +244,9 @@ const CustomerLedger = () => {
                         </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-200">
+                        {loading && history.length === 0 && (
+                            <tr><td colSpan="8"><InlineLoader message="Loading ledger…" /></td></tr>
+                        )}
                         {!loading && history.length === 0 && (
                             <tr><td colSpan="8" className="px-6 py-8 text-center text-gray-500">{countActiveFilters(appliedFilters) > 0 ? 'No entries match these filters' : 'No entries yet'}</td></tr>
                         )}
@@ -251,7 +262,9 @@ const CustomerLedger = () => {
                                     {e.products?.length > 0 ? (
                                         <div className="flex flex-wrap gap-1 min-w-[8rem]">
                                             {e.products.map(p => (
-                                                <span key={p.id} className="px-2 py-0.5 text-xs font-medium rounded-full bg-blue-100 text-blue-800 whitespace-nowrap">{p.name}</span>
+                                                <span key={p.id} className="px-2 py-0.5 text-xs font-medium rounded-full bg-blue-100 text-blue-800 whitespace-nowrap">
+                                                    {p.name}{p.quantity != null && <span className="font-semibold"> × {p.quantity}{p.unit ? ` ${p.unit}` : ''}</span>}
+                                                </span>
                                             ))}
                                         </div>
                                     ) : '—'}
@@ -296,12 +309,18 @@ const CustomerLedger = () => {
                                 <label className="block text-sm font-medium text-gray-700">Amount (₹)</label>
                                 <input
                                     type="number" min="0.01" step="0.01"
-                                    max={entryType === 'PAYMENT' ? (editing ? Number((balance + editing.amount).toFixed(2)) : balance) : undefined}
+                                    max={fullPayment}
                                     value={form.amount}
                                     onChange={e => setForm({ ...form, amount: e.target.value })}
                                     className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2"
                                     required autoFocus
                                 />
+                                {entryType === 'PAYMENT' && fullPayment > 0 && (
+                                    <button type="button" onClick={() => setForm({ ...form, amount: String(fullPayment) })}
+                                        className="mt-2 px-3 py-1.5 text-sm font-semibold rounded-md border border-green-600 text-green-700 hover:bg-green-50">
+                                        Full amount {formatRupees(fullPayment)}
+                                    </button>
+                                )}
                             </div>
                             <div>
                                 <label className="block text-sm font-medium text-gray-700">Date</label>
@@ -326,8 +345,8 @@ const CustomerLedger = () => {
                                 </div>
                             )}
                             {entryType !== 'PAYMENT' && (
-                                <ProductPicker products={pickerProducts} value={form.product_ids}
-                                    onChange={ids => setForm({ ...form, product_ids: ids })} />
+                                <ProductPicker products={pickerProducts} value={form.products}
+                                    onChange={items => setForm({ ...form, products: items })} />
                             )}
                             <div>
                                 <label className="block text-sm font-medium text-gray-700">Note (optional)</label>

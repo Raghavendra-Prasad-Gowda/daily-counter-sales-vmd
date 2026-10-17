@@ -39,6 +39,7 @@ const ROUTES = [
   // customers
   ['GET', '/api/customers', 'admin'],
   ['GET', '/api/customers/daily-summary', 'admin'],
+  ['GET', '/api/customers/report', 'admin'],
   ['POST', '/api/customers', 'admin'],
   ['PUT', '/api/customers/1', 'admin'],
   ['DELETE', '/api/customers/1', 'admin'],

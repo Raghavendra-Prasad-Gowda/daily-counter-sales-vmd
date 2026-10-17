@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import api from '../api/axios';
 import { ArrowLeft, BookOpen } from 'lucide-react';
 import Notification from '../components/Notification';
+import InlineLoader from '../components/InlineLoader';
 import Pagination from '../components/Pagination';
 import { formatRupees } from '../utils/constants';
 import { getIndiaDate, formatDateDisplay, formatShortDate } from '../utils/dateUtils';
@@ -122,7 +123,7 @@ const CustomerDailySummary = () => {
                     </thead>
                     <tbody className="divide-y divide-gray-200">
                         {loading && (
-                            <tr><td colSpan="5" className="px-6 py-8 text-center text-gray-500">Loading…</td></tr>
+                            <tr><td colSpan="5"><InlineLoader message="Loading summary…" /></td></tr>
                         )}
                         {!loading && rows.length === 0 && (
                             <tr><td colSpan="5" className="px-6 py-8 text-center text-gray-500">No credit given or payments received on this day</td></tr>

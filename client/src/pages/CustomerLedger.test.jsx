@@ -36,7 +36,7 @@ const DEFAULT_ENTRIES = [
 ];
 
 const PRODUCTS = [
-  { id: 10, name: 'Milk 500ml', unit: 'pkt' },
+  { id: 10, name: 'Milk 500ml', unit: 'Packets' },
   { id: 11, name: 'Curd 1kg', unit: 'cup' },
 ];
 
@@ -56,6 +56,17 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe('CustomerLedger — display', () => {
+  it('shows the app loading spinner in the history while fetching, with no "Loading…" title', async () => {
+    let finish;
+    api.get.mockImplementation((url) => (url === '/api/products' ? resolved(PRODUCTS) : new Promise((r) => { finish = () => r({ data: ledger() }); })));
+    mount();
+    expect(screen.getByRole('status')).toHaveTextContent('Loading ledger…');
+    expect(screen.queryByText('Loading…')).not.toBeInTheDocument();
+    finish();
+    expect(await screen.findByText('Ravi Kumar')).toBeInTheDocument();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
   it('shows the customer, their balance and the history newest-first with running balances', async () => {
     mount();
     expect(await screen.findByText('Ravi Kumar')).toBeInTheDocument();
@@ -171,6 +182,26 @@ describe('CustomerLedger — record payment', () => {
     expect(fieldByLabel(form, 'Payment mode')).toHaveValue('CASH');
   });
 
+  it('has a Full amount button that fills in everything owed, and it is saved as the payment', async () => {
+    api.post.mockResolvedValue({ data: {} });
+    const form = await open();
+    const btn = within(form).getByRole('button', { name: 'Full amount ₹700.00' });
+    expect(fieldByLabel(form, 'Amount')).toHaveValue(null); // empty until clicked
+    fireEvent.click(btn);
+    expect(fieldByLabel(form, 'Amount')).toHaveValue(700);
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalled());
+    expect(api.post.mock.calls[0][1]).toMatchObject({ type: 'PAYMENT', amount: 700 });
+  });
+
+  it('the Full amount button overwrites a partly typed amount and keeps pence', async () => {
+    api.get.mockImplementation((url) => url === '/api/products' ? resolved(PRODUCTS) : resolved(ledger({ balance: 1234.5 })));
+    const form = await open();
+    fireEvent.change(fieldByLabel(form, 'Amount'), { target: { value: '50' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Full amount ₹1,234.50' }));
+    expect(fieldByLabel(form, 'Amount')).toHaveValue(1234.5);
+  });
+
   it('posts amount, date, mode and note, then reloads and confirms', async () => {
     api.post.mockResolvedValue({ data: {} });
     const form = await open();
@@ -247,7 +278,7 @@ describe('CustomerLedger — add credit', () => {
     expect(await screen.findByText('Credit recorded')).toBeInTheDocument();
   });
 
-  it('lets you pick several products and sends their ids', async () => {
+  it('lets you pick several products and sends them (no quantity when none is typed)', async () => {
     api.post.mockResolvedValue({ data: {} });
     mount();
     await screen.findByText('Ravi Kumar');
@@ -264,7 +295,43 @@ describe('CustomerLedger — add credit', () => {
     fireEvent.change(fieldByLabel(form, 'Amount'), { target: { value: '80' } });
     fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(api.post).toHaveBeenCalled());
-    expect(api.post.mock.calls[0][1]).toMatchObject({ type: 'CREDIT_GIVEN', amount: 80, product_ids: [11, 10] });
+    expect(api.post.mock.calls[0][1]).toMatchObject({ type: 'CREDIT_GIVEN', amount: 80 });
+    expect(api.post.mock.calls[0][1].products).toEqual([{ product_id: 11 }, { product_id: 10 }]);
+  });
+
+  it('asks for a quantity in the product\'s own unit and sends it with each product', async () => {
+    api.post.mockResolvedValue({ data: {} });
+    mount();
+    await screen.findByText('Ravi Kumar');
+    fireEvent.click(screen.getByRole('button', { name: /add credit/i }));
+    const form = modalForm('Add Credit');
+    const search = within(form).getByPlaceholderText(/search and add products/i);
+    fireEvent.change(search, { target: { value: 'milk' } });
+    fireEvent.mouseDown(screen.getByText('Milk 500ml'));
+    fireEvent.change(search, { target: { value: 'curd' } });
+    fireEvent.mouseDown(screen.getByText('Curd 1kg'));
+
+    expect(within(form).getByText('Packets')).toBeInTheDocument(); // Milk's unit next to its box
+    expect(within(form).getByText('cup')).toBeInTheDocument();
+    fireEvent.change(within(form).getByLabelText('Quantity of Milk 500ml'), { target: { value: '4' } });
+    fireEvent.change(within(form).getByLabelText('Quantity of Curd 1kg'), { target: { value: '1.5' } });
+    fireEvent.change(fieldByLabel(form, 'Amount'), { target: { value: '300' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalled());
+    expect(api.post.mock.calls[0][1].products).toEqual([{ product_id: 10, quantity: 4 }, { product_id: 11, quantity: 1.5 }]);
+  });
+
+  it('shows the quantity and unit on the product chip in the history', async () => {
+    api.get.mockImplementation((url) => resolved(url === '/api/products' ? PRODUCTS : ledger({
+      entries: [entry({ id: 2, type: 'CREDIT_GIVEN', amount: 90, signed_amount: 90, note: 'x', products: [{ id: 10, name: 'Milk 500ml', unit: 'Packets', quantity: 4 }, { id: 11, name: 'Curd 1kg', unit: null, quantity: 1.5 }, { id: 12, name: 'Paneer', unit: 'kg', quantity: null }], running_balance: 90 })],
+    })));
+    mount();
+    await screen.findByText('Ravi Kumar');
+    const cell = within(screen.getAllByRole('row')[1]);
+    expect(cell.getByText('× 4 Packets')).toBeInTheDocument();
+    expect(cell.getByText('× 1.5')).toBeInTheDocument(); // no unit on the product
+    expect(cell.getByText('Paneer')).toBeInTheDocument(); // older entry: no quantity shown
+    expect(cell.queryByText(/× .* kg/)).not.toBeInTheDocument();
   });
 
   it('sends no products when none are picked, or after removing them (plain money)', async () => {
@@ -281,7 +348,7 @@ describe('CustomerLedger — add credit', () => {
     fireEvent.change(fieldByLabel(form, 'Amount'), { target: { value: '50' } });
     fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(api.post).toHaveBeenCalled());
-    expect(api.post.mock.calls[0][1]).not.toHaveProperty('product_ids');
+    expect(api.post.mock.calls[0][1]).not.toHaveProperty('products');
   });
 
   it('starts every new entry form with no products selected', async () => {
@@ -528,6 +595,9 @@ describe('CustomerLedger — edit and delete entries', () => {
     const form = modalForm('Edit Payment');
     expect(fieldByLabel(form, 'Amount')).toHaveValue(300);
     expect(fieldByLabel(form, 'Amount')).toHaveAttribute('max', '1000'); // owed 700 + this payment 300
+    fireEvent.click(within(form).getByRole('button', { name: 'Full amount ₹1,000.00' })); // editing: the most it can be
+    expect(fieldByLabel(form, 'Amount')).toHaveValue(1000);
+    fireEvent.change(fieldByLabel(form, 'Amount'), { target: { value: '300' } });
     expect(fieldByLabel(form, 'Date')).toHaveValue('2026-03-05');
     expect(fieldByLabel(form, 'Payment mode')).toHaveValue('UPI');
     expect(fieldByLabel(form, 'Note')).toHaveValue('Part payment');
@@ -582,8 +652,25 @@ describe('CustomerLedger — edit and delete entries', () => {
     fireEvent.mouseDown(screen.getByText('Curd 1kg'));
     fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
 
-    await waitFor(() => expect(api.put).toHaveBeenCalledWith('/api/customers/7/entries/3', { amount: 120, entry_date: '2026-03-07', note: 'Two packets', product_ids: [10, 11] }));
+    await waitFor(() => expect(api.put).toHaveBeenCalledWith('/api/customers/7/entries/3', { amount: 120, entry_date: '2026-03-07', note: 'Two packets', products: [{ product_id: 10 }, { product_id: 11 }] }));
     expect(await screen.findByText('Credit updated')).toBeInTheDocument();
+  });
+
+  it('prefills the saved quantities when editing and sends changed ones', async () => {
+    api.put.mockResolvedValue({ data: {} });
+    api.get.mockImplementation((url) => resolved(url === '/api/products' ? PRODUCTS : ledger({
+      entries: [entry(), entry({ ...CREDIT, products: [{ id: 10, name: 'Milk 500ml', unit: 'Packets', quantity: 4 }, { id: 12, name: 'Old Curd', unit: 'cup', quantity: null }] })],
+    })));
+    mount();
+    await screen.findByText('Ravi Kumar');
+    fireEvent.click(editIn(row('Two packets')));
+    const form = modalForm('Edit Credit');
+    expect(within(form).getByLabelText('Quantity of Milk 500ml')).toHaveValue(4);
+    expect(within(form).getByLabelText('Quantity of Old Curd')).toHaveValue(null); // blank
+    fireEvent.change(within(form).getByLabelText('Quantity of Milk 500ml'), { target: { value: '6' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.put).toHaveBeenCalled());
+    expect(api.put.mock.calls[0][1].products).toEqual([{ product_id: 10, quantity: 6 }, { product_id: 12 }]);
   });
 
   it('clearing all products sends an empty list so the server clears them', async () => {
@@ -597,7 +684,7 @@ describe('CustomerLedger — edit and delete entries', () => {
     fireEvent.click(within(form).getByRole('button', { name: 'Remove Old Curd' }));
     fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(api.put).toHaveBeenCalled());
-    expect(api.put.mock.calls[0][1].product_ids).toEqual([]);
+    expect(api.put.mock.calls[0][1].products).toEqual([]);
   });
 
   // ── editing the opening balance ──
@@ -609,9 +696,10 @@ describe('CustomerLedger — edit and delete entries', () => {
     const form = modalForm('Edit Opening Balance');
     expect(fieldByLabel(form, 'Amount')).toHaveValue(1000);
     expect(within(form).queryByText('Payment mode')).not.toBeInTheDocument();
+    expect(within(form).queryByRole('button', { name: /full amount/i })).not.toBeInTheDocument(); // payments only
     fireEvent.change(fieldByLabel(form, 'Amount'), { target: { value: '1200' } });
     fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(api.put).toHaveBeenCalledWith('/api/customers/7/entries/1', { amount: 1200, entry_date: '2026-03-01', note: 'Opening balance', product_ids: [] }));
+    await waitFor(() => expect(api.put).toHaveBeenCalledWith('/api/customers/7/entries/1', { amount: 1200, entry_date: '2026-03-01', note: 'Opening balance', products: [] }));
     expect(await screen.findByText('Opening Balance updated')).toBeInTheDocument();
   });
 

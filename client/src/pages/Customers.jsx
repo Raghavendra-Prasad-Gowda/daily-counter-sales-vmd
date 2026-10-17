@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import api from '../api/axios';
 import { Plus, Search, Trash2, RotateCcw, BookOpen, CalendarDays } from 'lucide-react';
 import Notification from '../components/Notification';
+import InlineLoader from '../components/InlineLoader';
 import ConfirmationModal from '../components/ConfirmationModal';
 import Pagination from '../components/Pagination';
 import { formatRupees } from '../utils/constants';
@@ -176,7 +177,7 @@ const Customers = () => {
                     </thead>
                     <tbody className="bg-white divide-y divide-gray-200">
                         {loading && (
-                            <tr><td colSpan="5" className="px-6 py-8 text-center text-gray-500">Loading…</td></tr>
+                            <tr><td colSpan="5"><InlineLoader message="Loading customers…" /></td></tr>
                         )}
                         {!loading && customers.length === 0 && (
                             <tr><td colSpan="5" className="px-6 py-8 text-center text-gray-500">No customers found</td></tr>
