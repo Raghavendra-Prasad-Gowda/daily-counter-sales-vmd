@@ -20,6 +20,7 @@ import Settings from './pages/Settings';
 import AuditLogs from './pages/AuditLogs';
 import Customers from './pages/Customers';
 import CustomerLedger from './pages/CustomerLedger';
+import CustomerDailySummary from './pages/CustomerDailySummary';
 
 
 const ProtectedRoute = ({ children }) => {
@@ -103,6 +104,11 @@ function App() {
             <Route path="customers" element={
               <AdminRoute>
                 <Customers />
+              </AdminRoute>
+            } />
+            <Route path="customers/daily-summary" element={
+              <AdminRoute>
+                <CustomerDailySummary />
               </AdminRoute>
             } />
             <Route path="customers/:id" element={

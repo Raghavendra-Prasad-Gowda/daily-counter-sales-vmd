@@ -38,6 +38,7 @@ const ROUTES = [
   ['PATCH', '/api/categories/reorder', 'admin'],
   // customers
   ['GET', '/api/customers', 'admin'],
+  ['GET', '/api/customers/daily-summary', 'admin'],
   ['POST', '/api/customers', 'admin'],
   ['PUT', '/api/customers/1', 'admin'],
   ['DELETE', '/api/customers/1', 'admin'],

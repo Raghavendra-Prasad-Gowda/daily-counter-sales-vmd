@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../api/axios';
-import { Plus, Search, Trash2, RotateCcw, BookOpen } from 'lucide-react';
+import { Plus, Search, Trash2, RotateCcw, BookOpen, CalendarDays } from 'lucide-react';
 import Notification from '../components/Notification';
 import ConfirmationModal from '../components/ConfirmationModal';
 import Pagination from '../components/Pagination';
@@ -116,13 +116,22 @@ const Customers = () => {
                     <h2 className="text-2xl md:text-3xl font-extrabold text-gray-900 tracking-tight">Customer Credit</h2>
                     <p className="text-sm text-gray-500 mt-1">Track money customers owe you</p>
                 </div>
-                <button
-                    onClick={() => { setFormData(EMPTY_FORM); setIsModalOpen(true); }}
-                    className="flex items-center justify-center px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
-                >
-                    <Plus className="w-5 h-5 mr-2" />
-                    Add Customer
-                </button>
+                <div className="flex flex-col sm:flex-row gap-3">
+                    <Link
+                        to="/customers/daily-summary"
+                        className="flex items-center justify-center px-4 py-2 bg-white text-blue-700 border border-blue-200 rounded-lg hover:bg-blue-50 transition-colors"
+                    >
+                        <CalendarDays className="w-5 h-5 mr-2" />
+                        Daily Summary
+                    </Link>
+                    <button
+                        onClick={() => { setFormData(EMPTY_FORM); setIsModalOpen(true); }}
+                        className="flex items-center justify-center px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
+                    >
+                        <Plus className="w-5 h-5 mr-2" />
+                        Add Customer
+                    </button>
+                </div>
             </div>
 
             <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4 md:p-6">
