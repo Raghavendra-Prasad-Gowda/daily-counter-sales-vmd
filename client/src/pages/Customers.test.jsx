@@ -16,11 +16,6 @@ const ravi = { id: 1, name: 'Ravi Kumar', mobile: '9876543210', is_active: true,
 const sita = { id: 2, name: 'Sita Devi', mobile: null, is_active: true, balance: 0, created_by_name: 'priya' };
 const old = { id: 3, name: 'Old Customer', mobile: '1111111111', is_active: false, balance: 0 };
 
-const PRODUCTS = [
-  { id: 10, name: 'Milk 500ml', unit: 'pkt' },
-  { id: 11, name: 'Curd 1kg', unit: 'cup' },
-];
-
 const pageOf = (n, total, limit = 25) => ({ total, page: n, limit, totalPages: Math.max(1, Math.ceil(total / limit)) });
 const listResponse = (customers, total = 1500, pagination = pageOf(1, customers.length)) =>
   resolved({ customers, total_outstanding: total, pagination });
@@ -28,7 +23,7 @@ const mount = () => render(<MemoryRouter><Customers /></MemoryRouter>);
 
 beforeEach(() => {
   vi.clearAllMocks();
-  api.get.mockImplementation((url) => (url === '/api/products' ? resolved(PRODUCTS) : listResponse([ravi, sita])));
+  api.get.mockImplementation(() => listResponse([ravi, sita]));
 });
 
 describe('Customers — list', () => {
@@ -80,7 +75,7 @@ describe('Customers — daily summary link', () => {
 
 describe('Customers — created by', () => {
   it('has a Created By column showing who added each customer as a purple chip', async () => {
-    api.get.mockImplementation((url) => (url === '/api/products' ? resolved(PRODUCTS) : listResponse([ravi, sita])));
+    api.get.mockImplementation(() => listResponse([ravi, sita]));
     mount();
     await screen.findByText('Ravi Kumar');
     expect(screen.getByRole('columnheader', { name: 'Created By' })).toBeInTheDocument();
@@ -90,7 +85,7 @@ describe('Customers — created by', () => {
   });
 
   it('shows "—" with no chip for customers created before this was tracked', async () => {
-    api.get.mockImplementation((url) => (url === '/api/products' ? resolved(PRODUCTS) : listResponse([{ ...sita, created_by_name: null }])));
+    api.get.mockImplementation(() => listResponse([{ ...sita, created_by_name: null }]));
     mount();
     await screen.findByText('Sita Devi');
     const row = screen.getAllByRole('row')[1];
@@ -99,7 +94,7 @@ describe('Customers — created by', () => {
   });
 
   it('keeps the empty and loading rows spanning every column', async () => {
-    api.get.mockImplementation((url) => (url === '/api/products' ? resolved(PRODUCTS) : listResponse([], 0, pageOf(1, 0))));
+    api.get.mockImplementation(() => listResponse([], 0, pageOf(1, 0)));
     mount();
     const cell = (await screen.findByText('No customers found')).closest('td');
     expect(cell).toHaveAttribute('colspan', '5');
@@ -153,7 +148,7 @@ describe('Customers — search and inactive toggle', () => {
 
 describe('Customers — pagination', () => {
   const pagedList = (page, total = 60) => listResponse([{ ...ravi, id: page, name: `Person ${page}` }], 9999, pageOf(page, total));
-  const serve = () => api.get.mockImplementation((url, cfg) => (url === '/api/products' ? resolved(PRODUCTS) : pagedList(cfg?.params?.page ?? 1)));
+  const serve = () => api.get.mockImplementation((_url, cfg) => pagedList(cfg?.params?.page ?? 1));
 
   it('shows the range and total and pages forward and back', async () => {
     serve();
@@ -208,10 +203,7 @@ describe('Customers — pagination', () => {
   });
 
   it('follows the server when it clamps the page (e.g. the last row of a page was deleted)', async () => {
-    api.get.mockImplementation((url, cfg) => {
-      if (url === '/api/products') return resolved(PRODUCTS);
-      return listResponse([ravi], 1500, pageOf(cfg.params.page === 1 ? 1 : 1, 1));
-    });
+    api.get.mockImplementation((_url, cfg) => listResponse([ravi], 1500, pageOf(cfg.params.page === 1 ? 1 : 1, 1)));
     mount();
     expect(await screen.findByText('Ravi Kumar')).toBeInTheDocument();
   });
@@ -224,75 +216,101 @@ describe('Customers — create', () => {
     fireEvent.click(screen.getByRole('button', { name: /add customer/i }));
     return screen.getByText('Add New Customer').parentElement.querySelector('form');
   };
+  const fill = (form, name, mobile) => {
+    fireEvent.change(fieldByLabel(form, 'Name'), { target: { value: name } });
+    fireEvent.change(fieldByLabel(form, 'Mobile'), { target: { value: mobile } });
+  };
+  const save = (form) => fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
 
-  it('sends name, mobile and a numeric opening balance, closes the form and reloads', async () => {
+  it('has just a Name and a Mobile field — no opening balance or products', async () => {
+    const form = await openForm();
+    expect([...form.querySelectorAll('label')].map((l) => l.textContent.trim())).toEqual(['Name', 'Mobile']);
+    expect(form.querySelectorAll('input')).toHaveLength(2);
+    expect(within(form).queryByText(/opening balance/i)).not.toBeInTheDocument();
+    expect(within(form).queryByPlaceholderText(/search and add products/i)).not.toBeInTheDocument();
+    expect(within(form).queryByText(/optional/i)).not.toBeInTheDocument();
+  });
+
+  it('does not load products any more', async () => {
+    await openForm();
+    expect(api.get).not.toHaveBeenCalledWith('/api/products');
+  });
+
+  it('both fields are mandatory', async () => {
+    const form = await openForm();
+    expect(fieldByLabel(form, 'Name')).toBeRequired();
+    expect(fieldByLabel(form, 'Mobile')).toBeRequired();
+    expect(fieldByLabel(form, 'Mobile')).toHaveAttribute('type', 'tel');
+    expect(fieldByLabel(form, 'Mobile')).toHaveAttribute('maxlength', '20');
+  });
+
+  it('will not submit without a mobile number (no request is sent)', async () => {
+    const form = await openForm();
+    fireEvent.change(fieldByLabel(form, 'Name'), { target: { value: 'No Mobile' } });
+    save(form);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(api.post).not.toHaveBeenCalled();
+    expect(fieldByLabel(form, 'Mobile')).toBeInvalid();
+  });
+
+  it('will not submit without a name, or with a mobile that is clearly not a number', async () => {
+    const form = await openForm();
+    fireEvent.change(fieldByLabel(form, 'Mobile'), { target: { value: '9000000000' } });
+    save(form);
+    expect(fieldByLabel(form, 'Name')).toBeInvalid();
+
+    fill(form, 'Bad Mobile', 'abc');
+    save(form);
+    expect(fieldByLabel(form, 'Mobile')).toBeInvalid();
+    fireEvent.change(fieldByLabel(form, 'Mobile'), { target: { value: '12345' } });
+    expect(fieldByLabel(form, 'Mobile')).toBeInvalid();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it('accepts common mobile formats in the browser', async () => {
+    const form = await openForm();
+    for (const mobile of ['9876543210', '+91 98765 43210', '98765-43210', '+919876543210', ' 9876543210 ']) {
+      fireEvent.change(fieldByLabel(form, 'Mobile'), { target: { value: mobile } });
+      expect(fieldByLabel(form, 'Mobile'), mobile).toBeValid();
+    }
+  });
+
+  it('sends only the trimmed name and mobile, closes the form and reloads', async () => {
     api.post.mockResolvedValue({ data: {} });
     const form = await openForm();
-    fireEvent.change(fieldByLabel(form, 'Name'), { target: { value: 'New Person' } });
-    fireEvent.change(fieldByLabel(form, 'Mobile'), { target: { value: '9000000000' } });
-    fireEvent.change(fieldByLabel(form, 'Opening balance'), { target: { value: '250.50' } });
-    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    fill(form, '  New Person ', ' 9000000000 ');
+    save(form);
 
-    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/customers', { name: 'New Person', mobile: '9000000000', opening_balance: 250.5 }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/customers', { name: 'New Person', mobile: '9000000000' }));
     expect(await screen.findByText('Customer created successfully')).toBeInTheDocument();
     expect(screen.queryByText('Add New Customer')).not.toBeInTheDocument();
     expect(api.get.mock.calls.length).toBeGreaterThanOrEqual(2); // initial + reload
   });
 
-  it('offers products only once an opening balance is entered, and sends several', async () => {
-    api.post.mockResolvedValue({ data: {} });
-    const form = await openForm();
-    expect(within(form).queryByPlaceholderText(/search and add products/i)).not.toBeInTheDocument();
-
-    fireEvent.change(fieldByLabel(form, 'Name'), { target: { value: 'With Goods' } });
-    fireEvent.change(fieldByLabel(form, 'Opening balance'), { target: { value: '300' } });
-    const search = within(form).getByPlaceholderText(/search and add products/i);
-    fireEvent.change(search, { target: { value: 'milk' } });
-    fireEvent.mouseDown(screen.getByText('Milk 500ml'));
-    fireEvent.change(search, { target: { value: 'curd' } });
-    fireEvent.mouseDown(screen.getByText('Curd 1kg'));
-    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
-
-    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/customers', {
-      name: 'With Goods', mobile: undefined, opening_balance: 300, product_ids: [10, 11],
-    }));
-  });
-
-  it('does not send chosen products if the opening balance is cleared again', async () => {
-    api.post.mockResolvedValue({ data: {} });
-    const form = await openForm();
-    fireEvent.change(fieldByLabel(form, 'Name'), { target: { value: 'Changed Mind' } });
-    fireEvent.change(fieldByLabel(form, 'Opening balance'), { target: { value: '300' } });
-    fireEvent.change(within(form).getByPlaceholderText(/search and add products/i), { target: { value: 'milk' } });
-    fireEvent.mouseDown(screen.getByText('Milk 500ml'));
-    fireEvent.change(fieldByLabel(form, 'Opening balance'), { target: { value: '' } });
-    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/customers', { name: 'Changed Mind', mobile: undefined }));
-  });
-
-  it('still works when the products cannot be loaded', async () => {
-    api.get.mockImplementation((url) => (url === '/api/products' ? rejected('nope') : listResponse([ravi])));
-    const form = await openForm();
-    fireEvent.change(fieldByLabel(form, 'Opening balance'), { target: { value: '300' } });
-    fireEvent.change(within(form).getByPlaceholderText(/search and add products/i), { target: { value: 'a' } });
-    expect(screen.getByText('No matching products')).toBeInTheDocument();
-  });
-
-  it('omits an empty mobile and an empty opening balance', async () => {
-    api.post.mockResolvedValue({ data: {} });
-    const form = await openForm();
-    fireEvent.change(fieldByLabel(form, 'Name'), { target: { value: 'Only Name' } });
-    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/customers', { name: 'Only Name', mobile: undefined }));
-  });
-
   it('shows the server message and keeps the form open when creation fails', async () => {
     api.post.mockImplementation(() => rejected('An active customer with this name already exists'));
     const form = await openForm();
-    fireEvent.change(fieldByLabel(form, 'Name'), { target: { value: 'Ravi Kumar' } });
-    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    fill(form, 'Ravi Kumar', '9000000000');
+    save(form);
     expect(await screen.findByText('An active customer with this name already exists')).toBeInTheDocument();
     expect(screen.getByText('Add New Customer')).toBeInTheDocument();
+  });
+
+  it('shows the server reason for a mobile number it rejects', async () => {
+    api.post.mockImplementation(() => rejected('Enter a valid mobile number (10–15 digits)'));
+    const form = await openForm();
+    fill(form, 'Someone', '0000000000');
+    save(form);
+    expect(await screen.findByText('Enter a valid mobile number (10–15 digits)')).toBeInTheDocument();
+  });
+
+  it('falls back to a generic message when the failure has no server text', async () => {
+    api.post.mockRejectedValue(new Error('network'));
+    const form = await openForm();
+    fill(form, 'Someone', '9000000000');
+    save(form);
+    expect(await screen.findByText('Failed to create customer')).toBeInTheDocument();
   });
 
   it('Cancel closes the form without calling the API', async () => {
@@ -304,19 +322,12 @@ describe('Customers — create', () => {
 
   it('starts blank each time it is opened', async () => {
     const form = await openForm();
-    fireEvent.change(fieldByLabel(form, 'Name'), { target: { value: 'Typed' } });
+    fill(form, 'Typed', '9000000000');
     fireEvent.click(within(form).getByRole('button', { name: 'Cancel' }));
     fireEvent.click(screen.getByRole('button', { name: /add customer/i }));
-    expect(fieldByLabel(screen.getByText('Add New Customer').parentElement.querySelector('form'), 'Name')).toHaveValue('');
-  });
-
-  it('constrains the opening balance input to positive money amounts', async () => {
-    const form = await openForm();
-    const input = fieldByLabel(form, 'Opening balance');
-    expect(input).toHaveAttribute('type', 'number');
-    expect(input).toHaveAttribute('min', '0.01');
-    expect(input).toHaveAttribute('step', '0.01');
-    expect(fieldByLabel(form, 'Name')).toBeRequired();
+    const again = screen.getByText('Add New Customer').parentElement.querySelector('form');
+    expect(fieldByLabel(again, 'Name')).toHaveValue('');
+    expect(fieldByLabel(again, 'Mobile')).toHaveValue('');
   });
 });
 

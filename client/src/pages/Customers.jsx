@@ -4,17 +4,17 @@ import api from '../api/axios';
 import { Plus, Search, Trash2, RotateCcw, BookOpen, CalendarDays } from 'lucide-react';
 import Notification from '../components/Notification';
 import ConfirmationModal from '../components/ConfirmationModal';
-import ProductPicker from '../components/ProductPicker';
 import Pagination from '../components/Pagination';
 import { formatRupees } from '../utils/constants';
 
 const PAGE_SIZE = 25;
 const SEARCH_DEBOUNCE_MS = 300;
-const EMPTY_FORM = { name: '', mobile: '', opening_balance: '', product_ids: [] };
+const EMPTY_FORM = { name: '', mobile: '' };
+// Browser-side hint only (optional +, digits, spaces, dashes); the server checks the real 10–15 digit rule.
+const MOBILE_PATTERN = '\\s*\\+?[0-9][0-9 \\-]{8,18}[0-9]\\s*'; // surrounding spaces are fine — they are trimmed before sending
 
 const Customers = () => {
     const [customers, setCustomers] = useState([]);
-    const [products, setProducts] = useState([]);
     const [totalOutstanding, setTotalOutstanding] = useState(0);
     const [loading, setLoading] = useState(true);
     const [searchTerm, setSearchTerm] = useState('');
@@ -58,23 +58,11 @@ const Customers = () => {
         return () => clearTimeout(timer);
     }, [searchTerm]);
 
-    // Products enabled in the daily sales counter (active only)
-    useEffect(() => {
-        api.get('/api/products')
-            .then(res => setProducts(Array.isArray(res.data) ? res.data : []))
-            .catch(() => setProducts([]));
-    }, []);
-
     const handleCreate = async (e) => {
         e.preventDefault();
         setSubmitting(true);
         try {
-            const payload = { name: formData.name, mobile: formData.mobile || undefined };
-            if (formData.opening_balance !== '') {
-                payload.opening_balance = Number(formData.opening_balance);
-                if (formData.product_ids.length > 0) payload.product_ids = formData.product_ids;
-            }
-            await api.post('/api/customers', payload);
+            await api.post('/api/customers', { name: formData.name.trim(), mobile: formData.mobile.trim() });
             setIsModalOpen(false);
             setFormData(EMPTY_FORM);
             setNotification({ type: 'success', message: 'Customer created successfully' });
@@ -247,30 +235,19 @@ const Customers = () => {
                                 />
                             </div>
                             <div>
-                                <label className="block text-sm font-medium text-gray-700">Mobile (optional)</label>
+                                <label className="block text-sm font-medium text-gray-700">Mobile</label>
                                 <input
                                     type="tel"
+                                    inputMode="tel"
                                     value={formData.mobile}
                                     onChange={e => setFormData({ ...formData, mobile: e.target.value })}
                                     className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2"
                                     maxLength={20}
+                                    pattern={MOBILE_PATTERN}
+                                    title="Enter a valid mobile number (10–15 digits)"
+                                    required
                                 />
                             </div>
-                            <div>
-                                <label className="block text-sm font-medium text-gray-700">Opening balance owed (₹, optional)</label>
-                                <input
-                                    type="number"
-                                    min="0.01"
-                                    step="0.01"
-                                    value={formData.opening_balance}
-                                    onChange={e => setFormData({ ...formData, opening_balance: e.target.value })}
-                                    className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2"
-                                />
-                            </div>
-                            {formData.opening_balance !== '' && (
-                                <ProductPicker products={products} value={formData.product_ids} label="Products for this balance (optional)"
-                                    onChange={ids => setFormData({ ...formData, product_ids: ids })} />
-                            )}
                             <div className="flex justify-end space-x-3 mt-6">
                                 <button type="button" onClick={() => setIsModalOpen(false)} className="px-4 py-2 border border-gray-300 rounded-md text-gray-700 hover:bg-gray-50">
                                     Cancel

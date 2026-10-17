@@ -101,8 +101,26 @@ test.beforeEach(() => {
   });
 });
 
-const createCustomer = (request, body) =>
-  request.post('/api/customers', { headers: asAdmin(), data: body });
+// Raw call — sends exactly what it is given (use for testing the create endpoint itself).
+const postCustomer = (request, body, headers = asAdmin()) =>
+  request.post('/api/customers', { headers, data: body });
+
+// Test setup helper. Customers can no longer be created with an opening balance, but old data still has
+// OPENING entries — so `opening_balance` / `product_ids` seed such a legacy entry straight into the fake DB.
+// A mobile number is now mandatory, so one is filled in unless given.
+const createCustomer = async (request, { opening_balance, product_ids = [], ...body }) => {
+  const res = await postCustomer(request, { mobile: '9000000000', ...body });
+  if (res.status() === 201 && opening_balance) {
+    const customer = await res.json();
+    entries.push({
+      id: entries.length + 1, customer_id: customer.id, type: 'OPENING', signed_amount: opening_balance, payment_mode: null,
+      note: 'Opening balance', entry_date: new Date(`${TODAY}T00:00:00.000Z`), reverses_entry_id: null, created_by: 1, created_at: new Date(),
+      products: product_ids.map((product_id) => ({ product_id, product: { name: products.find((p) => p.id === product_id).name } })),
+      creator: { username: 'admin' },
+    });
+  }
+  return res;
+};
 
 const addEntry = (request, id, body) =>
   request.post(`/api/customers/${id}/entries`, { headers: asAdmin(), data: body });
@@ -127,68 +145,80 @@ test.describe('access control', () => {
 // ─── Create / list ────────────────────────────────────────────────────────────
 
 test.describe('POST /api/customers', () => {
-  test('creates a customer with an opening balance', async ({ request }) => {
-    const res = await createCustomer(request, { name: 'Ramesh', mobile: '9999999999', opening_balance: 500 });
+  test('creates a customer from just a name and a mobile number', async ({ request }) => {
+    const res = await postCustomer(request, { name: 'Ramesh', mobile: '9999999999' });
     expect(res.status()).toBe(201);
-    expect((await res.json()).balance).toBe(500);
-    expect(entries).toHaveLength(1);
-    expect(entries[0].type).toBe('OPENING');
-  });
-
-  test('creates a customer without an opening balance', async ({ request }) => {
-    const res = await createCustomer(request, { name: 'Suresh' });
-    expect(res.status()).toBe(201);
+    expect(await res.json()).toMatchObject({ name: 'Ramesh', mobile: '9999999999', balance: 0, created_by: 1, created_by_name: 'admin', is_active: true });
     expect(entries).toHaveLength(0);
   });
 
-  test('returns 400 for a missing name', async ({ request }) => {
-    expect((await createCustomer(request, { name: '  ' })).status()).toBe(400);
+  test('trims the name and the mobile number', async ({ request }) => {
+    const body = await (await postCustomer(request, { name: '  Ramesh  ', mobile: '  9999999999 ' })).json();
+    expect(body).toMatchObject({ name: 'Ramesh', mobile: '9999999999' });
   });
 
-  test('returns 400 for a negative or 3-decimal opening balance', async ({ request }) => {
-    expect((await createCustomer(request, { name: 'A', opening_balance: -5 })).status()).toBe(400);
-    expect((await createCustomer(request, { name: 'B', opening_balance: 1.234 })).status()).toBe(400);
+  test('the mobile number is mandatory', async ({ request }) => {
+    for (const body of [{ name: 'A' }, { name: 'A', mobile: '' }, { name: 'A', mobile: '   ' }, { name: 'A', mobile: null }, { name: 'A', mobile: 9876543210 }]) {
+      const res = await postCustomer(request, body);
+      expect(res.status(), JSON.stringify(body)).toBe(400);
+      expect((await res.json()).message).toMatch(/mobile number is required/i);
+    }
+    expect(customers).toHaveLength(0);
+  });
+
+  test('the name is mandatory', async ({ request }) => {
+    for (const body of [{ mobile: '9999999999' }, { name: '  ', mobile: '9999999999' }]) {
+      expect((await postCustomer(request, body)).status()).toBe(400);
+    }
+    expect(customers).toHaveLength(0);
+  });
+
+  test('accepts common mobile formats', async ({ request }) => {
+    for (const [i, mobile] of ['9876543210', '+91 98765 43210', '98765-43210', '+919876543210'].entries()) {
+      expect((await postCustomer(request, { name: `N${i}`, mobile })).status(), mobile).toBe(201);
+    }
+  });
+
+  test('rejects mobile numbers that are not 10–15 digits', async ({ request }) => {
+    for (const mobile of ['12345', 'abcdefghij', '98765 4321x', '+', '1234567890123456', '++919876543210', '987(654)3210']) {
+      const res = await postCustomer(request, { name: 'A', mobile });
+      expect(res.status(), mobile).toBe(400);
+      expect((await res.json()).message).toMatch(/valid mobile number/i);
+    }
+    expect((await postCustomer(request, { name: 'A', mobile: '9'.repeat(21) })).status()).toBe(400);
+    expect(customers).toHaveLength(0);
+  });
+
+  test('no longer takes an opening balance or products — an old client gets a clear 400, nothing is created', async ({ request }) => {
+    for (const extra of [{ opening_balance: 500 }, { product_ids: [10] }, { opening_balance: 500, product_ids: [10] }]) {
+      expect((await postCustomer(request, { name: 'A', mobile: '9999999999', ...extra })).status(), JSON.stringify(extra)).toBe(400);
+    }
+    expect(customers).toHaveLength(0);
+    expect(entries).toHaveLength(0);
+  });
+
+  test('records who created it in the audit log', async ({ request }) => {
+    await postCustomer(request, { name: 'Ramesh', mobile: '9999999999' });
+    const log = auditLogs.find((a) => a.action === 'CUSTOMER_CREATED');
+    expect(log).toMatchObject({ user_id: 1, table_name: 'customers', record_id: 1 });
+    expect(JSON.parse(log.new_values)).toEqual({ name: 'Ramesh', mobile: '9999999999' });
   });
 
   test('returns 400 for a duplicate active name (case-insensitive)', async ({ request }) => {
     await createCustomer(request, { name: 'Ramesh' });
-    const res = await createCustomer(request, { name: 'ramesh' });
+    const res = await postCustomer(request, { name: 'ramesh', mobile: '9999999999' });
     expect(res.status()).toBe(400);
+    expect(customers).toHaveLength(1);
   });
 });
 
-test.describe('POST /api/customers with products', () => {
-  test('stores the products on the opening balance entry', async ({ request }) => {
-    const res = await createCustomer(request, { name: 'P', opening_balance: 500, product_ids: [10, 12] });
-    expect(res.status()).toBe(201);
-    const ledger = await (await request.get('/api/customers/1/ledger', { headers: asAdmin() })).json();
-    expect(ledger.entries[0].type).toBe('OPENING');
-    expect(ledger.entries[0].products.map((p) => p.name)).toEqual(['Milk 500ml', 'Curd 1kg']);
-  });
-
-  test('products need an opening balance', async ({ request }) => {
-    const res = await createCustomer(request, { name: 'P', product_ids: [10] });
-    expect(res.status()).toBe(400);
-    expect(customers).toHaveLength(0);
-  });
-
-  test('an empty product list without a balance is fine', async ({ request }) => {
-    expect((await createCustomer(request, { name: 'P', product_ids: [] })).status()).toBe(201);
-  });
-
-  test('rejects inactive products and creates nothing', async ({ request }) => {
-    const res = await createCustomer(request, { name: 'P', opening_balance: 10, product_ids: [11] });
-    expect(res.status()).toBe(400);
-    expect(entries).toHaveLength(0);
-  });
-});
 
 test.describe('customer created-by', () => {
   const asPriya = () => ({ Authorization: `Bearer ${makeToken(5, 'admin')}` });
   const list = async (request, qs = '') => (await request.get(`/api/customers${qs}`, { headers: asAdmin() })).json();
 
   test('the create response names who created the customer, and it is stored on the row', async ({ request }) => {
-    const res = await createCustomer(request, { name: 'Made By Admin', opening_balance: 10 });
+    const res = await postCustomer(request, { name: 'Made By Admin', mobile: '9999999999' });
     expect(res.status()).toBe(201);
     const body = await res.json();
     expect(body).toMatchObject({ name: 'Made By Admin', created_by: 1, created_by_name: 'admin' });
@@ -197,13 +227,13 @@ test.describe('customer created-by', () => {
   });
 
   test('records the person who is signed in, not always the admin', async ({ request }) => {
-    const res = await request.post('/api/customers', { headers: asPriya(), data: { name: 'Made By Priya' } });
+    const res = await postCustomer(request, { name: 'Made By Priya', mobile: '9999999999' }, asPriya());
     expect(await res.json()).toMatchObject({ created_by: 5, created_by_name: 'priya' });
   });
 
   test('the list shows the creator of each customer', async ({ request }) => {
     await createCustomer(request, { name: 'A One' });
-    await request.post('/api/customers', { headers: asPriya(), data: { name: 'B Two' } });
+    await postCustomer(request, { name: 'B Two', mobile: '9999999999' }, asPriya());
     const body = await list(request);
     expect(body.customers.map((c) => [c.name, c.created_by_name])).toEqual([['A One', 'admin'], ['B Two', 'priya']]);
     body.customers.forEach((c) => expect(c).not.toHaveProperty('creator'));
@@ -851,7 +881,16 @@ test.describe('PUT /api/customers/:id', () => {
     expect((await res.json()).mobile).toBe('8888888888');
   });
 
+  test('the mobile number stays mandatory — it cannot be cleared or made invalid', async ({ request }) => {
+    await createCustomer(request, { name: 'A' });
+    for (const data of [{ mobile: null }, { mobile: '' }, { mobile: '  ' }, {}, { mobile: '123' }, { mobile: 'abc' }]) {
+      const res = await request.put('/api/customers/1', { headers: asAdmin(), data });
+      expect(res.status(), JSON.stringify(data)).toBe(400);
+    }
+    expect(customers[0].mobile).toBe('9000000000');
+  });
+
   test('returns 404 for an unknown customer', async ({ request }) => {
-    expect((await request.put('/api/customers/9', { headers: asAdmin(), data: { mobile: null } })).status()).toBe(404);
+    expect((await request.put('/api/customers/9', { headers: asAdmin(), data: { mobile: '8888888888' } })).status()).toBe(404);
   });
 });
