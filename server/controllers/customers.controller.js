@@ -133,37 +133,22 @@ const createCustomer = asyncHandler(async (req, res) => {
     const data = validate(schemas.createCustomer, req, res);
     if (!data) return;
 
-    const { name, mobile, opening_balance, product_ids = [] } = data;
+    const { name, mobile } = data;
 
     const customer = await prisma.$transaction(async (tx) => {
         await assertNameAvailable(tx, name);
-        await assertActiveProducts(tx, product_ids);
 
         const created = await tx.customer.create({
-            data: { name, mobile: mobile || null, created_by: req.user.id },
+            data: { name, mobile, created_by: req.user.id },
             include: { creator: { select: { username: true } } }
         });
-
-        if (opening_balance) {
-            await tx.customerLedgerEntry.create({
-                data: {
-                    customer_id: created.id,
-                    type: LEDGER_TYPES.OPENING,
-                    signed_amount: opening_balance,
-                    note: 'Opening balance',
-                    entry_date: toDbDate(getIndiaDate()),
-                    created_by: req.user.id,
-                    ...productLinks(product_ids)
-                }
-            });
-        }
 
         await createAuditLog({
             userId: req.user.id,
             action: AUDIT_ACTIONS.CUSTOMER_CREATED,
             tableName: 'customers',
             recordId: created.id,
-            newValues: { name: created.name, mobile: created.mobile, opening_balance: opening_balance || 0, product_ids },
+            newValues: { name: created.name, mobile: created.mobile },
             ipAddress: req.ip,
             tx
         });
@@ -172,7 +157,7 @@ const createCustomer = asyncHandler(async (req, res) => {
     }, { timeout: DB_TRANSACTION_TIMEOUT_MS });
 
     const { creator, ...created } = customer;
-    res.status(201).json({ ...created, created_by_name: creator?.username ?? null, balance: opening_balance || 0 });
+    res.status(201).json({ ...created, created_by_name: creator?.username ?? null, balance: 0 });
 });
 
 const updateCustomer = asyncHandler(async (req, res) => {
@@ -185,7 +170,7 @@ const updateCustomer = asyncHandler(async (req, res) => {
 
         const result = await tx.customer.update({
             where: { id },
-            data: { mobile: data.mobile || null }
+            data: { mobile: data.mobile }
         });
 
         await createAuditLog({
