@@ -19,6 +19,7 @@ const asAdmin = () => ({ Authorization: `Bearer ${makeAdminToken()}` });
 let customers;
 let entries;
 let products;
+let auditLogs;
 
 const matchesWhere = (row, where = {}) =>
   Object.entries(where).every(([k, v]) => {
@@ -46,7 +47,8 @@ test.beforeEach(() => {
 
   m.$queryRaw.mockResolvedValue([]);
   m.$transaction.mockImplementation(async (cb) => cb(m));
-  m.auditLog.create.mockResolvedValue({});
+  auditLogs = [];
+  m.auditLog.create.mockImplementation(async ({ data }) => { auditLogs.push(data); return {}; });
 
   m.customer.count.mockImplementation(async ({ where } = {}) => customers.filter((c) => matchesWhere(c, where)).length);
   m.customer.findMany.mockImplementation(async ({ where, skip = 0, take } = {}) => {
@@ -85,6 +87,15 @@ test.beforeEach(() => {
     };
     entries.push(e);
     return e;
+  });
+  m.customerLedgerEntry.update.mockImplementation(async ({ where, data }) => {
+    const e = entries.find((x) => x.id === where.id);
+    Object.assign(e, data);
+    return e;
+  });
+  m.customerLedgerEntry.delete.mockImplementation(async ({ where }) => {
+    const i = entries.findIndex((x) => x.id === where.id);
+    return entries.splice(i, 1)[0];
   });
 });
 
@@ -531,9 +542,9 @@ test.describe('POST /api/customers/:id/entries', () => {
 // ─── Reversal ─────────────────────────────────────────────────────────────────
 
 test.describe('POST /api/customers/:id/entries/:entryId/reverse', () => {
-  test('reversing a payment restores the balance, and only once', async ({ request }) => {
+  test('reversing a credit restores the balance, and only once', async ({ request }) => {
     await createCustomer(request, { name: 'A', opening_balance: 500 });
-    await addEntry(request, 1, { type: 'PAYMENT', amount: 200, payment_mode: 'CASH' });
+    await addEntry(request, 1, { type: 'CREDIT_GIVEN', amount: 200 });
 
     const res = await request.post('/api/customers/1/entries/2/reverse', { headers: asAdmin(), data: {} });
     expect(res.status()).toBe(201);
@@ -546,6 +557,15 @@ test.describe('POST /api/customers/:id/entries/:entryId/reverse', () => {
     expect(again.status()).toBe(400);
   });
 
+  test('payments are edited or deleted, never reversed', async ({ request }) => {
+    await createCustomer(request, { name: 'A', opening_balance: 500 });
+    await addEntry(request, 1, { type: 'PAYMENT', amount: 200, payment_mode: 'CASH' });
+    const res = await request.post('/api/customers/1/entries/2/reverse', { headers: asAdmin(), data: {} });
+    expect(res.status()).toBe(400);
+    expect((await res.json()).message).toMatch(/edited or deleted/i);
+    expect(entries).toHaveLength(2);
+  });
+
   test('blocks reversing a credit that has already been paid off', async ({ request }) => {
     await createCustomer(request, { name: 'A', opening_balance: 500 });
     await addEntry(request, 1, { type: 'PAYMENT', amount: 500, payment_mode: 'CASH' });
@@ -555,10 +575,125 @@ test.describe('POST /api/customers/:id/entries/:entryId/reverse', () => {
 
   test('cannot reverse a reversal; unknown entry returns 404', async ({ request }) => {
     await createCustomer(request, { name: 'A', opening_balance: 500 });
-    await addEntry(request, 1, { type: 'PAYMENT', amount: 100, payment_mode: 'CASH' });
+    await addEntry(request, 1, { type: 'CREDIT_GIVEN', amount: 100 });
     await request.post('/api/customers/1/entries/2/reverse', { headers: asAdmin(), data: {} });
     expect((await request.post('/api/customers/1/entries/3/reverse', { headers: asAdmin(), data: {} })).status()).toBe(400);
     expect((await request.post('/api/customers/1/entries/99/reverse', { headers: asAdmin(), data: {} })).status()).toBe(404);
+  });
+});
+
+// ─── Edit / delete a payment ──────────────────────────────────────────────────
+
+test.describe('PUT and DELETE /api/customers/:id/entries/:entryId (payments)', () => {
+  // Chronological: 01-10 credit 300 → 300; 03-10 payment 200 → 100; today opening 500 → 600
+  test.beforeEach(async ({ request }) => {
+    await createCustomer(request, { name: 'P', opening_balance: 500 });
+    await addEntry(request, 1, { type: 'CREDIT_GIVEN', amount: 300, entry_date: '2026-01-10' });
+    await addEntry(request, 1, { type: 'PAYMENT', amount: 200, payment_mode: 'CASH', entry_date: '2026-03-10', note: 'part' });
+  });
+  const PAYMENT = 3;
+  const edit = (request, body, entryId = PAYMENT, customerId = 1) =>
+    request.put(`/api/customers/${customerId}/entries/${entryId}`, { headers: asAdmin(), data: body });
+  const remove = (request, entryId = PAYMENT, customerId = 1) =>
+    request.delete(`/api/customers/${customerId}/entries/${entryId}`, { headers: asAdmin() });
+  const balance = async (request) => (await (await request.get('/api/customers/1/ledger', { headers: asAdmin() })).json()).balance;
+  const audit = (action) => auditLogs.filter((a) => a.action === action);
+
+  test('edits amount, date, mode and note, and the balance follows', async ({ request }) => {
+    const res = await edit(request, { amount: 250, entry_date: '2026-03-12', payment_mode: 'UPI', note: 'revised' });
+    expect(res.status()).toBe(200);
+    expect(await res.json()).toMatchObject({ id: PAYMENT, type: 'PAYMENT', amount: 250, signed_amount: -250, payment_mode: 'UPI', note: 'revised', entry_date: '2026-03-12' });
+    expect(await balance(request)).toBe(550);
+  });
+
+  test('a partial edit only changes the fields sent', async ({ request }) => {
+    const res = await edit(request, { payment_mode: 'BANK' });
+    expect(await res.json()).toMatchObject({ amount: 200, payment_mode: 'BANK', note: 'part', entry_date: '2026-03-10' });
+    expect(await balance(request)).toBe(600);
+  });
+
+  test('an empty or null note clears it', async ({ request }) => {
+    expect((await (await edit(request, { note: '' })).json()).note).toBeNull();
+    await edit(request, { note: 'again' });
+    expect((await (await edit(request, { note: null })).json()).note).toBeNull();
+  });
+
+  test('allows raising a payment up to exactly what was owed at that date', async ({ request }) => {
+    expect((await edit(request, { amount: 300 })).status()).toBe(200);
+    expect(await balance(request)).toBe(500);
+  });
+
+  test('blocks an edit that takes the balance below zero at any date, and changes nothing', async ({ request }) => {
+    const res = await edit(request, { amount: 300.01 });
+    expect(res.status()).toBe(400);
+    expect((await res.json()).message).toMatch(/exceeds/i);
+    expect(entries.find((e) => e.id === PAYMENT).signed_amount).toBe(-200);
+    expect(audit('LEDGER_ENTRY_UPDATED')).toHaveLength(0);
+  });
+
+  test('blocks moving a payment before the credit it pays', async ({ request }) => {
+    expect((await edit(request, { entry_date: '2025-12-01' })).status()).toBe(400);
+  });
+
+  test('rejects a future date, an empty body and bad values', async ({ request }) => {
+    expect((await edit(request, { entry_date: '2999-01-01' })).status()).toBe(400);
+    expect((await edit(request, {})).status()).toBe(400);
+    expect((await edit(request, { payment_mode: 'CHEQUE' })).status()).toBe(400);
+    expect((await edit(request, { amount: 0 })).status()).toBe(400);
+    expect((await edit(request, { amount: 1.005 })).status()).toBe(400);
+    expect((await edit(request, { note: 'x'.repeat(2001) })).status()).toBe(400);
+  });
+
+  test('only payments can be edited or deleted', async ({ request }) => {
+    for (const id of [1, 2]) { // opening balance, credit
+      const e = await edit(request, { note: 'x' }, id);
+      expect(e.status()).toBe(400);
+      expect((await e.json()).message).toMatch(/only payments/i);
+      expect((await remove(request, id)).status()).toBe(400);
+    }
+    expect(entries).toHaveLength(3);
+  });
+
+  test('a payment that was already reversed (old behaviour) can no longer be changed', async ({ request }) => {
+    entries.push({ id: 4, customer_id: 1, type: 'REVERSAL', signed_amount: 200, entry_date: new Date(), reverses_entry_id: PAYMENT, created_by: 1, products: [], creator: { username: 'admin' } });
+    expect((await edit(request, { note: 'x' })).status()).toBe(400);
+    const del = await remove(request);
+    expect(del.status()).toBe(400);
+    expect((await del.json()).message).toMatch(/already reversed/i);
+    expect(entries.find((e) => e.id === PAYMENT)).toBeTruthy();
+  });
+
+  test('404 for an unknown entry or one that belongs to another customer; 400 for a deleted customer', async ({ request }) => {
+    expect((await edit(request, { note: 'x' }, 99)).status()).toBe(404);
+    expect((await remove(request, 99)).status()).toBe(404);
+    await createCustomer(request, { name: 'Other' });
+    expect((await edit(request, { note: 'x' }, PAYMENT, 2)).status()).toBe(404);
+    expect((await remove(request, PAYMENT, 2)).status()).toBe(404);
+    customers[0].is_active = false;
+    expect((await edit(request, { note: 'x' })).status()).toBe(400);
+    expect((await remove(request)).status()).toBe(400);
+  });
+
+  test('deleting a payment removes it and the balance owed goes back up', async ({ request }) => {
+    const res = await remove(request);
+    expect(res.status()).toBe(200);
+    expect((await res.json()).message).toMatch(/deleted/i);
+    expect(entries.find((e) => e.id === PAYMENT)).toBeUndefined();
+    expect(await balance(request)).toBe(800);
+    expect((await remove(request)).status()).toBe(404); // gone
+  });
+
+  test('edits and deletes are recorded in the audit log with the old values', async ({ request }) => {
+    await edit(request, { amount: 250, payment_mode: 'UPI' });
+    const [upd] = audit('LEDGER_ENTRY_UPDATED');
+    expect(upd).toMatchObject({ user_id: 1, table_name: 'customer_ledger_entries', record_id: PAYMENT });
+    expect(JSON.parse(upd.old_values)).toMatchObject({ customer_id: 1, amount: 200, payment_mode: 'CASH', entry_date: '2026-03-10', note: 'part' });
+    expect(JSON.parse(upd.new_values)).toMatchObject({ customer_id: 1, amount: 250, payment_mode: 'UPI', entry_date: '2026-03-10' });
+
+    await remove(request);
+    const [del] = audit('LEDGER_ENTRY_DELETED');
+    expect(del).toMatchObject({ user_id: 1, record_id: PAYMENT });
+    expect(JSON.parse(del.old_values)).toMatchObject({ customer_id: 1, amount: 250, payment_mode: 'UPI', created_by: 1 });
   });
 });
 

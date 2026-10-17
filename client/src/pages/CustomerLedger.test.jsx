@@ -487,24 +487,191 @@ describe('CustomerLedger — column filters', () => {
   });
 });
 
+describe('CustomerLedger — edit and delete a payment', () => {
+  // default ledger: opening ₹1,000 (id 1) and a ₹300 UPI payment "Part payment" (id 2), balance ₹700
+  const paymentRow = () => screen.getAllByRole('row')[1]; // newest first
+  const openingRow = () => screen.getAllByRole('row')[2];
+
+  it('puts Edit and Delete on payments, and Reverse only on credits and the opening balance', async () => {
+    mount();
+    await screen.findByText('Ravi Kumar');
+    expect(within(paymentRow()).getByLabelText('Edit payment')).toBeInTheDocument();
+    expect(within(paymentRow()).getByLabelText('Delete payment')).toBeInTheDocument();
+    expect(within(paymentRow()).queryByLabelText('Reverse entry')).not.toBeInTheDocument();
+    expect(within(openingRow()).getByLabelText('Reverse entry')).toBeInTheDocument();
+    expect(within(openingRow()).queryByLabelText('Edit payment')).not.toBeInTheDocument();
+    expect(within(openingRow()).queryByLabelText('Delete payment')).not.toBeInTheDocument();
+  });
+
+  it('offers nothing on an already-reversed payment, a reversal row, or a deleted customer', async () => {
+    api.get.mockImplementation((url) => (url === '/api/products' ? resolved(PRODUCTS) : resolved(ledger({
+      entries: [
+        entry({ id: 1 }),
+        entry({ id: 2, type: 'PAYMENT', amount: 300, signed_amount: -300, payment_mode: 'UPI', is_reversed: true, running_balance: 700, entry_date: '2026-03-05' }),
+        entry({ id: 3, type: 'REVERSAL', amount: 300, signed_amount: 300, running_balance: 1000, entry_date: '2026-03-06' }),
+      ],
+    }))));
+    mount();
+    await screen.findByText('Ravi Kumar');
+    expect(screen.queryByLabelText('Edit payment')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Delete payment')).not.toBeInTheDocument();
+    expect(screen.getAllByLabelText('Reverse entry')).toHaveLength(1); // only the opening balance
+  });
+
+  it('hides Edit and Delete for a deleted customer', async () => {
+    api.get.mockImplementation((url) => (url === '/api/products' ? resolved(PRODUCTS) : resolved(ledger({ customer: { id: 7, name: 'Old One', mobile: null, is_active: false } }))));
+    mount();
+    await screen.findByText('Old One');
+    expect(screen.queryByLabelText('Edit payment')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Delete payment')).not.toBeInTheDocument();
+  });
+
+  it('opens the payment form prefilled for editing, with room for the original amount', async () => {
+    mount();
+    await screen.findByText('Ravi Kumar');
+    fireEvent.click(within(paymentRow()).getByLabelText('Edit payment'));
+    const form = modalForm('Edit Payment');
+    expect(fieldByLabel(form, 'Amount')).toHaveValue(300);
+    expect(fieldByLabel(form, 'Amount')).toHaveAttribute('max', '1000'); // owed 700 + this payment 300
+    expect(fieldByLabel(form, 'Date')).toHaveValue('2026-03-05');
+    expect(fieldByLabel(form, 'Payment mode')).toHaveValue('UPI');
+    expect(fieldByLabel(form, 'Note')).toHaveValue('Part payment');
+    expect(screen.queryByRole('heading', { name: 'Record Payment' })).not.toBeInTheDocument();
+  });
+
+  it('saves the changes with PUT, closes, confirms and reloads', async () => {
+    api.put.mockResolvedValue({ data: {} });
+    mount();
+    await screen.findByText('Ravi Kumar');
+    fireEvent.click(within(paymentRow()).getByLabelText('Edit payment'));
+    const form = modalForm('Edit Payment');
+    fireEvent.change(fieldByLabel(form, 'Amount'), { target: { value: '250' } });
+    fireEvent.change(fieldByLabel(form, 'Payment mode'), { target: { value: 'CASH' } });
+    fireEvent.change(fieldByLabel(form, 'Note'), { target: { value: 'Revised' } });
+    const before = api.get.mock.calls.length;
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(api.put).toHaveBeenCalledWith('/api/customers/7/entries/2', { amount: 250, entry_date: '2026-03-05', payment_mode: 'CASH', note: 'Revised' }));
+    expect(await screen.findByText('Payment updated')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Edit Payment' })).not.toBeInTheDocument();
+    expect(api.post).not.toHaveBeenCalled();
+    await waitFor(() => expect(api.get.mock.calls.length).toBeGreaterThan(before));
+  });
+
+  it('an emptied note is sent as an empty string so the server clears it', async () => {
+    api.put.mockResolvedValue({ data: {} });
+    mount();
+    await screen.findByText('Ravi Kumar');
+    fireEvent.click(within(paymentRow()).getByLabelText('Edit payment'));
+    const form = modalForm('Edit Payment');
+    fireEvent.change(fieldByLabel(form, 'Note'), { target: { value: '' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.put).toHaveBeenCalled());
+    expect(api.put.mock.calls[0][1].note).toBe('');
+  });
+
+  it('shows the server reason and keeps the edit form open when the change is refused', async () => {
+    api.put.mockImplementation(() => rejected('Payment exceeds the amount owed by this customer'));
+    mount();
+    await screen.findByText('Ravi Kumar');
+    fireEvent.click(within(paymentRow()).getByLabelText('Edit payment'));
+    const form = modalForm('Edit Payment');
+    fireEvent.change(fieldByLabel(form, 'Amount'), { target: { value: '900' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Payment exceeds the amount owed by this customer')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Edit Payment' })).toBeInTheDocument();
+  });
+
+  it('Cancel closes without saving, and the next Record Payment starts blank (not editing)', async () => {
+    mount();
+    await screen.findByText('Ravi Kumar');
+    fireEvent.click(within(paymentRow()).getByLabelText('Edit payment'));
+    fireEvent.click(within(modalForm('Edit Payment')).getByRole('button', { name: 'Cancel' }));
+    expect(api.put).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: /record payment/i }));
+    const form = modalForm('Record Payment');
+    expect(fieldByLabel(form, 'Amount')).toHaveValue(null);
+    expect(fieldByLabel(form, 'Amount')).toHaveAttribute('max', '700');
+  });
+
+  it('asks before deleting, explains the effect, then calls DELETE and reloads', async () => {
+    api.delete.mockResolvedValue({ data: {} });
+    mount();
+    await screen.findByText('Ravi Kumar');
+    fireEvent.click(within(paymentRow()).getByLabelText('Delete payment'));
+    expect(screen.getByText(/Delete this payment of ₹300\.00\? The balance owed will go up by ₹300\.00\./)).toBeInTheDocument();
+    expect(api.delete).not.toHaveBeenCalled();
+
+    const before = api.get.mock.calls.length;
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(api.delete).toHaveBeenCalledWith('/api/customers/7/entries/2'));
+    expect(await screen.findByText('Payment deleted')).toBeInTheDocument();
+    await waitFor(() => expect(api.get.mock.calls.length).toBeGreaterThan(before));
+  });
+
+  it('cancelling the delete confirmation does nothing', async () => {
+    mount();
+    await screen.findByText('Ravi Kumar');
+    fireEvent.click(within(paymentRow()).getByLabelText('Delete payment'));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(api.delete).not.toHaveBeenCalled();
+  });
+
+  it('shows the server reason when a delete is refused', async () => {
+    api.delete.mockImplementation(() => rejected('This payment was already reversed, so it can no longer be changed'));
+    mount();
+    await screen.findByText('Ravi Kumar');
+    fireEvent.click(within(paymentRow()).getByLabelText('Delete payment'));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(await screen.findByText('This payment was already reversed, so it can no longer be changed')).toBeInTheDocument();
+  });
+
+  it('falls back to a generic message when the failure has no server text', async () => {
+    api.delete.mockRejectedValue(new Error('network'));
+    api.put.mockRejectedValue(new Error('network'));
+    mount();
+    await screen.findByText('Ravi Kumar');
+    fireEvent.click(within(paymentRow()).getByLabelText('Delete payment'));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(await screen.findByText('Failed to delete payment.')).toBeInTheDocument();
+  });
+
+  it('stays on the current page after editing or deleting', async () => {
+    api.put.mockResolvedValue({ data: {} });
+    api.get.mockImplementation((url, cfg) => (url === '/api/products'
+      ? resolved(PRODUCTS)
+      : resolved(ledger({ ...paged([entry({ id: 40 + cfg.params.page, type: 'PAYMENT', amount: 5, signed_amount: -5, payment_mode: 'CASH', note: `page ${cfg.params.page} row` })], cfg.params.page, 25, 60) }))));
+    mount();
+    await screen.findByText('page 1 row');
+    fireEvent.click(screen.getByRole('button', { name: /next/i }));
+    await screen.findByText('page 2 row');
+
+    fireEvent.click(screen.getByLabelText('Edit payment'));
+    fireEvent.click(within(modalForm('Edit Payment')).getByRole('button', { name: 'Save' }));
+    await screen.findByText('Payment updated');
+    await waitFor(() => expect(api.get).toHaveBeenLastCalledWith('/api/customers/7/ledger', { params: { page: 2, limit: 25 } }));
+  });
+});
+
 describe('CustomerLedger — reverse an entry', () => {
   it('confirms, posts the reversal and reloads', async () => {
     api.post.mockResolvedValue({ data: {} });
     mount();
     await screen.findByText('Ravi Kumar');
-    fireEvent.click(screen.getAllByLabelText('Reverse entry')[0]); // newest = the payment
-    expect(screen.getByText(/Reverse this payment received of ₹300\.00\?/)).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText('Reverse entry')); // only the opening balance can be reversed; the payment is edited/deleted
+    expect(screen.getByText(/Reverse this opening balance of ₹1,000\.00\?/)).toBeInTheDocument();
     expect(api.post).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name: 'Reverse' }));
-    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/customers/7/entries/2/reverse', {}));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/customers/7/entries/1/reverse', {}));
     expect(await screen.findByText('Entry reversed')).toBeInTheDocument();
   });
 
   it('cancelling the confirmation does nothing', async () => {
     mount();
     await screen.findByText('Ravi Kumar');
-    fireEvent.click(screen.getAllByLabelText('Reverse entry')[0]);
+    fireEvent.click(screen.getByLabelText('Reverse entry'));
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(api.post).not.toHaveBeenCalled();
   });
@@ -513,7 +680,7 @@ describe('CustomerLedger — reverse an entry', () => {
     api.post.mockImplementation(() => rejected('Cannot reverse: the balance would go below zero'));
     mount();
     await screen.findByText('Ravi Kumar');
-    fireEvent.click(screen.getAllByLabelText('Reverse entry')[1]); // the opening balance
+    fireEvent.click(screen.getByLabelText('Reverse entry')); // the opening balance
     fireEvent.click(screen.getByRole('button', { name: 'Reverse' }));
     expect(await screen.findByText('Cannot reverse: the balance would go below zero')).toBeInTheDocument();
   });

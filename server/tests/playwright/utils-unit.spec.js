@@ -190,6 +190,23 @@ test.describe('schemas', () => {
     expect(parse(schemas.createLedgerEntry, { type: 'PAYMENT', amount: 5, payment_mode: 'CASH', product_ids: [3] }).success).toBe(false);
   });
 
+  test('updateLedgerEntry: every field optional but not an empty body; same limits as create', () => {
+    const ok = (d) => parse(schemas.updateLedgerEntry, d).success;
+    expect(ok({ amount: 10.5 })).toBe(true);
+    expect(ok({ payment_mode: 'UPI' })).toBe(true);
+    expect(ok({ entry_date: '2026-03-10' })).toBe(true);
+    expect(ok({ note: null })).toBe(true);
+    expect(ok({ note: '' })).toBe(true);
+    expect(ok({ amount: 5, entry_date: '2026-03-10', payment_mode: 'BANK', note: 'x'.repeat(2000) })).toBe(true);
+    expect(ok({})).toBe(false);
+    expect(ok({ amount: 0 })).toBe(false);
+    expect(ok({ amount: -3 })).toBe(false);
+    expect(ok({ amount: 0.001 })).toBe(false);
+    expect(ok({ payment_mode: 'CHEQUE' })).toBe(false);
+    expect(ok({ entry_date: '2026-02-30' })).toBe(false);
+    expect(ok({ note: 'x'.repeat(2001) })).toBe(false);
+  });
+
   test('updateCustomer allows clearing the mobile; reorder schemas need non-empty valid ids', () => {
     expect(parse(schemas.updateCustomer, { mobile: null }).success).toBe(true);
     expect(parse(schemas.updateCustomer, {}).success).toBe(false);

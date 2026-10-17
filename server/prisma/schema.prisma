@@ -196,8 +196,9 @@ model Customer {
   @@map("customers")
 }
 
-// Append-only ledger: entries are never updated or deleted. A mistake is fixed
-// by a REVERSAL entry. Balance owed = SUM(signed_amount) (positive = customer owes us).
+// Credits and the opening balance are corrected with a REVERSAL entry. PAYMENT entries can be
+// edited or deleted (audited with their old values). Balance owed = SUM(signed_amount)
+// (positive = customer owes us).
 model CustomerLedgerEntry {
   id                Int                  @id @default(autoincrement())
   customer_id       Int

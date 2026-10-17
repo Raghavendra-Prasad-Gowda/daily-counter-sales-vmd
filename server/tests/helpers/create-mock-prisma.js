@@ -79,6 +79,8 @@ function createMockPrisma() {
       findUnique: mockFn(),
       findFirst: mockFn(),
       create: mockFn(),
+      update: mockFn(),
+      delete: mockFn(),
       groupBy: mockFn(),
     },
     auditLog: {

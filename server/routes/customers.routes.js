@@ -11,6 +11,8 @@ router.delete('/:id', [verifyToken, isAdmin], controller.deleteCustomer);
 router.patch('/:id/restore', [verifyToken, isAdmin], controller.restoreCustomer);
 router.get('/:id/ledger', [verifyToken, isAdmin], controller.getCustomerLedger);
 router.post('/:id/entries', [verifyToken, isAdmin], controller.createLedgerEntry);
+router.put('/:id/entries/:entryId', [verifyToken, isAdmin], controller.updateLedgerEntry);
+router.delete('/:id/entries/:entryId', [verifyToken, isAdmin], controller.deleteLedgerEntry);
 router.post('/:id/entries/:entryId/reverse', [verifyToken, isAdmin], controller.reverseLedgerEntry);
 
 module.exports = router;

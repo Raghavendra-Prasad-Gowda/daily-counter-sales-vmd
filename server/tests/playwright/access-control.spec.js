@@ -44,6 +44,8 @@ const ROUTES = [
   ['PATCH', '/api/customers/1/restore', 'admin'],
   ['GET', '/api/customers/1/ledger', 'admin'],
   ['POST', '/api/customers/1/entries', 'admin'],
+  ['PUT', '/api/customers/1/entries/1', 'admin'],
+  ['DELETE', '/api/customers/1/entries/1', 'admin'],
   ['POST', '/api/customers/1/entries/1/reverse', 'admin'],
   // inventory
   ['GET', `/api/inventory/daily/${D}`, 'user'],
