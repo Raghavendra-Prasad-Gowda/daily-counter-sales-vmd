@@ -84,7 +84,7 @@ daily-counter-sales-vmd/
 │   │   ├── lock-previous-dates.js     # Runs at startup to auto-lock past dates
 │   │   └── copy-prod-data.js          # Dev utility to copy production data
 │   ├── tests/
-│   │   └── playwright/                # 11 e2e API-level test specs
+│   │   └── playwright/                # 23 API-level specs (see server/CLAUDE.md §13); `npm run test:coverage` gates CI
 │   └── package.json
 │
 └── client/                            # React 19 frontend (port 5173)
@@ -372,7 +372,12 @@ npm run dev                    # http://localhost:5173
 ### Run Tests
 ```bash
 cd server
-npm test                       # Playwright e2e, sequential, single worker
+npm test                       # Playwright API tests (mock Prisma), sequential, single worker
+npm run test:coverage          # same, with the c8 coverage gate used in CI
+
+cd client
+npm test                       # Vitest + React Testing Library (jsdom)
+npm run test:coverage          # same, with the coverage gate used in CI
 ```
 
 ---
@@ -437,7 +442,9 @@ Supabase (PostgreSQL)
 | `server/config/logger.js` | Winston logger — use instead of `console.log` |
 | `server/controllers/inventory.controller.js` | Core domain logic (907 lines) |
 | `server/controllers/inventory-lock.controller.js` | Day-level lock + auto-lock logic |
-| `server/controllers/customers.controller.js` | Admin-only customer credit ledger (append-only; balance = SUM of `signed_amount`) |
+| `server/controllers/customers.controller.js` | Admin-only customer credit ledger (balance = SUM of `signed_amount`; credits/opening fixed by reversal, payments edited or deleted with an audit trail) |
+| `server/utils/pagination.js` | `parsePaging()` / `buildPagination()` — shared page/limit contract for list endpoints |
+| `server/utils/ledgerFilters.js` | Ledger column filters: `parseLedgerFilters()`, `applyLedgerFilters()`, `buildFilterOptions()` |
 | `server/utils/customerLedger.js` | Pure ledger helpers: running balance, non-negative check (integer paise) |
 | `client/src/App.jsx` | Route tree, `ProtectedRoute`, `AdminRoute` |
 | `client/src/context/AuthContext.jsx` | Global auth state, `useAuth()` hook |
@@ -457,7 +464,26 @@ Supabase (PostgreSQL)
   - Good: `Add opening stock auto-propagation on day lock`
   - Bad: `fixed the thing`, `WIP`, `changes`
 - **Never commit:** `.env`, `node_modules/`, `logs/`, `prisma/migrations/*.sql` (only commit auto-generated migration files, never hand-edit them)
-- **Test before pushing:** Run `npm test` in `server/` and verify no failures.
+- **Test before pushing:** Run `npm test` in `server/` **and** `client/` and verify no failures.
+- **Pull requests always target `develop` — never `main`.** Open the PR as soon as the branch is pushed; only the maintainer promotes `develop` → `main`.
+- **Base branch:** Feature work targets `develop` (PRs into `main` come from `develop`). Branch from and merge `origin/develop` — `main` lacks the UI test job and coverage gates, so a branch cut from it will fail CI.
+
+---
+
+## 14. Definition of Done — Every Feature
+
+A change is not finished until all of this is true. Run it yourself; do not rely on CI to find out.
+
+1. **Tests written with the feature**, in the same commit: server → matching `tests/playwright/*.spec.js` (plus `access-control.spec.js` row for any new route); client → the page/component's `*.test.jsx`. Cover the new branches, not just the happy path.
+2. **Both suites green with the coverage gate**, exactly as CI runs them:
+   ```bash
+   cd server && npm run test:coverage
+   cd client && npm run test:coverage
+   ```
+3. **Existing tests updated** when behaviour intentionally changes (e.g. a raised limit) — never loosen or delete an assertion to get green.
+4. **API contract changes** → update the route table in `server/CLAUDE.md`; UI/structure changes → `client/CLAUDE.md`; architecture/files → this file.
+5. **Schema changes** → add a new Prisma migration (never edit existing ones) and note that `npx prisma migrate deploy` + `npx prisma generate` are required.
+6. **Check CI on the PR** after pushing and fix failures before reporting done.
 
 ---
 

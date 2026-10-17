@@ -104,7 +104,7 @@ const { user, login, logout, loading } = useAuth();
 
 | Property | Type | Description |
 |----------|------|-------------|
-| `user` | `object \| null` | `{ id, username, role, is_super_admin, shift_id, ... }` |
+| `user` | `object \| null` | `{ id, username, mobile, role, isSuperAdmin, shift }` (camelCase `isSuperAdmin`; `shift` is an object or `null`) |
 | `loading` | `boolean` | `true` while restoring session from localStorage on mount |
 | `login(username, password)` | `async fn` | Authenticates, stores token + user in localStorage, sets `user` state |
 | `logout()` | `async fn` | Calls `POST /api/auth/logout`, clears localStorage, sets `user = null` |
@@ -142,9 +142,10 @@ import api from '../api/axios';  // always this import — never create new inst
     accessToken: "eyJ...",    // stored as localStorage.getItem('token')
     id: 5,
     username: "salesperson1",
+    mobile: "9999999999",
     role: "salesperson",       // "admin" | "salesperson"
-    is_super_admin: false,
-    shift_id: 2
+    isSuperAdmin: false,
+    shift: { id: 2, name: "Midday", login_time: "12:00", display_order: 2, is_last_shift: false } // or null
 }
 ```
 
@@ -291,7 +292,7 @@ const { user } = useAuth();
 )}
 
 // Super-admin-only:
-{user?.role === 'admin' && user?.is_super_admin && (
+{user?.role === 'admin' && user?.isSuperAdmin && (
     <button onClick={handleBackdate}>Set Historical Rate</button>
 )}
 ```
@@ -551,14 +552,45 @@ This app uses **local component state only** (no Redux, no Zustand, no MobX).
 
 ---
 
-## 14. Environment Variables
+## 15. Testing (Vitest + React Testing Library)
 
-| Variable | Required | Default | Purpose |
-|----------|:---:|---------|---------|
-| `VITE_API_URL` | Yes | `http://localhost:5001` | Backend base URL for Axios |
+**Run:** `npm test` · `npm run test:coverage` (same + v8 coverage gate; this is what CI runs on every PR)
 
-Access in code: `import.meta.env.VITE_API_URL` (never `process.env` in Vite projects).
+Thresholds live in `vite.config.js` (`statements 92 / branches 82 / functions 86 / lines 93`, ~4 points under the measured baseline of 96 / 89 / 92 / 98). Raise them when coverage rises; never lower them to get a PR through.
+
+| Layer | Where | What is asserted |
+|-------|-------|------------------|
+| Utilities | `src/utils/*.test.js` | India-timezone dates (time frozen), money formatting |
+| API / auth | `src/api/axios.test.js`, `src/context/AuthContext.test.jsx` | 90 s timeout contract, bearer token, forced logout only on 401 / "No token provided!", session restore / expiry |
+| Components | `src/components/*.test.jsx` | Layout navigation per role, Notification sanitising, InventoryForm calculations / save / finalize / layout editor, dnd-kit rows |
+| Pages | `src/pages/*.test.jsx` | Every page: loading, error, empty, role-based visibility, create / edit / delete flows against a mocked API |
+| Routing | `src/App.test.jsx` | `ProtectedRoute` / `AdminRoute` / `SuperAdminRoute` for logged-out, salesperson, admin, super admin |
+
+**Conventions**
+- Mock the shared API module (`vi.mock('../api/axios', ...)` with `mockApi()` from `src/test/helpers.jsx`) — never the network. Never import `axios` directly in a test or component.
+- Mock `useAuth` per file for role-dependent pages; use the real `AuthProvider` only in `AuthContext.test.jsx` and `App.test.jsx`.
+- Freeze time with `vi.useFakeTimers({ toFake: ['Date'] })` so promises and RTL polling still work.
+- Many forms render `<label>` without `htmlFor`, so `getByLabelText` cannot find them: use `fieldByLabel(form, 'Name')` from the helpers (and prefer fixing the label when you touch a form — see §12).
+- The Reports page renders a print-only copy of each table; scope assertions to the on-screen table (`.no-print`).
+- Assert numbers worked out by hand in the test (e.g. 25 × ₹50 = ₹1,250), not values read back from the component.
+- A new page or component ships with its test file in the same commit.
 
 ---
 
 *Keep this document current. If you add a page, change auth flow, add a utility, or change a UI pattern, update this file in the same commit.*
+
+---
+
+## 16. Customer Ledger & Product Picker
+
+- **`components/ProductPicker.jsx`** — shared optional multi-select: search input, dropdown of unselected matches, removable chips. Props `products` (`[{id,name,unit}]`), `value` (array of ids), `onChange(ids)`, optional `label`. Used by the ledger's **Add Credit** form and the **Add New Customer** form (shown only once an opening balance is entered).
+- Products come from `GET /api/products` (active only — those enabled in the daily counter). The request must tolerate a non-array response (`Array.isArray` guard); test mocks must route `api.get` by URL.
+- Payload field is `product_ids` (array); it is **omitted when empty**, and never sent for a payment or for a customer without an opening balance.
+- **Record Payment** has no product field (the server rejects one).
+- **Note** is a multi-line `<textarea>` (5 rows, `maxLength` 2000, matching the server schema).
+- The history table has separate **Products** (chips, from `entry.products`), **Note** (plain text) and **Added By** (`created_by_name`) columns — products are blue chips, the person is a purple chip — never mix products into the note text.
+- `Layout.jsx`'s content wrapper has `min-w-0` so wide tables scroll inside their own card instead of stretching the whole page on phones. Keep it.
+- **Pagination:** both the customer list and the ledger page through `components/Pagination.jsx` (props `pagination` = server block `{ total, page, limit, totalPages }`, `onPageChange`, `noun`; 25 rows per page). Customer search is **server-side** and debounced (300 ms) so it covers every page; changing search or the "deleted" toggle resets to page 1. After adding a ledger entry the page jumps to 1 (newest first); after a reversal it stays put. If the server clamps the page, the client adopts the returned page. The ledger arrives **newest first** — never `reverse()` it on the client.
+- **Customer list** has a **Created By** column (`customer.created_by_name`) shown as the same purple chip used for the ledger's Added By; "—" when unknown (customers created before the column existed were back-filled from the audit log where possible).
+- **Column filters:** `components/LedgerFilters.jsx` is a collapsible bar above the ledger table with a control per filterable column — Date (from/to), Type, Product, Added by, Note (contains), Amount (min/max). **Balance has no filter** (it is a running total). Filters run on the **server** (they must cover every page): the page debounces them (300 ms), sends only the non-blank ones, goes back to page 1, and shows "N of M entries match" with a Clear button. Dropdown options come from the response's `filter_options` (only people/products that appear in that ledger, kept even when a filter matches nothing). Helpers live in `utils/ledgerFilters.js` (components must only export components — lint rule).
+- **Edit / delete payments:** payment rows show a pencil (**Edit payment**) and a trash (**Delete payment**) icon instead of Reverse; credits and the opening balance keep the **Reverse** icon; reversed payments, reversal rows and deleted customers show no action. Edit reuses the Record Payment modal, prefilled (title "Edit Payment", amount `max` = balance owed + the payment's own amount) and sends `PUT /api/customers/:id/entries/:entryId` with `{ amount, entry_date, payment_mode, note }` (an emptied note is sent as `''` to clear it). Delete asks for confirmation (explains the balance goes up, mentions the audit log) then calls `DELETE`. Both refresh the **current** page. The confirmation modal's button text comes from `confirmation.confirmText`.

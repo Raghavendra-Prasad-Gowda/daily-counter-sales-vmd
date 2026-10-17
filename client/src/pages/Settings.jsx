@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import api from '../api/axios';
 import { MIN_PASSWORD_LENGTH } from '../utils/constants';
+import { getIndiaDate } from '../utils/dateUtils';
 import {
     User, Lock, Settings as SettingsIcon, Save, Eye, EyeOff,
     Smartphone, Shield, Info, Pencil, X
@@ -44,7 +45,7 @@ const Settings = () => {
     });
 
     // For layout tab - use today's date to show current inventory
-    const today = new Date().toISOString().split('T')[0];
+    const today = getIndiaDate();
 
     useEffect(() => {
         fetchProfile();
@@ -387,7 +388,7 @@ const Settings = () => {
                                                 onChange={(e) => setPasswordData({ ...passwordData, newPassword: e.target.value })}
                                                 className="w-full px-4 py-2 pr-10 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
                                                 required
-                                                minLength={6}
+                                                minLength={MIN_PASSWORD_LENGTH}
                                             />
                                             <button
                                                 type="button"
@@ -397,7 +398,7 @@ const Settings = () => {
                                                 {showPasswords.new ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                                             </button>
                                         </div>
-                                        <p className="mt-1 text-sm text-gray-500">Minimum 6 characters</p>
+                                        <p className="mt-1 text-sm text-gray-500">Minimum {MIN_PASSWORD_LENGTH} characters</p>
                                     </div>
 
                                     <div>

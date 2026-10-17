@@ -38,6 +38,7 @@ model User {
   inventory_locks   InventoryLock[]
   shift_locks       ShiftLock[]
   ledger_entries    CustomerLedgerEntry[]
+  customers_created Customer[]
 
   @@map("users")
 }
@@ -68,6 +69,7 @@ model Product {
   inventory     DailyInventory[]
   category      Category?        @relation(fields: [category_id], references: [id])
   rates         RateSheet[]
+  ledger_entry_products CustomerLedgerEntryProduct[]
 
   @@map("products")
 }
@@ -186,14 +188,17 @@ model Customer {
   is_active      Boolean               @default(true)
   created_at     DateTime              @default(now())
   updated_at     DateTime              @updatedAt
+  created_by     Int? // who added the customer; null for customers created before this was tracked
+  creator        User?                 @relation(fields: [created_by], references: [id], onDelete: SetNull)
   ledger_entries CustomerLedgerEntry[]
 
   @@index([is_active, name])
   @@map("customers")
 }
 
-// Append-only ledger: entries are never updated or deleted. A mistake is fixed
-// by a REVERSAL entry. Balance owed = SUM(signed_amount) (positive = customer owes us).
+// Credits and the opening balance are corrected with a REVERSAL entry. PAYMENT entries can be
+// edited or deleted (audited with their old values). Balance owed = SUM(signed_amount)
+// (positive = customer owes us).
 model CustomerLedgerEntry {
   id                Int                  @id @default(autoincrement())
   customer_id       Int
@@ -207,9 +212,23 @@ model CustomerLedgerEntry {
   created_at        DateTime             @default(now())
   customer          Customer             @relation(fields: [customer_id], references: [id])
   creator           User                 @relation(fields: [created_by], references: [id])
+  products          CustomerLedgerEntryProduct[]
   reverses          CustomerLedgerEntry? @relation("EntryReversal", fields: [reverses_entry_id], references: [id])
   reversed_by       CustomerLedgerEntry? @relation("EntryReversal")
 
   @@index([customer_id, entry_date, id])
   @@map("customer_ledger_entries")
+}
+
+// Products a credit / opening balance was for (optional, zero or many per entry).
+model CustomerLedgerEntryProduct {
+  id         Int                 @id @default(autoincrement())
+  entry_id   Int
+  product_id Int
+  entry      CustomerLedgerEntry @relation(fields: [entry_id], references: [id], onDelete: Cascade)
+  product    Product             @relation(fields: [product_id], references: [id])
+
+  @@unique([entry_id, product_id])
+  @@index([product_id])
+  @@map("customer_ledger_entry_products")
 }

@@ -121,6 +121,7 @@ test.describe('POST /api/users/:id/reset-password', () => {
   });
 
   test('returns 200 when admin resets a user password', async ({ request }) => {
+    ctx.mockPrisma.user.findUnique.mockResolvedValue({ is_super_admin: false });
     ctx.mockPrisma.user.update.mockResolvedValue({ id: 2 });
 
     const res = await request.post('/api/users/2/reset-password', {
@@ -141,6 +142,7 @@ test.describe('POST /api/users/:id/reset-password', () => {
   });
 
   test('returns 404 when user is not found (P2025)', async ({ request }) => {
+    ctx.mockPrisma.user.findUnique.mockResolvedValue({ is_super_admin: false });
     const notFound = Object.assign(new Error('Not found'), { code: 'P2025' });
     ctx.mockPrisma.user.update.mockRejectedValue(notFound);
 

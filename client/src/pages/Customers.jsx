@@ -4,15 +4,23 @@ import api from '../api/axios';
 import { Plus, Search, Trash2, RotateCcw, BookOpen } from 'lucide-react';
 import Notification from '../components/Notification';
 import ConfirmationModal from '../components/ConfirmationModal';
+import ProductPicker from '../components/ProductPicker';
+import Pagination from '../components/Pagination';
 import { formatRupees } from '../utils/constants';
 
-const EMPTY_FORM = { name: '', mobile: '', opening_balance: '' };
+const PAGE_SIZE = 25;
+const SEARCH_DEBOUNCE_MS = 300;
+const EMPTY_FORM = { name: '', mobile: '', opening_balance: '', product_ids: [] };
 
 const Customers = () => {
     const [customers, setCustomers] = useState([]);
+    const [products, setProducts] = useState([]);
     const [totalOutstanding, setTotalOutstanding] = useState(0);
     const [loading, setLoading] = useState(true);
     const [searchTerm, setSearchTerm] = useState('');
+    const [debouncedSearch, setDebouncedSearch] = useState('');
+    const [page, setPage] = useState(1);
+    const [pagination, setPagination] = useState(null);
     const [showInactive, setShowInactive] = useState(false);
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [formData, setFormData] = useState(EMPTY_FORM);
@@ -22,26 +30,50 @@ const Customers = () => {
 
     const fetchCustomers = useCallback(async () => {
         try {
-            const res = await api.get('/api/customers', { params: { include_inactive: showInactive } });
+            const params = { include_inactive: showInactive, page, limit: PAGE_SIZE };
+            if (debouncedSearch) params.search = debouncedSearch;
+            const res = await api.get('/api/customers', { params });
             setCustomers(res.data.customers);
             setTotalOutstanding(res.data.total_outstanding);
+            setPagination(res.data.pagination || null);
+            // The server clamps a page past the end (e.g. after deleting the last row on it).
+            if (res.data.pagination && res.data.pagination.page !== page) setPage(res.data.pagination.page);
         } catch (err) {
             setNotification({ type: 'error', message: err.response?.data?.message || 'Failed to load customers. Please refresh.' });
         } finally {
             setLoading(false);
         }
-    }, [showInactive]);
+    }, [showInactive, page, debouncedSearch]);
 
     useEffect(() => {
         fetchCustomers();
     }, [fetchCustomers]);
+
+    // Search runs on the server so it covers every customer, not just the current page.
+    useEffect(() => {
+        const timer = setTimeout(() => {
+            setDebouncedSearch(searchTerm.trim());
+            setPage(1);
+        }, SEARCH_DEBOUNCE_MS);
+        return () => clearTimeout(timer);
+    }, [searchTerm]);
+
+    // Products enabled in the daily sales counter (active only)
+    useEffect(() => {
+        api.get('/api/products')
+            .then(res => setProducts(Array.isArray(res.data) ? res.data : []))
+            .catch(() => setProducts([]));
+    }, []);
 
     const handleCreate = async (e) => {
         e.preventDefault();
         setSubmitting(true);
         try {
             const payload = { name: formData.name, mobile: formData.mobile || undefined };
-            if (formData.opening_balance !== '') payload.opening_balance = Number(formData.opening_balance);
+            if (formData.opening_balance !== '') {
+                payload.opening_balance = Number(formData.opening_balance);
+                if (formData.product_ids.length > 0) payload.product_ids = formData.product_ids;
+            }
             await api.post('/api/customers', payload);
             setIsModalOpen(false);
             setFormData(EMPTY_FORM);
@@ -79,9 +111,6 @@ const Customers = () => {
 
     const handleRestore = (customer) =>
         runAction(() => api.patch(`/api/customers/${customer.id}/restore`), 'Customer restored', 'Failed to restore customer');
-
-    const search = searchTerm.trim().toLowerCase();
-    const filtered = customers.filter(c => !search || c.name.toLowerCase().includes(search) || (c.mobile || '').includes(search));
 
     return (
         <div className="space-y-6">
@@ -130,7 +159,7 @@ const Customers = () => {
                     <input
                         type="checkbox"
                         checked={showInactive}
-                        onChange={(e) => setShowInactive(e.target.checked)}
+                        onChange={(e) => { setShowInactive(e.target.checked); setPage(1); }}
                         className="h-4 w-4 mr-2 text-blue-600 border-gray-300 rounded"
                     />
                     Show deleted customers
@@ -143,24 +172,30 @@ const Customers = () => {
                         <tr>
                             <th className="px-4 md:px-6 py-3 text-left text-sm font-bold text-blue-800 uppercase tracking-wide">Name</th>
                             <th className="px-4 md:px-6 py-3 text-left text-sm font-bold text-blue-800 uppercase tracking-wide">Mobile</th>
+                            <th className="px-4 md:px-6 py-3 text-left text-sm font-bold text-blue-800 uppercase tracking-wide">Created By</th>
                             <th className="px-4 md:px-6 py-3 text-right text-sm font-bold text-blue-800 uppercase tracking-wide">Balance Owed</th>
                             <th className="px-4 md:px-6 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide">Actions</th>
                         </tr>
                     </thead>
                     <tbody className="bg-white divide-y divide-gray-200">
                         {loading && (
-                            <tr><td colSpan="4" className="px-6 py-8 text-center text-gray-500">Loading…</td></tr>
+                            <tr><td colSpan="5" className="px-6 py-8 text-center text-gray-500">Loading…</td></tr>
                         )}
-                        {!loading && filtered.length === 0 && (
-                            <tr><td colSpan="4" className="px-6 py-8 text-center text-gray-500">No customers found</td></tr>
+                        {!loading && customers.length === 0 && (
+                            <tr><td colSpan="5" className="px-6 py-8 text-center text-gray-500">No customers found</td></tr>
                         )}
-                        {filtered.map((c) => (
+                        {customers.map((c) => (
                             <tr key={c.id} className={c.is_active ? 'hover:bg-gray-50' : 'bg-gray-50 text-gray-400'}>
                                 <td className="px-4 md:px-6 py-4 text-sm font-medium">
                                     {c.name}
                                     {!c.is_active && <span className="ml-2 px-2 text-xs font-semibold rounded-full bg-red-100 text-red-800">Deleted</span>}
                                 </td>
                                 <td className="px-4 md:px-6 py-4 text-sm">{c.mobile || '—'}</td>
+                                <td className="px-4 md:px-6 py-4 text-sm whitespace-nowrap">
+                                    {c.created_by_name ? (
+                                        <span className="px-2 py-0.5 text-xs font-medium rounded-full bg-purple-100 text-purple-800">{c.created_by_name}</span>
+                                    ) : '—'}
+                                </td>
                                 <td className={`px-4 md:px-6 py-4 text-sm text-right font-semibold ${c.balance > 0 ? 'text-red-600' : 'text-green-600'}`}>
                                     {formatRupees(c.balance)}
                                 </td>
@@ -183,6 +218,8 @@ const Customers = () => {
                     </tbody>
                 </table>
             </div>
+
+            <Pagination pagination={pagination} onPageChange={setPage} noun="customers" />
 
             {isModalOpen && (
                 <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
@@ -221,6 +258,10 @@ const Customers = () => {
                                     className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2"
                                 />
                             </div>
+                            {formData.opening_balance !== '' && (
+                                <ProductPicker products={products} value={formData.product_ids} label="Products for this balance (optional)"
+                                    onChange={ids => setFormData({ ...formData, product_ids: ids })} />
+                            )}
                             <div className="flex justify-end space-x-3 mt-6">
                                 <button type="button" onClick={() => setIsModalOpen(false)} className="px-4 py-2 border border-gray-300 rounded-md text-gray-700 hover:bg-gray-50">
                                     Cancel

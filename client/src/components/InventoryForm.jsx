@@ -214,7 +214,8 @@ const InventoryForm = ({
 
         const rate = rates[productId];
         const sellingPrice = rate ? parseFloat(rate.selling_price) : 0;
-        const purchasePrice = rate ? parseFloat(rate.purchase_price) : 0;
+        // purchase_price is omitted by the API for non-admins — fall back to 0 so totals never become NaN
+        const purchasePrice = rate ? (parseFloat(rate.purchase_price) || 0) : 0;
         const totalCost = soldQty * sellingPrice;
         const totalProfit = soldQty * (sellingPrice - purchasePrice);
 

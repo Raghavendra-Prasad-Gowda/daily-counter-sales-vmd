@@ -100,6 +100,14 @@ app.use((err, req, res, next) => {
         return res.status(err.statusCode).json({ message: err.message });
     }
 
+    // Client mistakes surfaced by body-parser — not server faults, so no 500 and no Slack alert
+    if (err.type === 'entity.parse.failed') {
+        return res.status(400).json({ message: 'Invalid JSON in request body' });
+    }
+    if (err.type === 'entity.too.large') {
+        return res.status(413).json({ message: 'Request body is too large' });
+    }
+
     const prismaErrors = {
         P2002: { status: 400, message: 'A record with those values already exists' },
         P2025: { status: 404, message: 'Record not found' },

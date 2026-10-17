@@ -1,11 +1,18 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import api from '../api/axios';
-import { ArrowLeft, Plus, Wallet, Undo2 } from 'lucide-react';
+import { ArrowLeft, Plus, Wallet, Undo2, Pencil, Trash2 } from 'lucide-react';
 import Notification from '../components/Notification';
 import ConfirmationModal from '../components/ConfirmationModal';
+import ProductPicker from '../components/ProductPicker';
+import Pagination from '../components/Pagination';
+import LedgerFilters from '../components/LedgerFilters';
+import { EMPTY_FILTERS, filtersToParams, countActiveFilters } from '../utils/ledgerFilters';
 import { formatRupees, PAYMENT_MODES } from '../utils/constants';
 import { getIndiaDate, formatShortDate } from '../utils/dateUtils';
+
+const PAGE_SIZE = 25;
+const FILTER_DEBOUNCE_MS = 300;
 
 const TYPE_LABELS = {
     OPENING: 'Opening balance',
@@ -19,39 +26,91 @@ const CustomerLedger = () => {
     const [customer, setCustomer] = useState(null);
     const [balance, setBalance] = useState(0);
     const [entries, setEntries] = useState([]);
+    const [page, setPage] = useState(1);
+    const [pagination, setPagination] = useState(null);
+    const [entriesTotal, setEntriesTotal] = useState(0);
+    const [filterOptions, setFilterOptions] = useState({ users: [], products: [] });
+    const [filters, setFilters] = useState(EMPTY_FILTERS);
+    const [appliedFilters, setAppliedFilters] = useState(EMPTY_FILTERS);
     const [loading, setLoading] = useState(true);
     const [entryType, setEntryType] = useState(null); // 'CREDIT_GIVEN' | 'PAYMENT' | null
-    const [form, setForm] = useState({ amount: '', entry_date: '', payment_mode: 'CASH', note: '' });
+    const [editing, setEditing] = useState(null); // the payment being edited, or null when adding
+    const [form, setForm] = useState({ amount: '', entry_date: '', payment_mode: 'CASH', note: '', product_ids: [] });
+    const [products, setProducts] = useState([]);
     const [notification, setNotification] = useState(null);
     const [confirmation, setConfirmation] = useState({ isOpen: false });
     const [submitting, setSubmitting] = useState(false);
 
     const fetchLedger = useCallback(async () => {
         try {
-            const res = await api.get(`/api/customers/${id}/ledger`);
+            const res = await api.get(`/api/customers/${id}/ledger`, { params: { page, limit: PAGE_SIZE, ...filtersToParams(appliedFilters) } });
             setCustomer(res.data.customer);
             setBalance(res.data.balance);
             setEntries(res.data.entries);
+            setPagination(res.data.pagination || null);
+            setEntriesTotal(res.data.entries_total ?? res.data.entries.length);
+            if (res.data.filter_options) setFilterOptions(res.data.filter_options);
+            if (res.data.pagination && res.data.pagination.page !== page) setPage(res.data.pagination.page);
         } catch (err) {
             setNotification({ type: 'error', message: err.response?.data?.message || 'Failed to load ledger. Please refresh.' });
         } finally {
             setLoading(false);
         }
-    }, [id]);
+    }, [id, page, appliedFilters]);
 
     useEffect(() => {
         fetchLedger();
     }, [fetchLedger]);
 
+    // Filters run on the server (they must cover every page); wait for typing to settle, then go back to page 1.
+    useEffect(() => {
+        const timer = setTimeout(() => {
+            setAppliedFilters(filters);
+            setPage(1);
+        }, FILTER_DEBOUNCE_MS);
+        return () => clearTimeout(timer);
+    }, [filters]);
+
+    // Products enabled in the daily sales counter (active only)
+    useEffect(() => {
+        api.get('/api/products')
+            .then(res => setProducts(Array.isArray(res.data) ? res.data : []))
+            .catch(() => setProducts([]));
+    }, []);
+
     const openEntryModal = (type) => {
-        setForm({ amount: '', entry_date: getIndiaDate(), payment_mode: 'CASH', note: '' });
+        setEditing(null);
+        setForm({ amount: '', entry_date: getIndiaDate(), payment_mode: 'CASH', note: '', product_ids: [] });
         setEntryType(type);
+    };
+
+    const openEditModal = (entry) => {
+        setEditing(entry);
+        setForm({ amount: String(entry.amount), entry_date: entry.entry_date, payment_mode: entry.payment_mode || 'CASH', note: entry.note || '', product_ids: [] });
+        setEntryType('PAYMENT');
+    };
+
+    const closeEntryModal = () => {
+        setEntryType(null);
+        setEditing(null);
     };
 
     const handleSubmit = async (e) => {
         e.preventDefault();
         setSubmitting(true);
         try {
+            if (editing) {
+                await api.put(`/api/customers/${id}/entries/${editing.id}`, {
+                    amount: Number(form.amount),
+                    entry_date: form.entry_date,
+                    payment_mode: form.payment_mode,
+                    note: form.note, // an empty note clears it
+                });
+                closeEntryModal();
+                setNotification({ type: 'success', message: 'Payment updated' });
+                fetchLedger(); // stay on the current page
+                return;
+            }
             const payload = {
                 type: entryType,
                 amount: Number(form.amount),
@@ -59,10 +118,12 @@ const CustomerLedger = () => {
                 note: form.note || undefined,
             };
             if (entryType === 'PAYMENT') payload.payment_mode = form.payment_mode;
+            if (entryType === 'CREDIT_GIVEN' && form.product_ids.length > 0) payload.product_ids = form.product_ids;
             await api.post(`/api/customers/${id}/entries`, payload);
-            setEntryType(null);
+            closeEntryModal();
             setNotification({ type: 'success', message: entryType === 'PAYMENT' ? 'Payment recorded' : 'Credit recorded' });
-            fetchLedger();
+            // New entries are the newest, so jump back to the first page to show them.
+            if (page === 1) fetchLedger(); else setPage(1);
         } catch (err) {
             setNotification({ type: 'error', message: err.response?.data?.message || 'Failed to save entry. Please try again.' });
         } finally {
@@ -83,9 +144,34 @@ const CustomerLedger = () => {
         }
     };
 
+    const deleteEntry = async (entry) => {
+        setSubmitting(true);
+        try {
+            await api.delete(`/api/customers/${id}/entries/${entry.id}`);
+            setNotification({ type: 'success', message: 'Payment deleted' });
+            fetchLedger();
+        } catch (err) {
+            setNotification({ type: 'error', message: err.response?.data?.message || 'Failed to delete payment.' });
+        } finally {
+            setSubmitting(false);
+        }
+    };
+
+    const handleDeleteClick = (entry) => {
+        setConfirmation({
+            isOpen: true,
+            title: 'Delete Payment',
+            message: `Delete this payment of ${formatRupees(entry.amount)}? The balance owed will go up by ${formatRupees(entry.amount)}. This cannot be undone, but it is recorded in the audit log.`,
+            action: () => deleteEntry(entry),
+            isDanger: true,
+            confirmText: 'Delete'
+        });
+    };
+
     const handleReverseClick = (entry) => {
         setConfirmation({
             isOpen: true,
+            confirmText: 'Reverse',
             title: 'Reverse Entry',
             message: `Reverse this ${TYPE_LABELS[entry.type].toLowerCase()} of ${formatRupees(entry.amount)}? A new opposite entry is added; the original stays in the history.`,
             action: () => reverseEntry(entry),
@@ -94,7 +180,7 @@ const CustomerLedger = () => {
     };
 
     const canAdd = customer?.is_active;
-    const history = [...entries].reverse(); // newest first for reading
+    const history = entries; // the server returns newest first
 
     return (
         <div className="space-y-6">
@@ -138,13 +224,18 @@ const CustomerLedger = () => {
                 </div>
             )}
 
+            <LedgerFilters filters={filters} onChange={setFilters} options={filterOptions}
+                matching={pagination?.total ?? 0} total={entriesTotal} />
+
             <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-x-auto">
                 <table className="min-w-full divide-y divide-gray-200">
                     <thead className="bg-blue-50 border-b border-blue-100">
                         <tr>
                             <th className="px-4 py-3 text-left text-sm font-bold text-blue-800 uppercase tracking-wide">Date</th>
                             <th className="px-4 py-3 text-left text-sm font-bold text-blue-800 uppercase tracking-wide">Type</th>
+                            <th className="px-4 py-3 text-left text-sm font-bold text-blue-800 uppercase tracking-wide">Products</th>
                             <th className="px-4 py-3 text-left text-sm font-bold text-blue-800 uppercase tracking-wide">Note</th>
+                            <th className="px-4 py-3 text-left text-sm font-bold text-blue-800 uppercase tracking-wide">Added By</th>
                             <th className="px-4 py-3 text-right text-sm font-bold text-blue-800 uppercase tracking-wide">Amount</th>
                             <th className="px-4 py-3 text-right text-sm font-bold text-blue-800 uppercase tracking-wide">Balance</th>
                             <th className="px-4 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide">Action</th>
@@ -152,7 +243,7 @@ const CustomerLedger = () => {
                     </thead>
                     <tbody className="divide-y divide-gray-200">
                         {!loading && history.length === 0 && (
-                            <tr><td colSpan="6" className="px-6 py-8 text-center text-gray-500">No entries yet</td></tr>
+                            <tr><td colSpan="8" className="px-6 py-8 text-center text-gray-500">{countActiveFilters(appliedFilters) > 0 ? 'No entries match these filters' : 'No entries yet'}</td></tr>
                         )}
                         {history.map((e) => (
                             <tr key={e.id} className={e.is_reversed || e.type === 'REVERSAL' ? 'bg-gray-50 text-gray-400' : 'hover:bg-gray-50'}>
@@ -162,13 +253,37 @@ const CustomerLedger = () => {
                                     {e.payment_mode && <span className="ml-1 text-xs text-gray-500">({e.payment_mode})</span>}
                                     {e.is_reversed && <span className="ml-2 text-xs font-semibold text-amber-600">Reversed</span>}
                                 </td>
-                                <td className="px-4 py-3 text-sm">{e.note || '—'}</td>
+                                <td className="px-4 py-3 text-sm">
+                                    {e.products?.length > 0 ? (
+                                        <div className="flex flex-wrap gap-1 min-w-[8rem]">
+                                            {e.products.map(p => (
+                                                <span key={p.id} className="px-2 py-0.5 text-xs font-medium rounded-full bg-blue-100 text-blue-800 whitespace-nowrap">{p.name}</span>
+                                            ))}
+                                        </div>
+                                    ) : '—'}
+                                </td>
+                                <td className="px-4 py-3 text-sm whitespace-pre-wrap break-words max-w-xs">{e.note || '—'}</td>
+                                <td className="px-4 py-3 text-sm whitespace-nowrap">
+                                    {e.created_by_name ? (
+                                        <span className="px-2 py-0.5 text-xs font-medium rounded-full bg-purple-100 text-purple-800">{e.created_by_name}</span>
+                                    ) : '—'}
+                                </td>
                                 <td className={`px-4 py-3 text-sm text-right font-medium whitespace-nowrap ${e.signed_amount > 0 ? 'text-red-600' : 'text-green-600'}`}>
                                     {e.signed_amount > 0 ? '+' : '−'}{formatRupees(e.amount)}
                                 </td>
                                 <td className="px-4 py-3 text-sm text-right font-semibold whitespace-nowrap">{formatRupees(e.running_balance)}</td>
                                 <td className="px-4 py-3 text-center">
-                                    {canAdd && e.type !== 'REVERSAL' && !e.is_reversed && (
+                                    {canAdd && !e.is_reversed && e.type === 'PAYMENT' && (
+                                        <div className="flex items-center justify-center gap-3">
+                                            <button onClick={() => openEditModal(e)} className="text-blue-600 hover:text-blue-800" title="Edit payment" aria-label="Edit payment">
+                                                <Pencil className="w-4 h-4" />
+                                            </button>
+                                            <button onClick={() => handleDeleteClick(e)} className="text-red-600 hover:text-red-800" title="Delete payment" aria-label="Delete payment">
+                                                <Trash2 className="w-4 h-4" />
+                                            </button>
+                                        </div>
+                                    )}
+                                    {canAdd && !e.is_reversed && e.type !== 'REVERSAL' && e.type !== 'PAYMENT' && (
                                         <button onClick={() => handleReverseClick(e)} className="text-amber-600 hover:text-amber-800" title="Reverse entry" aria-label="Reverse entry">
                                             <Undo2 className="w-4 h-4" />
                                         </button>
@@ -180,17 +295,19 @@ const CustomerLedger = () => {
                 </table>
             </div>
 
+            <Pagination pagination={pagination} onPageChange={setPage} noun="entries" />
+
             {entryType && (
                 <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
                     <div className="bg-white rounded-lg p-6 md:p-8 max-w-md w-full">
-                        <h3 className="text-lg font-bold mb-1">{entryType === 'PAYMENT' ? 'Record Payment' : 'Add Credit'}</h3>
+                        <h3 className="text-lg font-bold mb-1">{entryType === 'PAYMENT' ? (editing ? 'Edit Payment' : 'Record Payment') : 'Add Credit'}</h3>
                         {entryType === 'PAYMENT' && <p className="text-sm text-gray-500 mb-4">Currently owed: {formatRupees(balance)}</p>}
                         <form onSubmit={handleSubmit} className="space-y-4">
                             <div>
                                 <label className="block text-sm font-medium text-gray-700">Amount (₹)</label>
                                 <input
                                     type="number" min="0.01" step="0.01"
-                                    max={entryType === 'PAYMENT' ? balance : undefined}
+                                    max={entryType === 'PAYMENT' ? (editing ? Number((balance + editing.amount).toFixed(2)) : balance) : undefined}
                                     value={form.amount}
                                     onChange={e => setForm({ ...form, amount: e.target.value })}
                                     className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2"
@@ -219,17 +336,21 @@ const CustomerLedger = () => {
                                     </select>
                                 </div>
                             )}
+                            {entryType === 'CREDIT_GIVEN' && (
+                                <ProductPicker products={products} value={form.product_ids}
+                                    onChange={ids => setForm({ ...form, product_ids: ids })} />
+                            )}
                             <div>
                                 <label className="block text-sm font-medium text-gray-700">Note (optional)</label>
-                                <input
-                                    type="text" maxLength={500}
+                                <textarea
+                                    rows={5} maxLength={2000}
                                     value={form.note}
                                     onChange={e => setForm({ ...form, note: e.target.value })}
-                                    className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2"
+                                    className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 resize-y"
                                 />
                             </div>
                             <div className="flex justify-end space-x-3 mt-6">
-                                <button type="button" onClick={() => setEntryType(null)} className="px-4 py-2 border border-gray-300 rounded-md text-gray-700 hover:bg-gray-50">
+                                <button type="button" onClick={closeEntryModal} className="px-4 py-2 border border-gray-300 rounded-md text-gray-700 hover:bg-gray-50">
                                     Cancel
                                 </button>
                                 <button type="submit" disabled={submitting} className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50">
@@ -252,7 +373,7 @@ const CustomerLedger = () => {
                 title={confirmation.title}
                 message={confirmation.message}
                 isDanger={confirmation.isDanger}
-                confirmText="Reverse"
+                confirmText={confirmation.confirmText || 'Confirm'}
             />
         </div>
     );

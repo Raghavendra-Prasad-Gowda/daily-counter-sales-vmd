@@ -40,6 +40,10 @@ const makeSuperAdminToken = () =>
 const makeSalespersonToken = () =>
   jwt.sign({ id: 2, role: 'salesperson', isSuperAdmin: false }, SECRET, { expiresIn: '1h' });
 
+/** Returns a signed JWT for an arbitrary user (for multi-user scenarios). */
+const makeToken = (id, role = 'salesperson', isSuperAdmin = false) =>
+  jwt.sign({ id, role, isSuperAdmin }, SECRET, { expiresIn: '1h' });
+
 /**
  * Sets up a complete test suite.
  *
@@ -50,8 +54,12 @@ const makeSalespersonToken = () =>
  *
  * @param {object} [bcryptDefaults]  Override default mockBcrypt behaviour:
  *   { hash: async () => '...', compare: async () => true/false }
+ * @param {object} [options]
+ * @param {object} [options.env]  Env vars to set for this suite only (applied before the app loads, restored after)
  */
-function setupSuite(bcryptDefaults = {}) {
+function setupSuite(bcryptDefaults = {}, options = {}) {
+  const suiteEnv = options.env || {};
+  const savedEnv = {};
   let serverBaseURL;
   let stopServer;
 
@@ -78,6 +86,8 @@ function setupSuite(bcryptDefaults = {}) {
   });
 
   test.beforeAll(async () => {
+    // Per-suite env vars must be in place BEFORE the app modules load (some are read at require time)
+    Object.entries(suiteEnv).forEach(([k, v]) => { savedEnv[k] = process.env[k]; process.env[k] = v; });
     ctx.mockPrisma = createMockPrisma();
     ({ baseURL: serverBaseURL, stop: stopServer } = await createTestServer(
       ctx.mockPrisma,
@@ -87,6 +97,10 @@ function setupSuite(bcryptDefaults = {}) {
 
   test.afterAll(async () => {
     await stopServer();
+    Object.keys(suiteEnv).forEach((k) => {
+      if (savedEnv[k] === undefined) delete process.env[k];
+      else process.env[k] = savedEnv[k];
+    });
   });
 
   test.beforeEach(() => {
@@ -102,7 +116,8 @@ function setupSuite(bcryptDefaults = {}) {
     makeAdminToken,
     makeSuperAdminToken,
     makeSalespersonToken,
+    makeToken,
   };
 }
 
-module.exports = { setupSuite, makeAdminToken, makeSuperAdminToken, makeSalespersonToken };
+module.exports = { setupSuite, makeAdminToken, makeSuperAdminToken, makeSalespersonToken, makeToken };
