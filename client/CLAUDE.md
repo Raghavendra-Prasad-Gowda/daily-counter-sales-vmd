@@ -48,6 +48,7 @@ src/
 │   ├── Notification.jsx    # Toast notifications
 │   ├── ConfirmationModal.jsx
 │   ├── PageLoader.jsx      # Full-page spinner
+│   ├── InlineLoader.jsx    # In-page bouncing 🥛 spinner (sections/tables that are loading)
 │   ├── ErrorBoundary.jsx   # React error boundary
 │   ├── SortableComponents.jsx  # dnd-kit drag-drop reorder
 │   └── CategoryNavigator.jsx   # Category sidebar nav
@@ -591,6 +592,7 @@ Thresholds live in `vite.config.js` (`statements 92 / branches 82 / functions 86
 - The history table has separate **Products** (chips, from `entry.products`), **Note** (plain text) and **Added By** (`created_by_name`) columns — products are blue chips, the person is a purple chip — never mix products into the note text.
 - `Layout.jsx`'s content wrapper has `min-w-0` so wide tables scroll inside their own card instead of stretching the whole page on phones. Keep it.
 - `Layout.jsx`'s desktop sidebar (`lg:`) is a full-height flex child (not `fixed`) holding a `sticky top-0 h-screen` panel — so the blue background runs the whole page height (no white strip on the left of long pages / tablets) while the menu stays in view. Do not go back to `fixed h-screen` + `lg:ml-64`.
+- **Loading state:** every Customer Credit page (list, ledger, Daily Summary) shows `components/InlineLoader.jsx` — the bouncing 🥛 spinner the Dashboard/Reports use — inside the table (`<tr><td colSpan><InlineLoader message=… /></td></tr>`), never plain "Loading…" text. It renders `role="status"`, which the tests assert.
 - **Pagination:** both the customer list and the ledger page through `components/Pagination.jsx` (props `pagination` = server block `{ total, page, limit, totalPages }`, `onPageChange`, `noun`; 25 rows per page). Customer search is **server-side** and debounced (300 ms) so it covers every page; changing search or the "deleted" toggle resets to page 1. After adding a ledger entry the page jumps to 1 (newest first); after an edit or delete it stays put. If the server clamps the page, the client adopts the returned page. The ledger arrives **newest first** — never `reverse()` it on the client.
 - **Customer list** has a **Created By** column (`customer.created_by_name`) shown as the same purple chip used for the ledger's Added By; "—" when unknown (customers created before the column existed were back-filled from the audit log where possible).
 - **Column filters:** `components/LedgerFilters.jsx` is a collapsible bar above the ledger table with a control per filterable column — Date (from/to), Type, Product, Added by, Note (contains), Amount (min/max). **Balance has no filter** (it is a running total). Filters run on the **server** (they must cover every page): the page debounces them (300 ms), sends only the non-blank ones, goes back to page 1, and shows "N of M entries match" with a Clear button. Dropdown options come from the response's `filter_options` (only people/products that appear in that ledger, kept even when a filter matches nothing). Helpers live in `utils/ledgerFilters.js` (components must only export components — lint rule).

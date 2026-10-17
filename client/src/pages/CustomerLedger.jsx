@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import api from '../api/axios';
 import { ArrowLeft, Plus, Wallet, Pencil, Trash2 } from 'lucide-react';
 import Notification from '../components/Notification';
+import InlineLoader from '../components/InlineLoader';
 import ConfirmationModal from '../components/ConfirmationModal';
 import ProductPicker from '../components/ProductPicker';
 import Pagination from '../components/Pagination';
@@ -194,7 +195,7 @@ const CustomerLedger = () => {
             <div className="bg-slate-50/80 rounded-xl shadow-sm border border-slate-200 p-4 md:p-6 flex flex-col sm:flex-row gap-4 sm:justify-between sm:items-center">
                 <div>
                     <h2 className="text-2xl md:text-3xl font-extrabold text-gray-900 tracking-tight">
-                        {customer?.name || (loading ? 'Loading…' : 'Customer')}
+                        {customer?.name || 'Customer'}
                         {customer && !customer.is_active && <span className="ml-3 px-2 text-xs font-semibold rounded-full bg-red-100 text-red-800 align-middle">Deleted</span>}
                     </h2>
                     {customer?.mobile && <p className="text-sm text-gray-500 mt-1">{customer.mobile}</p>}
@@ -236,6 +237,9 @@ const CustomerLedger = () => {
                         </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-200">
+                        {loading && history.length === 0 && (
+                            <tr><td colSpan="8"><InlineLoader message="Loading ledger…" /></td></tr>
+                        )}
                         {!loading && history.length === 0 && (
                             <tr><td colSpan="8" className="px-6 py-8 text-center text-gray-500">{countActiveFilters(appliedFilters) > 0 ? 'No entries match these filters' : 'No entries yet'}</td></tr>
                         )}
