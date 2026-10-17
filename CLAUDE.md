@@ -442,7 +442,7 @@ Supabase (PostgreSQL)
 | `server/config/logger.js` | Winston logger — use instead of `console.log` |
 | `server/controllers/inventory.controller.js` | Core domain logic (907 lines) |
 | `server/controllers/inventory-lock.controller.js` | Day-level lock + auto-lock logic |
-| `server/controllers/customers.controller.js` | Admin-only customer credit ledger (append-only; balance = SUM of `signed_amount`) |
+| `server/controllers/customers.controller.js` | Admin-only customer credit ledger (balance = SUM of `signed_amount`; credits/opening fixed by reversal, payments edited or deleted with an audit trail) |
 | `server/utils/pagination.js` | `parsePaging()` / `buildPagination()` — shared page/limit contract for list endpoints |
 | `server/utils/ledgerFilters.js` | Ledger column filters: `parseLedgerFilters()`, `applyLedgerFilters()`, `buildFilterOptions()` |
 | `server/utils/customerLedger.js` | Pure ledger helpers: running balance, non-negative check (integer paise) |

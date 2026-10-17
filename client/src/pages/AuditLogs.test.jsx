@@ -92,12 +92,16 @@ describe('AuditLogs — friendly names', () => {
     logsResponse = page([
       log(1, { action: 'CUSTOMER_CREATED', table_name: 'customers' }),
       log(2, { action: 'LEDGER_ENTRY_REVERSED', table_name: 'customer_ledger_entries' }),
+      log(3, { action: 'LEDGER_ENTRY_UPDATED', table_name: 'customer_ledger_entries' }),
+      log(4, { action: 'LEDGER_ENTRY_DELETED', table_name: 'customer_ledger_entries' }),
     ]);
     mount();
     await screen.findByText('Customer Created', { selector: 'span' });
     expect(screen.getByText('Ledger Entry Reversed', { selector: 'span' })).toBeInTheDocument();
+    expect(screen.getByText('Payment Edited', { selector: 'span' })).toBeInTheDocument();
+    expect(screen.getByText('Payment Deleted', { selector: 'span' })).toBeInTheDocument();
     expect(screen.getByText('Customers', { selector: 'td' })).toBeInTheDocument();
-    expect(screen.getByText('Customer Ledger', { selector: 'td' })).toBeInTheDocument();
+    expect(screen.getAllByText('Customer Ledger', { selector: 'td' })).toHaveLength(3); // reversed, edited, deleted
   });
 
   it('falls back to the raw name for unknown actions and areas', async () => {

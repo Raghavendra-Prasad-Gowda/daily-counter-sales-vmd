@@ -154,6 +154,14 @@ const schemas = {
         }
     }),
 
+    // Edit a payment: every field optional, but at least one must be sent.
+    updateLedgerEntry: z.object({
+        amount: moneyAmount.optional(),
+        entry_date: dateString.optional(),
+        payment_mode: z.enum(PAYMENT_MODES, { errorMap: () => ({ message: 'Payment mode must be CASH, UPI or BANK' }) }).optional(),
+        note: z.string().trim().max(2000, 'Note cannot exceed 2000 characters').nullable().optional(),
+    }).refine((v) => Object.keys(v).length > 0, { message: 'Nothing to update' }),
+
     reverseLedgerEntry: z.object({
         note: z.string().trim().max(500, 'Note cannot exceed 500 characters').optional(),
     }),

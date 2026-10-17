@@ -310,7 +310,7 @@ All routes are under `/api/`. All routes require `verifyToken` unless explicitly
 | GET | `/filters` | verifyToken, isSuperAdmin | Distinct values for filter dropdowns |
 
 ### Customers (credit ledger) — `/api/customers`
-All routes are `[verifyToken, isAdmin]`. Balance = `SUM(signed_amount)`; entries are append-only (fix mistakes with a reversal).
+All routes are `[verifyToken, isAdmin]`. Balance = `SUM(signed_amount)`; credits and the opening balance are corrected with a **reversal**; **payments are edited or hard-deleted** instead (never reversed). Every edit/delete is audited (`LEDGER_ENTRY_UPDATED` / `LEDGER_ENTRY_DELETED`, with the old values) because deleting removes the row.
 | Method | Path | Notes |
 |--------|------|-------|
 | GET | `/` | `?search=&include_inactive=true&page=&limit=`; search matches name or mobile on the server; returns `{ customers[], total_outstanding, pagination }`; each customer has `created_by_name` (null for customers created before creators were tracked). `total_outstanding` always covers **all** active customers, not just the page |
@@ -320,7 +320,9 @@ All routes are `[verifyToken, isAdmin]`. Balance = `SUM(signed_amount)`; entries
 | PATCH | `/:id/restore` | Re-activates; refused if an active customer holds the name |
 | GET | `/:id/ledger` | `?page=&limit=`; returns `{ customer, balance, entries[], pagination, entries_total, filter_options }` with entries **newest first** (page of 25 by default), each with running balance (computed over the full history), `products[{id,name}]` and `created_by_name`. `balance` is the full total |
 | POST | `/:id/entries` | `CREDIT_GIVEN` (optional `product_ids[]`, all must be active products; stored in `customer_ledger_entry_products`) or `PAYMENT` (+ `payment_mode`); `note` ≤ 2000 chars; payments may never take the balance below 0 at any date |
-| POST | `/:id/entries/:entryId/reverse` | One reversal per entry; refused if it would make the balance negative |
+| PUT | `/:id/entries/:entryId` | **Payments only.** Body: any of `amount`, `entry_date`, `payment_mode`, `note` (≥ 1 field; empty/`null` note clears it). 400 if the entry is not a payment, was already reversed (legacy), the date is in the future, or the edit would take the balance below 0 at any date; the old and new values are audited |
+| DELETE | `/:id/entries/:entryId` | **Payments only.** Hard delete (balance owed goes up; can never make the ledger negative); refused for an already-reversed payment; old values are audited |
+| POST | `/:id/entries/:entryId/reverse` | Credits and the opening balance only (payments → 400 "edited or deleted, not reversed"). One reversal per entry; refused if it would make the balance negative |
 
 Ledger column filters (`utils/ledgerFilters.js`, query params on `GET /:id/ledger`): `type` (OPENING|CREDIT_GIVEN|PAYMENT|REVERSAL), `from` / `to` (YYYY-MM-DD, inclusive), `product_id`, `created_by` (user id), `q` (note contains, case-insensitive, max 100 chars), `min_amount` / `max_amount` (absolute amount, so payments match on size). Blank values are ignored; invalid values or `from > to` / `min > max` return 400. Filters are applied **after** running balances are computed over the full history, so a filtered row keeps its true balance and `balance` stays the full total. `pagination.total` is the filtered count, `entries_total` the unfiltered one, and `filter_options` (`{ users[], products[] }`) lists only people/products present in that ledger.
 
