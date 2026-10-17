@@ -168,14 +168,14 @@ describe('CustomerDailySummary', () => {
     expect(screen.getByText('₹1,570.00')).toBeInTheDocument(); // overall outstanding still shown
   });
 
-  it('shows Loading while it fetches', async () => {
+  it('shows the loading spinner while it fetches', async () => {
     let finish;
     api.get.mockImplementation(() => new Promise((r) => { finish = () => r({ data: summary() }); }));
     mount();
-    expect(screen.getByText('Loading…')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toBeInTheDocument();
     finish();
     expect(await screen.findByText('A Anil')).toBeInTheDocument();
-    expect(screen.queryByText('Loading…')).not.toBeInTheDocument();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 
   it('loads another day when the date changes, and offers a way back to today', async () => {

@@ -27,6 +27,16 @@ beforeEach(() => {
 });
 
 describe('Customers — list', () => {
+  it('shows the app loading spinner (not plain text) while fetching', async () => {
+    let finish;
+    api.get.mockImplementation(() => new Promise((r) => { finish = () => r({ data: { customers: [ravi], total_outstanding: 0, pagination: pageOf(1, 1) } }); }));
+    mount();
+    expect(screen.getByRole('status')).toHaveTextContent('Loading customers…');
+    finish();
+    expect(await screen.findByText('Ravi Kumar')).toBeInTheDocument();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
   it('shows each customer with balance, a ledger link, and the total outstanding', async () => {
     mount();
     expect(await screen.findByText('Ravi Kumar')).toBeInTheDocument();

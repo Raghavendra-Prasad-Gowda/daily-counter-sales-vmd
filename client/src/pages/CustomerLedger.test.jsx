@@ -56,6 +56,17 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe('CustomerLedger — display', () => {
+  it('shows the app loading spinner in the history while fetching, with no "Loading…" title', async () => {
+    let finish;
+    api.get.mockImplementation((url) => (url === '/api/products' ? resolved(PRODUCTS) : new Promise((r) => { finish = () => r({ data: ledger() }); })));
+    mount();
+    expect(screen.getByRole('status')).toHaveTextContent('Loading ledger…');
+    expect(screen.queryByText('Loading…')).not.toBeInTheDocument();
+    finish();
+    expect(await screen.findByText('Ravi Kumar')).toBeInTheDocument();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
   it('shows the customer, their balance and the history newest-first with running balances', async () => {
     mount();
     expect(await screen.findByText('Ravi Kumar')).toBeInTheDocument();
