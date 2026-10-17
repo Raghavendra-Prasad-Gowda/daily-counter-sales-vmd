@@ -29,7 +29,7 @@ const toDateString = (d) => new Date(d).toISOString().slice(0, 10);
 
 // Relations loaded with every ledger entry so formatEntry can name the products and the creator.
 const ENTRY_INCLUDE = {
-    products: { include: { product: { select: { name: true } } } },
+    products: { include: { product: { select: { name: true, unit: true } } } },
     creator: { select: { username: true } }
 };
 
@@ -40,7 +40,12 @@ const assertActiveProducts = async (tx, ids = []) => {
     if (found.length !== ids.length) throw new AppError('One or more selected products are not available', 400);
 };
 
-const productLinks = (ids = []) => (ids.length ? { products: { create: ids.map(product_id => ({ product_id })) } } : {});
+/** Products chosen on a request as [{ product_id, quantity }]; plain `product_ids` (older clients) mean no quantity. */
+const productItemsFrom = (data) => data.products
+    ?? (data.product_ids ? data.product_ids.map(product_id => ({ product_id, quantity: null })) : undefined);
+
+const linkRows = (items) => items.map(({ product_id, quantity }) => ({ product_id, quantity: quantity ?? null }));
+const productLinks = (items = []) => (items.length ? { products: { create: linkRows(items) } } : {});
 
 const formatEntry = (e, reversedIds = new Set()) => ({
     id: e.id,
@@ -49,7 +54,12 @@ const formatEntry = (e, reversedIds = new Set()) => ({
     signed_amount: Number(e.signed_amount),
     payment_mode: e.payment_mode,
     note: e.note,
-    products: (e.products || []).map(p => ({ id: p.product_id, name: p.product?.name ?? null })),
+    products: (e.products || []).map(p => ({
+        id: p.product_id,
+        name: p.product?.name ?? null,
+        unit: p.product?.unit ?? null,
+        quantity: p.quantity == null ? null : Number(p.quantity)
+    })),
     entry_date: toDateString(e.entry_date),
     reverses_entry_id: e.reverses_entry_id,
     is_reversed: reversedIds.has(e.id),
@@ -206,6 +216,93 @@ const getDailySummary = asyncHandler(async (req, res) => {
         totals: { credit_given: sum('credit_given'), recovered: sum('recovered'), balance_owed: sum('balance_owed') },
         // Everything owed by all active customers at the end of that day, whether or not they had activity.
         total_outstanding: fromPaise(activeBalances.reduce((acc, b) => acc + toPaise(b._sum.signed_amount || 0), 0))
+    });
+});
+
+const STRICT_DATE = /^\d{4}-\d{2}-\d{2}$/;
+const reportDate = (raw, fallback, label) => {
+    if (raw === undefined) return fallback;
+    if (typeof raw !== 'string' || !STRICT_DATE.test(raw)) throw new AppError(`${label} must be a valid date (YYYY-MM-DD)`, 400);
+    return toDateString(parseDateParam(raw));
+};
+
+/**
+ * Customer credit report: every credit given and payment recovered between two dates, optionally for one
+ * "added by" person — who gave credit to whom (with products, quantities and note) and how much they recovered.
+ * Totals cover the whole range; only the detailed rows are paged.
+ * Entries an old reversal cancelled never happened and are left out; opening balances are not credit given.
+ */
+const getCustomerReport = asyncHandler(async (req, res) => {
+    const today = getIndiaDate();
+    const from = reportDate(req.query.from, today, 'From date');
+    const to = reportDate(req.query.to, today, 'To date');
+    if (from > to) throw new AppError('From date cannot be after To date', 400);
+    if (to > today) throw new AppError('Date cannot be in the future', 400);
+
+    let createdBy;
+    if (req.query.created_by !== undefined && req.query.created_by !== '') {
+        createdBy = Number(req.query.created_by);
+        if (!Number.isInteger(createdBy) || createdBy <= 0) throw new AppError('Added by filter is invalid', 400);
+    }
+
+    const inRange = {
+        type: { in: [LEDGER_TYPES.CREDIT_GIVEN, LEDGER_TYPES.PAYMENT] },
+        entry_date: { gte: toDbDate(from), lte: toDbDate(to) },
+        ...(createdBy && { created_by: createdBy })
+    };
+
+    const [found, creators] = await Promise.all([
+        prisma.customerLedgerEntry.findMany({
+            where: inRange,
+            include: {
+                ...ENTRY_INCLUDE,
+                customer: { select: { id: true, name: true, mobile: true } }
+            },
+            orderBy: [{ entry_date: 'asc' }, { id: 'asc' }]
+        }),
+        // Everyone who has ever recorded a credit or payment — the "added by" dropdown.
+        prisma.customerLedgerEntry.groupBy({
+            by: ['created_by'],
+            where: { type: { in: [LEDGER_TYPES.CREDIT_GIVEN, LEDGER_TYPES.PAYMENT] } }
+        })
+    ]);
+
+    const reversals = found.length
+        ? await prisma.customerLedgerEntry.findMany({
+            where: { reverses_entry_id: { in: found.map(e => e.id) } },
+            select: { reverses_entry_id: true }
+        })
+        : [];
+    const cancelled = new Set(reversals.map(r => r.reverses_entry_id));
+    const live = found.filter(e => !cancelled.has(e.id));
+
+    let credit = 0;
+    let recovered = 0;
+    live.forEach((e) => {
+        const paise = Math.abs(toPaise(e.signed_amount));
+        if (e.type === LEDGER_TYPES.PAYMENT) recovered += paise; else credit += paise;
+    });
+
+    const pagination = buildPagination({ ...parsePaging(req.query), total: live.length });
+    const pageRows = live.slice((pagination.page - 1) * pagination.limit, pagination.page * pagination.limit);
+
+    const users = creators.length
+        ? await prisma.user.findMany({ where: { id: { in: creators.map(c => c.created_by) } }, select: { id: true, username: true }, orderBy: { username: 'asc' } })
+        : [];
+
+    res.status(200).json({
+        from,
+        to,
+        created_by: createdBy ?? null,
+        rows: pageRows.map(e => ({
+            ...formatEntry(e),
+            customer_id: e.customer_id,
+            customer_name: e.customer.name,
+            customer_mobile: e.customer.mobile
+        })),
+        pagination,
+        totals: { credit_given: fromPaise(credit), recovered: fromPaise(recovered), entries: live.length },
+        filter_options: { users: users.map(u => ({ id: u.id, name: u.username })) }
     });
 });
 
@@ -377,7 +474,8 @@ const createLedgerEntry = asyncHandler(async (req, res) => {
         const customer = await lockCustomer(tx, id);
         if (!customer.is_active) throw new AppError('Customer is deleted. Restore the customer first.', 400);
 
-        await assertActiveProducts(tx, data.product_ids);
+        const items = productItemsFrom(data) || [];
+        await assertActiveProducts(tx, items.map(i => i.product_id));
 
         const existing = await tx.customerLedgerEntry.findMany({
             where: { customer_id: id },
@@ -398,7 +496,7 @@ const createLedgerEntry = asyncHandler(async (req, res) => {
                 note: data.note || null,
                 entry_date: toDbDate(entryDate),
                 created_by: req.user.id,
-                ...productLinks(data.product_ids)
+                ...productLinks(items)
             },
             include: ENTRY_INCLUDE
         });
@@ -413,7 +511,8 @@ const createLedgerEntry = asyncHandler(async (req, res) => {
                 type: data.type,
                 amount: data.amount,
                 payment_mode: data.payment_mode || null,
-                product_ids: data.product_ids || [],
+                product_ids: items.map(i => i.product_id),
+                products: items.map(i => ({ product_id: i.product_id, quantity: i.quantity ?? null })),
                 entry_date: entryDate
             },
             ipAddress: req.ip,
@@ -434,7 +533,7 @@ const createLedgerEntry = asyncHandler(async (req, res) => {
 const loadChangeableEntry = async (tx, customerId, entryId) => {
     const entry = await tx.customerLedgerEntry.findUnique({
         where: { id: entryId },
-        include: { products: { select: { product_id: true } } }
+        include: { products: { select: { product_id: true, quantity: true } } }
     });
     if (!entry || entry.customer_id !== customerId) throw new AppError('Ledger entry not found', 404);
     if (entry.type === LEDGER_TYPES.REVERSAL) throw new AppError('Reversal entries are history and cannot be changed', 400);
@@ -450,7 +549,8 @@ const entrySnapshot = (e) => ({
     payment_mode: e.payment_mode,
     note: e.note,
     entry_date: toDateString(e.entry_date),
-    product_ids: (e.products || []).map(p => p.product_id)
+    product_ids: (e.products || []).map(p => p.product_id),
+    products: (e.products || []).map(p => ({ product_id: p.product_id, quantity: p.quantity == null ? null : Number(p.quantity) }))
 });
 
 /** What a failed balance check means for this entry type, in words the person editing can act on. */
@@ -475,7 +575,8 @@ const updateLedgerEntry = asyncHandler(async (req, res) => {
         const entry = await loadChangeableEntry(tx, id, entryId);
         const isPayment = entry.type === LEDGER_TYPES.PAYMENT;
         if (!isPayment && data.payment_mode !== undefined) throw new AppError('Payment mode applies to payments only', 400);
-        if (isPayment && data.product_ids !== undefined) throw new AppError('Products apply to credits, not payments', 400);
+        const items = productItemsFrom(data);
+        if (isPayment && items !== undefined) throw new AppError('Products apply to credits, not payments', 400);
 
         const before = entrySnapshot(entry); // taken first so the audit trail always shows the true old values
 
@@ -487,10 +588,10 @@ const updateLedgerEntry = asyncHandler(async (req, res) => {
 
         // Products already on the entry stay allowed even if the product was switched off since;
         // only products being newly added have to be active.
-        if (data.product_ids !== undefined) {
+        if (items !== undefined) {
             const already = new Set(before.product_ids);
-            await assertActiveProducts(tx, data.product_ids.filter(pid => !already.has(pid)));
-            changes.products = { deleteMany: {}, create: data.product_ids.map(product_id => ({ product_id })) };
+            await assertActiveProducts(tx, items.map(i => i.product_id).filter(pid => !already.has(pid)));
+            changes.products = { deleteMany: {}, create: linkRows(items) };
         }
 
         // The ledger must still never go below zero at any point in time.
@@ -560,6 +661,7 @@ const deleteLedgerEntry = asyncHandler(async (req, res) => {
 module.exports = {
     getCustomers,
     getDailySummary,
+    getCustomerReport,
     createCustomer,
     updateCustomer,
     deleteCustomer,

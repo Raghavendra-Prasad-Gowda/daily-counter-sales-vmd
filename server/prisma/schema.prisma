@@ -225,6 +225,7 @@ model CustomerLedgerEntryProduct {
   id         Int                 @id @default(autoincrement())
   entry_id   Int
   product_id Int
+  quantity   Decimal?            @db.Decimal(10, 3) // in the product's own unit (packet, litre, ...); null on older entries
   entry      CustomerLedgerEntry @relation(fields: [entry_id], references: [id], onDelete: Cascade)
   product    Product             @relation(fields: [product_id], references: [id])
 

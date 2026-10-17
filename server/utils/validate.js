@@ -17,6 +17,17 @@ const productIds = z.array(z.number().int().positive('Product ID must be a posit
     .max(50, 'Too many products selected')
     .transform((ids) => [...new Set(ids)]);
 
+// Products with an optional quantity in the product's own unit (packets, litres, ...), up to 3 decimals.
+const productQuantity = z.number({ error: 'Quantity must be a number' })
+    .positive('Quantity must be greater than 0')
+    .max(999999.999, 'Quantity is too large')
+    .refine((q) => Math.abs(q * 1000 - Math.round(q * 1000)) < 1e-6, 'Quantity can have at most 3 decimal places');
+const productItems = z.array(z.object({
+    product_id: z.number().int().positive('Product ID must be a positive integer'),
+    quantity: productQuantity.nullable().optional(),
+})).max(50, 'Too many products selected')
+    .refine((items) => new Set(items.map(i => i.product_id)).size === items.length, 'A product can only be added once');
+
 const customerMobile = z.string({ error: 'Mobile number is required' }) // zod 4: one message for missing / null / non-string
     .trim()
     .min(1, 'Mobile number is required')
@@ -143,9 +154,13 @@ const schemas = {
         payment_mode: z.enum(PAYMENT_MODES, { errorMap: () => ({ message: 'Payment mode must be CASH, UPI or BANK' }) }).optional(),
         note: z.string().trim().max(2000, 'Note cannot exceed 2000 characters').optional(),
         product_ids: productIds.optional(),
+        products: productItems.optional(),
     }).superRefine((v, ctx) => {
-        if (v.type === 'PAYMENT' && v.product_ids?.length) {
-            ctx.addIssue({ code: 'custom', path: ['product_ids'], message: 'Products apply to credit entries only' });
+        if (v.type === 'PAYMENT' && (v.product_ids?.length || v.products?.length)) {
+            ctx.addIssue({ code: 'custom', path: ['products'], message: 'Products apply to credit entries only' });
+        }
+        if (v.product_ids !== undefined && v.products !== undefined) {
+            ctx.addIssue({ code: 'custom', path: ['products'], message: 'Send either products or product_ids, not both' });
         }
         if (v.type === 'PAYMENT' && !v.payment_mode) {
             ctx.addIssue({ code: 'custom', path: ['payment_mode'], message: 'Payment mode is required for a payment' });
@@ -163,7 +178,9 @@ const schemas = {
         payment_mode: z.enum(PAYMENT_MODES, { errorMap: () => ({ message: 'Payment mode must be CASH, UPI or BANK' }) }).optional(),
         note: z.string().trim().max(2000, 'Note cannot exceed 2000 characters').nullable().optional(),
         product_ids: productIds.optional(),
-    }).refine((v) => Object.keys(v).length > 0, { message: 'Nothing to update' }),
+        products: productItems.optional(),
+    }).refine((v) => Object.keys(v).length > 0, { message: 'Nothing to update' })
+      .refine((v) => v.product_ids === undefined || v.products === undefined, { message: 'Send either products or product_ids, not both' }),
 
     reorderCategories: z.object({
         categoryOrders: z.array(z.object({
