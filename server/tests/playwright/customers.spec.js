@@ -505,6 +505,24 @@ test.describe('GET /api/customers/daily-summary', () => {
     expect((await summary(request, `?date=${DAY}`)).rows.map((r) => r.name)).toEqual(['A Anil', 'B Bhanu']);
   });
 
+  test('pages the rows but keeps totals and outstanding for the whole day', async ({ request }) => {
+    const first = await summary(request, `?date=${DAY}&limit=1`);
+    expect(first.rows.map((r) => r.name)).toEqual(['A Anil']);
+    expect(first.pagination).toEqual({ total: 2, page: 1, limit: 1, totalPages: 2 });
+    expect(first.totals).toEqual({ credit_given: 320, recovered: 350, balance_owed: 870 }); // both customers, not just this page
+    expect(first.total_outstanding).toBe(1570);
+    const second = await summary(request, `?date=${DAY}&limit=1&page=2`);
+    expect(second.rows.map((r) => r.name)).toEqual(['B Bhanu']);
+    expect(second.pagination.page).toBe(2);
+  });
+
+  test('a page past the end is clamped to the last page; the default page size is 25', async ({ request }) => {
+    const past = await summary(request, `?date=${DAY}&limit=1&page=9`);
+    expect(past.pagination.page).toBe(2);
+    expect(past.rows.map((r) => r.name)).toEqual(['B Bhanu']);
+    expect((await summary(request, `?date=${DAY}`)).pagination).toEqual({ total: 2, page: 1, limit: 25, totalPages: 1 });
+  });
+
   test('defaults to today (India) and includes entries dated today', async ({ request }) => {
     await addEntry(request, 1, { type: 'CREDIT_GIVEN', amount: 80 });
     await addEntry(request, 1, { type: 'PAYMENT', amount: 30, payment_mode: 'CASH' });
