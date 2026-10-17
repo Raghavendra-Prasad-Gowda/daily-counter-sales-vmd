@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import api from '../api/axios';
-import { ArrowLeft, Plus, Wallet, Undo2, Pencil, Trash2 } from 'lucide-react';
+import { ArrowLeft, Plus, Wallet, Pencil, Trash2 } from 'lucide-react';
 import Notification from '../components/Notification';
 import ConfirmationModal from '../components/ConfirmationModal';
 import ProductPicker from '../components/ProductPicker';
@@ -13,6 +13,13 @@ import { getIndiaDate, formatShortDate } from '../utils/dateUtils';
 
 const PAGE_SIZE = 25;
 const FILTER_DEBOUNCE_MS = 300;
+
+// Names used in the edit form's title ("Edit Credit") — the table column uses TYPE_LABELS below.
+const EDIT_LABELS = {
+    OPENING: 'Opening Balance',
+    CREDIT_GIVEN: 'Credit',
+    PAYMENT: 'Payment',
+};
 
 const TYPE_LABELS = {
     OPENING: 'Opening balance',
@@ -33,8 +40,8 @@ const CustomerLedger = () => {
     const [filters, setFilters] = useState(EMPTY_FILTERS);
     const [appliedFilters, setAppliedFilters] = useState(EMPTY_FILTERS);
     const [loading, setLoading] = useState(true);
-    const [entryType, setEntryType] = useState(null); // 'CREDIT_GIVEN' | 'PAYMENT' | null
-    const [editing, setEditing] = useState(null); // the payment being edited, or null when adding
+    const [entryType, setEntryType] = useState(null); // 'CREDIT_GIVEN' | 'PAYMENT' | 'OPENING' (editing only) | null
+    const [editing, setEditing] = useState(null); // the entry being edited, or null when adding
     const [form, setForm] = useState({ amount: '', entry_date: '', payment_mode: 'CASH', note: '', product_ids: [] });
     const [products, setProducts] = useState([]);
     const [notification, setNotification] = useState(null);
@@ -86,8 +93,14 @@ const CustomerLedger = () => {
 
     const openEditModal = (entry) => {
         setEditing(entry);
-        setForm({ amount: String(entry.amount), entry_date: entry.entry_date, payment_mode: entry.payment_mode || 'CASH', note: entry.note || '', product_ids: [] });
-        setEntryType('PAYMENT');
+        setForm({
+            amount: String(entry.amount),
+            entry_date: entry.entry_date,
+            payment_mode: entry.payment_mode || 'CASH',
+            note: entry.note || '',
+            product_ids: (entry.products || []).map(p => p.id),
+        });
+        setEntryType(entry.type);
     };
 
     const closeEntryModal = () => {
@@ -100,14 +113,16 @@ const CustomerLedger = () => {
         setSubmitting(true);
         try {
             if (editing) {
-                await api.put(`/api/customers/${id}/entries/${editing.id}`, {
+                const changes = {
                     amount: Number(form.amount),
                     entry_date: form.entry_date,
-                    payment_mode: form.payment_mode,
                     note: form.note, // an empty note clears it
-                });
+                };
+                if (editing.type === 'PAYMENT') changes.payment_mode = form.payment_mode;
+                else changes.product_ids = form.product_ids; // an empty list clears the products
+                await api.put(`/api/customers/${id}/entries/${editing.id}`, changes);
                 closeEntryModal();
-                setNotification({ type: 'success', message: 'Payment updated' });
+                setNotification({ type: 'success', message: `${EDIT_LABELS[editing.type]} updated` });
                 fetchLedger(); // stay on the current page
                 return;
             }
@@ -131,53 +146,32 @@ const CustomerLedger = () => {
         }
     };
 
-    const reverseEntry = async (entry) => {
-        setSubmitting(true);
-        try {
-            await api.post(`/api/customers/${id}/entries/${entry.id}/reverse`, {});
-            setNotification({ type: 'success', message: 'Entry reversed' });
-            fetchLedger();
-        } catch (err) {
-            setNotification({ type: 'error', message: err.response?.data?.message || 'Failed to reverse entry.' });
-        } finally {
-            setSubmitting(false);
-        }
-    };
-
     const deleteEntry = async (entry) => {
         setSubmitting(true);
         try {
             await api.delete(`/api/customers/${id}/entries/${entry.id}`);
-            setNotification({ type: 'success', message: 'Payment deleted' });
+            setNotification({ type: 'success', message: 'Entry deleted' });
             fetchLedger();
         } catch (err) {
-            setNotification({ type: 'error', message: err.response?.data?.message || 'Failed to delete payment.' });
+            setNotification({ type: 'error', message: err.response?.data?.message || 'Failed to delete entry.' });
         } finally {
             setSubmitting(false);
         }
     };
 
     const handleDeleteClick = (entry) => {
+        const goesUp = entry.type === 'PAYMENT'; // a payment lowered what was owed; the others raised it
         setConfirmation({
             isOpen: true,
-            title: 'Delete Payment',
-            message: `Delete this payment of ${formatRupees(entry.amount)}? The balance owed will go up by ${formatRupees(entry.amount)}. This cannot be undone, but it is recorded in the audit log.`,
+            title: 'Delete Entry',
+            message: `Delete this ${TYPE_LABELS[entry.type].toLowerCase()} of ${formatRupees(entry.amount)}? The balance owed will go ${goesUp ? 'up' : 'down'} by ${formatRupees(entry.amount)}. This cannot be undone, but it is recorded in the audit log.`,
             action: () => deleteEntry(entry),
-            isDanger: true,
-            confirmText: 'Delete'
-        });
-    };
-
-    const handleReverseClick = (entry) => {
-        setConfirmation({
-            isOpen: true,
-            confirmText: 'Reverse',
-            title: 'Reverse Entry',
-            message: `Reverse this ${TYPE_LABELS[entry.type].toLowerCase()} of ${formatRupees(entry.amount)}? A new opposite entry is added; the original stays in the history.`,
-            action: () => reverseEntry(entry),
             isDanger: true
         });
     };
+
+    // Products already on the entry are always selectable, even if the product has been switched off since.
+    const pickerProducts = [...products, ...(editing?.products || []).filter(p => !products.some(x => x.id === p.id))];
 
     const canAdd = customer?.is_active;
     const history = entries; // the server returns newest first
@@ -273,20 +267,15 @@ const CustomerLedger = () => {
                                 </td>
                                 <td className="px-4 py-3 text-sm text-right font-semibold whitespace-nowrap">{formatRupees(e.running_balance)}</td>
                                 <td className="px-4 py-3 text-center">
-                                    {canAdd && !e.is_reversed && e.type === 'PAYMENT' && (
+                                    {canAdd && !e.is_reversed && e.type !== 'REVERSAL' && (
                                         <div className="flex items-center justify-center gap-3">
-                                            <button onClick={() => openEditModal(e)} className="text-blue-600 hover:text-blue-800" title="Edit payment" aria-label="Edit payment">
+                                            <button onClick={() => openEditModal(e)} className="text-blue-600 hover:text-blue-800" title="Edit entry" aria-label="Edit entry">
                                                 <Pencil className="w-4 h-4" />
                                             </button>
-                                            <button onClick={() => handleDeleteClick(e)} className="text-red-600 hover:text-red-800" title="Delete payment" aria-label="Delete payment">
+                                            <button onClick={() => handleDeleteClick(e)} className="text-red-600 hover:text-red-800" title="Delete entry" aria-label="Delete entry">
                                                 <Trash2 className="w-4 h-4" />
                                             </button>
                                         </div>
-                                    )}
-                                    {canAdd && !e.is_reversed && e.type !== 'REVERSAL' && e.type !== 'PAYMENT' && (
-                                        <button onClick={() => handleReverseClick(e)} className="text-amber-600 hover:text-amber-800" title="Reverse entry" aria-label="Reverse entry">
-                                            <Undo2 className="w-4 h-4" />
-                                        </button>
                                     )}
                                 </td>
                             </tr>
@@ -300,7 +289,7 @@ const CustomerLedger = () => {
             {entryType && (
                 <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
                     <div className="bg-white rounded-lg p-6 md:p-8 max-w-md w-full">
-                        <h3 className="text-lg font-bold mb-1">{entryType === 'PAYMENT' ? (editing ? 'Edit Payment' : 'Record Payment') : 'Add Credit'}</h3>
+                        <h3 className="text-lg font-bold mb-1">{editing ? `Edit ${EDIT_LABELS[editing.type]}` : (entryType === 'PAYMENT' ? 'Record Payment' : 'Add Credit')}</h3>
                         {entryType === 'PAYMENT' && <p className="text-sm text-gray-500 mb-4">Currently owed: {formatRupees(balance)}</p>}
                         <form onSubmit={handleSubmit} className="space-y-4">
                             <div>
@@ -336,8 +325,8 @@ const CustomerLedger = () => {
                                     </select>
                                 </div>
                             )}
-                            {entryType === 'CREDIT_GIVEN' && (
-                                <ProductPicker products={products} value={form.product_ids}
+                            {entryType !== 'PAYMENT' && (
+                                <ProductPicker products={pickerProducts} value={form.product_ids}
                                     onChange={ids => setForm({ ...form, product_ids: ids })} />
                             )}
                             <div>
@@ -373,7 +362,7 @@ const CustomerLedger = () => {
                 title={confirmation.title}
                 message={confirmation.message}
                 isDanger={confirmation.isDanger}
-                confirmText={confirmation.confirmText || 'Confirm'}
+                confirmText="Delete"
             />
         </div>
     );
