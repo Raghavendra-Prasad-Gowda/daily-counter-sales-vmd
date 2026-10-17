@@ -1,10 +1,12 @@
 import React, { useState, useEffect, useRef } from 'react';
 import api from '../api/axios';
 import {
-    Calendar, Printer, BarChart3, Users, User, AlertCircle
+    Calendar, Printer, BarChart3, Users, User, AlertCircle, Wallet
 } from 'lucide-react';
 import clsx from 'clsx';
 import Notification from '../components/Notification';
+import DateRangePicker from '../components/DateRangePicker';
+import CustomerCreditReport from '../components/CustomerCreditReport';
 import { getIndiaDate, getYesterday } from '../utils/dateUtils';
 
 const fmt = (v) => {
@@ -26,39 +28,6 @@ const buildDateLabel = (fromDate, toDate) => {
     const t = new Date(toDate + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
     return `${f} — ${t}`;
 };
-
-// ─── Date Range Picker ────────────────────────────────────────────────────────
-const DateRangePicker = ({ fromDate, toDate, maxDate, onChange }) => (
-    <div className="flex flex-wrap items-center gap-3">
-        <div className="flex items-center gap-2">
-            <Calendar className="w-4 h-4 text-gray-400" />
-            <span className="text-sm font-medium text-gray-600">From:</span>
-            <div className="flex items-center bg-white px-3 py-2 md:py-3 rounded-lg border border-gray-200 shadow-sm min-h-[44px]">
-                <input
-                    type="date" value={fromDate} max={maxDate}
-                    onChange={e => {
-                        const val = e.target.value;
-                        onChange(val, val > toDate ? val : toDate);
-                    }}
-                    className="outline-none text-gray-700 font-medium touch-manipulation"
-                />
-            </div>
-        </div>
-        <div className="flex items-center gap-2">
-            <span className="text-sm font-medium text-gray-600">To:</span>
-            <div className="flex items-center bg-white px-3 py-2 md:py-3 rounded-lg border border-gray-200 shadow-sm min-h-[44px]">
-                <input
-                    type="date" value={toDate} min={fromDate} max={maxDate}
-                    onChange={e => {
-                        const val = e.target.value;
-                        onChange(val < fromDate ? val : fromDate, val);
-                    }}
-                    className="outline-none text-gray-700 font-medium touch-manipulation"
-                />
-            </div>
-        </div>
-    </div>
-);
 
 // ─── Summary banner ───────────────────────────────────────────────────────────
 const SummaryBanner = ({ title, totalSales, totalProfit, meta }) => (
@@ -699,7 +668,8 @@ const SalespersonReport = () => {
 // ─── Main Reports Page ────────────────────────────────────────────────────────
 const TABS = [
     { id: 'counter', label: 'Counter Sales Report', icon: BarChart3, description: 'Total sold & sales across all shifts for any date range' },
-    { id: 'salesperson', label: 'Salesperson Report', icon: Users, description: 'Individual salesperson sales, earnings & profit' }
+    { id: 'salesperson', label: 'Salesperson Report', icon: Users, description: 'Individual salesperson sales, earnings & profit' },
+    { id: 'customerCredit', label: 'Customer Credit Report', icon: Wallet, description: 'Credit given to customers and amounts recovered, by who added it' }
 ];
 
 const Reports = () => {
@@ -715,7 +685,7 @@ const Reports = () => {
 
             {/* Tab Switcher */}
             <div className="no-print">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     {TABS.map(tab => {
                         const Icon = tab.icon;
                         const active = activeTab === tab.id;
@@ -750,7 +720,9 @@ const Reports = () => {
             </div>
 
             {/* Active Report */}
-            {activeTab === 'counter' ? <CounterSalesReport /> : <SalespersonReport />}
+            {activeTab === 'counter' && <CounterSalesReport />}
+            {activeTab === 'salesperson' && <SalespersonReport />}
+            {activeTab === 'customerCredit' && <CustomerCreditReport />}
         </div>
     );
 };

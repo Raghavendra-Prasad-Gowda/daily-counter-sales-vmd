@@ -219,6 +219,109 @@ const getDailySummary = asyncHandler(async (req, res) => {
     });
 });
 
+const STRICT_DATE = /^\d{4}-\d{2}-\d{2}$/;
+const reportDate = (raw, fallback, label) => {
+    if (raw === undefined) return fallback;
+    if (typeof raw !== 'string' || !STRICT_DATE.test(raw)) throw new AppError(`${label} must be a valid date (YYYY-MM-DD)`, 400);
+    return toDateString(parseDateParam(raw));
+};
+
+/**
+ * Customer credit report: every credit given and payment recovered between two dates, optionally for one
+ * "added by" person — who gave credit to whom (with products, quantities and note) and how much they recovered.
+ * Totals and the per-customer / per-person summaries cover the whole range; only the detailed rows are paged.
+ * Entries an old reversal cancelled never happened and are left out; opening balances are not credit given.
+ */
+const getCustomerReport = asyncHandler(async (req, res) => {
+    const today = getIndiaDate();
+    const from = reportDate(req.query.from, today, 'From date');
+    const to = reportDate(req.query.to, today, 'To date');
+    if (from > to) throw new AppError('From date cannot be after To date', 400);
+    if (to > today) throw new AppError('Date cannot be in the future', 400);
+
+    let createdBy;
+    if (req.query.created_by !== undefined && req.query.created_by !== '') {
+        createdBy = Number(req.query.created_by);
+        if (!Number.isInteger(createdBy) || createdBy <= 0) throw new AppError('Added by filter is invalid', 400);
+    }
+
+    const inRange = {
+        type: { in: [LEDGER_TYPES.CREDIT_GIVEN, LEDGER_TYPES.PAYMENT] },
+        entry_date: { gte: toDbDate(from), lte: toDbDate(to) },
+        ...(createdBy && { created_by: createdBy })
+    };
+
+    const [found, creators] = await Promise.all([
+        prisma.customerLedgerEntry.findMany({
+            where: inRange,
+            include: {
+                ...ENTRY_INCLUDE,
+                customer: { select: { id: true, name: true, mobile: true } }
+            },
+            orderBy: [{ entry_date: 'asc' }, { id: 'asc' }]
+        }),
+        // Everyone who has ever recorded a credit or payment — the "added by" dropdown.
+        prisma.customerLedgerEntry.groupBy({
+            by: ['created_by'],
+            where: { type: { in: [LEDGER_TYPES.CREDIT_GIVEN, LEDGER_TYPES.PAYMENT] } }
+        })
+    ]);
+
+    const reversals = found.length
+        ? await prisma.customerLedgerEntry.findMany({
+            where: { reverses_entry_id: { in: found.map(e => e.id) } },
+            select: { reverses_entry_id: true }
+        })
+        : [];
+    const cancelled = new Set(reversals.map(r => r.reverses_entry_id));
+    const live = found.filter(e => !cancelled.has(e.id));
+
+    const byCustomer = new Map();
+    const byPerson = new Map();
+    let credit = 0;
+    let recovered = 0;
+    live.forEach((e) => {
+        const paise = Math.abs(toPaise(e.signed_amount));
+        const isPayment = e.type === LEDGER_TYPES.PAYMENT;
+        if (isPayment) recovered += paise; else credit += paise;
+        const add = (map, key, base) => {
+            const row = map.get(key) || { ...base, credit: 0, recovered: 0 };
+            if (isPayment) row.recovered += paise; else row.credit += paise;
+            map.set(key, row);
+        };
+        add(byCustomer, e.customer_id, { customer_id: e.customer_id, name: e.customer.name, mobile: e.customer.mobile });
+        add(byPerson, e.created_by, { user_id: e.created_by, name: e.creator?.username ?? null });
+    });
+
+    const summary = (map, sortKey) => [...map.values()]
+        .map(({ credit: c, recovered: r, ...rest }) => ({ ...rest, credit_given: fromPaise(c), recovered: fromPaise(r) }))
+        .sort((a, b) => String(a[sortKey]).localeCompare(String(b[sortKey])));
+
+    const pagination = buildPagination({ ...parsePaging(req.query), total: live.length });
+    const pageRows = live.slice((pagination.page - 1) * pagination.limit, pagination.page * pagination.limit);
+
+    const users = creators.length
+        ? await prisma.user.findMany({ where: { id: { in: creators.map(c => c.created_by) } }, select: { id: true, username: true }, orderBy: { username: 'asc' } })
+        : [];
+
+    res.status(200).json({
+        from,
+        to,
+        created_by: createdBy ?? null,
+        rows: pageRows.map(e => ({
+            ...formatEntry(e),
+            customer_id: e.customer_id,
+            customer_name: e.customer.name,
+            customer_mobile: e.customer.mobile
+        })),
+        pagination,
+        totals: { credit_given: fromPaise(credit), recovered: fromPaise(recovered), entries: live.length },
+        by_customer: summary(byCustomer, 'name'),
+        by_person: summary(byPerson, 'name'),
+        filter_options: { users: users.map(u => ({ id: u.id, name: u.username })) }
+    });
+});
+
 const createCustomer = asyncHandler(async (req, res) => {
     const data = validate(schemas.createCustomer, req, res);
     if (!data) return;
@@ -574,6 +677,7 @@ const deleteLedgerEntry = asyncHandler(async (req, res) => {
 module.exports = {
     getCustomers,
     getDailySummary,
+    getCustomerReport,
     createCustomer,
     updateCustomer,
     deleteCustomer,
