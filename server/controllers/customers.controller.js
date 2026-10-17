@@ -196,10 +196,13 @@ const getDailySummary = asyncHandler(async (req, res) => {
         }))
         .sort((a, b) => a.name.localeCompare(b.name));
 
+    // Totals cover every customer with activity that day, not just the page being returned.
     const sum = (key) => fromPaise(rows.reduce((acc, r) => acc + toPaise(r[key]), 0));
+    const pagination = buildPagination({ ...parsePaging(req.query), total: rows.length });
     res.status(200).json({
         date,
-        rows,
+        rows: rows.slice((pagination.page - 1) * pagination.limit, pagination.page * pagination.limit),
+        pagination,
         totals: { credit_given: sum('credit_given'), recovered: sum('recovered'), balance_owed: sum('balance_owed') },
         // Everything owed by all active customers at the end of that day, whether or not they had activity.
         total_outstanding: fromPaise(activeBalances.reduce((acc, b) => acc + toPaise(b._sum.signed_amount || 0), 0))

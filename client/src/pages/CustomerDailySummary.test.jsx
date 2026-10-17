@@ -40,25 +40,36 @@ describe('CustomerDailySummary', () => {
   it('loads today (India date) by default and says so', async () => {
     mount();
     expect(await screen.findByText('A Anil')).toBeInTheDocument();
-    expect(api.get).toHaveBeenCalledWith('/api/customers/daily-summary', { params: { date: TODAY } });
+    expect(api.get).toHaveBeenCalledWith('/api/customers/daily-summary', { params: { date: TODAY, page: 1, limit: 25 } });
     expect(screen.getByText(/Today · Friday, October 16, 2026/)).toBeInTheDocument();
     expect(screen.getByLabelText('Date')).toHaveValue(TODAY);
     expect(screen.getByLabelText('Date')).toHaveAttribute('max', TODAY);
     expect(screen.queryByRole('button', { name: 'Today' })).not.toBeInTheDocument();
   });
 
-  it('shows each customer with credit given, recovered and what they owe till date', async () => {
+  it('shows a table with each customer, credit given, recovered and what they owe, headed for today', async () => {
     mount();
     await screen.findByText('A Anil');
     const rows = screen.getAllByRole('row'); // header, A, B, footer
-    expect(screen.getByRole('columnheader', { name: 'Credit Given' })).toBeInTheDocument();
-    expect(screen.getByRole('columnheader', { name: 'Recovered' })).toBeInTheDocument();
-    expect(screen.getByRole('columnheader', { name: 'Owes Till Date' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Credit given today' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Recovered today' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Owes till now' })).toBeInTheDocument();
     expect(within(rows[1]).getByText('A Anil')).toBeInTheDocument();
     expect(within(rows[1]).getByText('9000000001')).toBeInTheDocument();
     expect(within(rows[1]).getByText('₹320.00')).toBeInTheDocument();
     expect(within(rows[1]).getByText('₹200.00')).toBeInTheDocument();
     expect(within(rows[1]).getByText('₹620.00')).toHaveClass('text-red-600');
+  });
+
+  it('heads the columns with the chosen date for a past day', async () => {
+    mount();
+    await screen.findByText('A Anil');
+    fireEvent.change(screen.getByLabelText('Date'), { target: { value: '2026-10-15' } });
+    await waitFor(() => expect(lastDate()).toBe('2026-10-15'));
+    expect(screen.getByRole('columnheader', { name: 'Credit given on 15 Oct 2026' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Recovered on 15 Oct 2026' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Owes till 15 Oct 2026' })).toBeInTheDocument();
+    expect(screen.queryByText('Credit given today', { selector: 'th' })).not.toBeInTheDocument();
   });
 
   it('shows a dash for a column with nothing that day, and green for a customer who owes nothing', async () => {
@@ -73,7 +84,7 @@ describe('CustomerDailySummary', () => {
   it('has summary cards and a totals row', async () => {
     mount();
     await screen.findByText('A Anil');
-    expect(screen.getByText('Credit given')).toBeInTheDocument(); // card label
+    expect(screen.getAllByText('Credit given today').length).toBeGreaterThanOrEqual(2); // card + column header
     expect(screen.getByText('Total outstanding (all customers)')).toBeInTheDocument();
     expect(screen.getByText('₹1,570.00')).toBeInTheDocument();
     const footer = screen.getAllByRole('row').at(-1);
@@ -81,6 +92,53 @@ describe('CustomerDailySummary', () => {
     expect(within(footer).getByText('₹320.00')).toBeInTheDocument();
     expect(within(footer).getByText('₹350.00')).toBeInTheDocument();
     expect(within(footer).getByText('₹620.00')).toBeInTheDocument();
+  });
+
+  describe('pagination', () => {
+    const paged = (page) => summary({
+      rows: [summary().rows[page === 1 ? 0 : 1]],
+      pagination: { total: 2, page, limit: 25, totalPages: 2 },
+    });
+
+    it('shows the pager and counts every customer in the total, not just this page', async () => {
+      api.get.mockImplementation(() => resolved(paged(1)));
+      mount();
+      await screen.findByText('A Anil');
+      expect(api.get).toHaveBeenCalledWith('/api/customers/daily-summary', { params: { date: TODAY, page: 1, limit: 25 } });
+      expect(screen.getByText(/Page/)).toBeInTheDocument();
+      expect(screen.getByText('Total (2 customers)')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Prev/ })).toBeDisabled();
+    });
+
+    it('loads the next page and goes back to page 1 when the date changes', async () => {
+      api.get.mockImplementation((url, { params }) => resolved(paged(params.page)));
+      mount();
+      await screen.findByText('A Anil');
+      fireEvent.click(screen.getByRole('button', { name: /Next/ }));
+      expect(await screen.findByText('B Bhanu')).toBeInTheDocument();
+      expect(api.get.mock.calls.at(-1)[1].params.page).toBe(2);
+      fireEvent.change(screen.getByLabelText('Date'), { target: { value: '2026-10-14' } });
+      await waitFor(() => expect(api.get.mock.calls.at(-1)[1].params).toMatchObject({ date: '2026-10-14', page: 1 }));
+    });
+
+    it('goes back to page 1 when "Today" is pressed', async () => {
+      api.get.mockImplementation((url, { params }) => resolved(paged(params.page)));
+      mount();
+      await screen.findByText('A Anil');
+      fireEvent.change(screen.getByLabelText('Date'), { target: { value: '2026-10-14' } });
+      await screen.findByText('A Anil');
+      fireEvent.click(screen.getByRole('button', { name: /Next/ }));
+      await screen.findByText('B Bhanu');
+      fireEvent.click(screen.getByRole('button', { name: 'Today' }));
+      await waitFor(() => expect(api.get.mock.calls.at(-1)[1].params).toMatchObject({ date: TODAY, page: 1 }));
+    });
+
+    it('adopts the page the server clamps to', async () => {
+      api.get.mockImplementation((url, { params }) => resolved(paged(params.page === 1 ? 2 : params.page)));
+      mount();
+      expect(await screen.findByText('B Bhanu')).toBeInTheDocument();
+      await waitFor(() => expect(api.get.mock.calls.at(-1)[1].params.page).toBe(2));
+    });
   });
 
   it('says "customer" for a single row', async () => {

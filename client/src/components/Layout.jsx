@@ -66,7 +66,10 @@ const Layout = () => {
     return (
         <div className="min-h-screen bg-[#FEFDFB] flex">
             {/* Sidebar for Desktop (lg and up = 1024px+) */}
-            <aside className="hidden lg:flex flex-col w-64 bg-gradient-to-b from-[#2C5282] to-[#4A90E2] text-white fixed h-screen overflow-y-auto z-30">
+            {/* The aside stretches the full page height (so the blue never stops short of the content);
+                the inner panel is sticky so the menu stays in view while the page scrolls. */}
+            <aside className="hidden lg:block w-64 shrink-0 bg-gradient-to-b from-[#2C5282] to-[#4A90E2] text-white z-30">
+              <div className="sticky top-0 h-screen flex flex-col overflow-y-auto">
                 <div className="py-4 px-6 border-b border-white/20">
                     <div className="flex items-center space-x-2">
                         <span className="text-3xl">🥛</span>
@@ -99,6 +102,7 @@ const Layout = () => {
                         );
                     })}
                 </nav>
+              </div>
             </aside>
 
             {/* Mobile/Tablet Header */}
@@ -184,7 +188,7 @@ const Layout = () => {
             </div>
 
             {/* Main Content Area */}
-            <div className="flex-1 min-w-0 flex flex-col lg:ml-64">
+            <div className="flex-1 min-w-0 flex flex-col">
                 {/* Top Navigation Bar - Desktop Only */}
                 <div id="top-nav-bar" className="hidden lg:flex items-center justify-between px-8 py-4 bg-gradient-to-r from-[#2C5282] via-[#3668a0] to-[#3668a0] sticky top-0 z-40 shadow-lg border-b border-white/20">
                     <div className="flex items-center gap-2">
