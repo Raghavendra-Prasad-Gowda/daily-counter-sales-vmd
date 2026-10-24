@@ -596,7 +596,8 @@ function buildCard(event, data) {
                 headerBlock('\uD83D\uDFE2 Server Online'),
                 fieldsBlock([
                     ['\uD83D\uDD27 Environment', data.env || 'unknown'],
-                    ['\uD83D\uDCE1 App',         'Daily Counter Sales VMD is running']
+                    ['\uD83D\uDCE1 App',         'Daily Counter Sales VMD is running'],
+                    ['\uD83C\uDFF7\uFE0F Build',  data.build || 'unknown']
                 ])
             ], `Server Online \u2014 ${data.env}`);
 

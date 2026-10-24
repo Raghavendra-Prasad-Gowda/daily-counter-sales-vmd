@@ -4,6 +4,7 @@ dotenv.config();
 const app = require('./app');
 const logger = require('./config/logger');
 const prisma = require('./lib/prisma');
+const { versionLabel } = require('./utils/version');
 const { notifySlack, SLACK_EVENTS } = require('./utils/slack');
 
 const PORT = process.env.PORT || 5001;
@@ -18,8 +19,8 @@ process.on('SIGTERM', async () => {
 });
 
 app.listen(PORT, async () => {
-    logger.info(`Server is running on port ${PORT}`);
-    void notifySlack(SLACK_EVENTS.SERVER_STARTED, { env: process.env.NODE_ENV });
+    logger.info(`Server is running on port ${PORT} (${versionLabel()})`);
+    void notifySlack(SLACK_EVENTS.SERVER_STARTED, { env: process.env.NODE_ENV, build: versionLabel() });
 
     // Seed super admin on startup
     try {

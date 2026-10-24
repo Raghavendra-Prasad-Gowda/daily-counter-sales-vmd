@@ -6,3 +6,6 @@ build
 coverage
 test-results/
 screenshots/
+
+# build identity written by scripts/write-version.js
+server/version.json

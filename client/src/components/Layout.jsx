@@ -1,4 +1,5 @@
 import { Outlet, Link, useLocation, useNavigate } from 'react-router-dom';
+import VersionTag from './VersionTag';
 import { useAuth } from '../context/AuthContext';
 import {
     LayoutDashboard,
@@ -184,6 +185,7 @@ const Layout = () => {
                         <LogOut className="w-5 h-5 md:w-6 md:h-6 mr-3" />
                         Logout
                     </button>
+                    <VersionTag className="px-4 pt-2 text-blue-100/70" />
                 </div>
             </div>
 

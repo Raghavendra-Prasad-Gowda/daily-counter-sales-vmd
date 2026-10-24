@@ -333,7 +333,7 @@ Pagination contract (`utils/pagination.js`, same as audit logs): 1-based `page`,
 | Method | Path | Middleware | Notes |
 |--------|------|-----------|-------|
 | GET | `/api/shifts` | verifyToken | All shifts ordered by `display_order` |
-| GET | `/health` | — | Returns `{ status, uptime }`; queries `SELECT 1` to verify DB |
+| GET | `/health` | — | Returns `{ status, uptime, version, commit, builtAt }`; queries `SELECT 1` to verify DB |
 
 ---
 

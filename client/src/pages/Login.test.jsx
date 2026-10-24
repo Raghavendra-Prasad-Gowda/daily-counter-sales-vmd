@@ -29,6 +29,11 @@ describe('Login — rendering', () => {
     expect(screen.getByPlaceholderText('Enter your password')).toHaveAttribute('type', 'password');
     expect(screen.getByRole('button', { name: 'Sign In' })).toBeInTheDocument();
   });
+
+  it('shows the app version', () => {
+    render(<Login />);
+    expect(screen.getByTestId('app-version')).toBeInTheDocument();
+  });
 });
 
 describe('Login — success', () => {

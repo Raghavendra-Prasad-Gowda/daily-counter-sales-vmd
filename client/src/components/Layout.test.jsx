@@ -34,6 +34,11 @@ const salesperson = { id: 2, username: 'ravi', role: 'salesperson' };
 beforeEach(() => { vi.clearAllMocks(); currentUser = admin; });
 
 describe('Layout — desktop sidebar', () => {
+  it('shows the app version in the sidebar footer', () => {
+    mount();
+    expect(screen.getAllByTestId('app-version').length).toBeGreaterThan(0);
+  });
+
   it('stretches the full page height with a sticky inner panel, so the blue never stops short on a long page', () => {
     const { container } = mount();
     const aside = container.querySelector('aside');
