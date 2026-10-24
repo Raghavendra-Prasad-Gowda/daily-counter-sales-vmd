@@ -102,7 +102,6 @@ daily-counter-sales-vmd/
     │       ├── dateUtils.js           # India timezone helpers — ALWAYS use these
     │       └── constants.js           # Client-side constants
     ├── vite.config.js
-    ├── tailwind.config.js
     └── package.json
 ```
 
