@@ -3,9 +3,19 @@
 const { expect } = require('@playwright/test');
 const { setupSuite } = require('../helpers/test-setup');
 const { versionLabel, detectVersion } = require('../../utils/version');
-const { buildCard, SLACK_EVENTS } = require('../../utils/slack');
 
-const { test, ctx } = setupSuite();
+const { test, ctx } = setupSuite({}, { env: { SLACK_WEBHOOK_URL: 'https://hooks.slack.test/T000/B000/XXXX' } });
+
+const RealFetch = global.fetch;
+let posts;
+test.beforeEach(() => {
+    posts = [];
+    global.fetch = async (url, init) => {
+        posts.push(JSON.parse(init.body));
+        return { ok: true, status: 200, text: async () => 'ok' };
+    };
+});
+test.afterEach(() => { global.fetch = RealFetch; });
 
 test.describe('versionLabel', () => {
     test('joins tag and commit', () => {
@@ -38,9 +48,10 @@ test.describe('detectVersion', () => {
 });
 
 test.describe('Slack card carries the build', () => {
-    test('server-online card shows the build', () => {
-        const json = JSON.stringify(buildCard(SLACK_EVENTS.SERVER_STARTED, { env: 'production', build: 'v1.4.0 · a3f9c21' }));
-        expect(json).toContain('v1.4.0 · a3f9c21');
+    test('server-online card shows the build', async () => {
+        await require('../../utils/slack').notifySlack('SERVER_STARTED', { env: 'production', build: 'v1.4.0 · a3f9c21' });
+        expect(posts).toHaveLength(1);
+        expect(JSON.stringify(posts[0])).toContain('v1.4.0 · a3f9c21');
     });
 });
 
