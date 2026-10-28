@@ -456,6 +456,8 @@ Supabase (PostgreSQL)
 | `client/src/utils/dateUtils.js` | India timezone date helpers |
 | `client/src/components/Layout.jsx` | App shell, sidebar nav, role-based menu |
 | `client/src/components/InventoryForm.jsx` | Core stock entry form |
+| `client/src/pages/Customers.jsx` | Customer Credit split view: collapsible customer list (search, All/Pending/Cleared) + the open customer's ledger |
+| `client/src/components/CustomerLedgerPanel.jsx` | One customer's balance, Record Payment / Add Credit and ledger — used by the split view and `/customers/:id` |
 
 ---
 

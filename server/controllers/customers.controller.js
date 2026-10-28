@@ -89,9 +89,14 @@ const assertNameAvailable = async (tx, name, excludeId = null) => {
     if (clash) throw new AppError('An active customer with this name already exists', 400);
 };
 
+const CUSTOMER_STATUSES = ['pending', 'cleared'];
+
 const getCustomers = asyncHandler(async (req, res) => {
-    const { search, include_inactive } = req.query;
+    const { search, include_inactive, status } = req.query;
     const paging = parsePaging(req.query);
+    if (status !== undefined && status !== '' && !CUSTOMER_STATUSES.includes(status)) {
+        throw new AppError("status must be 'pending' or 'cleared'", 400);
+    }
 
     const term = search ? String(search).trim() : '';
     const where = {
@@ -104,11 +109,28 @@ const getCustomers = asyncHandler(async (req, res) => {
         })
     };
 
-    const total = await prisma.customer.count({ where });
+    // pending = owes money, cleared = owes nothing (including customers with no entries yet).
+    // Balances are not stored, so the matching customers' sums decide which ids qualify.
+    let rowsWhere = where;
+    if (status) {
+        const [matching, sums] = await Promise.all([
+            prisma.customer.findMany({ where, select: { id: true } }),
+            prisma.customerLedgerEntry.groupBy({
+                by: ['customer_id'],
+                where: { customer: where },
+                _sum: { signed_amount: true }
+            })
+        ]);
+        const owing = new Set(sums.filter(s => toPaise(s._sum.signed_amount || 0) > 0).map(s => s.customer_id));
+        const ids = matching.map(c => c.id).filter(id => owing.has(id) === (status === 'pending'));
+        rowsWhere = { ...where, id: { in: ids } };
+    }
+
+    const total = await prisma.customer.count({ where: rowsWhere });
     const pagination = buildPagination({ ...paging, total });
 
     const customers = await prisma.customer.findMany({
-        where,
+        where: rowsWhere,
         include: { creator: { select: { username: true } } },
         orderBy: { name: 'asc' },
         skip: (pagination.page - 1) * pagination.limit,
@@ -136,8 +158,9 @@ const getCustomers = asyncHandler(async (req, res) => {
         balance: fromPaise(balanceById.get(c.id) || 0)
     }));
     const totalOutstanding = fromPaise(activeSums.reduce((acc, s) => acc + toPaise(s._sum.signed_amount || 0), 0));
+    const pendingCount = activeSums.filter(s => toPaise(s._sum.signed_amount || 0) > 0).length;
 
-    res.status(200).json({ customers: rows, total_outstanding: totalOutstanding, pagination });
+    res.status(200).json({ customers: rows, total_outstanding: totalOutstanding, pending_count: pendingCount, pagination });
 });
 
 /**

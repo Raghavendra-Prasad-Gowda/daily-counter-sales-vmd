@@ -21,9 +21,28 @@ const listResponse = (customers, total = 1500, pagination = pageOf(1, customers.
   resolved({ customers, total_outstanding: total, pagination });
 const mount = () => render(<MemoryRouter><Customers /></MemoryRouter>);
 
+// Opening a customer also loads their ledger and the product list, so the mock routes by URL.
+const ledgerResponse = (c) => resolved({
+  customer: { id: c.id, name: c.name, mobile: c.mobile, is_active: c.is_active },
+  balance: c.balance,
+  entries: [],
+  pagination: pageOf(1, 0),
+  entries_total: 0,
+  filter_options: { users: [], products: [] },
+});
+const serve = (listFn = () => listResponse([ravi, sita]), all = [ravi, sita, old]) =>
+  api.get.mockImplementation((url, cfg) => {
+    const ledger = /^\/api\/customers\/(\d+)\/ledger$/.exec(url);
+    if (ledger) return ledgerResponse(all.find((c) => c.id === Number(ledger[1])));
+    if (url === '/api/products') return resolved([]);
+    return listFn(cfg);
+  });
+const openRow = (name) => fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${name}`) }));
+const ledgerCalls = () => api.get.mock.calls.filter(([u]) => /\/ledger$/.test(u));
+
 beforeEach(() => {
   vi.clearAllMocks();
-  api.get.mockImplementation(() => listResponse([ravi, sita]));
+  serve();
 });
 
 describe('Customers — list', () => {
@@ -37,20 +56,29 @@ describe('Customers — list', () => {
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 
-  it('shows each customer with balance, a ledger link, and the total outstanding', async () => {
+  it('lists each customer with mobile and balance, plus the total outstanding — no ledger is opened yet', async () => {
     mount();
     expect(await screen.findByText('Ravi Kumar')).toBeInTheDocument();
     expect(screen.getByText('Sita Devi')).toBeInTheDocument();
-    expect(screen.getAllByText('₹1,500.00').length).toBeGreaterThanOrEqual(2); // total + row
+    expect(screen.getByText('9876543210')).toBeInTheDocument();
+    expect(screen.getAllByText('₹1,500.00')).toHaveLength(2); // total + Ravi's row
     expect(screen.getByText('₹0.00')).toBeInTheDocument();
-    expect(screen.getAllByRole('link', { name: /ledger/i })[0]).toHaveAttribute('href', '/customers/1');
     expect(api.get).toHaveBeenCalledWith('/api/customers', { params: { include_inactive: false, page: 1, limit: 25 } });
+    expect(ledgerCalls()).toHaveLength(0);
+    expect(screen.getByText('Select a customer')).toBeInTheDocument();
   });
 
   it('shows "—" for a missing mobile number', async () => {
     mount();
     await screen.findByText('Sita Devi');
     expect(screen.getByText('—')).toBeInTheDocument();
+  });
+
+  it('shows how many customers there are and how many still owe money', async () => {
+    serve(() => resolved({ customers: [ravi, sita], total_outstanding: 1500, pending_count: 1, pagination: pageOf(1, 2) }));
+    mount();
+    await screen.findByText('Ravi Kumar');
+    expect(screen.getByText('2 customers · 1 pending')).toBeInTheDocument();
   });
 
   it('shows an empty state when there are no customers', async () => {
@@ -68,9 +96,143 @@ describe('Customers — list', () => {
   it('colours owed balances red and settled ones green', async () => {
     mount();
     await screen.findByText('Ravi Kumar');
-    const rows = screen.getAllByRole('row');
-    expect(within(rows[1]).getByText('₹1,500.00').className).toMatch(/text-red-600/);
-    expect(within(rows[2]).getByText('₹0.00').className).toMatch(/text-green-600/);
+    expect(within(screen.getByRole('button', { name: /^Ravi Kumar/ })).getByText('₹1,500.00').className).toMatch(/text-red-600/);
+    expect(within(screen.getByRole('button', { name: /^Sita Devi/ })).getByText('₹0.00').className).toMatch(/text-green-600/);
+  });
+});
+
+describe('Customers — split view', () => {
+  it('clicking a customer opens their ledger on the right, with Record Payment and Add Credit', async () => {
+    mount();
+    await screen.findByText('Ravi Kumar');
+    openRow('Ravi Kumar');
+    expect(await screen.findByRole('button', { name: /record payment/i })).toBeEnabled();
+    expect(screen.getByRole('button', { name: /add credit/i })).toBeInTheDocument();
+    expect(ledgerCalls().map(([u]) => u)).toEqual(['/api/customers/1/ledger']);
+    expect(screen.queryByText('Select a customer')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Ravi Kumar/ })).toHaveAttribute('aria-current', 'true');
+    expect(screen.getByRole('button', { name: /^Sita Devi/ })).not.toHaveAttribute('aria-current');
+  });
+
+  it('switching customer loads the other ledger and moves the highlight', async () => {
+    mount();
+    await screen.findByText('Ravi Kumar');
+    openRow('Ravi Kumar');
+    await screen.findByRole('button', { name: /record payment/i });
+    openRow('Sita Devi');
+    await waitFor(() => expect(ledgerCalls().map(([u]) => u)).toEqual(['/api/customers/1/ledger', '/api/customers/2/ledger']));
+    expect(screen.getByRole('button', { name: /^Sita Devi/ })).toHaveAttribute('aria-current', 'true');
+    expect(await screen.findByRole('button', { name: /record payment/i })).toBeDisabled(); // Sita owes nothing
+  });
+
+  it('shows who created the open customer as a purple chip, and nothing when unknown', async () => {
+    serve(() => listResponse([ravi, { ...sita, created_by_name: null }]));
+    mount();
+    await screen.findByText('Ravi Kumar');
+    openRow('Ravi Kumar');
+    expect(await screen.findByText('Created by admin')).toHaveClass('bg-purple-100', 'rounded-full');
+    openRow('Sita Devi');
+    await waitFor(() => expect(screen.queryByText('Created by admin')).not.toBeInTheDocument());
+    expect(document.querySelector('.bg-purple-100')).toBeNull();
+  });
+
+  it('keeps the open customer when a search hides them from the list', async () => {
+    mount();
+    await screen.findByText('Ravi Kumar');
+    openRow('Ravi Kumar');
+    await screen.findByRole('button', { name: /record payment/i });
+    serve(() => listResponse([sita]));
+    fireEvent.change(screen.getByPlaceholderText(/search by name or mobile/i), { target: { value: 'sita' } });
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^Ravi Kumar/ })).not.toBeInTheDocument());
+    expect(screen.getByRole('button', { name: /record payment/i })).toBeEnabled();
+    expect(ledgerCalls()).toHaveLength(1); // no reload of the ledger
+  });
+
+  it('refreshes the list balances after a payment is recorded in the ledger', async () => {
+    api.post.mockResolvedValue({ data: {} });
+    mount();
+    await screen.findByText('Ravi Kumar');
+    openRow('Ravi Kumar');
+    fireEvent.click(await screen.findByRole('button', { name: /record payment/i }));
+    const form = screen.getByRole('heading', { name: 'Record Payment' }).parentElement.querySelector('form');
+    fireEvent.change(fieldByLabel(form, 'Amount'), { target: { value: '500' } });
+    const listCalls = () => api.get.mock.calls.filter(([u]) => u === '/api/customers').length;
+    const before = listCalls();
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/customers/1/entries', expect.objectContaining({ type: 'PAYMENT', amount: 500 })));
+    await waitFor(() => expect(listCalls()).toBe(before + 1));
+  });
+
+  it('on a phone the list fills the screen until a customer is opened, and "Customers" goes back', async () => {
+    mount();
+    await screen.findByText('Ravi Kumar');
+    const list = screen.getByRole('complementary', { name: 'Customers' });
+    const detail = screen.getByRole('region', { name: 'Customer ledger' });
+    expect(list).not.toHaveClass('hidden');
+    expect(detail).toHaveClass('hidden', 'lg:block'); // placeholder is desktop-only
+
+    openRow('Ravi Kumar');
+    await screen.findByRole('button', { name: /record payment/i });
+    expect(list).toHaveClass('hidden', 'lg:block'); // still there on desktop
+    expect(detail).not.toHaveClass('hidden');
+
+    fireEvent.click(screen.getByRole('button', { name: /^Customers$/ }));
+    expect(list).not.toHaveClass('hidden');
+    expect(detail).toHaveClass('hidden');
+  });
+
+  it('the list can be collapsed to a thin rail on desktop and expanded again', async () => {
+    mount();
+    await screen.findByText('Ravi Kumar');
+    const list = screen.getByRole('complementary', { name: 'Customers' });
+    expect(screen.queryByRole('button', { name: 'Expand customer list' })).not.toBeInTheDocument();
+    expect(list).toHaveClass('lg:w-96');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse customer list' }));
+    expect(list).toHaveClass('lg:w-14');
+    expect(list.querySelector('.lg\\:hidden')).toContainElement(screen.getByPlaceholderText(/search by name or mobile/i));
+    openRow('Ravi Kumar'); // the ledger still works while the list is a rail
+    expect(await screen.findByRole('button', { name: /record payment/i })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Expand customer list' }));
+    expect(list).toHaveClass('lg:w-96');
+    expect(list.querySelector('.lg\\:hidden')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Expand customer list' })).not.toBeInTheDocument();
+  });
+});
+
+describe('Customers — Pending / Cleared filter', () => {
+  const lastParams = () => api.get.mock.calls.filter(([u]) => u === '/api/customers').at(-1)[1].params;
+
+  it('starts on All, asks the server for pending or cleared customers, and returns to page 1', async () => {
+    serve((cfg) => listResponse([ravi], 1500, pageOf(cfg.params.page, 60)));
+    mount();
+    await screen.findByText('Ravi Kumar');
+    const group = screen.getByRole('group', { name: 'Filter by balance' });
+    expect(within(group).getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true');
+    expect(lastParams()).not.toHaveProperty('status');
+
+    fireEvent.click(screen.getByRole('button', { name: /next/i }));
+    await waitFor(() => expect(lastParams().page).toBe(2));
+
+    fireEvent.click(within(group).getByRole('button', { name: 'Pending' }));
+    await waitFor(() => expect(lastParams()).toEqual({ include_inactive: false, page: 1, limit: 25, status: 'pending' }));
+    expect(within(group).getByRole('button', { name: 'Pending' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(group).getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'false');
+
+    fireEvent.click(within(group).getByRole('button', { name: 'Cleared' }));
+    await waitFor(() => expect(lastParams().status).toBe('cleared'));
+
+    fireEvent.click(within(group).getByRole('button', { name: 'All' }));
+    await waitFor(() => expect(lastParams()).not.toHaveProperty('status'));
+  });
+
+  it('combines with the search box', async () => {
+    mount();
+    await screen.findByText('Ravi Kumar');
+    fireEvent.click(screen.getByRole('button', { name: 'Pending' }));
+    fireEvent.change(screen.getByPlaceholderText(/search by name or mobile/i), { target: { value: 'rav' } });
+    await waitFor(() => expect(lastParams()).toEqual({ include_inactive: false, page: 1, limit: 25, status: 'pending', search: 'rav' }));
   });
 });
 
@@ -83,31 +245,13 @@ describe('Customers — daily summary link', () => {
   });
 });
 
-describe('Customers — created by', () => {
-  it('has a Created By column showing who added each customer as a purple chip', async () => {
-    api.get.mockImplementation(() => listResponse([ravi, sita]));
+describe('Customers — empty list', () => {
+  it('shows the empty message in the list and keeps the right side ready', async () => {
+    serve(() => listResponse([], 0, pageOf(1, 0)));
     mount();
-    await screen.findByText('Ravi Kumar');
-    expect(screen.getByRole('columnheader', { name: 'Created By' })).toBeInTheDocument();
-    const rows = screen.getAllByRole('row'); // header, Ravi, Sita
-    expect(within(rows[1]).getByText('admin')).toHaveClass('bg-purple-100', 'rounded-full');
-    expect(within(rows[2]).getByText('priya')).toHaveClass('bg-purple-100', 'rounded-full');
-  });
-
-  it('shows "—" with no chip for customers created before this was tracked', async () => {
-    api.get.mockImplementation(() => listResponse([{ ...sita, created_by_name: null }]));
-    mount();
-    await screen.findByText('Sita Devi');
-    const row = screen.getAllByRole('row')[1];
-    expect(within(row).getAllByText('—')).toHaveLength(2); // no mobile, no creator
-    expect(row.querySelector('.bg-purple-100')).toBeNull();
-  });
-
-  it('keeps the empty and loading rows spanning every column', async () => {
-    api.get.mockImplementation(() => listResponse([], 0, pageOf(1, 0)));
-    mount();
-    const cell = (await screen.findByText('No customers found')).closest('td');
-    expect(cell).toHaveAttribute('colspan', '5');
+    expect(await screen.findByText('No customers found')).toBeInTheDocument();
+    expect(screen.getByText('0 customers · 0 pending')).toBeInTheDocument();
+    expect(screen.getByText('Select a customer')).toBeInTheDocument();
   });
 });
 
@@ -145,20 +289,26 @@ describe('Customers — search and inactive toggle', () => {
   it('reloads with include_inactive and offers Restore (not Delete) for deleted customers', async () => {
     mount();
     await screen.findByText('Ravi Kumar');
-    api.get.mockImplementation(() => listResponse([ravi, old]));
+    serve(() => listResponse([ravi, old]));
     fireEvent.click(screen.getByLabelText('Show deleted customers'));
     expect(await screen.findByText('Old Customer')).toBeInTheDocument();
     expect(api.get).toHaveBeenLastCalledWith('/api/customers', { params: { include_inactive: true, page: 1, limit: 25 } });
     expect(screen.getByText('Deleted')).toBeInTheDocument();
-    expect(screen.getByLabelText('Restore Old Customer')).toBeInTheDocument();
+
+    openRow('Old Customer');
+    expect(await screen.findByLabelText('Restore Old Customer')).toBeInTheDocument();
     expect(screen.queryByLabelText('Delete Old Customer')).not.toBeInTheDocument();
-    expect(screen.getByLabelText('Delete Ravi Kumar')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /record payment/i })).not.toBeInTheDocument(); // nothing can be added to a deleted customer
+
+    openRow('Ravi Kumar');
+    expect(await screen.findByLabelText('Delete Ravi Kumar')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Restore Ravi Kumar')).not.toBeInTheDocument();
   });
 });
 
 describe('Customers — pagination', () => {
   const pagedList = (page, total = 60) => listResponse([{ ...ravi, id: page, name: `Person ${page}` }], 9999, pageOf(page, total));
-  const serve = () => api.get.mockImplementation((_url, cfg) => pagedList(cfg?.params?.page ?? 1));
+  const serve = () => api.get.mockImplementation((_url, cfg) => pagedList(cfg?.params?.page ?? 1)); // nothing is opened here, so only the list is asked for
 
   it('shows the range and total and pages forward and back', async () => {
     serve();
@@ -346,19 +496,24 @@ describe('Customers — delete and restore', () => {
     api.delete.mockResolvedValue({ data: {} });
     mount();
     await screen.findByText('Sita Devi');
-    fireEvent.click(screen.getByLabelText('Delete Sita Devi'));
+    expect(screen.queryByLabelText('Delete Sita Devi')).not.toBeInTheDocument(); // deleting lives on the open customer
+    openRow('Sita Devi');
+    fireEvent.click(await screen.findByLabelText('Delete Sita Devi'));
     expect(screen.getByText(/Delete "Sita Devi"\?/)).toBeInTheDocument();
     expect(api.delete).not.toHaveBeenCalled();
 
+    const ledgerLoads = ledgerCalls().length;
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(api.delete).toHaveBeenCalledWith('/api/customers/2'));
     expect(await screen.findByText('Customer deleted')).toBeInTheDocument();
+    await waitFor(() => expect(ledgerCalls().length).toBe(ledgerLoads + 1)); // the open ledger is reloaded
   });
 
   it('cancelling the confirmation does not delete', async () => {
     mount();
     await screen.findByText('Sita Devi');
-    fireEvent.click(screen.getByLabelText('Delete Sita Devi'));
+    openRow('Sita Devi');
+    fireEvent.click(await screen.findByLabelText('Delete Sita Devi'));
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(api.delete).not.toHaveBeenCalled();
   });
@@ -367,16 +522,18 @@ describe('Customers — delete and restore', () => {
     api.delete.mockImplementation(() => rejected('Cannot delete: customer still owes ₹1500.00. Settle the balance first.'));
     mount();
     await screen.findByText('Ravi Kumar');
-    fireEvent.click(screen.getByLabelText('Delete Ravi Kumar'));
+    openRow('Ravi Kumar');
+    fireEvent.click(await screen.findByLabelText('Delete Ravi Kumar'));
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
     expect(await screen.findByText(/still owes ₹1500\.00/)).toBeInTheDocument();
   });
 
   it('restores a deleted customer', async () => {
     api.patch.mockResolvedValue({ data: {} });
-    api.get.mockImplementation(() => listResponse([old]));
+    serve(() => listResponse([old]));
     mount();
     fireEvent.click(screen.getByLabelText('Show deleted customers'));
+    fireEvent.click(await screen.findByRole('button', { name: /^Old Customer/ }));
     fireEvent.click(await screen.findByLabelText('Restore Old Customer'));
     await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/api/customers/3/restore'));
     expect(await screen.findByText('Customer restored')).toBeInTheDocument();
@@ -386,7 +543,8 @@ describe('Customers — delete and restore', () => {
     api.delete.mockRejectedValue({});
     mount();
     await screen.findByText('Sita Devi');
-    fireEvent.click(screen.getByLabelText('Delete Sita Devi'));
+    openRow('Sita Devi');
+    fireEvent.click(await screen.findByLabelText('Delete Sita Devi'));
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
     expect(await screen.findByText('Failed to delete customer')).toBeInTheDocument();
   });

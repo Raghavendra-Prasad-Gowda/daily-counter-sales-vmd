@@ -202,6 +202,35 @@ describe('CustomerLedger — record payment', () => {
     expect(fieldByLabel(form, 'Amount')).toHaveValue(1234.5);
   });
 
+  it('has 50% and 75% buttons that fill in that share of what is owed (₹700 → 350 / 525)', async () => {
+    api.post.mockResolvedValue({ data: {} });
+    const form = await open();
+    fireEvent.click(within(form).getByRole('button', { name: '50%' }));
+    expect(fieldByLabel(form, 'Amount')).toHaveValue(350);
+    fireEvent.click(within(form).getByRole('button', { name: '75%' }));
+    expect(fieldByLabel(form, 'Amount')).toHaveValue(525);
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalled());
+    expect(api.post.mock.calls[0][1]).toMatchObject({ type: 'PAYMENT', amount: 525 });
+  });
+
+  it('rounds a share to whole pence (75% of ₹1,234.50 = ₹925.88, 50% = ₹617.25)', async () => {
+    api.get.mockImplementation((url) => url === '/api/products' ? resolved(PRODUCTS) : resolved(ledger({ balance: 1234.5 })));
+    const form = await open();
+    fireEvent.click(within(form).getByRole('button', { name: '75%' }));
+    expect(fieldByLabel(form, 'Amount')).toHaveValue(925.88);
+    fireEvent.click(within(form).getByRole('button', { name: '50%' }));
+    expect(fieldByLabel(form, 'Amount')).toHaveValue(617.25);
+  });
+
+  it('shows no 50% / 75% buttons on an Add Credit form', async () => {
+    render(<MemoryRouter initialEntries={['/customers/7']}><Routes><Route path="/customers/:id" element={<CustomerLedger />} /></Routes></MemoryRouter>);
+    await screen.findByText('Ravi Kumar');
+    fireEvent.click(screen.getByRole('button', { name: /add credit/i }));
+    expect(screen.queryByRole('button', { name: '50%' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '75%' })).not.toBeInTheDocument();
+  });
+
   it('posts amount, date, mode and note, then reloads and confirms', async () => {
     api.post.mockResolvedValue({ data: {} });
     const form = await open();

@@ -339,6 +339,44 @@ test.describe('GET /api/customers — pagination and search', () => {
     expect(shown.pagination.total).toBe(3);
     expect(shown.total_outstanding).toBe(20);
   });
+
+  test('status=pending lists only customers who owe money; status=cleared the rest, and both page correctly', async ({ request }) => {
+    await seed(request, 5); // 10 each
+    await addEntry(request, 2, { type: 'PAYMENT', amount: 10, payment_mode: 'CASH' }); // Cust 02 clears
+    await addEntry(request, 4, { type: 'PAYMENT', amount: 10, payment_mode: 'CASH' }); // Cust 04 clears
+    const pending = await list(request, '?status=pending&limit=2&page=2');
+    expect(pending.customers.map((c) => c.name)).toEqual(['Cust 05']);
+    expect(pending.pagination).toEqual({ total: 3, page: 2, limit: 2, totalPages: 2 });
+    const cleared = await list(request, '?status=cleared');
+    expect(cleared.customers.map((c) => [c.name, c.balance])).toEqual([['Cust 02', 0], ['Cust 04', 0]]);
+    expect(cleared.pagination.total).toBe(2);
+  });
+
+  test('a customer with no entries counts as cleared, and the filter combines with search', async ({ request }) => {
+    await seed(request, 3);
+    await createCustomer(request, { name: 'Zero Balance', mobile: '9111111111' });
+    const cleared = await list(request, '?status=cleared');
+    expect(cleared.customers.map((c) => c.name)).toEqual(['Zero Balance']);
+    const searched = await list(request, '?status=pending&search=cust 0');
+    expect(searched.customers.map((c) => c.name)).toEqual(['Cust 01', 'Cust 02', 'Cust 03']);
+    expect((await list(request, '?status=pending&search=zero')).customers).toEqual([]);
+  });
+
+  test('pending_count counts every active customer who owes, ignoring search and status', async ({ request }) => {
+    await seed(request, 4);
+    await addEntry(request, 1, { type: 'PAYMENT', amount: 10, payment_mode: 'CASH' });
+    customers[3].is_active = false; // a deleted customer is not counted
+    expect((await list(request)).pending_count).toBe(2);
+    expect((await list(request, '?search=cust 02&status=cleared')).pending_count).toBe(2);
+  });
+
+  test('rejects an unknown status with 400 and treats a blank one as no filter', async ({ request }) => {
+    await seed(request, 2);
+    const res = await request.get('/api/customers?status=bogus', { headers: asAdmin() });
+    expect(res.status()).toBe(400);
+    expect((await res.json()).message).toMatch(/pending.*cleared/);
+    expect((await list(request, '?status=')).pagination.total).toBe(2);
+  });
 });
 
 const seedEntries2 = async (request) => { await addEntry(request, 1, { type: 'CREDIT_GIVEN', amount: 1 }); await addEntry(request, 1, { type: 'CREDIT_GIVEN', amount: 2 }); };
