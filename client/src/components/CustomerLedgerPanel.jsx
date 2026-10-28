@@ -201,7 +201,7 @@ const CustomerLedgerPanel = ({ customerId: id, onChanged }) => {
 
             <div className="bg-slate-50/80 rounded-xl shadow-sm border border-slate-200 p-4 md:p-6 flex flex-col sm:flex-row gap-4 sm:justify-between sm:items-center">
                 <div>
-                    <h2 className="text-2xl md:text-3xl font-extrabold text-gray-900 tracking-tight">
+                    <h2 className="text-xl sm:text-2xl md:text-3xl font-extrabold text-gray-900 tracking-tight break-words">
                         {customer?.name || 'Customer'}
                         {customer && !customer.is_active && <span className="ml-3 px-2 text-xs font-semibold rounded-full bg-red-100 text-red-800 align-middle">Deleted</span>}
                     </h2>
@@ -209,7 +209,7 @@ const CustomerLedgerPanel = ({ customerId: id, onChanged }) => {
                 </div>
                 <div className="sm:text-right">
                     <p className="text-sm font-medium text-gray-500">Balance owed</p>
-                    <p className={`text-3xl font-extrabold ${balance > 0 ? 'text-red-600' : 'text-green-600'}`}>{formatRupees(balance)}</p>
+                    <p className={`text-2xl sm:text-3xl font-extrabold break-words ${balance > 0 ? 'text-red-600' : 'text-green-600'}`}>{formatRupees(balance)}</p>
                 </div>
             </div>
 

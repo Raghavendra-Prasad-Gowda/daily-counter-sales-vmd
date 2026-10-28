@@ -163,40 +163,42 @@ describe('Customers — split view', () => {
     await waitFor(() => expect(listCalls()).toBe(before + 1));
   });
 
-  it('on a phone the list fills the screen until a customer is opened, and "Customers" goes back', async () => {
+  it('shows the list and the ledger side by side at every screen size — nothing is hidden or swapped', async () => {
     mount();
     await screen.findByText('Ravi Kumar');
     const list = screen.getByRole('complementary', { name: 'Customers' });
     const detail = screen.getByRole('region', { name: 'Customer ledger' });
-    expect(list).not.toHaveClass('hidden');
-    expect(detail).toHaveClass('hidden', 'lg:block'); // placeholder is desktop-only
+    const hiddenAtAnySize = (el) => [...el.classList].some((c) => /(^|:)hidden$/.test(c));
+    expect(list.parentElement).toHaveClass('flex-row'); // never stacked
+    expect(hiddenAtAnySize(list)).toBe(false);
+    expect(hiddenAtAnySize(detail)).toBe(false);
 
     openRow('Ravi Kumar');
     await screen.findByRole('button', { name: /record payment/i });
-    expect(list).toHaveClass('hidden', 'lg:block'); // still there on desktop
-    expect(detail).not.toHaveClass('hidden');
-
-    fireEvent.click(screen.getByRole('button', { name: /^Customers$/ }));
-    expect(list).not.toHaveClass('hidden');
-    expect(detail).toHaveClass('hidden');
+    expect(hiddenAtAnySize(list)).toBe(false); // opening a customer does not replace the list
+    expect(hiddenAtAnySize(detail)).toBe(false);
+    expect(screen.getByPlaceholderText(/search by name or mobile/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Customers$/ })).not.toBeInTheDocument(); // no "back to list" button any more
   });
 
-  it('the list can be collapsed to a thin rail on desktop and expanded again', async () => {
+  it('the list can be collapsed to a thin rail and expanded again', async () => {
     mount();
     await screen.findByText('Ravi Kumar');
     const list = screen.getByRole('complementary', { name: 'Customers' });
+    const card = () => list.querySelector('ul').closest('.rounded-xl');
     expect(screen.queryByRole('button', { name: 'Expand customer list' })).not.toBeInTheDocument();
-    expect(list).toHaveClass('lg:w-72');
+    expect(list).toHaveClass('sm:w-72');
+    expect(card()).not.toHaveClass('hidden');
 
     fireEvent.click(screen.getByRole('button', { name: 'Collapse customer list' }));
-    expect(list).toHaveClass('lg:w-14');
-    expect(list.querySelector('.lg\\:hidden')).toContainElement(screen.getByPlaceholderText(/search by name or mobile/i));
+    expect(list).toHaveClass('sm:w-14');
+    expect(card()).toHaveClass('hidden');
     openRow('Ravi Kumar'); // the ledger still works while the list is a rail
     expect(await screen.findByRole('button', { name: /record payment/i })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Expand customer list' }));
-    expect(list).toHaveClass('lg:w-72');
-    expect(list.querySelector('.lg\\:hidden')).toBeNull();
+    expect(list).toHaveClass('sm:w-72');
+    expect(card()).not.toHaveClass('hidden');
     expect(screen.queryByRole('button', { name: 'Expand customer list' })).not.toBeInTheDocument();
   });
 });

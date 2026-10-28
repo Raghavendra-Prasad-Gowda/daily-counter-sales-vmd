@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../api/axios';
-import { Plus, Search, Trash2, RotateCcw, CalendarDays, PanelLeftClose, PanelLeftOpen, ChevronLeft, Users } from 'lucide-react';
+import { Plus, Search, Trash2, RotateCcw, CalendarDays, PanelLeftClose, PanelLeftOpen, Users } from 'lucide-react';
 import Notification from '../components/Notification';
 import InlineLoader from '../components/InlineLoader';
 import ConfirmationModal from '../components/ConfirmationModal';
@@ -38,7 +38,6 @@ const Customers = () => {
     const [submitting, setSubmitting] = useState(false);
     const [selected, setSelected] = useState(null); // the customer open on the right
     const [listCollapsed, setListCollapsed] = useState(false); // desktop: shrink the list to a thin rail
-    const [showDetail, setShowDetail] = useState(false); // phones: show the open customer instead of the list
     const [ledgerVersion, setLedgerVersion] = useState(0); // bumped to reload the open ledger after delete / restore
 
     const fetchCustomers = useCallback(async () => {
@@ -118,7 +117,6 @@ const Customers = () => {
 
     const openCustomer = (customer) => {
         setSelected(customer);
-        setShowDetail(true);
     };
 
     // The row in the list is fresher than the copy captured when it was clicked (balance, deleted flag).
@@ -140,40 +138,40 @@ const Customers = () => {
                 </div>
             )}
 
-            <div className={`${showDetail ? 'hidden lg:flex' : 'flex'} bg-slate-50/80 backdrop-blur-sm rounded-xl shadow-sm border border-slate-200 p-4 md:p-6 flex-col sm:flex-row sm:flex-wrap gap-4 sm:justify-between sm:items-center`}>
+            <div className="bg-slate-50/80 backdrop-blur-sm rounded-xl shadow-sm border border-slate-200 p-3 sm:p-4 md:p-6 flex flex-col sm:flex-row sm:flex-wrap gap-2 sm:gap-4 sm:justify-between sm:items-center">
                 <div>
-                    <h2 className="text-2xl md:text-3xl font-extrabold text-gray-900 tracking-tight">Customer Credit</h2>
-                    <p className="text-sm text-gray-500 mt-1">Pick a customer to record a payment or credit</p>
+                    <h2 className="text-xl sm:text-2xl md:text-3xl font-extrabold text-gray-900 tracking-tight">Customer Credit</h2>
+                    <p className="hidden sm:block text-sm text-gray-500 mt-1">Pick a customer to record a payment or credit</p>
                 </div>
                 <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-3">
                     <div className="sm:text-right sm:mr-2">
                         <p className="text-xs font-medium text-gray-500">Total outstanding (active customers)</p>
-                        <p className="text-2xl font-extrabold text-red-600">{formatRupees(totalOutstanding)}</p>
+                        <p className="text-xl sm:text-2xl font-extrabold text-red-600">{formatRupees(totalOutstanding)}</p>
                     </div>
                     <div className="flex gap-3">
                         <Link
                             to="/customers/daily-summary"
-                            className="flex-1 sm:flex-none flex items-center justify-center px-4 py-2 bg-white text-blue-700 border border-blue-200 rounded-lg hover:bg-blue-50 transition-colors"
+                            className="flex-1 sm:flex-none flex items-center justify-center whitespace-nowrap text-sm sm:text-base px-3 sm:px-4 py-2 bg-white text-blue-700 border border-blue-200 rounded-lg hover:bg-blue-50 transition-colors"
                         >
-                            <CalendarDays className="w-5 h-5 mr-2" />
+                            <CalendarDays className="w-4 h-4 sm:w-5 sm:h-5 mr-1 sm:mr-2" />
                             Daily Summary
                         </Link>
                         <button
                             onClick={() => { setFormData(EMPTY_FORM); setIsModalOpen(true); }}
-                            className="flex-1 sm:flex-none flex items-center justify-center px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
+                            className="flex-1 sm:flex-none flex items-center justify-center whitespace-nowrap text-sm sm:text-base px-3 sm:px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
                         >
-                            <Plus className="w-5 h-5 mr-2" />
+                            <Plus className="w-4 h-4 sm:w-5 sm:h-5 mr-1 sm:mr-2" />
                             Add Customer
                         </button>
                     </div>
                 </div>
             </div>
 
-            <div className="flex flex-col lg:flex-row gap-4 lg:items-start">
-                {/* Left: customer list. On phones it is the whole screen until a customer is opened. */}
+            <div className="flex flex-row gap-2 sm:gap-4 items-start">
+                {/* Left: customer list. Same side-by-side layout on every screen size; compact on phones. */}
                 <aside
                     aria-label="Customers"
-                    className={`${showDetail ? 'hidden lg:block' : 'block'} ${listCollapsed ? 'lg:w-14' : 'lg:w-72 xl:w-96'} lg:shrink-0 lg:sticky lg:top-4`}
+                    className={`${listCollapsed ? 'w-12 sm:w-14' : 'w-[44%] sm:w-72 xl:w-96'} shrink-0 lg:sticky lg:top-4`}
                 >
                     {listCollapsed && (
                         <button
@@ -181,15 +179,15 @@ const Customers = () => {
                             onClick={() => setListCollapsed(false)}
                             title="Expand customer list"
                             aria-label="Expand customer list"
-                            className="hidden lg:flex w-14 h-14 items-center justify-center bg-white rounded-xl shadow-sm border border-gray-200 text-blue-700 hover:bg-blue-50"
+                            className="flex w-12 h-12 sm:w-14 sm:h-14 items-center justify-center bg-white rounded-xl shadow-sm border border-gray-200 text-blue-700 hover:bg-blue-50"
                         >
                             <PanelLeftOpen className="w-6 h-6" />
                         </button>
                     )}
-                    <div className={`${listCollapsed ? 'lg:hidden' : ''} bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden flex flex-col lg:max-h-[calc(100vh-2rem)]`}>
-                        <div className="p-3 space-y-3 border-b border-gray-200">
-                            <div className="flex items-center gap-2">
-                                <div className="relative flex-1">
+                    <div className={`${listCollapsed ? 'hidden' : 'flex'} bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden flex-col max-h-[calc(100vh-2rem)]`}>
+                        <div className="p-2 sm:p-3 space-y-2 sm:space-y-3 border-b border-gray-200">
+                            <div className="flex items-center gap-1 sm:gap-2">
+                                <div className="relative flex-1 min-w-0">
                                     <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
                                         <Search className="h-5 w-5 text-gray-400" />
                                     </div>
@@ -199,7 +197,7 @@ const Customers = () => {
                                         aria-label="Search customers"
                                         value={searchTerm}
                                         onChange={(e) => setSearchTerm(e.target.value)}
-                                        className="block w-full pl-10 pr-3 py-2 border border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500"
+                                        className="block w-full pl-9 sm:pl-10 pr-2 sm:pr-3 py-2 text-sm sm:text-base border border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500"
                                     />
                                 </div>
                                 <button
@@ -207,25 +205,25 @@ const Customers = () => {
                                     onClick={() => setListCollapsed(true)}
                                     title="Collapse customer list"
                                     aria-label="Collapse customer list"
-                                    className="hidden lg:flex p-2 rounded-lg border border-gray-300 text-gray-600 hover:bg-gray-50"
+                                    className="shrink-0 flex p-2 rounded-lg border border-gray-300 text-gray-600 hover:bg-gray-50"
                                 >
                                     <PanelLeftClose className="w-5 h-5" />
                                 </button>
                             </div>
-                            <div className="flex gap-2" role="group" aria-label="Filter by balance">
+                            <div className="flex flex-wrap gap-1 sm:gap-2" role="group" aria-label="Filter by balance">
                                 {STATUS_FILTERS.map(f => (
                                     <button
                                         key={f.value}
                                         type="button"
                                         aria-pressed={status === f.value}
                                         onClick={() => changeStatus(f.value)}
-                                        className={`flex-1 px-3 py-1.5 text-sm font-semibold rounded-lg ${status === f.value ? 'bg-blue-600 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`}
+                                        className={`flex-1 px-2 sm:px-3 py-1.5 text-xs sm:text-sm font-semibold rounded-lg ${status === f.value ? 'bg-blue-600 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`}
                                     >
                                         {f.label}
                                     </button>
                                 ))}
                             </div>
-                            <label className="flex items-center text-sm text-gray-700 select-none">
+                            <label className="flex items-center text-xs sm:text-sm text-gray-700 select-none">
                                 <input
                                     type="checkbox"
                                     checked={showInactive}
@@ -251,17 +249,17 @@ const Customers = () => {
                                             type="button"
                                             onClick={() => openCustomer(c)}
                                             aria-current={isOpen ? 'true' : undefined}
-                                            className={`w-full flex items-center gap-3 px-4 py-3 text-left border-l-4 ${isOpen ? 'bg-blue-50 border-blue-600' : 'border-transparent hover:bg-gray-50'} ${c.is_active ? '' : 'text-gray-400'}`}
+                                            className={`w-full flex flex-col items-start sm:flex-row sm:items-center gap-1 sm:gap-3 px-2 sm:px-4 py-2 sm:py-3 text-left border-l-4 ${isOpen ? 'bg-blue-50 border-blue-600' : 'border-transparent hover:bg-gray-50'} ${c.is_active ? '' : 'text-gray-400'}`}
                                         >
-                                            <span aria-hidden="true" className={`shrink-0 w-9 h-9 rounded-full flex items-center justify-center text-xs font-bold ${c.balance > 0 ? 'bg-red-100 text-red-700' : 'bg-green-100 text-green-700'}`}>
+                                            <span aria-hidden="true" className={`shrink-0 w-9 h-9 rounded-full hidden sm:flex items-center justify-center text-xs font-bold ${c.balance > 0 ? 'bg-red-100 text-red-700' : 'bg-green-100 text-green-700'}`}>
                                                 {c.name.trim().slice(0, 2).toUpperCase()}
                                             </span>
-                                            <span className="min-w-0 flex-1">
+                                            <span className="min-w-0 w-full sm:w-auto sm:flex-1">
                                                 <span className="block font-semibold text-gray-900 truncate">
                                                     {c.name}
                                                     {!c.is_active && <span className="ml-2 px-2 text-xs font-semibold rounded-full bg-red-100 text-red-800">Deleted</span>}
                                                 </span>
-                                                <span className="block text-sm text-gray-500 truncate">{c.mobile || '—'}</span>
+                                                <span className="block text-xs sm:text-sm text-gray-500 truncate">{c.mobile || '—'}</span>
                                             </span>
                                             <span className={`shrink-0 text-sm font-bold ${c.balance > 0 ? 'text-red-600' : 'text-green-600'}`}>
                                                 {formatRupees(c.balance)}
@@ -272,7 +270,7 @@ const Customers = () => {
                             })}
                         </ul>
 
-                        <div className="px-4 py-2 text-xs text-gray-500 bg-gray-50 border-t border-gray-200">
+                        <div className="px-2 sm:px-4 py-2 text-xs text-gray-500 bg-gray-50 border-t border-gray-200">
                             {pagination?.total ?? 0} customers · {pendingCount} pending
                         </div>
                     </div>
@@ -280,17 +278,10 @@ const Customers = () => {
                 </aside>
 
                 {/* Right: the open customer — balance, Record Payment / Add Credit and the ledger. */}
-                <section aria-label="Customer ledger" className={`${showDetail ? 'block' : 'hidden lg:block'} min-w-0 flex-1`}>
+                <section aria-label="Customer ledger" className="min-w-0 flex-1">
                     {current ? (
                         <div className="space-y-4">
-                            <div className="flex items-center justify-between gap-3">
-                                <button
-                                    type="button"
-                                    onClick={() => setShowDetail(false)}
-                                    className="lg:hidden inline-flex items-center whitespace-nowrap text-sm text-blue-600 hover:text-blue-800"
-                                >
-                                    <ChevronLeft className="w-4 h-4 mr-1" /> Customers
-                                </button>
+                            <div className="flex flex-wrap items-center justify-between gap-2">
                                 {current.created_by_name && (
                                     <span className="px-2 py-0.5 text-xs font-medium rounded-full bg-purple-100 text-purple-800 whitespace-nowrap">Created by {current.created_by_name}</span>
                                 )}
