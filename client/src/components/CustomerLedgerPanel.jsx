@@ -216,11 +216,11 @@ const CustomerLedgerPanel = ({ customerId: id, onChanged }) => {
             {canAdd && (
                 <div className="flex flex-col sm:flex-row gap-3">
                     <button onClick={() => openEntryModal('PAYMENT')} disabled={balance <= 0}
-                        className="flex items-center justify-center px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:opacity-50 disabled:cursor-not-allowed">
+                        className="flex items-center justify-center whitespace-nowrap px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:opacity-50 disabled:cursor-not-allowed">
                         <Wallet className="w-5 h-5 mr-2" /> Record Payment
                     </button>
                     <button onClick={() => openEntryModal('CREDIT_GIVEN')}
-                        className="flex items-center justify-center px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700">
+                        className="flex items-center justify-center whitespace-nowrap px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700">
                         <Plus className="w-5 h-5 mr-2" /> Add Credit
                     </button>
                 </div>

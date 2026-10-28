@@ -140,12 +140,12 @@ const Customers = () => {
                 </div>
             )}
 
-            <div className={`${showDetail ? 'hidden lg:flex' : 'flex'} bg-slate-50/80 backdrop-blur-sm rounded-xl shadow-sm border border-slate-200 p-4 md:p-6 flex-col sm:flex-row gap-4 sm:justify-between sm:items-center`}>
+            <div className={`${showDetail ? 'hidden lg:flex' : 'flex'} bg-slate-50/80 backdrop-blur-sm rounded-xl shadow-sm border border-slate-200 p-4 md:p-6 flex-col sm:flex-row sm:flex-wrap gap-4 sm:justify-between sm:items-center`}>
                 <div>
                     <h2 className="text-2xl md:text-3xl font-extrabold text-gray-900 tracking-tight">Customer Credit</h2>
                     <p className="text-sm text-gray-500 mt-1">Pick a customer to record a payment or credit</p>
                 </div>
-                <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+                <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-3">
                     <div className="sm:text-right sm:mr-2">
                         <p className="text-xs font-medium text-gray-500">Total outstanding (active customers)</p>
                         <p className="text-2xl font-extrabold text-red-600">{formatRupees(totalOutstanding)}</p>
@@ -173,7 +173,7 @@ const Customers = () => {
                 {/* Left: customer list. On phones it is the whole screen until a customer is opened. */}
                 <aside
                     aria-label="Customers"
-                    className={`${showDetail ? 'hidden lg:block' : 'block'} ${listCollapsed ? 'lg:w-14' : 'lg:w-96'} lg:shrink-0 lg:sticky lg:top-4`}
+                    className={`${showDetail ? 'hidden lg:block' : 'block'} ${listCollapsed ? 'lg:w-14' : 'lg:w-72 xl:w-96'} lg:shrink-0 lg:sticky lg:top-4`}
                 >
                     {listCollapsed && (
                         <button

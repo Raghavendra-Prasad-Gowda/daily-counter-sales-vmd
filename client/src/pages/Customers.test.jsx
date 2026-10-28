@@ -186,7 +186,7 @@ describe('Customers — split view', () => {
     await screen.findByText('Ravi Kumar');
     const list = screen.getByRole('complementary', { name: 'Customers' });
     expect(screen.queryByRole('button', { name: 'Expand customer list' })).not.toBeInTheDocument();
-    expect(list).toHaveClass('lg:w-96');
+    expect(list).toHaveClass('lg:w-72');
 
     fireEvent.click(screen.getByRole('button', { name: 'Collapse customer list' }));
     expect(list).toHaveClass('lg:w-14');
@@ -195,7 +195,7 @@ describe('Customers — split view', () => {
     expect(await screen.findByRole('button', { name: /record payment/i })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Expand customer list' }));
-    expect(list).toHaveClass('lg:w-96');
+    expect(list).toHaveClass('lg:w-72');
     expect(list.querySelector('.lg\\:hidden')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Expand customer list' })).not.toBeInTheDocument();
   });
