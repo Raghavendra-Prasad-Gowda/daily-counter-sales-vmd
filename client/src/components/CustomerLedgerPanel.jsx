@@ -9,6 +9,7 @@ import Pagination from './Pagination';
 import LedgerFilters from './LedgerFilters';
 import { EMPTY_FILTERS, filtersToParams, countActiveFilters } from '../utils/ledgerFilters';
 import { formatRupees, PAYMENT_MODES } from '../utils/constants';
+import { balanceTextClass, formatBalance } from '../utils/balance';
 import { getIndiaDate, formatShortDate } from '../utils/dateUtils';
 
 const PAGE_SIZE = 25;
@@ -51,6 +52,7 @@ const CustomerLedgerPanel = ({ customerId: id, onChanged }) => {
     const [editing, setEditing] = useState(null); // the entry being edited, or null when adding
     const [form, setForm] = useState({ amount: '', entry_date: '', payment_mode: 'CASH', note: '', products: [] });
     const [products, setProducts] = useState([]);
+    const [confirmedExcess, setConfirmedExcess] = useState(null); // the excess amount the person ticked "keep as advance" for
     const [notification, setNotification] = useState(null);
     const [confirmation, setConfirmation] = useState({ isOpen: false });
     const [submitting, setSubmitting] = useState(false);
@@ -95,11 +97,13 @@ const CustomerLedgerPanel = ({ customerId: id, onChanged }) => {
     const openEntryModal = (type) => {
         setEditing(null);
         setForm({ amount: '', entry_date: getIndiaDate(), payment_mode: 'CASH', note: '', products: [] });
+        setConfirmedExcess(null);
         setEntryType(type);
     };
 
     const openEditModal = (entry) => {
         setEditing(entry);
+        setConfirmedExcess(null);
         setForm({
             amount: String(entry.amount),
             entry_date: entry.entry_date,
@@ -117,6 +121,7 @@ const CustomerLedgerPanel = ({ customerId: id, onChanged }) => {
 
     const handleSubmit = async (e) => {
         e.preventDefault();
+        if (excess > 0 && confirmedExcess !== excess) return; // the extra must be confirmed first (the Save button is disabled too)
         setSubmitting(true);
         try {
             if (editing) {
@@ -125,8 +130,10 @@ const CustomerLedgerPanel = ({ customerId: id, onChanged }) => {
                     entry_date: form.entry_date,
                     note: form.note, // an empty note clears it
                 };
-                if (editing.type === 'PAYMENT') changes.payment_mode = form.payment_mode;
-                else changes.products = toPayloadProducts(form.products); // an empty list clears the products
+                if (editing.type === 'PAYMENT') {
+                    changes.payment_mode = form.payment_mode;
+                    if (excess > 0) changes.allow_excess = true; // the person confirmed the extra is kept as an advance
+                } else changes.products = toPayloadProducts(form.products); // an empty list clears the products
                 await api.put(`/api/customers/${id}/entries/${editing.id}`, changes);
                 closeEntryModal();
                 onChanged?.();
@@ -140,7 +147,10 @@ const CustomerLedgerPanel = ({ customerId: id, onChanged }) => {
                 entry_date: form.entry_date,
                 note: form.note || undefined,
             };
-            if (entryType === 'PAYMENT') payload.payment_mode = form.payment_mode;
+            if (entryType === 'PAYMENT') {
+                payload.payment_mode = form.payment_mode;
+                if (excess > 0) payload.allow_excess = true;
+            }
             if (entryType === 'CREDIT_GIVEN' && form.products.length > 0) payload.products = toPayloadProducts(form.products);
             await api.post(`/api/customers/${id}/entries`, payload);
             closeEntryModal();
@@ -182,7 +192,14 @@ const CustomerLedgerPanel = ({ customerId: id, onChanged }) => {
 
     // Products already on the entry are always selectable, even if the product has been switched off since.
     // The most a payment can be: everything owed (plus the payment's own amount while editing it).
-    const fullPayment = entryType === 'PAYMENT' ? (editing ? Number((balance + editing.amount).toFixed(2)) : balance) : undefined;
+    // (Never below 0: a customer holding an advance owes nothing, so every rupee collected is excess.)
+    const fullPayment = entryType === 'PAYMENT' ? Math.max(0, editing ? Number((balance + editing.amount).toFixed(2)) : balance) : undefined;
+    // Anything above that is excess: kept as an advance, but only after the person confirms it.
+    const amountTyped = Number(form.amount);
+    // (Editing a payment without touching its amount needs no confirmation: any excess in it was confirmed when it was recorded.)
+    const amountUnchanged = Boolean(editing) && amountTyped === editing.amount;
+    const excess = entryType === 'PAYMENT' && amountTyped > 0 && !amountUnchanged ? Number((amountTyped - fullPayment).toFixed(2)) : 0;
+    const excessConfirmed = excess > 0 && confirmedExcess === excess;
     const pickerProducts = [...products, ...(editing?.products || []).filter(p => !products.some(x => x.id === p.id))];
 
     const canAdd = customer?.is_active;
@@ -208,15 +225,15 @@ const CustomerLedgerPanel = ({ customerId: id, onChanged }) => {
                     {customer?.mobile && <p className="text-sm text-gray-500 mt-1">{customer.mobile}</p>}
                 </div>
                 <div className="sm:text-right">
-                    <p className="text-sm font-medium text-gray-500">Balance owed</p>
-                    <p className={`text-2xl sm:text-3xl font-extrabold break-words ${balance > 0 ? 'text-red-600' : 'text-green-600'}`}>{formatRupees(balance)}</p>
+                    <p className="text-sm font-medium text-gray-500">{balance < 0 ? 'Advance held' : 'Balance owed'}</p>
+                    <p className={`text-2xl sm:text-3xl font-extrabold break-words ${balanceTextClass(balance)}`}>{formatRupees(Math.abs(balance))}</p>
                 </div>
             </div>
 
             {canAdd && (
                 <div className="flex flex-col sm:flex-row gap-3">
-                    <button onClick={() => openEntryModal('PAYMENT')} disabled={balance <= 0}
-                        className="flex items-center justify-center whitespace-nowrap px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:opacity-50 disabled:cursor-not-allowed">
+                    <button onClick={() => openEntryModal('PAYMENT')}
+                        className="flex items-center justify-center whitespace-nowrap px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700">
                         <Wallet className="w-5 h-5 mr-2" /> Record Payment
                     </button>
                     <button onClick={() => openEntryModal('CREDIT_GIVEN')}
@@ -278,7 +295,7 @@ const CustomerLedgerPanel = ({ customerId: id, onChanged }) => {
                                 <td className={`px-4 py-3 text-sm text-right font-medium whitespace-nowrap ${e.signed_amount > 0 ? 'text-red-600' : 'text-green-600'}`}>
                                     {e.signed_amount > 0 ? '+' : '−'}{formatRupees(e.amount)}
                                 </td>
-                                <td className="px-4 py-3 text-sm text-right font-semibold whitespace-nowrap">{formatRupees(e.running_balance)}</td>
+                                <td className={`px-4 py-3 text-sm text-right font-semibold whitespace-nowrap ${e.running_balance < 0 ? 'text-purple-600' : ''}`}>{formatBalance(e.running_balance)}</td>
                                 <td className="px-4 py-3 text-center">
                                     {canAdd && !e.is_reversed && e.type !== 'REVERSAL' && (
                                         <div className="flex items-center justify-center gap-3">
@@ -303,13 +320,18 @@ const CustomerLedgerPanel = ({ customerId: id, onChanged }) => {
                 <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
                     <div className="bg-white rounded-lg p-6 md:p-8 max-w-md w-full">
                         <h3 className="text-lg font-bold mb-1">{editing ? `Edit ${EDIT_LABELS[editing.type]}` : (entryType === 'PAYMENT' ? 'Record Payment' : 'Add Credit')}</h3>
-                        {entryType === 'PAYMENT' && <p className="text-sm text-gray-500 mb-4">Currently owed: {formatRupees(balance)}</p>}
+                        {entryType === 'PAYMENT' && (
+                            <p className="text-sm text-gray-500 mb-4">
+                                {balance > 0 ? `Currently owed: ${formatRupees(balance)}`
+                                    : balance < 0 ? `Advance held: ${formatRupees(-balance)}`
+                                        : 'Nothing is owed. Anything collected is kept as an advance.'}
+                            </p>
+                        )}
                         <form onSubmit={handleSubmit} className="space-y-4">
                             <div>
                                 <label className="block text-sm font-medium text-gray-700">Amount (₹)</label>
                                 <input
                                     type="number" min="0.01" step="0.01"
-                                    max={fullPayment}
                                     value={form.amount}
                                     onChange={e => setForm({ ...form, amount: e.target.value })}
                                     className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2"
@@ -327,6 +349,24 @@ const CustomerLedgerPanel = ({ customerId: id, onChanged }) => {
                                             className="px-3 py-1.5 text-sm font-semibold rounded-md border border-green-600 text-green-700 hover:bg-green-50">
                                             Full amount {formatRupees(fullPayment)}
                                         </button>
+                                    </div>
+                                )}
+                                {excess > 0 && (
+                                    <div className="mt-3 p-3 rounded-md border border-purple-200 bg-purple-50 text-sm text-purple-900" aria-live="polite">
+                                        <p className="font-semibold">
+                                            {fullPayment > 0
+                                                ? `${formatRupees(excess)} more than the ${formatRupees(fullPayment)} owed.`
+                                                : 'Nothing is owed, so the whole amount is an advance.'}
+                                        </p>
+                                        <label className="mt-2 flex items-start gap-2 cursor-pointer">
+                                            <input
+                                                type="checkbox"
+                                                checked={excessConfirmed}
+                                                onChange={e => setConfirmedExcess(e.target.checked ? excess : null)}
+                                                className="mt-0.5 h-4 w-4 rounded border-purple-300 text-purple-600"
+                                            />
+                                            <span>Keep {formatRupees(excess)} as advance for this customer</span>
+                                        </label>
                                     </div>
                                 )}
                             </div>
@@ -369,7 +409,7 @@ const CustomerLedgerPanel = ({ customerId: id, onChanged }) => {
                                 <button type="button" onClick={closeEntryModal} className="px-4 py-2 border border-gray-300 rounded-md text-gray-700 hover:bg-gray-50">
                                     Cancel
                                 </button>
-                                <button type="submit" disabled={submitting} className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50">
+                                <button type="submit" disabled={submitting || (excess > 0 && !excessConfirmed)} className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50">
                                     Save
                                 </button>
                             </div>

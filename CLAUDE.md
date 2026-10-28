@@ -446,7 +446,7 @@ Supabase (PostgreSQL)
 | `server/config/logger.js` | Winston logger — use instead of `console.log` |
 | `server/controllers/inventory.controller.js` | Core domain logic (907 lines) |
 | `server/controllers/inventory-lock.controller.js` | Day-level lock + auto-lock logic |
-| `server/controllers/customers.controller.js` | Admin-only customer credit ledger (balance = SUM of `signed_amount`; every entry is corrected by edit or delete, audited; no reversals) |
+| `server/controllers/customers.controller.js` | Admin-only customer credit ledger (balance = SUM of `signed_amount`, negative = advance from a confirmed excess payment; every entry is corrected by edit or delete, audited; no reversals) |
 | `server/utils/pagination.js` | `parsePaging()` / `buildPagination()` — shared page/limit contract for list endpoints |
 | `server/utils/ledgerFilters.js` | Ledger column filters: `parseLedgerFilters()`, `applyLedgerFilters()`, `buildFilterOptions()` |
 | `server/utils/customerLedger.js` | Pure ledger helpers: running balance, non-negative check (integer paise) |
@@ -458,6 +458,7 @@ Supabase (PostgreSQL)
 | `client/src/components/InventoryForm.jsx` | Core stock entry form |
 | `client/src/pages/Customers.jsx` | Customer Credit split view: collapsible customer list (search, All/Pending/Cleared) + the open customer's ledger |
 | `client/src/components/CustomerLedgerPanel.jsx` | One customer's balance, Record Payment / Add Credit and ledger — used by the split view and `/customers/:id` |
+| `client/src/utils/balance.js` | Customer balance presentation: owed red / settled green / advance (excess payment) purple, `formatBalance()` |
 
 ---
 

@@ -78,7 +78,7 @@ describe('Customers — list', () => {
     serve(() => resolved({ customers: [ravi, sita], total_outstanding: 1500, pending_count: 1, pagination: pageOf(1, 2) }));
     mount();
     await screen.findByText('Ravi Kumar');
-    expect(screen.getByText('2 customers · 1 pending')).toBeInTheDocument();
+    expect(screen.getByText('2 customers · 1 pending · 0 advance')).toBeInTheDocument();
   });
 
   it('shows an empty state when there are no customers', async () => {
@@ -122,7 +122,7 @@ describe('Customers — split view', () => {
     openRow('Sita Devi');
     await waitFor(() => expect(ledgerCalls().map(([u]) => u)).toEqual(['/api/customers/1/ledger', '/api/customers/2/ledger']));
     expect(screen.getByRole('button', { name: /^Sita Devi/ })).toHaveAttribute('aria-current', 'true');
-    expect(await screen.findByRole('button', { name: /record payment/i })).toBeDisabled(); // Sita owes nothing
+    expect(await screen.findByRole('button', { name: /record payment/i })).toBeEnabled(); // Sita owes nothing, but can still pay in advance
   });
 
   it('shows who created the open customer as a purple chip, and nothing when unknown', async () => {
@@ -252,8 +252,61 @@ describe('Customers — empty list', () => {
     serve(() => listResponse([], 0, pageOf(1, 0)));
     mount();
     expect(await screen.findByText('No customers found')).toBeInTheDocument();
-    expect(screen.getByText('0 customers · 0 pending')).toBeInTheDocument();
+    expect(screen.getByText('0 customers · 0 pending · 0 advance')).toBeInTheDocument();
     expect(screen.getByText('Select a customer')).toBeInTheDocument();
+  });
+});
+
+describe('Customers — advance (excess amount)', () => {
+  const seena = { id: 6, name: 'Seena', mobile: '9000000006', is_active: true, balance: -5758.5, created_by_name: 'admin' };
+  const withAdvance = () => serve(() => resolved({
+    customers: [ravi, sita, seena], total_outstanding: 1500, total_advance: 5758.5, pending_count: 1, advance_count: 1, pagination: pageOf(1, 3),
+  }), [ravi, sita, seena, old]);
+
+  it('shows an advance as "Adv ₹…" in purple, owed in red and settled in green — never a minus sign', async () => {
+    withAdvance();
+    mount();
+    await screen.findByText('Seena');
+    const advance = within(screen.getByRole('button', { name: /^Seena/ })).getByText('Adv ₹5,758.50');
+    expect(advance).toHaveClass('text-purple-600');
+    expect(screen.queryByText(/-₹/)).not.toBeInTheDocument();
+    expect(within(screen.getByRole('button', { name: /^Ravi Kumar/ })).getByText('₹1,500.00')).toHaveClass('text-red-600');
+    expect(within(screen.getByRole('button', { name: /^Sita Devi/ })).getByText('₹0.00')).toHaveClass('text-green-600');
+    expect(screen.getByText('SE')).toHaveClass('bg-purple-100'); // the avatar follows the same colour
+  });
+
+  it('keeps Total outstanding to what is owed and shows the advance held beside it', async () => {
+    withAdvance();
+    mount();
+    await screen.findByText('Seena');
+    expect(screen.getAllByText('₹1,500.00')[0]).toHaveClass('text-red-600'); // the header total: not reduced by the advance
+    expect(screen.getByText('Advance held ₹5,758.50')).toHaveClass('text-purple-600');
+    expect(screen.getByText('3 customers · 1 pending · 1 advance')).toBeInTheDocument();
+  });
+
+  it('hides the "Advance held" line when nobody holds an advance', async () => {
+    mount();
+    await screen.findByText('Ravi Kumar');
+    expect(screen.queryByText(/Advance held/)).not.toBeInTheDocument();
+  });
+
+  it('has an Advance filter that asks the server for status=advance', async () => {
+    withAdvance();
+    mount();
+    await screen.findByText('Seena');
+    const group = screen.getByRole('group', { name: 'Filter by balance' });
+    fireEvent.click(within(group).getByRole('button', { name: 'Advance' }));
+    await waitFor(() => expect(api.get).toHaveBeenLastCalledWith('/api/customers', { params: { include_inactive: false, page: 1, limit: 25, status: 'advance' } }));
+    expect(within(group).getByRole('button', { name: 'Advance' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('opening a customer with an advance shows "Advance held" on the right as well', async () => {
+    withAdvance();
+    mount();
+    await screen.findByText('Seena');
+    openRow('Seena');
+    expect(await screen.findByText('Advance held')).toBeInTheDocument(); // the ledger header label (the list shows "Adv …")
+    expect(screen.getByRole('button', { name: /record payment/i })).toBeEnabled();
   });
 });
 
@@ -549,5 +602,118 @@ describe('Customers — delete and restore', () => {
     fireEvent.click(await screen.findByLabelText('Delete Sita Devi'));
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
     expect(await screen.findByText('Failed to delete customer')).toBeInTheDocument();
+  });
+});
+
+describe('Customers — duplicate name check while adding', () => {
+  const openForm = async () => {
+    mount();
+    await screen.findByText('Ravi Kumar');
+    fireEvent.click(screen.getByRole('button', { name: /add customer/i }));
+    return screen.getByText('Add New Customer').parentElement.querySelector('form');
+  };
+  const type = (form, name) => fireEvent.change(fieldByLabel(form, 'Name'), { target: { value: name } });
+  const saveButton = (form) => within(form).getByRole('button', { name: 'Save' });
+  const checkCalls = () => api.get.mock.calls.filter(([u, c]) => u === '/api/customers' && c.params.limit === 100);
+  // The check asks the list endpoint for names like the one typed; the fake answers from a small fixed list.
+  const everyone = [ravi, sita, { ...old, name: 'Old Customer' }];
+  const answerChecks = (fn = (search) => everyone.filter((c) => c.name.toLowerCase().includes(search.toLowerCase()))) =>
+    serve((cfg) => (cfg.params.limit === 100
+      ? resolved({ customers: fn(cfg.params.search), total_outstanding: 0, pagination: pageOf(1, 1, 100) })
+      : listResponse([ravi, sita])));
+
+  it('tells the person the name is taken, marks the field and disables Save — without calling create', async () => {
+    answerChecks();
+    const form = await openForm();
+    type(form, 'Ravi Kumar');
+    const alert = await within(form).findByRole('alert');
+    expect(alert).toHaveTextContent('A customer named “Ravi Kumar” already exists');
+    expect(fieldByLabel(form, 'Name')).toHaveAttribute('aria-invalid', 'true');
+    expect(fieldByLabel(form, 'Name')).toHaveClass('border-red-500');
+    expect(saveButton(form)).toBeDisabled();
+    fireEvent.change(fieldByLabel(form, 'Mobile'), { target: { value: '9000000000' } });
+    fireEvent.submit(form); // Enter key
+    await new Promise((r) => setTimeout(r, 30));
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it('ignores case and extra spaces, like the server does, and searches with the tidied name', async () => {
+    answerChecks();
+    const form = await openForm();
+    type(form, '  ravi    KUMAR ');
+    expect(await within(form).findByRole('alert')).toHaveTextContent('already exists');
+    expect(checkCalls().at(-1)[1].params).toEqual({ search: 'ravi KUMAR', include_inactive: false, limit: 100 });
+  });
+
+  it('clears the warning as soon as the name changes to a free one', async () => {
+    answerChecks();
+    const form = await openForm();
+    type(form, 'Ravi Kumar');
+    await within(form).findByRole('alert');
+    type(form, 'Ravi Kumari');
+    await waitFor(() => expect(within(form).queryByRole('alert')).not.toBeInTheDocument());
+    expect(fieldByLabel(form, 'Name')).not.toHaveAttribute('aria-invalid');
+    expect(saveButton(form)).toBeEnabled();
+  });
+
+  it('a name that merely contains another one is fine (only an exact match counts)', async () => {
+    answerChecks();
+    const form = await openForm();
+    type(form, 'Ravi');
+    await waitFor(() => expect(checkCalls().length).toBeGreaterThan(0));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(within(form).queryByRole('alert')).not.toBeInTheDocument();
+    expect(saveButton(form)).toBeEnabled();
+  });
+
+  it('does not count a deleted customer as a clash (the server lets the name be reused)', async () => {
+    answerChecks(() => [{ ...ravi, is_active: false }]);
+    const form = await openForm();
+    type(form, 'Ravi Kumar');
+    await waitFor(() => expect(checkCalls().length).toBeGreaterThan(0));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(within(form).queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('waits for typing to settle: one check for a burst of keystrokes, none for a blank name', async () => {
+    answerChecks();
+    const form = await openForm();
+    type(form, '   ');
+    ['R', 'Ra', 'Rav', 'Ravi'].forEach((v) => type(form, v));
+    await waitFor(() => expect(checkCalls().length).toBe(1));
+    expect(checkCalls()[0][1].params.search).toBe('Ravi');
+  });
+
+  it('a failed check never blocks saving — the server still validates', async () => {
+    serve((cfg) => (cfg.params.limit === 100 ? rejected('boom', 500) : listResponse([ravi, sita])));
+    api.post.mockResolvedValue({ data: {} });
+    const form = await openForm();
+    fireEvent.change(fieldByLabel(form, 'Mobile'), { target: { value: '9000000000' } });
+    type(form, 'Brand New');
+    await waitFor(() => expect(checkCalls().length).toBe(1));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(within(form).queryByRole('alert')).not.toBeInTheDocument();
+    fireEvent.click(saveButton(form));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/customers', { name: 'Brand New', mobile: '9000000000' }));
+  });
+
+  it('if the server still says the name exists (someone just added it), the same warning appears and Save is disabled', async () => {
+    api.post.mockImplementation(() => rejected('An active customer with this name already exists'));
+    const form = await openForm();
+    fireEvent.change(fieldByLabel(form, 'Mobile'), { target: { value: '9000000000' } });
+    type(form, 'Fresh Name');
+    fireEvent.click(saveButton(form));
+    expect(await within(form).findByRole('alert')).toHaveTextContent('A customer named “Fresh Name” already exists');
+    expect(saveButton(form)).toBeDisabled();
+  });
+
+  it('starts clean when the form is reopened', async () => {
+    answerChecks();
+    const form = await openForm();
+    type(form, 'Ravi Kumar');
+    await within(form).findByRole('alert');
+    fireEvent.click(within(form).getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(screen.getByRole('button', { name: /add customer/i }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });

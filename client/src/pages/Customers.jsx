@@ -8,6 +8,7 @@ import ConfirmationModal from '../components/ConfirmationModal';
 import Pagination from '../components/Pagination';
 import CustomerLedgerPanel from '../components/CustomerLedgerPanel';
 import { formatRupees } from '../utils/constants';
+import { balanceTextClass, balanceAvatarClass, formatBalance } from '../utils/balance';
 
 const PAGE_SIZE = 25;
 const SEARCH_DEBOUNCE_MS = 300;
@@ -15,8 +16,11 @@ const STATUS_FILTERS = [
     { value: '', label: 'All' },
     { value: 'pending', label: 'Pending' },
     { value: 'cleared', label: 'Cleared' },
+    { value: 'advance', label: 'Advance' },
 ];
 const EMPTY_FORM = { name: '', mobile: '' };
+// Same normalisation the server applies, so "ravi   kumar" and "Ravi Kumar" are the same name.
+const normalizeName = (value) => value.trim().replace(/\s+/g, ' ').toLowerCase();
 // Browser-side hint only (optional +, digits, spaces, dashes); the server checks the real 10–15 digit rule.
 const MOBILE_PATTERN = '\\s*\\+?[0-9][0-9 \\-]{8,18}[0-9]\\s*'; // surrounding spaces are fine — they are trimmed before sending
 
@@ -24,6 +28,9 @@ const Customers = () => {
     const [customers, setCustomers] = useState([]);
     const [totalOutstanding, setTotalOutstanding] = useState(0);
     const [pendingCount, setPendingCount] = useState(0);
+    const [advanceCount, setAdvanceCount] = useState(0);
+    const [totalAdvance, setTotalAdvance] = useState(0);
+    const [takenNames, setTakenNames] = useState([]); // normalised names known to belong to an active customer
     const [status, setStatus] = useState(''); // '' | 'pending' | 'cleared'
     const [loading, setLoading] = useState(true);
     const [searchTerm, setSearchTerm] = useState('');
@@ -49,6 +56,8 @@ const Customers = () => {
             setCustomers(res.data.customers);
             setTotalOutstanding(res.data.total_outstanding);
             setPendingCount(res.data.pending_count ?? 0);
+            setAdvanceCount(res.data.advance_count ?? 0);
+            setTotalAdvance(res.data.total_advance ?? 0);
             setPagination(res.data.pagination || null);
             // The server clamps a page past the end (e.g. after deleting the last row on it).
             if (res.data.pagination && res.data.pagination.page !== page) setPage(res.data.pagination.page);
@@ -72,8 +81,30 @@ const Customers = () => {
         return () => clearTimeout(timer);
     }, [searchTerm]);
 
+    // While the Add Customer form is open, ask the server (debounced) whether an active customer already has the typed name.
+    // The server still enforces it on save; this just tells the person before they press Save.
+    useEffect(() => {
+        const wanted = normalizeName(formData.name);
+        if (!isModalOpen || !wanted) return undefined;
+        let stale = false;
+        const timer = setTimeout(async () => {
+            try {
+                const res = await api.get('/api/customers', { params: { search: formData.name.trim().replace(/\s+/g, ' '), include_inactive: false, limit: 100 } });
+                if (!stale && (res.data.customers || []).some(c => c.is_active && normalizeName(c.name) === wanted)) {
+                    setTakenNames(names => (names.includes(wanted) ? names : [...names, wanted]));
+                }
+            } catch {
+                // A failed check must not block adding a customer: the server validates again on save.
+            }
+        }, SEARCH_DEBOUNCE_MS);
+        return () => { stale = true; clearTimeout(timer); };
+    }, [isModalOpen, formData.name]);
+
+    const nameTaken = isModalOpen && takenNames.includes(normalizeName(formData.name));
+
     const handleCreate = async (e) => {
         e.preventDefault();
+        if (nameTaken) return;
         setSubmitting(true);
         try {
             await api.post('/api/customers', { name: formData.name.trim(), mobile: formData.mobile.trim() });
@@ -82,7 +113,9 @@ const Customers = () => {
             setNotification({ type: 'success', message: 'Customer created successfully' });
             fetchCustomers();
         } catch (err) {
-            setNotification({ type: 'error', message: err.response?.data?.message || 'Failed to create customer' });
+            const message = err.response?.data?.message;
+            if (/already exists/i.test(message || '')) setTakenNames(names => [...names, normalizeName(formData.name)]);
+            setNotification({ type: 'error', message: message || 'Failed to create customer' });
         } finally {
             setSubmitting(false);
         }
@@ -147,6 +180,7 @@ const Customers = () => {
                     <div className="sm:text-right sm:mr-2">
                         <p className="text-xs font-medium text-gray-500">Total outstanding (active customers)</p>
                         <p className="text-xl sm:text-2xl font-extrabold text-red-600">{formatRupees(totalOutstanding)}</p>
+                        {totalAdvance > 0 && <p className="text-xs font-semibold text-purple-600">Advance held {formatRupees(totalAdvance)}</p>}
                     </div>
                     <div className="flex gap-3">
                         <Link
@@ -157,7 +191,7 @@ const Customers = () => {
                             Daily Summary
                         </Link>
                         <button
-                            onClick={() => { setFormData(EMPTY_FORM); setIsModalOpen(true); }}
+                            onClick={() => { setFormData(EMPTY_FORM); setTakenNames([]); setIsModalOpen(true); }}
                             className="flex-1 sm:flex-none flex items-center justify-center whitespace-nowrap text-sm sm:text-base px-3 sm:px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
                         >
                             <Plus className="w-4 h-4 sm:w-5 sm:h-5 mr-1 sm:mr-2" />
@@ -251,7 +285,7 @@ const Customers = () => {
                                             aria-current={isOpen ? 'true' : undefined}
                                             className={`w-full flex flex-col items-start sm:flex-row sm:items-center gap-1 sm:gap-3 px-2 sm:px-4 py-2 sm:py-3 text-left border-l-4 ${isOpen ? 'bg-blue-50 border-blue-600' : 'border-transparent hover:bg-gray-50'} ${c.is_active ? '' : 'text-gray-400'}`}
                                         >
-                                            <span aria-hidden="true" className={`shrink-0 w-9 h-9 rounded-full hidden sm:flex items-center justify-center text-xs font-bold ${c.balance > 0 ? 'bg-red-100 text-red-700' : 'bg-green-100 text-green-700'}`}>
+                                            <span aria-hidden="true" className={`shrink-0 w-9 h-9 rounded-full hidden sm:flex items-center justify-center text-xs font-bold ${balanceAvatarClass(c.balance)}`}>
                                                 {c.name.trim().slice(0, 2).toUpperCase()}
                                             </span>
                                             <span className="min-w-0 w-full sm:w-auto sm:flex-1">
@@ -261,8 +295,8 @@ const Customers = () => {
                                                 </span>
                                                 <span className="block text-xs sm:text-sm text-gray-500 truncate">{c.mobile || '—'}</span>
                                             </span>
-                                            <span className={`shrink-0 text-sm font-bold ${c.balance > 0 ? 'text-red-600' : 'text-green-600'}`}>
-                                                {formatRupees(c.balance)}
+                                            <span className={`shrink-0 text-sm font-bold ${balanceTextClass(c.balance)}`}>
+                                                {formatBalance(c.balance)}
                                             </span>
                                         </button>
                                     </li>
@@ -271,7 +305,7 @@ const Customers = () => {
                         </ul>
 
                         <div className="px-2 sm:px-4 py-2 text-xs text-gray-500 bg-gray-50 border-t border-gray-200">
-                            {pagination?.total ?? 0} customers · {pendingCount} pending
+                            {pagination?.total ?? 0} customers · {pendingCount} pending · {advanceCount} advance
                         </div>
                     </div>
                     {!listCollapsed && <div className="mt-3"><Pagination pagination={pagination} onPageChange={setPage} noun="customers" /></div>}
@@ -320,10 +354,16 @@ const Customers = () => {
                                     type="text"
                                     value={formData.name}
                                     onChange={e => setFormData({ ...formData, name: e.target.value })}
-                                    className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2"
+                                    className={`mt-1 block w-full border rounded-md shadow-sm p-2 ${nameTaken ? 'border-red-500' : 'border-gray-300'}`}
                                     maxLength={255}
+                                    aria-invalid={nameTaken || undefined}
                                     required
                                 />
+                                {nameTaken && (
+                                    <p role="alert" className="mt-1 text-sm text-red-600">
+                                        A customer named “{formData.name.trim().replace(/\s+/g, ' ')}” already exists. Open them from the list instead.
+                                    </p>
+                                )}
                             </div>
                             <div>
                                 <label className="block text-sm font-medium text-gray-700">Mobile</label>
@@ -343,7 +383,7 @@ const Customers = () => {
                                 <button type="button" onClick={() => setIsModalOpen(false)} className="px-4 py-2 border border-gray-300 rounded-md text-gray-700 hover:bg-gray-50">
                                     Cancel
                                 </button>
-                                <button type="submit" disabled={submitting} className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50">
+                                <button type="submit" disabled={submitting || nameTaken} className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50">
                                     Save
                                 </button>
                             </div>

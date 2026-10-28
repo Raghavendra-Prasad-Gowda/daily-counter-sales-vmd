@@ -43,4 +43,19 @@ const isLedgerNonNegative = (entries) => {
     return true;
 };
 
-module.exports = { toPaise, fromPaise, sortEntries, withRunningBalance, sumBalance, isLedgerNonNegative };
+/**
+ * The lowest the running balance ever gets, in paise, capped at 0 (so 0 = never below zero).
+ * A customer may hold an advance (excess payment); an edit or delete must not push the ledger
+ * further below zero than it already was, which is what comparing two floors tells us.
+ */
+const ledgerFloor = (entries) => {
+    let running = 0;
+    let floor = 0;
+    for (const e of sortEntries(entries)) {
+        running += toPaise(e.signed_amount);
+        if (running < floor) floor = running;
+    }
+    return floor;
+};
+
+module.exports = { toPaise, fromPaise, sortEntries, withRunningBalance, sumBalance, isLedgerNonNegative, ledgerFloor };

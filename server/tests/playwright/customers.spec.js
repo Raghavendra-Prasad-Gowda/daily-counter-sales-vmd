@@ -636,7 +636,7 @@ test.describe('GET /api/customers/daily-summary', () => {
 
   test('has totals, and the outstanding of every active customer including those with no activity', async ({ request }) => {
     const body = await summary(request, `?date=${DAY}`);
-    expect(body.totals).toEqual({ credit_given: 320, recovered: 350, balance_owed: 870 }); // listed customers only
+    expect(body.totals).toEqual({ credit_given: 320, recovered: 350, balance_owed: 870, advance_held: 0 }); // listed customers only
     expect(body.total_outstanding).toBe(1570); // 620 + 250 + 700 (Chitra owes too, she just had no activity)
   });
 
@@ -654,7 +654,7 @@ test.describe('GET /api/customers/daily-summary', () => {
     const first = await summary(request, `?date=${DAY}&limit=1`);
     expect(first.rows.map((r) => r.name)).toEqual(['A Anil']);
     expect(first.pagination).toEqual({ total: 2, page: 1, limit: 1, totalPages: 2 });
-    expect(first.totals).toEqual({ credit_given: 320, recovered: 350, balance_owed: 870 }); // both customers, not just this page
+    expect(first.totals).toEqual({ credit_given: 320, recovered: 350, balance_owed: 870, advance_held: 0 }); // both customers, not just this page
     expect(first.total_outstanding).toBe(1570);
     const second = await summary(request, `?date=${DAY}&limit=1&page=2`);
     expect(second.rows.map((r) => r.name)).toEqual(['B Bhanu']);
@@ -695,7 +695,7 @@ test.describe('GET /api/customers/daily-summary', () => {
   test('an empty day returns no rows, zero totals and still the overall outstanding', async ({ request }) => {
     const body = await summary(request, '?date=2026-09-01');
     expect(body.rows).toEqual([]);
-    expect(body.totals).toEqual({ credit_given: 0, recovered: 0, balance_owed: 0 });
+    expect(body.totals).toEqual({ credit_given: 0, recovered: 0, balance_owed: 0, advance_held: 0 });
     expect(body.total_outstanding).toBe(0); // nothing existed yet on 09-01
   });
 
@@ -1238,5 +1238,181 @@ test.describe('PUT /api/customers/:id', () => {
 
   test('returns 404 for an unknown customer', async ({ request }) => {
     expect((await request.put('/api/customers/9', { headers: asAdmin(), data: { mobile: '8888888888' } })).status()).toBe(404);
+  });
+});
+
+// ─── Excess amount (advance) ──────────────────────────────────────────────────
+
+test.describe('excess amount — a payment larger than what is owed is kept as an advance', () => {
+  const pay = (request, id, amount, extra = {}) => addEntry(request, id, { type: 'PAYMENT', amount, payment_mode: 'CASH', ...extra });
+  const ledgerOf = async (request, id = 1) => (await request.get(`/api/customers/${id}/ledger`, { headers: asAdmin() })).json();
+  const list = async (request, qs = '') => (await request.get(`/api/customers${qs}`, { headers: asAdmin() })).json();
+  const edit = (request, entryId, body, id = 1) => request.put(`/api/customers/${id}/entries/${entryId}`, { headers: asAdmin(), data: body });
+  const remove = (request, entryId, id = 1) => request.delete(`/api/customers/${id}/entries/${entryId}`, { headers: asAdmin() });
+
+  // Customer 1 owes 1000 (entry 1)
+  test.beforeEach(async ({ request }) => {
+    await createCustomer(request, { name: 'Owes', mobile: '9000000001' });
+    await addEntry(request, 1, { type: 'CREDIT_GIVEN', amount: 1000 });
+  });
+
+  test('is refused unless the caller confirms it with allow_excess', async ({ request }) => {
+    const refused = await pay(request, 1, 1500);
+    expect(refused.status()).toBe(400);
+    expect((await refused.json()).message).toMatch(/exceeds/i);
+    expect((await pay(request, 1, 1500, { allow_excess: false })).status()).toBe(400);
+    expect((await ledgerOf(request)).balance).toBe(1000);
+  });
+
+  test('is recorded when confirmed: the balance goes negative (1000 − 1500 = −500) and the ledger shows it', async ({ request }) => {
+    const res = await pay(request, 1, 1500, { allow_excess: true });
+    expect(res.status()).toBe(201);
+    const ledger = await ledgerOf(request);
+    expect(ledger.balance).toBe(-500);
+    expect(ledger.entries.map((e) => e.running_balance)).toEqual([-500, 1000]); // newest first
+  });
+
+  test('a customer who owes nothing can pay in advance; without confirmation it is still refused', async ({ request }) => {
+    await createCustomer(request, { name: 'Clean', mobile: '9000000002' });
+    expect((await pay(request, 2, 300)).status()).toBe(400);
+    expect((await pay(request, 2, 300, { allow_excess: true })).status()).toBe(201);
+    expect((await ledgerOf(request, 2)).balance).toBe(-300);
+  });
+
+  test('allow_excess on a payment that is not excess changes nothing, and only a real excess is audited as one', async ({ request }) => {
+    await pay(request, 1, 400, { allow_excess: true });
+    await pay(request, 1, 800, { allow_excess: true }); // 1000 − 400 = 600 owed, so 200 of this is extra
+    const payments = auditLogs.filter((a) => a.action === 'LEDGER_ENTRY_CREATED').map((a) => JSON.parse(a.new_values)).filter((v) => v.type === 'PAYMENT');
+    expect(payments).toHaveLength(2);
+    expect(payments[0]).not.toHaveProperty('excess_kept_as_advance');
+    expect(payments[1].excess_kept_as_advance).toBe(true);
+    expect((await ledgerOf(request)).balance).toBe(-200);
+  });
+
+  test('a backdated payment that overdraws an earlier date needs the confirmation too', async ({ request }) => {
+    await addEntry(request, 1, { type: 'CREDIT_GIVEN', amount: 500, entry_date: '2026-01-01' }); // owes 500 on 01-01, 1500 today
+    expect((await pay(request, 1, 700, { entry_date: '2026-01-02' })).status()).toBe(400);
+    expect((await pay(request, 1, 700, { entry_date: '2026-01-02', allow_excess: true })).status()).toBe(201);
+    expect((await ledgerOf(request)).balance).toBe(800);
+  });
+
+  test('allow_excess is for payments only and must be a boolean', async ({ request }) => {
+    const credit = await addEntry(request, 1, { type: 'CREDIT_GIVEN', amount: 5, allow_excess: true });
+    expect(credit.status()).toBe(400);
+    expect((await credit.json()).message).toMatch(/payments only/i);
+    expect((await pay(request, 1, 5, { allow_excess: 'yes' })).status()).toBe(400);
+  });
+
+  test('the list shows negative balances, filters by status and keeps outstanding to what is owed', async ({ request }) => {
+    await createCustomer(request, { name: 'Advance', mobile: '9000000003' });
+    await createCustomer(request, { name: 'Settled', mobile: '9000000004' });
+    await addEntry(request, 2, { type: 'CREDIT_GIVEN', amount: 200 });
+    await pay(request, 2, 500, { allow_excess: true }); // −300
+    await addEntry(request, 3, { type: 'CREDIT_GIVEN', amount: 50 });
+    await pay(request, 3, 50); // 0
+
+    const all = await list(request);
+    expect(Object.fromEntries(all.customers.map((c) => [c.name, c.balance]))).toEqual({ Owes: 1000, Advance: -300, Settled: 0 });
+    expect(all).toMatchObject({ total_outstanding: 1000, total_advance: 300, pending_count: 1, advance_count: 1 }); // 1000 is not reduced by the 300 advance
+
+    expect((await list(request, '?status=pending')).customers.map((c) => c.name)).toEqual(['Owes']);
+    expect((await list(request, '?status=advance')).customers.map((c) => [c.name, c.balance])).toEqual([['Advance', -300]]);
+    expect((await list(request, '?status=cleared')).customers.map((c) => c.name)).toEqual(['Settled']); // an advance is not "cleared"
+    const advance = await list(request, '?status=advance');
+    expect(advance.pagination.total).toBe(1);
+    expect(advance.total_outstanding).toBe(1000); // totals ignore the filter
+  });
+
+  test('a customer holding an advance cannot be deleted, and the reason says so', async ({ request }) => {
+    await pay(request, 1, 1300, { allow_excess: true });
+    const res = await request.delete('/api/customers/1', { headers: asAdmin() });
+    expect(res.status()).toBe(400);
+    expect((await res.json()).message).toMatch(/advance of ₹300\.00/);
+    expect(customers[0].is_active).toBe(true);
+  });
+
+  test.describe('editing and deleting entries on a ledger that holds an advance', () => {
+    // entry 1: credit 1000, entry 2: payment 1500 → −500
+    test.beforeEach(async ({ request }) => { await pay(request, 1, 1500, { allow_excess: true }); });
+
+    test('raising a payment beyond what is owed needs allow_excess; lowering it never does', async ({ request }) => {
+      expect((await edit(request, 2, { amount: 1800 })).status()).toBe(400);
+      expect((await edit(request, 2, { amount: 1800, allow_excess: true })).status()).toBe(200);
+      expect((await ledgerOf(request)).balance).toBe(-800);
+      expect((await edit(request, 2, { amount: 1200 })).status()).toBe(200); // less excess: fine
+      expect((await ledgerOf(request)).balance).toBe(-200);
+      expect((await edit(request, 2, { amount: 600 })).status()).toBe(200); // back to owing
+      expect((await ledgerOf(request)).balance).toBe(400);
+    });
+
+    test('changes that do not make the ledger more negative are fine (note, mode, same amount)', async ({ request }) => {
+      expect((await edit(request, 2, { note: 'advance for next week' })).status()).toBe(200);
+      expect((await edit(request, 2, { payment_mode: 'UPI', amount: 1500 })).status()).toBe(200);
+      expect((await ledgerOf(request)).balance).toBe(-500);
+    });
+
+    test('moving the payment to before the credit it overpaid is refused: the ledger would sit at −1500 until then', async ({ request }) => {
+      expect((await edit(request, 2, { entry_date: '2026-01-05' })).status()).toBe(400);
+      expect((await edit(request, 2, { entry_date: '2026-01-05', allow_excess: true })).status()).toBe(200); // confirmed, so allowed
+    });
+
+    test('deleting the advance payment works; deleting the credit that it overpaid is refused', async ({ request }) => {
+      const refused = await remove(request, 1); // would leave the payment fully excess: −1500, worse than −500
+      expect(refused.status()).toBe(400);
+      expect((await refused.json()).message).toMatch(/later payment/i);
+      expect((await remove(request, 2)).status()).toBe(200);
+      expect((await ledgerOf(request)).balance).toBe(1000);
+    });
+
+    test('lowering a credit so the advance grows is refused, raising it is fine', async ({ request }) => {
+      expect((await edit(request, 1, { amount: 800 })).status()).toBe(400); // −500 → −700
+      expect((await edit(request, 1, { amount: 1400 })).status()).toBe(200); // −500 → −100
+      expect((await ledgerOf(request)).balance).toBe(-100);
+    });
+
+    test('allow_excess is for payment edits only, and on its own is not an edit', async ({ request }) => {
+      const credit = await edit(request, 1, { amount: 900, allow_excess: true });
+      expect(credit.status()).toBe(400);
+      expect((await credit.json()).message).toMatch(/payments only/i);
+      const alone = await edit(request, 2, { allow_excess: true });
+      expect(alone.status()).toBe(400);
+      expect((await alone.json()).message).toMatch(/nothing to update/i);
+    });
+  });
+
+  test('the daily summary shows an advance as a negative balance but outstanding counts only what is owed', async ({ request }) => {
+    // Customer 1's credit is dated today, so on 15 Oct it owes nothing and has no activity.
+    await createCustomer(request, { name: 'Early', mobile: '9000000005' });
+    await createCustomer(request, { name: 'Owing', mobile: '9000000006' });
+    await addEntry(request, 2, { type: 'CREDIT_GIVEN', amount: 100, entry_date: '2026-10-15' });
+    await pay(request, 2, 400, { entry_date: '2026-10-15', allow_excess: true }); // −300 at the end of the day
+    await addEntry(request, 3, { type: 'CREDIT_GIVEN', amount: 900, entry_date: '2026-10-01' });
+    await pay(request, 3, 150, { entry_date: '2026-10-15' }); // 900 − 150 = 750
+    const body = await (await request.get('/api/customers/daily-summary?date=2026-10-15', { headers: asAdmin() })).json();
+    expect(body.rows.map((r) => [r.name, r.balance_owed])).toEqual([['Early', -300], ['Owing', 750]]);
+    expect(body.totals).toMatchObject({ balance_owed: 750, advance_held: 300 }); // 750, not 450
+    expect(body).toMatchObject({ total_outstanding: 750, total_advance: 300 });
+  });
+});
+
+// ─── Duplicate customer names ─────────────────────────────────────────────────
+
+test.describe('POST /api/customers — duplicate names', () => {
+  test('extra spaces inside a name do not get past the duplicate check, and the stored name is tidied', async ({ request }) => {
+    await createCustomer(request, { name: 'Ravi Kumar' });
+    for (const name of ['Ravi  Kumar', '  ravi   KUMAR ', 'Ravi\tKumar']) {
+      const res = await postCustomer(request, { name, mobile: '9111111111' });
+      expect(res.status(), name).toBe(400);
+      expect((await res.json()).message).toMatch(/already exists/i);
+    }
+    const created = await postCustomer(request, { name: 'Sita   Devi', mobile: '9222222222' });
+    expect((await created.json()).name).toBe('Sita Devi');
+  });
+
+  test('a deleted customer does not block the name, but restoring is refused while an active one holds it', async ({ request }) => {
+    await createCustomer(request, { name: 'Old Name' });
+    expect((await request.delete('/api/customers/1', { headers: asAdmin() })).status()).toBe(200);
+    expect((await postCustomer(request, { name: 'Old Name', mobile: '9333333333' })).status()).toBe(201);
+    expect((await request.patch('/api/customers/1/restore', { headers: asAdmin() })).status()).toBe(400);
   });
 });
