@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import { AlertCircle } from 'lucide-react';
+import VersionTag from '../components/VersionTag';
 import PageLoader from '../components/PageLoader';
 
 const Login = () => {
@@ -117,6 +118,8 @@ const Login = () => {
                         Sign In
                     </button>
                 </form>
+
+                <VersionTag className="text-center text-blue-100/80 mt-4" />
 
                 <style>{`
                     @keyframes shake {

@@ -102,7 +102,6 @@ daily-counter-sales-vmd/
     │       ├── dateUtils.js           # India timezone helpers — ALWAYS use these
     │       └── constants.js           # Client-side constants
     ├── vite.config.js
-    ├── tailwind.config.js
     └── package.json
 ```
 
@@ -421,6 +420,11 @@ Supabase (PostgreSQL)
 **Cold-start tolerance:** The Axios instance has a 90-second timeout (`client/src/api/axios.js`) to handle Render free-tier cold starts. Do not reduce this.
 
 **Auto-lock on startup:** `server/scripts/lock-previous-dates.js` runs at server startup to lock all past unlocked dates. This is idempotent.
+
+**Build version:** the git tag (falls back to `package.json` version) and short commit are shown in the sidebar footer and login page (`client/src/components/VersionTag.jsx`), in `GET /health` (`version`, `commit`, `builtAt`), boot logs and the "Server Online" Slack card.
+- **Server:** `utils/version.js` reads `server/version.json` (written by `npm run build` via `scripts/write-version.js`, gitignored), else detects live from `RENDER_GIT_COMMIT` / git. `APP_VERSION` env overrides the tag.
+- **Client:** `vite.config.js` injects `__APP_VERSION__`, `__APP_COMMIT__`, `__APP_BUILT_AT__`; read them only via `utils/appVersion.js`. `VITE_APP_VERSION` overrides the tag.
+- To release: `git tag v1.4.0 && git push origin v1.4.0` on `main` before deploying. If a host's clone has no tags, the `package.json` version is shown.
 
 ---
 

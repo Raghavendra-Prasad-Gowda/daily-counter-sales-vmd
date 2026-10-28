@@ -6,7 +6,7 @@
   "scripts": {
     "test": "playwright test",
     "start": "node index.js",
-    "build": "npx prisma generate",
+    "build": "npx prisma generate && node scripts/write-version.js",
     "deploy": "npx prisma migrate deploy",
     "seed": "node prisma/seed.js",
     "start:prod": "npm run deploy && node index.js",

@@ -10,6 +10,7 @@ if (!process.env.JWT_SECRET) {
 }
 
 const logger = require('./config/logger');
+const { appVersion } = require('./utils/version');
 const prisma = require('./lib/prisma');
 const { notifySlack, SLACK_EVENTS } = require('./utils/slack');
 
@@ -87,7 +88,7 @@ app.get('/', (req, res) => {
 app.get('/health', async (req, res) => {
     try {
         await prisma.$queryRaw`SELECT 1`;
-        res.status(200).json({ status: 'healthy', uptime: process.uptime() });
+        res.status(200).json({ status: 'healthy', uptime: process.uptime(), ...appVersion });
     } catch (err) {
         void notifySlack(SLACK_EVENTS.DB_HEALTH_FAILED, { message: err.message });
         res.status(503).json({ status: 'unhealthy' });
