@@ -497,6 +497,7 @@ Full-page centered spinner. Use for:
 - Expand layouts at `md:` (768px+) and `lg:` (1024px+).
 - Sidebar is hidden on mobile, shown on `md:` and above.
 - Tables use horizontal scroll on mobile: wrap in `<div className="overflow-x-auto">`.
+- **Full-screen overlays (modals, "Saving…", "Done!" popups) are `fixed inset-0` — keep using exactly that.** `src/index.css` has an unlayered `@supports (height: 100lvh) { .fixed.inset-0 { height: 100lvh; padding-bottom: max(1rem, calc(100lvh - 100dvh)); … } }` rule because on iPhone Safari `bottom: 0` stops above the browser's bottom toolbar, which left a strip of page under the popup that was neither dimmed nor blurred. Do not remove it, do not give an overlay its own `h-*`/`bottom-*`, and do not build a popup from some other positioning. `src/index.css.test.js` guards the rule. (If a device ever still shows the strip, the next step is `viewport-fit=cover` in `index.html`, which also needs `env(safe-area-inset-*)` padding on the app shell.)
 
 ---
 
