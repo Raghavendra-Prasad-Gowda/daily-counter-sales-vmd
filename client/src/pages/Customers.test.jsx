@@ -637,6 +637,15 @@ describe('Customers — duplicate name check while adding', () => {
     expect(api.post).not.toHaveBeenCalled();
   });
 
+  it('Cancel closes the form even while the name-taken warning is showing', async () => {
+    answerChecks();
+    const form = await openForm();
+    type(form, 'Ravi Kumar');
+    await within(form).findByRole('alert');
+    fireEvent.click(within(form).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByText('Add New Customer')).not.toBeInTheDocument();
+  });
+
   it('ignores case and extra spaces, like the server does, and searches with the tidied name', async () => {
     answerChecks();
     const form = await openForm();
