@@ -1296,6 +1296,24 @@ test.describe('excess amount — a payment larger than what is owed is kept as a
     expect((await ledgerOf(request)).balance).toBe(800);
   });
 
+  test('a customer holding an advance can still take goods on credit: it is used up first, no confirmation needed', async ({ request }) => {
+    await pay(request, 1, 1300, { allow_excess: true }); // owed 1000 → advance 300
+    const credit = await addEntry(request, 1, { type: 'CREDIT_GIVEN', amount: 200 });
+    expect(credit.status()).toBe(201);
+    expect((await ledgerOf(request)).balance).toBe(-100); // 300 advance − 200 of goods
+    expect((await addEntry(request, 1, { type: 'CREDIT_GIVEN', amount: 500 })).status()).toBe(201);
+    const body = await ledgerOf(request);
+    expect(body.balance).toBe(400); // advance used up, now owes again
+    expect(body.entries.map((e) => e.running_balance)).toEqual([400, -100, -300, 1000]); // newest first
+  });
+
+  test('every further payment on a customer who already holds an advance is excess again and needs the confirmation', async ({ request }) => {
+    await pay(request, 1, 1300, { allow_excess: true }); // advance 300
+    expect((await pay(request, 1, 100)).status()).toBe(400);
+    expect((await pay(request, 1, 100, { allow_excess: true })).status()).toBe(201);
+    expect((await ledgerOf(request)).balance).toBe(-400);
+  });
+
   test('allow_excess is for payments only and must be a boolean', async ({ request }) => {
     const credit = await addEntry(request, 1, { type: 'CREDIT_GIVEN', amount: 5, allow_excess: true });
     expect(credit.status()).toBe(400);

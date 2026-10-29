@@ -23,7 +23,7 @@ const { DB_TRANSACTION_TIMEOUT_MS, LEDGER_TYPES } = require('../utils/constants'
 const { createAuditLog, AUDIT_ACTIONS } = require('../utils/auditLog');
 const { parsePaging, buildPagination } = require('../utils/pagination');
 const { parseLedgerFilters, applyLedgerFilters, buildFilterOptions } = require('../utils/ledgerFilters');
-const { toPaise, fromPaise, withRunningBalance, sumBalance, isLedgerNonNegative, ledgerFloor } = require('../utils/customerLedger');
+const { toPaise, fromPaise, withRunningBalance, sumBalance, ledgerFloor } = require('../utils/customerLedger');
 
 const getIndiaDate = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 const toDbDate = (yyyyMmDd) => new Date(`${yyyyMmDd}T00:00:00.000Z`);
@@ -531,7 +531,9 @@ const createLedgerEntry = asyncHandler(async (req, res) => {
         });
 
         const candidate = { id: Number.MAX_SAFE_INTEGER, entry_date: toDbDate(entryDate), signed_amount: signed };
-        const isExcess = !isLedgerNonNegative([...existing, candidate]);
+        // Excess = this entry takes the ledger lower than it already went (a credit never does, so a customer
+        // holding an advance can still take goods on credit, and each extra payment on an advance is excess again).
+        const isExcess = ledgerFloor([...existing, candidate]) < ledgerFloor(existing);
         if (isExcess && !data.allow_excess) {
             throw new AppError('Payment exceeds the amount owed by this customer', 400);
         }
