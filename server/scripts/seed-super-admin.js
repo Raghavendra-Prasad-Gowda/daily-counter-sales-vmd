@@ -1,81 +1,74 @@
 const { PrismaClient } = require('@prisma/client');
 const bcrypt = require('bcrypt');
 const logger = require('../config/logger');
+const { BCRYPT_ROUNDS } = require('../utils/constants');
 const prisma = new PrismaClient();
 
 /**
- * Seed script to ensure super admin exists
- * This script creates or updates a super admin user based on environment variables
- * Run this on server startup or manually to ensure super admin access
+ * Creates or updates one env-configured account with the given privileges and
+ * the password from its environment variable (idempotent).
+ */
+async function upsertAccount({ username, password, isSuperAdmin, label }) {
+    const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
+    const data = { password_hash: passwordHash, role: 'admin', is_super_admin: isSuperAdmin, is_active: true };
+
+    const existing = await prisma.user.findUnique({ where: { username } });
+    if (existing) {
+        await prisma.user.update({ where: { username }, data });
+        logger.info(`✅ ${label} user updated (password synced to environment variable)`);
+    } else {
+        await prisma.user.create({ data: { username, ...data } });
+        logger.info(`✅ ${label} user created`);
+    }
+}
+
+/**
+ * Seed script to ensure the env-configured accounts exist on startup:
+ *   ROOT_SUPER_ADMIN_USERNAME / ROOT_SUPER_ADMIN_PASSWORD → super admin
+ *   SUPER_ADMIN_USERNAME / SUPER_ADMIN_PASSWORD           → plain admin
+ *     (legacy variable names, kept so existing deployments keep their login;
+ *      this account is admin only and is demoted if it was a super admin)
+ *
+ * The super admin is seeded FIRST so the system is never left without one.
  */
 async function seedSuperAdmin() {
     try {
-        // Get super admin credentials from environment variables
-        const SUPER_ADMIN_USERNAME = process.env.SUPER_ADMIN_USERNAME;
-        const SUPER_ADMIN_PASSWORD = process.env.SUPER_ADMIN_PASSWORD;
+        const {
+            ROOT_SUPER_ADMIN_USERNAME, ROOT_SUPER_ADMIN_PASSWORD,
+            SUPER_ADMIN_USERNAME, SUPER_ADMIN_PASSWORD
+        } = process.env;
 
-        if (!SUPER_ADMIN_PASSWORD) {
-            logger.error('❌ ERROR: SUPER_ADMIN_PASSWORD environment variable is not set!');
-            logger.info('   Please set SUPER_ADMIN_PASSWORD in your .env file');
-            logger.info('   Example: SUPER_ADMIN_PASSWORD=your_secure_password');
+        const missing = [
+            'ROOT_SUPER_ADMIN_USERNAME', 'ROOT_SUPER_ADMIN_PASSWORD',
+            'SUPER_ADMIN_USERNAME', 'SUPER_ADMIN_PASSWORD'
+        ].filter((name) => !process.env[name]);
+        if (missing.length) {
+            logger.error(`❌ ERROR: missing environment variable(s): ${missing.join(', ')}`);
+            logger.info('   Set them in your .env file (see CLAUDE.md §10)');
             process.exit(1);
         }
 
-        logger.info('🔐 Seeding Super Admin...');
-        logger.info('   Username: [HIDDEN]');
-
-        // Check if user already exists
-        const existingUser = await prisma.user.findUnique({
-            where: { username: SUPER_ADMIN_USERNAME }
-        });
-
-        const passwordHash = await bcrypt.hash(SUPER_ADMIN_PASSWORD, 10);
-
-        if (existingUser) {
-            // Update existing user to ensure they are super admin with current password
-            await prisma.user.update({
-                where: { username: SUPER_ADMIN_USERNAME },
-                data: {
-                    password_hash: passwordHash,
-                    role: 'admin',
-                    is_super_admin: true,
-                    is_active: true
-                }
-            });
-            logger.info('✅ Super admin user updated successfully');
-            logger.info('   Password has been updated to match environment variable');
-        } else {
-            // Create new super admin user
-            await prisma.user.create({
-                data: {
-                    username: SUPER_ADMIN_USERNAME,
-                    password_hash: passwordHash,
-                    role: 'admin',
-                    is_super_admin: true,
-                    is_active: true
-                }
-            });
-            logger.info('✅ Super admin user created successfully');
+        if (ROOT_SUPER_ADMIN_USERNAME === SUPER_ADMIN_USERNAME) {
+            logger.error('❌ ERROR: ROOT_SUPER_ADMIN_USERNAME and SUPER_ADMIN_USERNAME must be different accounts');
+            process.exit(1);
         }
 
-        // Verify the super admin exists
-        const superAdmin = await prisma.user.findUnique({
-            where: { username: SUPER_ADMIN_USERNAME },
-            select: {
-                id: true,
-                // username: true, // Hidden for logs
-                // email: true,    // Hidden for logs
-                role: true,
-                is_super_admin: true,
-                is_active: true
-            }
+        logger.info('🔐 Seeding Super Admin and Admin...');
+
+        await upsertAccount({
+            username: ROOT_SUPER_ADMIN_USERNAME,
+            password: ROOT_SUPER_ADMIN_PASSWORD,
+            isSuperAdmin: true,
+            label: 'Super admin'
+        });
+        await upsertAccount({
+            username: SUPER_ADMIN_USERNAME,
+            password: SUPER_ADMIN_PASSWORD,
+            isSuperAdmin: false,
+            label: 'Admin'
         });
 
-        logger.info('👑 Super Admin Details: ' + JSON.stringify(superAdmin));
-
-        logger.info('\n🎉 Super admin seeding completed successfully!');
-        logger.info('   You can now login with the configured super admin credentials.');
-
+        logger.info('🎉 Super admin and admin seeding completed successfully!');
     } catch (error) {
         logger.error('❌ Error seeding super admin:', error);
         process.exit(1);

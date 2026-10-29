@@ -519,7 +519,7 @@ Tests run the real Express app **in-process against a mocked Prisma client** —
 
 | Script | When It Runs | What It Does |
 |--------|:---:|---------|
-| `seed-super-admin.js` | Server startup (`index.js`) | Idempotently creates super-admin from env vars |
+| `seed-super-admin.js` | Server startup (`index.js`) | Idempotently seeds the super admin (`ROOT_SUPER_ADMIN_*`, seeded first) and the plain admin (`SUPER_ADMIN_*`, legacy names; `is_super_admin=false`) from env vars. All four are required |
 | `lock-previous-dates.js` | Server startup (`index.js`) | Locks all past unlocked dates + propagates stock |
 | `copy-prod-data.js` | Manual (dev only) | Copies production data for local debugging |
 

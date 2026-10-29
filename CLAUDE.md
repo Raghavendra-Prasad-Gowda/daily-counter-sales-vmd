@@ -80,7 +80,7 @@ daily-counter-sales-vmd/
 │   │   ├── migrations/                # 11 migration files — never edit manually
 │   │   └── seed.js                    # Seeds 44 dairy products
 │   ├── scripts/
-│   │   ├── seed-super-admin.js        # Idempotent super-admin seed on startup
+│   │   ├── seed-super-admin.js        # Idempotent seed of env-configured super admin + admin on startup
 │   │   ├── lock-previous-dates.js     # Runs at startup to auto-lock past dates
 │   │   └── copy-prod-data.js          # Dev utility to copy production data
 │   ├── tests/
@@ -394,8 +394,10 @@ npm run test:coverage          # same, with the coverage gate used in CI
 | `JWT_SECRET` | Yes | JWT signing key — minimum 20 characters |
 | `CLIENT_URL` | Yes | Comma-separated CORS-allowed origins |
 | `NODE_ENV` | Yes | `development` or `production` |
-| `SUPER_ADMIN_USERNAME` | Yes | Username seeded on startup |
-| `SUPER_ADMIN_PASSWORD` | Yes | Min 8 chars |
+| `ROOT_SUPER_ADMIN_USERNAME` | Yes | Super admin (admin + `is_super_admin`) seeded on startup |
+| `ROOT_SUPER_ADMIN_PASSWORD` | Yes | Min 8 chars; synced to the account on every startup |
+| `SUPER_ADMIN_USERNAME` | Yes | Legacy name, kept for existing deployments: seeded as a **plain admin** (`is_super_admin=false`, demoted if it was a super admin). Must differ from `ROOT_SUPER_ADMIN_USERNAME` |
+| `SUPER_ADMIN_PASSWORD` | Yes | Min 8 chars; password for the plain admin above |
 | `PORT` | No | Default: 5001 |
 
 ### Client (`client/.env`)
