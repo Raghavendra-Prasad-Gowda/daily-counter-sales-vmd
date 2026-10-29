@@ -4,9 +4,11 @@ const prisma = require('../lib/prisma');
 const asyncHandler = require('../middleware/asyncHandler');
 const AppError = require('../utils/AppError');
 const { schemas, validate } = require('../utils/validate');
-const { JWT_EXPIRES_IN, BCRYPT_ROUNDS, SYSTEM_USER_ID } = require('../utils/constants');
+const { JWT_EXPIRES_IN, BCRYPT_ROUNDS, SYSTEM_USER_ID, MFA_PENDING_EXPIRES_IN } = require('../utils/constants');
 const { createAuditLog, AUDIT_ACTIONS } = require('../utils/auditLog');
 const { notifySlack, SLACK_EVENTS } = require('../utils/slack');
+const mfaService = require('../services/mfaService');
+const mfaCrypto = require('../utils/mfaCrypto');
 
 // Cookie is SameSite=None + Secure in production (cross-origin: Vercel → Render),
 // SameSite=Lax in development (same-host localhost).
@@ -125,6 +127,33 @@ const login = asyncHandler(async (req, res) => {
         throw new AppError('Invalid username or password', 401);
     }
 
+    // Password is proven. Admins with MFA on (or required by a super admin)
+    // don't get a session yet — they get a short-lived pending token that only
+    // the /mfa/* endpoints accept (verifyToken rejects it).
+    if (user.role === 'admin' && user.mfa_enabled) {
+        return res.status(200).send({ mfaVerifyRequired: true, mfaToken: signPendingToken(user.id) });
+    }
+    if (user.role === 'admin' && user.mfa_required) {
+        return res.status(200).send({ mfaSetupRequired: true, mfaToken: signPendingToken(user.id) });
+    }
+
+    await respondWithSession(req, res, user);
+});
+
+/** Short-lived token that proves the password step only; carries no `id`/`role`. */
+function signPendingToken(userId) {
+    return jwt.sign({ mfaUserId: userId, mfaPending: true }, process.env.JWT_SECRET, {
+        expiresIn: MFA_PENDING_EXPIRES_IN
+    });
+}
+
+/**
+ * Issues the real session — signs the JWT, sets the cookie, writes the LOGIN
+ * audit row, fires the login Slack card and responds. Shared by the plain
+ * login path, MFA verify, and completing a forced enrollment (`extra` is
+ * merged into the body, e.g. the freshly issued backup codes).
+ */
+async function respondWithSession(req, res, user, extra = {}) {
     const token = jwt.sign(
         { id: user.id, role: user.role, isSuperAdmin: user.is_super_admin },
         process.env.JWT_SECRET,
@@ -174,8 +203,151 @@ const login = asyncHandler(async (req, res) => {
             display_order: user.shift.display_order,
             is_last_shift: user.shift.is_last_shift
         } : null,
-        accessToken: token
+        accessToken: token,
+        ...extra
     });
+}
+
+/**
+ * Decodes a pending mfaToken handed back by login() and loads its user.
+ * Shared by mfaLogin / mfaSetupRequired / mfaConfirmRequired — none of them
+ * have a full session yet, only this token.
+ */
+async function resolvePendingUser(mfaToken) {
+    let decoded;
+    try {
+        decoded = jwt.verify(mfaToken, process.env.JWT_SECRET);
+    } catch {
+        throw new AppError('MFA session expired. Please log in again.', 401);
+    }
+    if (!decoded.mfaPending || !decoded.mfaUserId) {
+        throw new AppError('Invalid MFA session. Please log in again.', 401);
+    }
+
+    const user = await prisma.user.findUnique({
+        where: { id: decoded.mfaUserId },
+        include: { shift: true }
+    });
+    if (!user || !user.is_active || user.role !== 'admin') {
+        throw new AppError('MFA session is no longer valid. Please log in again.', 401);
+    }
+    return user;
+}
+
+/**
+ * POST /auth/mfa/verify
+ * Completes a login that login() paused for an already-enrolled admin:
+ * the pending mfaToken plus a live 6-digit TOTP code or a one-time backup code.
+ */
+const mfaLogin = asyncHandler(async (req, res) => {
+    const data = validate(schemas.verifyMfaLogin, req, res);
+    if (!data) return;
+
+    const user = await resolvePendingUser(data.mfaToken);
+    if (!user.mfa_enabled) {
+        throw new AppError('MFA session is no longer valid. Please log in again.', 401);
+    }
+
+    const result = await mfaService.verifyLoginCode(user, data.code);
+    if (!result.ok) {
+        await createAuditLog({
+            userId: user.id,
+            action: AUDIT_ACTIONS.MFA_FAILED,
+            tableName: 'users',
+            recordId: user.id,
+            ipAddress: req.ip,
+            outcome: 'FAILURE'
+        });
+        void notifySlack(SLACK_EVENTS.MFA_FAILED, { username: user.username, ip: req.ip });
+        throw new AppError('Invalid authentication code', 401);
+    }
+
+    if (result.usedBackupCode) {
+        // Backup codes are single-use — drop the one just consumed.
+        await prisma.user.update({
+            where: { id: user.id },
+            data: { mfa_backup_codes: result.remainingBackupCodes }
+        });
+    }
+    await respondWithSession(req, res, user);
+});
+
+/**
+ * POST /auth/mfa/setup-required
+ * First step of a FORCED enrollment (a super admin set mfa_required but the
+ * account was never enrolled): generates a pending secret and returns the QR.
+ */
+const mfaSetupRequired = asyncHandler(async (req, res) => {
+    const data = validate(schemas.mfaSetupToken, req, res);
+    if (!data) return;
+
+    const user = await resolvePendingUser(data.mfaToken);
+    if (!user.mfa_required || user.mfa_enabled) {
+        throw new AppError('MFA session is no longer valid. Please log in again.', 401);
+    }
+
+    const secret = mfaService.generateSecret();
+    const { otpauth, qrCodeDataUrl } = await mfaService.buildEnrollment(user.username, secret);
+
+    // Stored encrypted immediately; mfa_enabled flips only once a live code proves it.
+    await prisma.user.update({
+        where: { id: user.id },
+        data: { mfa_secret: mfaCrypto.encrypt(secret) }
+    });
+
+    res.status(200).send({ otpauth, qrCodeDataUrl });
+});
+
+/**
+ * POST /auth/mfa/confirm-required
+ * Second step of forced enrollment — verifies the code, turns MFA on and
+ * issues the real session (completing this IS completing the login). Backup
+ * codes are returned once, alongside the session.
+ */
+const mfaConfirmRequired = asyncHandler(async (req, res) => {
+    const data = validate(schemas.confirmRequiredMfa, req, res);
+    if (!data) return;
+
+    const user = await resolvePendingUser(data.mfaToken);
+    if (!user.mfa_required || user.mfa_enabled || !user.mfa_secret) {
+        throw new AppError('MFA session is no longer valid. Please log in again.', 401);
+    }
+
+    const secret = mfaCrypto.decrypt(user.mfa_secret);
+    if (!(await mfaService.verifyEnrollmentCode(secret, data.code))) {
+        await createAuditLog({
+            userId: user.id,
+            action: AUDIT_ACTIONS.MFA_FAILED,
+            tableName: 'users',
+            recordId: user.id,
+            ipAddress: req.ip,
+            outcome: 'FAILURE'
+        });
+        void notifySlack(SLACK_EVENTS.MFA_FAILED, { username: user.username, ip: req.ip });
+        throw new AppError('Invalid code. Please try again.', 400);
+    }
+
+    const backupCodes = mfaService.generateBackupCodes();
+    const hashedCodes = await mfaService.hashBackupCodes(backupCodes);
+    const updated = await prisma.user.update({
+        where: { id: user.id },
+        data: { mfa_enabled: true, mfa_backup_codes: hashedCodes },
+        include: { shift: true }
+    });
+
+    await createAuditLog({
+        userId: user.id,
+        action: AUDIT_ACTIONS.MFA_ENABLED,
+        tableName: 'users',
+        recordId: user.id,
+        ipAddress: req.ip
+    });
+    void notifySlack(SLACK_EVENTS.MFA_ENABLED, {
+        username: user.username,
+        requiredBy: 'Required by a super admin'
+    });
+
+    await respondWithSession(req, res, updated, { backupCodes });
 });
 
 const logout = asyncHandler(async (req, res) => {
@@ -209,4 +381,4 @@ const logout = asyncHandler(async (req, res) => {
     res.status(200).send({ message: 'Logged out successfully' });
 });
 
-module.exports = { register, login, logout };
+module.exports = { register, login, mfaLogin, mfaSetupRequired, mfaConfirmRequired, logout };

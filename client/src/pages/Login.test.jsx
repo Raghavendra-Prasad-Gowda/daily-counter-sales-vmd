@@ -9,7 +9,19 @@ import Login from './Login';
 const mockLogin = vi.fn();
 const mockNavigate = vi.fn();
 
-vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ login: mockLogin }) }));
+const mockVerifyMfa = vi.fn();
+const mockSetupRequiredMfa = vi.fn();
+const mockConfirmRequiredMfa = vi.fn();
+const mockFinishSetup = vi.fn();
+vi.mock('../context/AuthContext', () => ({
+  useAuth: () => ({
+    login: mockLogin,
+    verifyMfa: mockVerifyMfa,
+    setupRequiredMfa: mockSetupRequiredMfa,
+    confirmRequiredMfa: mockConfirmRequiredMfa,
+    finishSetup: mockFinishSetup,
+  }),
+}));
 vi.mock('react-router-dom', async (orig) => ({ ...(await orig()), useNavigate: () => mockNavigate }));
 
 const fill = (username, password) => {
@@ -130,5 +142,88 @@ describe('Login — cold start hint', () => {
     submit();
     unmount();
     expect(() => vi.advanceTimersByTime(10000)).not.toThrow();
+  });
+});
+
+
+describe('Login — MFA', () => {
+  const reachVerifyStep = async () => {
+    mockLogin.mockResolvedValue({ success: false, mfaVerifyRequired: true, mfaToken: 'pending' });
+    render(<Login />);
+    fill('boss', 'pw');
+    submit();
+    return screen.findByLabelText('Authentication code');
+  };
+
+  it('asks for a code after the password and completes the login', async () => {
+    const input = await reachVerifyStep();
+    mockVerifyMfa.mockResolvedValue({ success: true });
+    fireEvent.change(input, { target: { value: ' 123456 ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Verify' }));
+    await waitFor(() => expect(mockVerifyMfa).toHaveBeenCalledWith('pending', '123456'));
+    expect(mockNavigate).toHaveBeenCalledWith('/');
+  });
+
+  it('keeps the user on the code step and shows the server message when the code is wrong', async () => {
+    const input = await reachVerifyStep();
+    mockVerifyMfa.mockResolvedValue({ success: false, message: 'Invalid authentication code' });
+    fireEvent.change(input, { target: { value: '000000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Verify' }));
+    expect(await screen.findByText('Invalid authentication code')).toBeInTheDocument();
+    expect(screen.getByLabelText('Authentication code')).toHaveValue('');
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  it('Verify stays disabled until a code is typed; Back returns to the password form', async () => {
+    await reachVerifyStep();
+    expect(screen.getByRole('button', { name: 'Verify' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Back to sign in' }));
+    expect(screen.getByPlaceholderText('Enter your username')).toBeInTheDocument();
+  });
+
+  const reachSetupStep = async () => {
+    mockLogin.mockResolvedValue({ success: false, mfaSetupRequired: true, mfaToken: 'pending' });
+    mockSetupRequiredMfa.mockResolvedValue({ success: true, qrCodeDataUrl: 'data:image/png;base64,AAA', otpauth: 'otpauth://x' });
+    render(<Login />);
+    fill('boss', 'pw');
+    submit();
+    return screen.findByLabelText('6-digit code');
+  };
+
+  it('forced enrollment: shows the QR, then the backup codes once, then enters the app', async () => {
+    const input = await reachSetupStep();
+    expect(mockSetupRequiredMfa).toHaveBeenCalledWith('pending');
+    expect(screen.getByAltText('MFA enrollment QR code')).toHaveAttribute('src', 'data:image/png;base64,AAA');
+
+    mockConfirmRequiredMfa.mockResolvedValue({ success: true, backupCodes: ['AAAAA-11111', 'BBBBB-22222'], session: { accessToken: 't' } });
+    fireEvent.change(input, { target: { value: '123456' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enable MFA & Sign In' }));
+
+    expect(await screen.findByText('AAAAA-11111')).toBeInTheDocument();
+    expect(screen.getByText('BBBBB-22222')).toBeInTheDocument();
+    expect(mockNavigate).not.toHaveBeenCalled(); // codes stay on screen until acknowledged
+
+    fireEvent.click(screen.getByRole('button', { name: /saved my codes/i }));
+    expect(mockFinishSetup).toHaveBeenCalledWith({ accessToken: 't' });
+    expect(mockNavigate).toHaveBeenCalledWith('/');
+  });
+
+  it('forced enrollment: a wrong code shows the error and stays on the QR step', async () => {
+    const input = await reachSetupStep();
+    mockConfirmRequiredMfa.mockResolvedValue({ success: false, message: 'Invalid code. Please try again.' });
+    fireEvent.change(input, { target: { value: '000000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enable MFA & Sign In' }));
+    expect(await screen.findByText('Invalid code. Please try again.')).toBeInTheDocument();
+    expect(screen.getByAltText('MFA enrollment QR code')).toBeInTheDocument();
+  });
+
+  it('forced enrollment: if the QR cannot be created the user is told and stays on the password form', async () => {
+    mockLogin.mockResolvedValue({ success: false, mfaSetupRequired: true, mfaToken: 'pending' });
+    mockSetupRequiredMfa.mockResolvedValue({ success: false, message: 'MFA session expired. Please log in again.' });
+    render(<Login />);
+    fill('boss', 'pw');
+    submit();
+    expect(await screen.findByText('MFA session expired. Please log in again.')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Enter your username')).toBeInTheDocument();
   });
 });

@@ -246,6 +246,60 @@ describe('Users — reset password', () => {
   });
 });
 
+describe('Users — MFA', () => {
+  const withMfa = () => roster().map((u) => (u.id === 3 ? { ...u, mfa_enabled: true } : u.id === 4 ? { ...u, mfa_required: true } : u));
+
+  it('shows each admin\'s MFA state and a dash for non-admins', async () => {
+    api.get.mockImplementation((url) => resolved(url === '/api/users' ? withMfa() : shifts));
+    mount();
+    await screen.findByText('manager', { selector: 'td' });
+    expect(within(rowOf('manager')).getByText('On')).toBeInTheDocument();
+    expect(within(rowOf('boss')).getByText('Required')).toBeInTheDocument();
+    expect(within(rowOf('ravi')).queryByText(/^(On|Off|Required)$/)).not.toBeInTheDocument();
+  });
+
+  it('a regular admin gets no require-MFA control', async () => {
+    mount();
+    await screen.findByText('manager', { selector: 'td' });
+    expect(screen.queryByTitle(/MFA for/)).not.toBeInTheDocument();
+  });
+
+  it('a super admin can require MFA for an admin after confirming', async () => {
+    currentUser = { role: 'admin', isSuperAdmin: true };
+    api.put.mockResolvedValue({ data: {} });
+    mount();
+    await screen.findByText('manager', { selector: 'td' });
+    expect(within(rowOf('ravi')).queryByTitle(/MFA for/)).not.toBeInTheDocument();
+    fireEvent.click(within(rowOf('manager')).getByTitle('Require MFA for manager'));
+    expect(api.put).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Require MFA' }));
+    await waitFor(() => expect(api.put).toHaveBeenCalledWith('/api/users/3/mfa-required', { required: true }));
+    expect(await screen.findByText('MFA required for manager')).toBeInTheDocument();
+  });
+
+  it('lifting the requirement sends required:false', async () => {
+    currentUser = { role: 'admin', isSuperAdmin: true };
+    api.get.mockImplementation((url) => resolved(url === '/api/users' ? withMfa() : shifts));
+    api.put.mockResolvedValue({ data: {} });
+    mount();
+    await screen.findByText('boss', { selector: 'td' });
+    fireEvent.click(within(rowOf('boss')).getByTitle('Stop requiring MFA for boss'));
+    fireEvent.click(screen.getByRole('button', { name: 'Stop Requiring' }));
+    await waitFor(() => expect(api.put).toHaveBeenCalledWith('/api/users/4/mfa-required', { required: false }));
+    expect(await screen.findByText('MFA no longer required for boss')).toBeInTheDocument();
+  });
+
+  it('shows the server message when the change is refused', async () => {
+    currentUser = { role: 'admin', isSuperAdmin: true };
+    api.put.mockImplementation(() => rejected('MFA is only available for admin accounts'));
+    mount();
+    await screen.findByText('manager', { selector: 'td' });
+    fireEvent.click(within(rowOf('manager')).getByTitle('Require MFA for manager'));
+    fireEvent.click(screen.getByRole('button', { name: 'Require MFA' }));
+    expect(await screen.findByText('MFA is only available for admin accounts')).toBeInTheDocument();
+  });
+});
+
 describe('Users — delete', () => {
   it('confirms, deletes and reloads', async () => {
     api.delete.mockResolvedValue({ data: {} });

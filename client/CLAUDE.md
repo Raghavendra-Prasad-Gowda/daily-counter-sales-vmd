@@ -46,6 +46,7 @@ src/
 │   ├── Layout.jsx          # App shell — sidebar, nav, Outlet
 │   ├── InventoryForm.jsx   # Core stock entry form
 │   ├── Notification.jsx    # Toast notifications
+│   ├── MfaSettings.jsx     # Settings → Security: super admin's own MFA enroll / disable
 │   ├── ConfirmationModal.jsx
 │   ├── PageLoader.jsx      # Full-page spinner
 │   ├── DateRangePicker.jsx # From/To date inputs shared by the Reports tabs
@@ -112,6 +113,7 @@ const { user, login, logout, loading } = useAuth();
 | `user` | `object \| null` | `{ id, username, mobile, role, isSuperAdmin, shift }` (camelCase `isSuperAdmin`; `shift` is an object or `null`) |
 | `loading` | `boolean` | `true` while restoring session from localStorage on mount |
 | `login(username, password)` | `async fn` | Authenticates, stores token + user in localStorage, sets `user` state |
+| `verifyMfa(mfaToken, code)` / `setupRequiredMfa(mfaToken)` / `confirmRequiredMfa(mfaToken, code)` / `finishSetup(session)` | `async fn` | MFA login steps (see Login.jsx); `login()` may resolve `{ success: false, mfaVerifyRequired | mfaSetupRequired, mfaToken }` |
 | `logout()` | `async fn` | Calls `POST /api/auth/logout`, clears localStorage, sets `user = null` |
 
 **Session Restore on Reload:**
@@ -311,6 +313,7 @@ const { user } = useAuth();
 - Calls `useAuth().login(username, password)` on submit
 - Handles Render cold-start: shows "Server is waking up..." message if request takes >5s
 - Redirects to `/` on success
+- **MFA:** if `login()` resolves `{ mfaVerifyRequired, mfaToken }` the page switches to a code step (`useAuth().verifyMfa(mfaToken, code)`; TOTP or backup code; "Back to sign in" resets). If it resolves `{ mfaSetupRequired, mfaToken }` the page calls `setupRequiredMfa`, shows the QR + a 6-digit box, then `confirmRequiredMfa`; the one-time backup codes are shown and the session is only started (`finishSetup`) once the user clicks "I've saved my codes". The axios interceptor does not redirect on 401s from `/api/auth/mfa/*`, so wrong-code errors stay on the form
 - Do NOT add any auth checks here — already handled by `ProtectedRoute` in App.jsx
 
 ### `Dashboard.jsx` — `/`
@@ -363,7 +366,8 @@ const { user } = useAuth();
 - Admin only
 - Cannot delete `is_super_admin = true` users (show informative error if attempted)
 - Reset password action requires `<ConfirmationModal />`
-- Calls: `GET /api/users`, `PUT /:id`, `POST /:id/reset-password`, `DELETE /:id`
+- MFA column (On / Required / Off for admins); super admins also get a shield button per admin to require / stop requiring MFA (`PUT /:id/mfa-required`, confirmation modal)
+- Calls: `GET /api/users`, `PUT /:id`, `POST /:id/reset-password`, `DELETE /:id`, `PUT /:id/mfa-required`
 
 ### `Reports.jsx` — `/reports`
 - Admin only
@@ -377,6 +381,7 @@ const { user } = useAuth();
 - All authenticated users
 - Salespersons cannot change their own username (server enforces; disable the field in UI)
 - Password change requires current password
+- **Security** tab (super admins only, `components/MfaSettings.jsx`): enable MFA (QR → 6-digit confirm → backup codes shown once) or disable it with the account password. Calls `GET /api/mfa/status`, `POST /api/mfa/setup|confirm|disable`
 - Admin section (app settings) only renders when `user.role === 'admin'`
 - Calls: `GET/PUT /api/settings/profile`, `POST /api/settings/change-password`, `GET/PUT /api/settings/app`
 

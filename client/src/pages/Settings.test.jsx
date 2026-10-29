@@ -225,3 +225,28 @@ describe('Settings — counter layout tab', () => {
     expect(await screen.findByText(/Layout saved successfully/)).toBeInTheDocument();
   });
 });
+
+
+describe('Settings — Security (MFA) tab', () => {
+  it('is shown to super admins only and renders the MFA panel', async () => {
+    currentUser = { role: 'admin', username: 'boss', isSuperAdmin: true };
+    api.get.mockImplementation((url) => resolved(url === '/api/mfa/status' ? { mfaEnabled: false } : adminProfile));
+    mount();
+    fireEvent.click(await screen.findByRole('button', { name: /Security/ }));
+    expect(await screen.findByRole('button', { name: 'Enable MFA' })).toBeInTheDocument();
+  });
+
+  it('is hidden from regular admins and salespersons', async () => {
+    mount();
+    await screen.findByText('manager');
+    expect(screen.queryByRole('button', { name: /Security/ })).not.toBeInTheDocument();
+  });
+
+  it('surfaces notifications raised by the MFA panel', async () => {
+    currentUser = { role: 'admin', username: 'boss', isSuperAdmin: true };
+    api.get.mockImplementation((url) => (url === '/api/mfa/status' ? rejected('x', 500) : resolved(adminProfile)));
+    mount();
+    fireEvent.click(await screen.findByRole('button', { name: /Security/ }));
+    expect(await screen.findByText('Failed to load MFA status')).toBeInTheDocument();
+  });
+});

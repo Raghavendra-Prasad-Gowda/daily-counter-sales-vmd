@@ -12,7 +12,17 @@ const Login = () => {
     const [loading, setLoading] = useState(false);
     const [slowLoad, setSlowLoad] = useState(false);
     const [shake, setShake] = useState(false);
-    const { login } = useAuth();
+    const { login, verifyMfa, setupRequiredMfa, confirmRequiredMfa, finishSetup } = useAuth();
+
+    // MFA steps. step: 'credentials' → 'verify' (enrolled admin) or 'setup'
+    // (super admin required MFA on this account) → 'backup' (codes shown once).
+    const [step, setStep] = useState('credentials');
+    const [mfaToken, setMfaToken] = useState(null);
+    const [mfaCode, setMfaCode] = useState('');
+    const [mfaSubmitting, setMfaSubmitting] = useState(false);
+    const [enrollment, setEnrollment] = useState(null); // { qrCodeDataUrl, otpauth }
+    const [backupCodes, setBackupCodes] = useState([]);
+    const [pendingSession, setPendingSession] = useState(null);
     const navigate = useNavigate();
     const slowTimer = useRef(null);
     const passwordRef = useRef(null);
@@ -32,6 +42,26 @@ const Login = () => {
         setLoading(false);
         setSlowLoad(false);
 
+        if (result.mfaVerifyRequired) {
+            setMfaToken(result.mfaToken);
+            setStep('verify');
+            return;
+        }
+        if (result.mfaSetupRequired) {
+            setLoading(true);
+            const setup = await setupRequiredMfa(result.mfaToken);
+            setLoading(false);
+            if (!setup.success) {
+                setError(setup.message);
+                setPassword('');
+                return;
+            }
+            setMfaToken(result.mfaToken);
+            setEnrollment({ qrCodeDataUrl: setup.qrCodeDataUrl, otpauth: setup.otpauth });
+            setStep('setup');
+            return;
+        }
+
         if (result.success) {
             navigate('/');
         } else {
@@ -41,6 +71,46 @@ const Login = () => {
             setTimeout(() => setShake(false), 600);
             setTimeout(() => passwordRef.current?.focus(), 50);
         }
+    };
+
+    const backToCredentials = () => {
+        setStep('credentials');
+        setMfaToken(null);
+        setMfaCode('');
+        setEnrollment(null);
+        setPassword('');
+        setError('');
+    };
+
+    const handleMfaSubmit = async (e) => {
+        e.preventDefault();
+        if (!mfaCode) return;
+        setError('');
+        setMfaSubmitting(true);
+
+        if (step === 'verify') {
+            const result = await verifyMfa(mfaToken, mfaCode.trim());
+            setMfaSubmitting(false);
+            if (result.success) {
+                navigate('/');
+                return;
+            }
+            setError(result.message);
+            setMfaCode('');
+            return;
+        }
+
+        const result = await confirmRequiredMfa(mfaToken, mfaCode.trim());
+        setMfaSubmitting(false);
+        if (result.success) {
+            setBackupCodes(result.backupCodes);
+            setPendingSession(result.session);
+            setMfaCode('');
+            setStep('backup');
+            return;
+        }
+        setError(result.message);
+        setMfaCode('');
     };
 
     // Clean up timer if component unmounts mid-request
@@ -69,6 +139,67 @@ const Login = () => {
                     </div>
                 )}
 
+                {step === 'backup' ? (
+                    <div className="space-y-4">
+                        <p className="text-sm font-semibold text-gray-800">MFA enabled — save your backup codes</p>
+                        <p className="text-sm text-gray-600">
+                            Each code works once if you lose access to your authenticator app. They will not be shown again.
+                        </p>
+                        <ul className="grid grid-cols-2 gap-2 font-mono text-sm bg-gray-50 border border-gray-200 rounded-lg p-3" aria-label="Backup codes">
+                            {backupCodes.map((c) => <li key={c}>{c}</li>)}
+                        </ul>
+                        <button
+                            type="button"
+                            onClick={() => { finishSetup(pendingSession); navigate('/'); }}
+                            className="w-full bg-gradient-to-r from-[#4A90E2] to-[#2C5282] text-white font-semibold py-3 rounded-lg"
+                        >
+                            I've saved my codes — continue
+                        </button>
+                    </div>
+                ) : step !== 'credentials' ? (
+                    <form onSubmit={handleMfaSubmit} className="space-y-6">
+                        {step === 'setup' ? (
+                            <div className="space-y-3 text-center">
+                                <p className="text-sm text-gray-600">
+                                    A super admin requires MFA on this account. Scan this QR code with an authenticator app, then enter the 6-digit code.
+                                </p>
+                                {enrollment?.qrCodeDataUrl && (
+                                    <img src={enrollment.qrCodeDataUrl} alt="MFA enrollment QR code" className="mx-auto w-44 h-44 border border-gray-200 rounded-lg" />
+                                )}
+                            </div>
+                        ) : (
+                            <p className="text-sm text-gray-600 text-center">
+                                Enter the 6-digit code from your authenticator app, or a backup code.
+                            </p>
+                        )}
+                        <div>
+                            <label htmlFor="mfaCode" className="block text-sm font-medium text-gray-700 mb-1">
+                                {step === 'setup' ? '6-digit code' : 'Authentication code'}
+                            </label>
+                            <input
+                                id="mfaCode"
+                                type="text"
+                                inputMode={step === 'setup' ? 'numeric' : 'text'}
+                                autoComplete="one-time-code"
+                                autoFocus
+                                value={mfaCode}
+                                onChange={(e) => { setMfaCode(e.target.value); setError(''); }}
+                                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none tracking-widest"
+                                placeholder={step === 'setup' ? '123456' : '123456 or XXXXX-XXXXX'}
+                            />
+                        </div>
+                        <button
+                            type="submit"
+                            disabled={!mfaCode || mfaSubmitting}
+                            className="w-full bg-gradient-to-r from-[#4A90E2] to-[#2C5282] text-white font-semibold py-3 rounded-lg disabled:opacity-50"
+                        >
+                            {mfaSubmitting ? 'Verifying…' : step === 'setup' ? 'Enable MFA & Sign In' : 'Verify'}
+                        </button>
+                        <button type="button" onClick={backToCredentials} className="w-full text-sm text-gray-500 hover:text-gray-700">
+                            Back to sign in
+                        </button>
+                    </form>
+                ) : (
                 <form
                     onSubmit={handleSubmit}
                     className={`space-y-6 ${shake ? 'animate-[shake_0.5s_ease-in-out]' : ''}`}
@@ -118,6 +249,7 @@ const Login = () => {
                         Sign In
                     </button>
                 </form>
+                )}
 
                 <VersionTag className="text-center text-blue-100/80 mt-4" />
 
