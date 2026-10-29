@@ -52,7 +52,6 @@ const CustomerLedgerPanel = ({ customerId: id, onChanged }) => {
     const [editing, setEditing] = useState(null); // the entry being edited, or null when adding
     const [form, setForm] = useState({ amount: '', entry_date: '', payment_mode: 'CASH', note: '', products: [] });
     const [products, setProducts] = useState([]);
-    const [confirmedExcess, setConfirmedExcess] = useState(null); // the excess amount the person ticked "keep as advance" for
     const [notification, setNotification] = useState(null);
     const [confirmation, setConfirmation] = useState({ isOpen: false });
     const [submitting, setSubmitting] = useState(false);
@@ -97,13 +96,11 @@ const CustomerLedgerPanel = ({ customerId: id, onChanged }) => {
     const openEntryModal = (type) => {
         setEditing(null);
         setForm({ amount: '', entry_date: getIndiaDate(), payment_mode: 'CASH', note: '', products: [] });
-        setConfirmedExcess(null);
         setEntryType(type);
     };
 
     const openEditModal = (entry) => {
         setEditing(entry);
-        setConfirmedExcess(null);
         setForm({
             amount: String(entry.amount),
             entry_date: entry.entry_date,
@@ -121,7 +118,6 @@ const CustomerLedgerPanel = ({ customerId: id, onChanged }) => {
 
     const handleSubmit = async (e) => {
         e.preventDefault();
-        if (excess > 0 && confirmedExcess !== excess) return; // the extra must be confirmed first (the Save button is disabled too)
         setSubmitting(true);
         try {
             if (editing) {
@@ -132,7 +128,7 @@ const CustomerLedgerPanel = ({ customerId: id, onChanged }) => {
                 };
                 if (editing.type === 'PAYMENT') {
                     changes.payment_mode = form.payment_mode;
-                    if (excess > 0) changes.allow_excess = true; // the person confirmed the extra is kept as an advance
+                    if (excess > 0) changes.allow_excess = true; // the extra is kept as an advance automatically
                 } else changes.products = toPayloadProducts(form.products); // an empty list clears the products
                 await api.put(`/api/customers/${id}/entries/${editing.id}`, changes);
                 closeEntryModal();
@@ -194,12 +190,11 @@ const CustomerLedgerPanel = ({ customerId: id, onChanged }) => {
     // The most a payment can be: everything owed (plus the payment's own amount while editing it).
     // (Never below 0: a customer holding an advance owes nothing, so every rupee collected is excess.)
     const fullPayment = entryType === 'PAYMENT' ? Math.max(0, editing ? Number((balance + editing.amount).toFixed(2)) : balance) : undefined;
-    // Anything above that is excess: kept as an advance, but only after the person confirms it.
+    // Anything above that is excess: it is saved as an advance automatically (the form just says so).
     const amountTyped = Number(form.amount);
-    // (Editing a payment without touching its amount needs no confirmation: any excess in it was confirmed when it was recorded.)
+    // (Editing a payment without touching its amount adds no new excess, so nothing is announced or sent.)
     const amountUnchanged = Boolean(editing) && amountTyped === editing.amount;
     const excess = entryType === 'PAYMENT' && amountTyped > 0 && !amountUnchanged ? Number((amountTyped - fullPayment).toFixed(2)) : 0;
-    const excessConfirmed = excess > 0 && confirmedExcess === excess;
     const pickerProducts = [...products, ...(editing?.products || []).filter(p => !products.some(x => x.id === p.id))];
 
     const canAdd = customer?.is_active;
@@ -352,22 +347,11 @@ const CustomerLedgerPanel = ({ customerId: id, onChanged }) => {
                                     </div>
                                 )}
                                 {excess > 0 && (
-                                    <div className="mt-3 p-3 rounded-md border border-purple-200 bg-purple-50 text-sm text-purple-900" aria-live="polite">
-                                        <p className="font-semibold">
-                                            {fullPayment > 0
-                                                ? `${formatRupees(excess)} more than the ${formatRupees(fullPayment)} owed.`
-                                                : 'Nothing is owed, so the whole amount is an advance.'}
-                                        </p>
-                                        <label className="mt-2 flex items-start gap-2 cursor-pointer">
-                                            <input
-                                                type="checkbox"
-                                                checked={excessConfirmed}
-                                                onChange={e => setConfirmedExcess(e.target.checked ? excess : null)}
-                                                className="mt-0.5 h-4 w-4 rounded border-purple-300 text-purple-600"
-                                            />
-                                            <span>Keep {formatRupees(excess)} as advance for this customer</span>
-                                        </label>
-                                    </div>
+                                    <p className="mt-3 p-3 rounded-md border border-purple-200 bg-purple-50 text-sm font-medium text-purple-900" aria-live="polite">
+                                        {fullPayment > 0
+                                            ? `${formatRupees(excess)} is more than the ${formatRupees(fullPayment)} owed. The extra ${formatRupees(excess)} will be saved as advance.`
+                                            : `Nothing is owed. The whole ${formatRupees(excess)} will be saved as advance.`}
+                                    </p>
                                 )}
                             </div>
                             <div>
@@ -409,7 +393,7 @@ const CustomerLedgerPanel = ({ customerId: id, onChanged }) => {
                                 <button type="button" onClick={closeEntryModal} className="px-4 py-2 border border-gray-300 rounded-md text-gray-700 hover:bg-gray-50">
                                     Cancel
                                 </button>
-                                <button type="submit" disabled={submitting || (excess > 0 && !excessConfirmed)} className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50">
+                                <button type="submit" disabled={submitting} className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50">
                                     Save
                                 </button>
                             </div>
