@@ -148,7 +148,7 @@ Parses a route param string to a positive integer.
 | Schema Key | Used In | Required Fields | Optional Fields |
 |-----------|---------|-----------------|-----------------|
 | `login` | POST /api/auth/login | `username`, `password` | — |
-| `register` | POST /api/auth/register | `username`, `password` | `mobile`, `role`, `shift_id` |
+| `register` | POST /api/auth/register | `username`, `password` | `mobile`, `role` (`super_admin` \| `admin` \| `salesperson`), `shift_id` |
 | `createProduct` | POST /api/products | `name`, `unit` | `category_id`, `type` |
 | `updateProduct` | PUT /api/products/:id | — | `name`, `category_id`, `type`, `unit`, `is_active` |
 | `createCategory` | POST /api/categories | `name` | `description` |
@@ -164,7 +164,7 @@ Parses a route param string to a positive integer.
 | `confirmMfa` | POST /api/mfa/confirm | `code` (6 digits) | — |
 | `disableMfa` | POST /api/mfa/disable | `password` | — |
 | `setMfaRequired` | PUT /api/users/:id/mfa-required | `required` (boolean) | — |
-| `updateUser` | PUT /api/users/:id | — | `username`, `mobile`, `role`, `shift_id`, `is_active` |
+| `updateUser` | PUT /api/users/:id | — | `username`, `mobile`, `role` (`super_admin` \| `admin` \| `salesperson`), `shift_id`, `is_active` |
 | `updateProfile` | PUT /api/settings/profile | — | `username`, `mobile` |
 | `updateAppSettings` | PUT /api/settings/app | `{ key: value }` map | — |
 | `reorderProducts` | PATCH /api/products/reorder | `productOrders[]` | — |
@@ -206,7 +206,7 @@ AppSettings (key-value store)
 - MFA columns: `mfa_secret` (encrypted TOTP secret), `mfa_enabled`, `mfa_backup_codes` (bcrypt hashes), `mfa_required` (policy set by a super admin). Demoting an admin to salesperson clears all four. `GET /api/users` also returns `mfa_enabled` / `mfa_required` (never the secret or codes). Deploying needs `npx prisma migrate deploy` + `npx prisma generate`
 - `is_active = false` = soft-delete (records are retained)
 - `is_super_admin` is a standalone boolean, not a role value
-- `role` enum values: `'admin'`, `'salesperson'`
+- `role` enum values: `'admin'`, `'salesperson'`. The API also accepts `'super_admin'` as a *request* role on register / `PUT /api/users/:id` (super admins only): it is stored as `role = 'admin'` + `is_super_admin = true`. A super admin can never be changed to another role (400)
 - `SYSTEM_USER_ID = 1` is reserved; never assign to a real person
 
 **`InventoryLock` vs `ShiftLock`**

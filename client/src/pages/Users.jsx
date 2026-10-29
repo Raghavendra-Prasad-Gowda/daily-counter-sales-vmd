@@ -104,7 +104,7 @@ const Users = () => {
             username: user.username,
             mobile: user.mobile || '',
             password: '',
-            role: user.role,
+            role: user.is_super_admin ? 'super_admin' : user.role,
             shift_id: user.shift_id ?? '',
             is_active: user.is_active
         });
@@ -304,7 +304,7 @@ const Users = () => {
                                                 ? 'bg-blue-100 text-blue-800'
                                                 : 'bg-green-100 text-green-800'
                                             }`}>
-                                            {user.role === 'salesperson' ? 'Salesperson' : user.role === 'user' ? 'Store Manager' : 'Admin'}
+                                            {user.is_super_admin ? 'Super Admin' : user.role === 'salesperson' ? 'Salesperson' : user.role === 'user' ? 'Store Manager' : 'Admin'}
                                         </span>
                                         {user.is_super_admin && (
                                             <Shield className="w-4 h-4 text-yellow-500" title="Super Admin" />
@@ -437,7 +437,8 @@ const Users = () => {
                                 <select
                                     value={formData.role}
                                     onChange={e => setFormData({ ...formData, role: e.target.value })}
-                                    className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2"
+                                    className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 disabled:bg-gray-100"
+                                    disabled={!!editingUser?.is_super_admin}
                                 >
                                     {/* Salesperson option - available to both admin and super admin */}
                                     <option value="salesperson">Salesperson</option>
@@ -446,7 +447,15 @@ const Users = () => {
                                     {currentUser?.isSuperAdmin && (
                                         <option value="admin">Admin</option>
                                     )}
+
+                                    {/* Super Admin option - only for super admins (a super admin can never be demoted) */}
+                                    {currentUser?.isSuperAdmin && (
+                                        <option value="super_admin">Super Admin</option>
+                                    )}
                                 </select>
+                                {editingUser?.is_super_admin && (
+                                    <p className="mt-1 text-xs text-gray-500">A super admin's role cannot be changed.</p>
+                                )}
                                 {!currentUser?.isSuperAdmin && (
                                     <p className="mt-1 text-xs text-gray-500">
                                         You can only create salesperson users. Only super admins can create admin users.
@@ -454,7 +463,7 @@ const Users = () => {
                                 )}
                                 {currentUser?.isSuperAdmin && (
                                     <p className="mt-1 text-xs text-blue-600">
-                                        As a super admin, you can create both admin and salesperson users.
+                                        As a super admin, you can create super admin, admin and salesperson users.
                                     </p>
                                 )}
                             </div>

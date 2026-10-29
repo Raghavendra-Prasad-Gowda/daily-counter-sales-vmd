@@ -44,7 +44,7 @@ const schemas = {
         username: z.string().min(1, 'Username is required').max(100, 'Username cannot exceed 100 characters'),
         password: z.string().min(MIN_PASSWORD_LENGTH, `Password must be at least ${MIN_PASSWORD_LENGTH} characters`),
         mobile: z.string().max(20, 'Mobile number cannot exceed 20 characters').optional(),
-        role: z.enum(['admin', 'salesperson']).optional(),
+        role: z.enum(['super_admin', 'admin', 'salesperson']).optional(),
         shift_id: z.number().int().positive().nullable().optional(),
     }),
 
@@ -150,7 +150,7 @@ const schemas = {
     updateUser: z.object({
         username: z.string().min(1, 'Username cannot be empty').max(100, 'Username cannot exceed 100 characters').optional(),
         mobile: z.string().max(20, 'Mobile number cannot exceed 20 characters').optional(),
-        role: z.enum(['admin', 'salesperson']).optional(),
+        role: z.enum(['super_admin', 'admin', 'salesperson']).optional(),
         shift_id: z.number().int().positive().nullable().optional(),
         is_active: z.boolean().optional(),
     }),

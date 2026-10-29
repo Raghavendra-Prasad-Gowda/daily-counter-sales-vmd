@@ -146,7 +146,8 @@ test.describe('schemas', () => {
     expect(parse(schemas.register, { ...ok, password: '1234567' }).success).toBe(false);
     expect(parse(schemas.register, { ...ok, username: 'x'.repeat(101) }).success).toBe(false);
     expect(parse(schemas.register, { ...ok, mobile: 'x'.repeat(21) }).success).toBe(false);
-    expect(parse(schemas.register, { ...ok, role: 'super_admin' }).success).toBe(false);
+    expect(parse(schemas.register, { ...ok, role: 'owner' }).success).toBe(false);
+    expect(parse(schemas.register, { ...ok, role: 'super_admin' }).success).toBe(true);
     expect(parse(schemas.register, { ...ok, shift_id: 0 }).success).toBe(false);
     expect(parse(schemas.register, { ...ok, shift_id: null }).success).toBe(true);
   });

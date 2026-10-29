@@ -366,7 +366,7 @@ const { user } = useAuth();
 - Admin only
 - Cannot delete `is_super_admin = true` users (show informative error if attempted)
 - Reset password action requires `<ConfirmationModal />`
-- MFA column (On / Required / Off for admins); super admins also get a shield button per admin to require / stop requiring MFA (`PUT /:id/mfa-required`, confirmation modal)
+- Role dropdown offers Super Admin to super admins (sent as `role: 'super_admin'`; rows show a "Super Admin" badge; editing a super admin locks the role). MFA column (On / Required / Off for admins); super admins also get a shield button per admin to require / stop requiring MFA (`PUT /:id/mfa-required`, confirmation modal)
 - Calls: `GET /api/users`, `PUT /:id`, `POST /:id/reset-password`, `DELETE /:id`, `PUT /:id/mfa-required`
 
 ### `Reports.jsx` — `/reports`
