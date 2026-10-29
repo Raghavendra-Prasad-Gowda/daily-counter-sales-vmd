@@ -679,6 +679,52 @@ test.describe('GET /api/customers/daily-summary', () => {
     expect(other.rows.map((r) => [r.name, r.credit_given, r.recovered, r.balance_owed])).toEqual([['C Chitra', 700, 0, 700]]);
   });
 
+  test('view=credit lists only customers who took credit, with their products and who added it; cards keep whole-day figures', async ({ request }) => {
+    const A = customers.find((c) => c.name === 'A Anil').id;
+    await addEntry(request, A, { type: 'CREDIT_GIVEN', amount: 40, entry_date: DAY, products: [{ product_id: 10, quantity: 4 }, { product_id: 12 }] });
+    await addEntry(request, A, { type: 'CREDIT_GIVEN', amount: 10, entry_date: DAY, products: [{ product_id: 10, quantity: 1.5 }] });
+    const body = await summary(request, `?date=${DAY}&view=credit`);
+    expect(body.view).toBe('credit');
+    expect(body.rows).toEqual([
+      { customer_id: A, name: 'A Anil', mobile: '9000000001', credit_given: 370, recovered: 200, balance_owed: 670,
+        products: [{ id: 10, name: 'Milk 500ml', unit: 'Packets', quantity: 5.5 }, { id: 12, name: 'Curd 1kg', unit: 'Liters', quantity: null }],
+        added_by: ['admin'] },
+    ]);
+    expect(body.pagination.total).toBe(1);
+    expect(body.totals).toEqual({ credit_given: 370, recovered: 350, balance_owed: 670, advance_held: 0 });
+  });
+
+  test('view=recovery lists only customers who paid, with the payment modes and who took them', async ({ request }) => {
+    const A = customers.find((c) => c.name === 'A Anil').id;
+    await addEntry(request, A, { type: 'PAYMENT', amount: 20, payment_mode: 'UPI', entry_date: DAY });
+    const body = await summary(request, `?date=${DAY}&view=recovery`);
+    expect(body.rows.map((r) => [r.name, r.recovered, r.payment_modes, r.added_by])).toEqual([
+      ['A Anil', 220, ['CASH', 'UPI'], ['admin']],
+      ['B Bhanu', 150, ['UPI'], ['admin']],
+    ]);
+    expect(body.rows[0]).not.toHaveProperty('products');
+    expect(body.totals.recovered).toBe(370);
+  });
+
+  test('a view pages only its own rows, and an empty view is just empty', async ({ request }) => {
+    const first = await summary(request, `?date=${DAY}&view=recovery&limit=1`);
+    expect(first.rows.map((r) => r.name)).toEqual(['A Anil']);
+    expect(first.pagination).toEqual({ total: 2, page: 1, limit: 1, totalPages: 2 });
+    const none = await summary(request, '?date=2026-10-14&view=recovery');
+    expect(none.rows).toEqual([]);
+    expect(none.totals.credit_given).toBe(700);
+  });
+
+  test('no view (or a blank one) keeps the combined list and adds no detail; an unknown view is a 400', async ({ request }) => {
+    const all = await summary(request, `?date=${DAY}&view=`);
+    expect(all.view).toBeNull();
+    expect(all.rows.map((r) => r.name)).toEqual(['A Anil', 'B Bhanu']);
+    expect(all.rows[0]).not.toHaveProperty('added_by');
+    const res = await request.get(`/api/customers/daily-summary?date=${DAY}&view=bogus`, { headers: asAdmin() });
+    expect(res.status()).toBe(400);
+    expect((await res.json()).message).toMatch(/credit.*recovery/);
+  });
+
   test('rows are sorted by name', async ({ request }) => {
     expect((await summary(request, `?date=${DAY}`)).rows.map((r) => r.name)).toEqual(['A Anil', 'B Bhanu']);
   });

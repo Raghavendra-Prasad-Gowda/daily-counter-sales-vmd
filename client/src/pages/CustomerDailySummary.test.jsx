@@ -167,6 +167,107 @@ describe('CustomerDailySummary', () => {
     });
   });
 
+  describe('credit / recovery views', () => {
+    const creditView = summary({
+      view: 'credit',
+      rows: [{
+        customer_id: 2, name: 'A Anil', mobile: '9000000001', credit_given: 320, recovered: 200, balance_owed: 620, added_by: ['priya', 'admin'],
+        products: [{ id: 10, name: 'Milk 500ml', unit: 'Packets', quantity: 5.5 }, { id: 12, name: 'Curd', unit: null, quantity: 2 }, { id: 13, name: 'Ghee', unit: 'Kg', quantity: null }],
+      }],
+      pagination: { total: 1, page: 1, limit: 25, totalPages: 1 },
+    });
+    const recoveryView = summary({
+      view: 'recovery',
+      rows: [{ customer_id: 1, name: 'B Bhanu', mobile: null, credit_given: 0, recovered: 150, balance_owed: 250, payment_modes: ['CASH', 'UPI', 'CHEQUE'], added_by: ['admin'] }],
+      pagination: { total: 1, page: 1, limit: 25, totalPages: 1 },
+    });
+    const serveViews = () => api.get.mockImplementation((_url, { params }) => resolved(params.view === 'credit' ? creditView : params.view === 'recovery' ? recoveryView : summary()));
+    const tabs = () => screen.getByRole('group', { name: 'Summary view' });
+
+    it('starts on All activity without a view param', async () => {
+      serveViews();
+      mount();
+      await screen.findByText('A Anil');
+      expect(within(tabs()).getByRole('button', { name: 'All activity' })).toHaveAttribute('aria-pressed', 'true');
+      expect(api.get.mock.calls.at(-1)[1].params).not.toHaveProperty('view');
+    });
+
+    it('Credit given tab asks for view=credit and shows products and who added it, without the Recovered column', async () => {
+      serveViews();
+      mount();
+      await screen.findByText('A Anil');
+      fireEvent.click(within(tabs()).getByRole('button', { name: 'Credit given' }));
+      await screen.findByText('Milk 500ml × 5.5 Packets');
+      expect(api.get.mock.calls.at(-1)[1].params).toEqual({ date: TODAY, page: 1, limit: 25, view: 'credit' });
+      expect(screen.getByText('Curd × 2')).toBeInTheDocument();
+      expect(screen.getByText('Ghee')).toBeInTheDocument(); // no quantity recorded
+      expect(screen.getByText('priya')).toBeInTheDocument();
+      expect(screen.getByText('admin')).toBeInTheDocument();
+      expect(screen.getByRole('columnheader', { name: 'Products' })).toBeInTheDocument();
+      expect(screen.getByRole('columnheader', { name: 'Added by' })).toBeInTheDocument();
+      expect(screen.queryByRole('columnheader', { name: 'Recovered today' })).not.toBeInTheDocument();
+      const footer = screen.getAllByRole('row').at(-1);
+      expect(within(footer).getByText('₹320.00')).toBeInTheDocument();
+    });
+
+    it('Recovered tab asks for view=recovery and shows the payment modes', async () => {
+      serveViews();
+      mount();
+      await screen.findByText('A Anil');
+      fireEvent.click(within(tabs()).getByRole('button', { name: 'Recovered' }));
+      await screen.findByText('B Bhanu');
+      expect(api.get.mock.calls.at(-1)[1].params.view).toBe('recovery');
+      expect(screen.getByText('Cash, UPI, CHEQUE')).toBeInTheDocument(); // unknown modes are shown as sent
+      expect(screen.getByRole('columnheader', { name: 'Mode' })).toBeInTheDocument();
+      expect(screen.queryByRole('columnheader', { name: 'Credit given today' })).not.toBeInTheDocument();
+      expect(screen.queryByText('A Anil')).not.toBeInTheDocument();
+    });
+
+    it('the summary cards open the same views, and pressing the open card again goes back to All', async () => {
+      serveViews();
+      mount();
+      await screen.findByText('A Anil');
+      const card = screen.getByRole('button', { name: /Recovered today/ });
+      fireEvent.click(card);
+      await screen.findByText('B Bhanu');
+      expect(card).toHaveAttribute('aria-pressed', 'true');
+      fireEvent.click(card);
+      await screen.findByText('A Anil');
+      expect(api.get.mock.calls.at(-1)[1].params).not.toHaveProperty('view');
+      fireEvent.click(screen.getByRole('button', { name: /Credit given today/ }));
+      await screen.findByText('Milk 500ml × 5.5 Packets');
+    });
+
+    it('changing the view goes back to page 1, and an empty view says what is missing', async () => {
+      api.get.mockImplementation((_url, { params }) => resolved(params.view === 'credit'
+        ? summary({ rows: [], pagination: { total: 0, page: 1, limit: 25, totalPages: 1 } })
+        : summary({ pagination: { total: 60, page: 1, limit: 25, totalPages: 3 } })));
+      mount();
+      await screen.findByText('A Anil');
+      fireEvent.click(screen.getByRole('button', { name: /Next/ }));
+      await waitFor(() => expect(api.get.mock.calls.at(-1)[1].params.page).toBe(2));
+      fireEvent.click(within(tabs()).getByRole('button', { name: 'Credit given' }));
+      expect(await screen.findByText('No credit given on this day')).toBeInTheDocument();
+      expect(api.get.mock.calls.at(-1)[1].params).toMatchObject({ page: 1, view: 'credit' });
+      fireEvent.click(within(tabs()).getByRole('button', { name: 'Recovered' }));
+      await waitFor(() => expect(api.get.mock.calls.at(-1)[1].params.view).toBe('recovery'));
+    });
+
+    it('shows a dash when a row has no products, modes or names', async () => {
+      api.get.mockImplementation((_url, { params }) => resolved(params.view
+        ? summary({ rows: [{ customer_id: 2, name: 'A Anil', mobile: null, credit_given: 5, recovered: 5, balance_owed: 0 }] })
+        : summary()));
+      mount();
+      await screen.findByText('A Anil');
+      fireEvent.click(within(tabs()).getByRole('button', { name: 'Credit given' }));
+      await waitFor(() => expect(screen.getByRole('columnheader', { name: 'Products' })).toBeInTheDocument());
+      expect(screen.getAllByText('—').length).toBeGreaterThanOrEqual(2);
+      fireEvent.click(within(tabs()).getByRole('button', { name: 'Recovered' }));
+      await waitFor(() => expect(screen.getByRole('columnheader', { name: 'Mode' })).toBeInTheDocument());
+      expect(screen.getAllByText('—').length).toBeGreaterThanOrEqual(2);
+    });
+  });
+
   it('says "customer" for a single row', async () => {
     api.get.mockImplementation(() => resolved(summary({ rows: [summary().rows[0]] })));
     mount();
