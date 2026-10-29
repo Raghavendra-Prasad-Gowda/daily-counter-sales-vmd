@@ -370,6 +370,39 @@ test.describe('GET /api/customers — pagination and search', () => {
     expect((await list(request, '?search=cust 02&status=cleared')).pending_count).toBe(2);
   });
 
+  test('activity=credit_today / recovery_today lists only customers with such an entry dated today, with today\'s amount', async ({ request }) => {
+    await seed(request, 4); // 10 each
+    await addEntry(request, 1, { type: 'CREDIT_GIVEN', amount: 30, entry_date: TODAY });
+    await addEntry(request, 1, { type: 'CREDIT_GIVEN', amount: 20, entry_date: TODAY });
+    await addEntry(request, 2, { type: 'CREDIT_GIVEN', amount: 99, entry_date: '2026-01-01' }); // not today
+    await addEntry(request, 3, { type: 'PAYMENT', amount: 10, payment_mode: 'CASH', entry_date: TODAY });
+    const credit = await list(request, '?activity=credit_today');
+    expect(credit.customers.map((c) => [c.name, c.today_amount, c.balance])).toEqual([['Cust 01', 50, 60]]);
+    expect(credit.pagination.total).toBe(1);
+    const recovery = await list(request, '?activity=recovery_today');
+    expect(recovery.customers.map((c) => [c.name, c.today_amount])).toEqual([['Cust 03', 10]]);
+    expect((await list(request)).customers[0]).not.toHaveProperty('today_amount');
+  });
+
+  test('activity combines with status and search, and ignores a cancelled entry', async ({ request }) => {
+    await seed(request, 3);
+    await addEntry(request, 1, { type: 'PAYMENT', amount: 10, payment_mode: 'CASH', entry_date: TODAY }); // clears Cust 01
+    await addEntry(request, 2, { type: 'PAYMENT', amount: 4, payment_mode: 'CASH', entry_date: TODAY });
+    const both = await list(request, '?activity=recovery_today&status=cleared');
+    expect(both.customers.map((c) => c.name)).toEqual(['Cust 01']);
+    expect((await list(request, '?activity=recovery_today&search=cust 02')).customers.map((c) => c.name)).toEqual(['Cust 02']);
+    seedReversal(entries.find((e) => e.customer_id === 2 && e.type === 'PAYMENT').id);
+    expect((await list(request, '?activity=recovery_today')).customers.map((c) => c.name)).toEqual(['Cust 01']);
+  });
+
+  test('rejects an unknown activity with 400 and treats a blank one as no filter', async ({ request }) => {
+    await seed(request, 2);
+    const res = await request.get('/api/customers?activity=bogus', { headers: asAdmin() });
+    expect(res.status()).toBe(400);
+    expect((await res.json()).message).toMatch(/credit_today.*recovery_today/);
+    expect((await list(request, '?activity=')).pagination.total).toBe(2);
+  });
+
   test('rejects an unknown status with 400 and treats a blank one as no filter', async ({ request }) => {
     await seed(request, 2);
     const res = await request.get('/api/customers?status=bogus', { headers: asAdmin() });
