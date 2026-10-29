@@ -1,22 +1,37 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../api/axios';
-import { Plus, Search, Trash2, RotateCcw, BookOpen, CalendarDays } from 'lucide-react';
+import { Plus, Search, Trash2, RotateCcw, CalendarDays, PanelLeftClose, PanelLeftOpen, Users } from 'lucide-react';
 import Notification from '../components/Notification';
 import InlineLoader from '../components/InlineLoader';
 import ConfirmationModal from '../components/ConfirmationModal';
 import Pagination from '../components/Pagination';
+import CustomerLedgerPanel from '../components/CustomerLedgerPanel';
 import { formatRupees } from '../utils/constants';
+import { balanceTextClass, balanceAvatarClass, formatBalance } from '../utils/balance';
 
 const PAGE_SIZE = 25;
 const SEARCH_DEBOUNCE_MS = 300;
+const STATUS_FILTERS = [
+    { value: '', label: 'All' },
+    { value: 'pending', label: 'Pending' },
+    { value: 'cleared', label: 'Cleared' },
+    { value: 'advance', label: 'Advance' },
+];
 const EMPTY_FORM = { name: '', mobile: '' };
+// Same normalisation the server applies, so "ravi   kumar" and "Ravi Kumar" are the same name.
+const normalizeName = (value) => value.trim().replace(/\s+/g, ' ').toLowerCase();
 // Browser-side hint only (optional +, digits, spaces, dashes); the server checks the real 10–15 digit rule.
 const MOBILE_PATTERN = '\\s*\\+?[0-9][0-9 \\-]{8,18}[0-9]\\s*'; // surrounding spaces are fine — they are trimmed before sending
 
 const Customers = () => {
     const [customers, setCustomers] = useState([]);
     const [totalOutstanding, setTotalOutstanding] = useState(0);
+    const [pendingCount, setPendingCount] = useState(0);
+    const [advanceCount, setAdvanceCount] = useState(0);
+    const [totalAdvance, setTotalAdvance] = useState(0);
+    const [takenNames, setTakenNames] = useState([]); // normalised names known to belong to an active customer
+    const [status, setStatus] = useState(''); // '' | 'pending' | 'cleared'
     const [loading, setLoading] = useState(true);
     const [searchTerm, setSearchTerm] = useState('');
     const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -28,14 +43,21 @@ const Customers = () => {
     const [notification, setNotification] = useState(null);
     const [confirmation, setConfirmation] = useState({ isOpen: false });
     const [submitting, setSubmitting] = useState(false);
+    const [selected, setSelected] = useState(null); // the customer open on the right
+    const [listCollapsed, setListCollapsed] = useState(false); // desktop: shrink the list to a thin rail
+    const [ledgerVersion, setLedgerVersion] = useState(0); // bumped to reload the open ledger after delete / restore
 
     const fetchCustomers = useCallback(async () => {
         try {
             const params = { include_inactive: showInactive, page, limit: PAGE_SIZE };
+            if (status) params.status = status;
             if (debouncedSearch) params.search = debouncedSearch;
             const res = await api.get('/api/customers', { params });
             setCustomers(res.data.customers);
             setTotalOutstanding(res.data.total_outstanding);
+            setPendingCount(res.data.pending_count ?? 0);
+            setAdvanceCount(res.data.advance_count ?? 0);
+            setTotalAdvance(res.data.total_advance ?? 0);
             setPagination(res.data.pagination || null);
             // The server clamps a page past the end (e.g. after deleting the last row on it).
             if (res.data.pagination && res.data.pagination.page !== page) setPage(res.data.pagination.page);
@@ -44,7 +66,7 @@ const Customers = () => {
         } finally {
             setLoading(false);
         }
-    }, [showInactive, page, debouncedSearch]);
+    }, [showInactive, page, debouncedSearch, status]);
 
     useEffect(() => {
         fetchCustomers();
@@ -59,8 +81,30 @@ const Customers = () => {
         return () => clearTimeout(timer);
     }, [searchTerm]);
 
+    // While the Add Customer form is open, ask the server (debounced) whether an active customer already has the typed name.
+    // The server still enforces it on save; this just tells the person before they press Save.
+    useEffect(() => {
+        const wanted = normalizeName(formData.name);
+        if (!isModalOpen || !wanted) return undefined;
+        let stale = false;
+        const timer = setTimeout(async () => {
+            try {
+                const res = await api.get('/api/customers', { params: { search: formData.name.trim().replace(/\s+/g, ' '), include_inactive: false, limit: 100 } });
+                if (!stale && (res.data.customers || []).some(c => c.is_active && normalizeName(c.name) === wanted)) {
+                    setTakenNames(names => (names.includes(wanted) ? names : [...names, wanted]));
+                }
+            } catch {
+                // A failed check must not block adding a customer: the server validates again on save.
+            }
+        }, SEARCH_DEBOUNCE_MS);
+        return () => { stale = true; clearTimeout(timer); };
+    }, [isModalOpen, formData.name]);
+
+    const nameTaken = isModalOpen && takenNames.includes(normalizeName(formData.name));
+
     const handleCreate = async (e) => {
         e.preventDefault();
+        if (nameTaken) return;
         setSubmitting(true);
         try {
             await api.post('/api/customers', { name: formData.name.trim(), mobile: formData.mobile.trim() });
@@ -69,7 +113,9 @@ const Customers = () => {
             setNotification({ type: 'success', message: 'Customer created successfully' });
             fetchCustomers();
         } catch (err) {
-            setNotification({ type: 'error', message: err.response?.data?.message || 'Failed to create customer' });
+            const message = err.response?.data?.message;
+            if (/already exists/i.test(message || '')) setTakenNames(names => [...names, normalizeName(formData.name)]);
+            setNotification({ type: 'error', message: message || 'Failed to create customer' });
         } finally {
             setSubmitting(false);
         }
@@ -80,6 +126,7 @@ const Customers = () => {
         try {
             await request();
             setNotification({ type: 'success', message: successMessage });
+            setLedgerVersion(v => v + 1);
             fetchCustomers();
         } catch (err) {
             setNotification({ type: 'error', message: err.response?.data?.message || failMessage });
@@ -101,8 +148,20 @@ const Customers = () => {
     const handleRestore = (customer) =>
         runAction(() => api.patch(`/api/customers/${customer.id}/restore`), 'Customer restored', 'Failed to restore customer');
 
+    const openCustomer = (customer) => {
+        setSelected(customer);
+    };
+
+    // The row in the list is fresher than the copy captured when it was clicked (balance, deleted flag).
+    const current = selected && (customers.find(c => c.id === selected.id) || selected);
+
+    const changeStatus = (value) => {
+        setStatus(value);
+        setPage(1);
+    };
+
     return (
-        <div className="space-y-6">
+        <div className="space-y-4">
             {submitting && (
                 <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/50 backdrop-blur-sm">
                     <div className="bg-white rounded-2xl shadow-2xl px-10 py-8 flex flex-col items-center gap-4">
@@ -112,112 +171,177 @@ const Customers = () => {
                 </div>
             )}
 
-            <div className="bg-slate-50/80 backdrop-blur-sm rounded-xl shadow-sm border border-slate-200 p-4 md:p-6 flex flex-col sm:flex-row gap-4 sm:justify-between sm:items-center">
+            <div className="bg-slate-50/80 backdrop-blur-sm rounded-xl shadow-sm border border-slate-200 p-3 sm:p-4 md:p-6 flex flex-col sm:flex-row sm:flex-wrap gap-2 sm:gap-4 sm:justify-between sm:items-center">
                 <div>
-                    <h2 className="text-2xl md:text-3xl font-extrabold text-gray-900 tracking-tight">Customer Credit</h2>
-                    <p className="text-sm text-gray-500 mt-1">Track money customers owe you</p>
+                    <h2 className="text-xl sm:text-2xl md:text-3xl font-extrabold text-gray-900 tracking-tight">Customer Credit</h2>
+                    <p className="hidden sm:block text-sm text-gray-500 mt-1">Pick a customer to record a payment or credit</p>
                 </div>
-                <div className="flex flex-col sm:flex-row gap-3">
-                    <Link
-                        to="/customers/daily-summary"
-                        className="flex items-center justify-center px-4 py-2 bg-white text-blue-700 border border-blue-200 rounded-lg hover:bg-blue-50 transition-colors"
-                    >
-                        <CalendarDays className="w-5 h-5 mr-2" />
-                        Daily Summary
-                    </Link>
-                    <button
-                        onClick={() => { setFormData(EMPTY_FORM); setIsModalOpen(true); }}
-                        className="flex items-center justify-center px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
-                    >
-                        <Plus className="w-5 h-5 mr-2" />
-                        Add Customer
-                    </button>
-                </div>
-            </div>
-
-            <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4 md:p-6">
-                <p className="text-sm font-medium text-gray-500">Total outstanding (active customers)</p>
-                <p className="text-3xl font-extrabold text-red-600 mt-1">{formatRupees(totalOutstanding)}</p>
-            </div>
-
-            <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-4 flex flex-col sm:flex-row gap-3 sm:items-center sm:justify-between">
-                <div className="relative w-full max-w-md">
-                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                        <Search className="h-5 w-5 text-gray-400" />
+                <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-3">
+                    <div className="sm:text-right sm:mr-2">
+                        <p className="text-xs font-medium text-gray-500">Total outstanding (active customers)</p>
+                        <p className="text-xl sm:text-2xl font-extrabold text-red-600">{formatRupees(totalOutstanding)}</p>
+                        {totalAdvance > 0 && <p className="text-xs font-semibold text-purple-600">Advance held {formatRupees(totalAdvance)}</p>}
                     </div>
-                    <input
-                        type="text"
-                        placeholder="Search by name or mobile..."
-                        value={searchTerm}
-                        onChange={(e) => setSearchTerm(e.target.value)}
-                        className="block w-full pl-10 pr-3 py-2 border border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500"
-                    />
+                    <div className="flex gap-3">
+                        <Link
+                            to="/customers/daily-summary"
+                            className="flex-1 sm:flex-none flex items-center justify-center whitespace-nowrap text-sm sm:text-base px-3 sm:px-4 py-2 bg-white text-blue-700 border border-blue-200 rounded-lg hover:bg-blue-50 transition-colors"
+                        >
+                            <CalendarDays className="w-4 h-4 sm:w-5 sm:h-5 mr-1 sm:mr-2" />
+                            Daily Summary
+                        </Link>
+                        <button
+                            onClick={() => { setFormData(EMPTY_FORM); setTakenNames([]); setIsModalOpen(true); }}
+                            className="flex-1 sm:flex-none flex items-center justify-center whitespace-nowrap text-sm sm:text-base px-3 sm:px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
+                        >
+                            <Plus className="w-4 h-4 sm:w-5 sm:h-5 mr-1 sm:mr-2" />
+                            Add Customer
+                        </button>
+                    </div>
                 </div>
-                <label className="flex items-center text-sm text-gray-700 select-none">
-                    <input
-                        type="checkbox"
-                        checked={showInactive}
-                        onChange={(e) => { setShowInactive(e.target.checked); setPage(1); }}
-                        className="h-4 w-4 mr-2 text-blue-600 border-gray-300 rounded"
-                    />
-                    Show deleted customers
-                </label>
             </div>
 
-            <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-x-auto">
-                <table className="min-w-full divide-y divide-gray-200">
-                    <thead className="bg-blue-50 border-b border-blue-100">
-                        <tr>
-                            <th className="px-4 md:px-6 py-3 text-left text-sm font-bold text-blue-800 uppercase tracking-wide">Name</th>
-                            <th className="px-4 md:px-6 py-3 text-left text-sm font-bold text-blue-800 uppercase tracking-wide">Mobile</th>
-                            <th className="px-4 md:px-6 py-3 text-left text-sm font-bold text-blue-800 uppercase tracking-wide">Created By</th>
-                            <th className="px-4 md:px-6 py-3 text-right text-sm font-bold text-blue-800 uppercase tracking-wide">Balance Owed</th>
-                            <th className="px-4 md:px-6 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide">Actions</th>
-                        </tr>
-                    </thead>
-                    <tbody className="bg-white divide-y divide-gray-200">
-                        {loading && (
-                            <tr><td colSpan="5"><InlineLoader message="Loading customers…" /></td></tr>
-                        )}
-                        {!loading && customers.length === 0 && (
-                            <tr><td colSpan="5" className="px-6 py-8 text-center text-gray-500">No customers found</td></tr>
-                        )}
-                        {customers.map((c) => (
-                            <tr key={c.id} className={c.is_active ? 'hover:bg-gray-50' : 'bg-gray-50 text-gray-400'}>
-                                <td className="px-4 md:px-6 py-4 text-sm font-medium">
-                                    {c.name}
-                                    {!c.is_active && <span className="ml-2 px-2 text-xs font-semibold rounded-full bg-red-100 text-red-800">Deleted</span>}
-                                </td>
-                                <td className="px-4 md:px-6 py-4 text-sm">{c.mobile || '—'}</td>
-                                <td className="px-4 md:px-6 py-4 text-sm whitespace-nowrap">
-                                    {c.created_by_name ? (
-                                        <span className="px-2 py-0.5 text-xs font-medium rounded-full bg-purple-100 text-purple-800">{c.created_by_name}</span>
-                                    ) : '—'}
-                                </td>
-                                <td className={`px-4 md:px-6 py-4 text-sm text-right font-semibold ${c.balance > 0 ? 'text-red-600' : 'text-green-600'}`}>
-                                    {formatRupees(c.balance)}
-                                </td>
-                                <td className="px-4 md:px-6 py-4 whitespace-nowrap text-center text-sm font-medium">
-                                    <Link to={`/customers/${c.id}`} className="inline-flex items-center text-blue-600 hover:text-blue-900 mr-4" title="Open ledger">
-                                        <BookOpen className="w-4 h-4 mr-1" /> Ledger
-                                    </Link>
-                                    {c.is_active ? (
-                                        <button onClick={() => handleDeleteClick(c)} className="text-red-600 hover:text-red-900" title="Delete customer" aria-label={`Delete ${c.name}`}>
-                                            <Trash2 className="w-4 h-4" />
+            <div className="flex flex-row gap-2 sm:gap-4 items-start">
+                {/* Left: customer list. Same side-by-side layout on every screen size; compact on phones. */}
+                <aside
+                    aria-label="Customers"
+                    className={`${listCollapsed ? 'w-12 sm:w-14' : 'w-[44%] sm:w-72 xl:w-96'} shrink-0 lg:sticky lg:top-4`}
+                >
+                    {listCollapsed && (
+                        <button
+                            type="button"
+                            onClick={() => setListCollapsed(false)}
+                            title="Expand customer list"
+                            aria-label="Expand customer list"
+                            className="flex w-12 h-12 sm:w-14 sm:h-14 items-center justify-center bg-white rounded-xl shadow-sm border border-gray-200 text-blue-700 hover:bg-blue-50"
+                        >
+                            <PanelLeftOpen className="w-6 h-6" />
+                        </button>
+                    )}
+                    <div className={`${listCollapsed ? 'hidden' : 'flex'} bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden flex-col max-h-[calc(100vh-2rem)]`}>
+                        <div className="p-2 sm:p-3 space-y-2 sm:space-y-3 border-b border-gray-200">
+                            <div className="flex items-center gap-1 sm:gap-2">
+                                <div className="relative flex-1 min-w-0">
+                                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                                        <Search className="h-5 w-5 text-gray-400" />
+                                    </div>
+                                    <input
+                                        type="text"
+                                        placeholder="Search by name or mobile..."
+                                        aria-label="Search customers"
+                                        value={searchTerm}
+                                        onChange={(e) => setSearchTerm(e.target.value)}
+                                        className="block w-full pl-9 sm:pl-10 pr-2 sm:pr-3 py-2 text-sm sm:text-base border border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500"
+                                    />
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => setListCollapsed(true)}
+                                    title="Collapse customer list"
+                                    aria-label="Collapse customer list"
+                                    className="shrink-0 flex p-2 rounded-lg border border-gray-300 text-gray-600 hover:bg-gray-50"
+                                >
+                                    <PanelLeftClose className="w-5 h-5" />
+                                </button>
+                            </div>
+                            <div className="flex flex-wrap gap-1 sm:gap-2" role="group" aria-label="Filter by balance">
+                                {STATUS_FILTERS.map(f => (
+                                    <button
+                                        key={f.value}
+                                        type="button"
+                                        aria-pressed={status === f.value}
+                                        onClick={() => changeStatus(f.value)}
+                                        className={`flex-1 px-2 sm:px-3 py-1.5 text-xs sm:text-sm font-semibold rounded-lg ${status === f.value ? 'bg-blue-600 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`}
+                                    >
+                                        {f.label}
+                                    </button>
+                                ))}
+                            </div>
+                            <label className="flex items-center text-xs sm:text-sm text-gray-700 select-none">
+                                <input
+                                    type="checkbox"
+                                    checked={showInactive}
+                                    onChange={(e) => { setShowInactive(e.target.checked); setPage(1); }}
+                                    className="h-4 w-4 mr-2 text-blue-600 border-gray-300 rounded"
+                                />
+                                Show deleted customers
+                            </label>
+                        </div>
+
+                        <ul className="divide-y divide-gray-100 overflow-y-auto">
+                            {loading && (
+                                <li><InlineLoader message="Loading customers…" /></li>
+                            )}
+                            {!loading && customers.length === 0 && (
+                                <li className="px-6 py-8 text-center text-gray-500">No customers found</li>
+                            )}
+                            {customers.map((c) => {
+                                const isOpen = current?.id === c.id;
+                                return (
+                                    <li key={c.id}>
+                                        <button
+                                            type="button"
+                                            onClick={() => openCustomer(c)}
+                                            aria-current={isOpen ? 'true' : undefined}
+                                            className={`w-full flex flex-col items-start sm:flex-row sm:items-center gap-1 sm:gap-3 px-2 sm:px-4 py-2 sm:py-3 text-left border-l-4 ${isOpen ? 'bg-blue-50 border-blue-600' : 'border-transparent hover:bg-gray-50'} ${c.is_active ? '' : 'text-gray-400'}`}
+                                        >
+                                            <span aria-hidden="true" className={`shrink-0 w-9 h-9 rounded-full hidden sm:flex items-center justify-center text-xs font-bold ${balanceAvatarClass(c.balance)}`}>
+                                                {c.name.trim().slice(0, 2).toUpperCase()}
+                                            </span>
+                                            <span className="min-w-0 w-full sm:w-auto sm:flex-1">
+                                                <span className="block font-semibold text-gray-900 truncate">
+                                                    {c.name}
+                                                    {!c.is_active && <span className="ml-2 px-2 text-xs font-semibold rounded-full bg-red-100 text-red-800">Deleted</span>}
+                                                </span>
+                                                <span className="block text-xs sm:text-sm text-gray-500 truncate">{c.mobile || '—'}</span>
+                                            </span>
+                                            <span className={`shrink-0 text-sm font-bold ${balanceTextClass(c.balance)}`}>
+                                                {formatBalance(c.balance)}
+                                            </span>
+                                        </button>
+                                    </li>
+                                );
+                            })}
+                        </ul>
+
+                        <div className="px-2 sm:px-4 py-2 text-xs text-gray-500 bg-gray-50 border-t border-gray-200">
+                            {pagination?.total ?? 0} customers · {pendingCount} pending · {advanceCount} advance
+                        </div>
+                    </div>
+                    {!listCollapsed && <div className="mt-3"><Pagination pagination={pagination} onPageChange={setPage} noun="customers" /></div>}
+                </aside>
+
+                {/* Right: the open customer — balance, Record Payment / Add Credit and the ledger. */}
+                <section aria-label="Customer ledger" className="min-w-0 flex-1">
+                    {current ? (
+                        <div className="space-y-4">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                {current.created_by_name && (
+                                    <span className="px-2 py-0.5 text-xs font-medium rounded-full bg-purple-100 text-purple-800 whitespace-nowrap">Created by {current.created_by_name}</span>
+                                )}
+                                <div className="ml-auto">
+                                    {current.is_active ? (
+                                        <button onClick={() => handleDeleteClick(current)} className="inline-flex items-center whitespace-nowrap text-sm text-red-600 hover:text-red-800" aria-label={`Delete ${current.name}`}>
+                                            <Trash2 className="w-4 h-4 mr-1" /> Delete customer
                                         </button>
                                     ) : (
-                                        <button onClick={() => handleRestore(c)} className="text-green-600 hover:text-green-800" title="Restore customer" aria-label={`Restore ${c.name}`}>
-                                            <RotateCcw className="w-4 h-4" />
+                                        <button onClick={() => handleRestore(current)} className="inline-flex items-center whitespace-nowrap text-sm text-green-600 hover:text-green-800" aria-label={`Restore ${current.name}`}>
+                                            <RotateCcw className="w-4 h-4 mr-1" /> Restore customer
                                         </button>
                                     )}
-                                </td>
-                            </tr>
-                        ))}
-                    </tbody>
-                </table>
+                                </div>
+                            </div>
+                            <CustomerLedgerPanel key={`${current.id}-${ledgerVersion}`} customerId={current.id} onChanged={fetchCustomers} />
+                        </div>
+                    ) : (
+                        <div className="bg-white rounded-xl shadow-sm border border-dashed border-gray-300 p-10 text-center text-gray-500">
+                            <Users className="w-10 h-10 mx-auto mb-3 text-gray-300" />
+                            <p className="font-semibold text-gray-700">Select a customer</p>
+                            <p className="text-sm mt-1">Their balance, payments and credit will appear here.</p>
+                        </div>
+                    )}
+                </section>
             </div>
-
-            <Pagination pagination={pagination} onPageChange={setPage} noun="customers" />
 
             {isModalOpen && (
                 <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
@@ -230,10 +354,16 @@ const Customers = () => {
                                     type="text"
                                     value={formData.name}
                                     onChange={e => setFormData({ ...formData, name: e.target.value })}
-                                    className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2"
+                                    className={`mt-1 block w-full border rounded-md shadow-sm p-2 ${nameTaken ? 'border-red-500' : 'border-gray-300'}`}
                                     maxLength={255}
+                                    aria-invalid={nameTaken || undefined}
                                     required
                                 />
+                                {nameTaken && (
+                                    <p role="alert" className="mt-1 text-sm text-red-600">
+                                        A customer named “{formData.name.trim().replace(/\s+/g, ' ')}” already exists. Open them from the list instead.
+                                    </p>
+                                )}
                             </div>
                             <div>
                                 <label className="block text-sm font-medium text-gray-700">Mobile</label>
@@ -253,7 +383,7 @@ const Customers = () => {
                                 <button type="button" onClick={() => setIsModalOpen(false)} className="px-4 py-2 border border-gray-300 rounded-md text-gray-700 hover:bg-gray-50">
                                     Cancel
                                 </button>
-                                <button type="submit" disabled={submitting} className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50">
+                                <button type="submit" disabled={submitting || nameTaken} className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50">
                                     Save
                                 </button>
                             </div>

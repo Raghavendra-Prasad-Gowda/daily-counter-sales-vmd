@@ -24,6 +24,20 @@
   }
 }
 
+/* Full-screen overlays: every modal, "Saving…" blocker and "Done!" popup is `fixed inset-0`.
+   On iPhone Safari `bottom: 0` stops at the top of the browser's bottom toolbar, which left a strip of
+   page below the overlay that was neither dimmed nor blurred. 100lvh is the tallest the viewport ever
+   gets (toolbars retracted), so the overlay always reaches the physical bottom edge; the bottom padding
+   (the part hidden behind the toolbar, at least 1rem) keeps the popup centred in what is visible.
+   Deliberately outside @layer so it beats Tailwind's layered utilities (h-full, p-4, …). */
+@supports (height: 100lvh) {
+  .fixed.inset-0 {
+    height: 100lvh;
+    box-sizing: border-box;
+    padding-bottom: max(1rem, calc(100lvh - 100dvh));
+  }
+}
+
 /* iPad / Tablet touch optimisations */
 @media (min-width: 768px) and (max-width: 1023px) {
   /* Ensure minimum touch target size (44px) for all interactive elements */

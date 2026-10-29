@@ -2,7 +2,7 @@
  * CustomerLedger page tests — balance, history, payments, credit, reversal.
  */
 import React from 'react';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within, cleanup } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mockApi, resolved, rejected, fieldByLabel } from '../test/helpers';
@@ -164,19 +164,31 @@ describe('CustomerLedger — record payment', () => {
     return modalForm('Record Payment');
   };
 
-  it('is disabled when nothing is owed', async () => {
+  it('is available even when nothing is owed: whatever is collected is an advance, and says so', async () => {
     api.get.mockImplementation((url) => url === '/api/products' ? resolved(PRODUCTS) : resolved(ledger({ balance: 0 })));
+    api.post.mockResolvedValue({ data: {} });
     mount();
     await screen.findByText('Ravi Kumar');
-    expect(screen.getByRole('button', { name: /record payment/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /record payment/i })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: /record payment/i }));
+    const form = modalForm('Record Payment');
+    expect(screen.getByText('Nothing is owed. Anything collected is kept as an advance.')).toBeInTheDocument();
+    expect(within(form).queryByRole('button', { name: /full amount/i })).not.toBeInTheDocument(); // nothing to fill in
+
+    fireEvent.change(fieldByLabel(form, 'Amount'), { target: { value: '300' } });
+    expect(within(form).getByText('Nothing is owed. The whole ₹300.00 will be saved as advance.')).toBeInTheDocument();
+    expect(within(form).queryByRole('checkbox')).not.toBeInTheDocument(); // no option to tick: it simply becomes an advance
+    expect(within(form).getByRole('button', { name: 'Save' })).toBeEnabled();
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/customers/7/entries', expect.objectContaining({ type: 'PAYMENT', amount: 300, allow_excess: true })));
   });
 
-  it('shows what is owed, caps the amount at the balance and defaults the date to today (India)', async () => {
+  it('shows what is owed, does not cap the amount (any excess becomes an advance) and defaults the date to today (India)', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-04-03T20:00:00Z')); // already 4 April in India
     const form = await open();
     expect(screen.getByText('Currently owed: ₹700.00')).toBeInTheDocument();
-    expect(fieldByLabel(form, 'Amount')).toHaveAttribute('max', '700');
+    expect(fieldByLabel(form, 'Amount')).not.toHaveAttribute('max');
     expect(fieldByLabel(form, 'Date')).toHaveValue('2026-04-04');
     expect(fieldByLabel(form, 'Date')).toHaveAttribute('max', '2026-04-04');
     expect(fieldByLabel(form, 'Payment mode')).toHaveValue('CASH');
@@ -200,6 +212,35 @@ describe('CustomerLedger — record payment', () => {
     fireEvent.change(fieldByLabel(form, 'Amount'), { target: { value: '50' } });
     fireEvent.click(within(form).getByRole('button', { name: 'Full amount ₹1,234.50' }));
     expect(fieldByLabel(form, 'Amount')).toHaveValue(1234.5);
+  });
+
+  it('has 50% and 75% buttons that fill in that share of what is owed (₹700 → 350 / 525)', async () => {
+    api.post.mockResolvedValue({ data: {} });
+    const form = await open();
+    fireEvent.click(within(form).getByRole('button', { name: '50%' }));
+    expect(fieldByLabel(form, 'Amount')).toHaveValue(350);
+    fireEvent.click(within(form).getByRole('button', { name: '75%' }));
+    expect(fieldByLabel(form, 'Amount')).toHaveValue(525);
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalled());
+    expect(api.post.mock.calls[0][1]).toMatchObject({ type: 'PAYMENT', amount: 525 });
+  });
+
+  it('rounds a share to whole pence (75% of ₹1,234.50 = ₹925.88, 50% = ₹617.25)', async () => {
+    api.get.mockImplementation((url) => url === '/api/products' ? resolved(PRODUCTS) : resolved(ledger({ balance: 1234.5 })));
+    const form = await open();
+    fireEvent.click(within(form).getByRole('button', { name: '75%' }));
+    expect(fieldByLabel(form, 'Amount')).toHaveValue(925.88);
+    fireEvent.click(within(form).getByRole('button', { name: '50%' }));
+    expect(fieldByLabel(form, 'Amount')).toHaveValue(617.25);
+  });
+
+  it('shows no 50% / 75% buttons on an Add Credit form', async () => {
+    render(<MemoryRouter initialEntries={['/customers/7']}><Routes><Route path="/customers/:id" element={<CustomerLedger />} /></Routes></MemoryRouter>);
+    await screen.findByText('Ravi Kumar');
+    fireEvent.click(screen.getByRole('button', { name: /add credit/i }));
+    expect(screen.queryByRole('button', { name: '50%' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '75%' })).not.toBeInTheDocument();
   });
 
   it('posts amount, date, mode and note, then reloads and confirms', async () => {
@@ -228,13 +269,53 @@ describe('CustomerLedger — record payment', () => {
     expect(api.post.mock.calls[0][1].note).toBeUndefined();
   });
 
-  it('the browser blocks a payment above the amount owed (no request is sent)', async () => {
+  it('a payment above what is owed says the extra will be saved as advance — no option to tick — and saves straight away', async () => {
+    api.post.mockResolvedValue({ data: {} });
     const form = await open();
-    fireEvent.change(fieldByLabel(form, 'Amount'), { target: { value: '9999' } });
+    fireEvent.change(fieldByLabel(form, 'Amount'), { target: { value: '1000' } }); // owed 700 → 300 extra
+    expect(within(form).getByText('₹300.00 is more than the ₹700.00 owed. The extra ₹300.00 will be saved as advance.')).toBeInTheDocument();
+    expect(within(form).queryByRole('checkbox')).not.toBeInTheDocument();
+    const save = within(form).getByRole('button', { name: 'Save' });
+    expect(save).toBeEnabled();
+    fireEvent.click(save);
+    await waitFor(() => expect(api.post).toHaveBeenCalled());
+    expect(api.post.mock.calls[0][1]).toMatchObject({ type: 'PAYMENT', amount: 1000, allow_excess: true });
+  });
+
+  it('pressing Enter saves an excess payment too', async () => {
+    api.post.mockResolvedValue({ data: {} });
+    const form = await open();
+    fireEvent.change(fieldByLabel(form, 'Amount'), { target: { value: '1000' } });
+    fireEvent.submit(form);
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/customers/7/entries', expect.objectContaining({ amount: 1000, allow_excess: true })));
+  });
+
+  it('the notice follows the amount and goes away at exactly what is owed', async () => {
+    const form = await open();
+    fireEvent.change(fieldByLabel(form, 'Amount'), { target: { value: '1000' } });
+    expect(within(form).getByText(/The extra ₹300\.00 will be saved as advance/)).toBeInTheDocument();
+    fireEvent.change(fieldByLabel(form, 'Amount'), { target: { value: '1100' } }); // 400 extra
+    expect(within(form).getByText(/The extra ₹400\.00 will be saved as advance/)).toBeInTheDocument();
+    fireEvent.change(fieldByLabel(form, 'Amount'), { target: { value: '700' } }); // exactly what is owed: no extra at all
+    expect(within(form).queryByText(/saved as advance/i)).not.toBeInTheDocument();
+  });
+
+  it('paying exactly what is owed (or less) never sends allow_excess', async () => {
+    api.post.mockResolvedValue({ data: {} });
+    const form = await open();
+    fireEvent.click(within(form).getByRole('button', { name: 'Full amount ₹700.00' }));
+    expect(within(form).queryByText(/is more than the/i)).not.toBeInTheDocument();
     fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
-    await new Promise((r) => setTimeout(r, 50));
-    expect(api.post).not.toHaveBeenCalled();
-    expect(fieldByLabel(form, 'Amount')).toBeInvalid();
+    await waitFor(() => expect(api.post).toHaveBeenCalled());
+    expect(api.post.mock.calls[0][1]).not.toHaveProperty('allow_excess');
+  });
+
+  it('shows the server reason when it still refuses (e.g. a backdated date that overdraws an earlier day)', async () => {
+    api.post.mockImplementation(() => rejected('Payment exceeds the amount owed by this customer'));
+    const form = await open();
+    fireEvent.change(fieldByLabel(form, 'Amount'), { target: { value: '100' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Payment exceeds the amount owed by this customer')).toBeInTheDocument();
   });
 
   it('shows the server error and keeps the form open (e.g. someone else just recorded a payment)', async () => {
@@ -594,7 +675,7 @@ describe('CustomerLedger — edit and delete entries', () => {
     fireEvent.click(editIn(row('Part payment')));
     const form = modalForm('Edit Payment');
     expect(fieldByLabel(form, 'Amount')).toHaveValue(300);
-    expect(fieldByLabel(form, 'Amount')).toHaveAttribute('max', '1000'); // owed 700 + this payment 300
+    expect(fieldByLabel(form, 'Amount')).not.toHaveAttribute('max');
     fireEvent.click(within(form).getByRole('button', { name: 'Full amount ₹1,000.00' })); // editing: the most it can be
     expect(fieldByLabel(form, 'Amount')).toHaveValue(1000);
     fireEvent.change(fieldByLabel(form, 'Amount'), { target: { value: '300' } });
@@ -738,7 +819,7 @@ describe('CustomerLedger — edit and delete entries', () => {
     fireEvent.click(screen.getByRole('button', { name: /record payment/i }));
     const form = modalForm('Record Payment');
     expect(fieldByLabel(form, 'Amount')).toHaveValue(null);
-    expect(fieldByLabel(form, 'Amount')).toHaveAttribute('max', '700');
+    expect(screen.getByText('Currently owed: ₹700.00')).toBeInTheDocument();
   });
 
   it('after editing a credit, the next Add Credit starts with no products', async () => {
@@ -825,5 +906,83 @@ describe('CustomerLedger — edit and delete entries', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
     await screen.findByText('Entry deleted');
     await waitFor(() => expect(api.get).toHaveBeenLastCalledWith('/api/customers/7/ledger', { params: { page: 2, limit: 25 } }));
+  });
+});
+
+describe('CustomerLedger — advance (excess amount)', () => {
+  // Credit 1000, then a payment of 1500: the customer holds an advance of 500.
+  const ADVANCE = {
+    balance: -500,
+    entries: [
+      entry({ id: 1, type: 'CREDIT_GIVEN', amount: 1000, signed_amount: 1000, note: 'Milk', entry_date: '2026-03-01', running_balance: 1000 }),
+      entry({ id: 2, type: 'PAYMENT', amount: 1500, signed_amount: -1500, payment_mode: 'CASH', note: 'Paid ahead', entry_date: '2026-03-05', running_balance: -500 }),
+    ],
+  };
+  const serve = () => api.get.mockImplementation((url) => resolved(url === '/api/products' ? PRODUCTS : ledger(ADVANCE)));
+  const row = (text) => screen.getAllByRole('row').find((r) => within(r).queryByText(text));
+
+  it('shows "Advance held" in purple with the positive amount, and "Adv" in the balance column', async () => {
+    serve();
+    mount();
+    await screen.findByText('Ravi Kumar');
+    const label = screen.getByText('Advance held');
+    expect(screen.queryByText('Balance owed')).not.toBeInTheDocument();
+    const amount = label.nextElementSibling;
+    expect(amount).toHaveTextContent('₹500.00');
+    expect(amount).toHaveClass('text-purple-600');
+    const balanceCell = within(row('Paid ahead')).getByText('Adv ₹500.00');
+    expect(balanceCell).toHaveClass('text-purple-600');
+    expect(within(row('Milk')).getByText('₹1,000.00', { selector: 'td.font-semibold' })).not.toHaveClass('text-purple-600');
+  });
+
+  it('colours balances: red when owed, green when settled', async () => {
+    mount();
+    await screen.findByText('Ravi Kumar');
+    expect(screen.getByText('Balance owed').nextElementSibling).toHaveClass('text-red-600');
+    api.get.mockImplementation((url) => resolved(url === '/api/products' ? PRODUCTS : ledger({ balance: 0 })));
+    cleanup();
+    mount();
+    await screen.findByText('Ravi Kumar');
+    expect(screen.getByText('Balance owed').nextElementSibling).toHaveClass('text-green-600');
+  });
+
+  it('Record Payment says the advance held and treats every rupee as extra', async () => {
+    serve();
+    mount();
+    await screen.findByText('Ravi Kumar');
+    fireEvent.click(screen.getByRole('button', { name: /record payment/i }));
+    const form = modalForm('Record Payment');
+    expect(screen.getByText('Advance held: ₹500.00')).toBeInTheDocument();
+    fireEvent.change(fieldByLabel(form, 'Amount'), { target: { value: '250' } });
+    expect(within(form).getByText('Nothing is owed. The whole ₹250.00 will be saved as advance.')).toBeInTheDocument();
+  });
+
+  it('editing a payment: raising it past what is owed says the extra becomes advance and sends allow_excess', async () => {
+    api.put.mockResolvedValue({ data: {} });
+    mount();
+    await screen.findByText('Ravi Kumar'); // default ledger: credit 1000, payment 300 → owed 700
+    fireEvent.click(within(screen.getAllByRole('row').find((r) => within(r).queryByText('Part payment'))).getByLabelText('Edit entry'));
+    const form = modalForm('Edit Payment');
+    fireEvent.change(fieldByLabel(form, 'Amount'), { target: { value: '1200' } }); // most it can be is 1000 → 200 extra
+    expect(within(form).getByText('₹200.00 is more than the ₹1,000.00 owed. The extra ₹200.00 will be saved as advance.')).toBeInTheDocument();
+    expect(within(form).queryByRole('checkbox')).not.toBeInTheDocument();
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.put).toHaveBeenCalled());
+    expect(api.put.mock.calls[0][1]).toMatchObject({ amount: 1200, allow_excess: true });
+  });
+
+  it('editing only the note of a payment that already holds an advance announces nothing and sends no allow_excess', async () => {
+    serve();
+    api.put.mockResolvedValue({ data: {} });
+    mount();
+    await screen.findByText('Ravi Kumar');
+    fireEvent.click(within(row('Paid ahead')).getByLabelText('Edit entry'));
+    const form = modalForm('Edit Payment');
+    expect(within(form).queryByText(/saved as advance/i)).not.toBeInTheDocument();
+    fireEvent.change(fieldByLabel(form, 'Note'), { target: { value: 'Paid ahead for March' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.put).toHaveBeenCalled());
+    expect(api.put.mock.calls[0][1]).toMatchObject({ amount: 1500, note: 'Paid ahead for March' });
+    expect(api.put.mock.calls[0][1]).not.toHaveProperty('allow_excess');
   });
 });

@@ -523,6 +523,14 @@ test.describe('customerLedger helpers', () => {
     expect(ledger.sumBalance([])).toBe(0);
   });
 
+  test('ledgerFloor is the lowest running balance in paise, never above 0', () => {
+    expect(ledger.ledgerFloor([])).toBe(0);
+    expect(ledger.ledgerFloor([e(1, '2025-01-01', 100), e(2, '2025-01-02', -100)])).toBe(0); // never below zero
+    expect(ledger.ledgerFloor([e(1, '2025-01-01', 100), e(2, '2025-01-02', -150.5)])).toBe(-5050);
+    expect(ledger.ledgerFloor([e(1, '2025-01-01', 100), e(2, '2025-01-02', -150), e(3, '2025-01-03', 200)])).toBe(-5000); // the dip counts even if it recovers
+    expect(ledger.ledgerFloor([e(1, '2025-01-05', 100), e(2, '2025-01-01', -50)])).toBe(-5000); // ordered by date, not id
+  });
+
   test('isLedgerNonNegative detects a dip below zero at any point in time', () => {
     expect(ledger.isLedgerNonNegative([e(1, '2025-01-01', 100), e(2, '2025-01-02', -100)])).toBe(true);
     expect(ledger.isLedgerNonNegative([e(1, '2025-01-01', 100), e(2, '2025-01-02', -100.01)])).toBe(false);

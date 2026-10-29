@@ -139,7 +139,8 @@ const schemas = {
 
     // Mobile is mandatory: 10–15 digits, optionally with a leading + and spaces/dashes (stored as typed, trimmed).
     createCustomer: z.object({
-        name: z.string().trim().min(1, 'Customer name is required').max(255, 'Customer name cannot exceed 255 characters'),
+        // Inner runs of spaces collapse to one, so "Ravi  Kumar" cannot slip past the duplicate-name check.
+        name: z.string().trim().min(1, 'Customer name is required').max(255, 'Customer name cannot exceed 255 characters').transform((v) => v.replace(/\s+/g, ' ')),
         mobile: customerMobile,
     }).strict(), // an old client still sending opening_balance gets a clear 400 instead of silently losing it
 
@@ -155,7 +156,12 @@ const schemas = {
         note: z.string().trim().max(2000, 'Note cannot exceed 2000 characters').optional(),
         product_ids: productIds.optional(),
         products: productItems.optional(),
+        // A payment larger than what is owed is only accepted when the caller confirms it: the extra is kept as an advance.
+        allow_excess: z.boolean({ invalid_type_error: 'allow_excess must be true or false' }).optional(),
     }).superRefine((v, ctx) => {
+        if (v.allow_excess && v.type !== 'PAYMENT') {
+            ctx.addIssue({ code: 'custom', path: ['allow_excess'], message: 'Excess amount applies to payments only' });
+        }
         if (v.type === 'PAYMENT' && (v.product_ids?.length || v.products?.length)) {
             ctx.addIssue({ code: 'custom', path: ['products'], message: 'Products apply to credit entries only' });
         }
@@ -179,7 +185,8 @@ const schemas = {
         note: z.string().trim().max(2000, 'Note cannot exceed 2000 characters').nullable().optional(),
         product_ids: productIds.optional(),
         products: productItems.optional(),
-    }).refine((v) => Object.keys(v).length > 0, { message: 'Nothing to update' })
+        allow_excess: z.boolean({ invalid_type_error: 'allow_excess must be true or false' }).optional(),
+    }).refine((v) => Object.keys(v).some((k) => k !== 'allow_excess'), { message: 'Nothing to update' })
       .refine((v) => v.product_ids === undefined || v.products === undefined, { message: 'Send either products or product_ids, not both' }),
 
     reorderCategories: z.object({

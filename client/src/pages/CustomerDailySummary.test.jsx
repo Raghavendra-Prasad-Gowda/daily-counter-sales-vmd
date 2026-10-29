@@ -37,6 +37,32 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe('CustomerDailySummary', () => {
+  it('shows a customer who paid ahead as "Adv ₹…" in purple and the advance held under the outstanding total', async () => {
+    api.get.mockImplementation(() => resolved(summary({
+      rows: [
+        { customer_id: 3, name: 'C Chitra', mobile: null, credit_given: 100, recovered: 400, balance_owed: -300 },
+        { customer_id: 2, name: 'D Devi', mobile: null, credit_given: 900, recovered: 150, balance_owed: 750 },
+      ],
+      totals: { credit_given: 1000, recovered: 550, balance_owed: 750, advance_held: 300 },
+      total_outstanding: 750,
+      total_advance: 300,
+    })));
+    mount();
+    await screen.findByText('C Chitra');
+    const rows = screen.getAllByRole('row');
+    const advance = within(rows[1]).getByText('Adv ₹300.00');
+    expect(advance).toHaveClass('text-purple-600');
+    expect(within(rows[1]).queryByText(/-₹/)).not.toBeInTheDocument();
+    expect(within(rows[2]).getByText('₹750.00', { selector: 'td' })).toHaveClass('text-red-600');
+    expect(screen.getByText('Advance held ₹300.00')).toHaveClass('text-purple-600');
+  });
+
+  it('does not mention an advance when nobody holds one', async () => {
+    mount();
+    await screen.findByText('A Anil');
+    expect(screen.queryByText(/Advance held/)).not.toBeInTheDocument();
+  });
+
   it('loads today (India date) by default and says so', async () => {
     mount();
     expect(await screen.findByText('A Anil')).toBeInTheDocument();
