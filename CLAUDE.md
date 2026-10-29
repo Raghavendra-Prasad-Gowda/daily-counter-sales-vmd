@@ -394,8 +394,8 @@ npm run test:coverage          # same, with the coverage gate used in CI
 | `JWT_SECRET` | Yes | JWT signing key — minimum 20 characters |
 | `CLIENT_URL` | Yes | Comma-separated CORS-allowed origins |
 | `NODE_ENV` | Yes | `development` or `production` |
-| `SUPER_ADMIN_USERNAME` | Yes | Username seeded on startup |
-| `SUPER_ADMIN_PASSWORD` | Yes | Min 8 chars |
+| `ROOT_SUPER_ADMIN_USERNAME` | Yes | Super admin (admin + `is_super_admin`) seeded on startup |
+| `ROOT_SUPER_ADMIN_PASSWORD` | Yes | Min 8 chars; synced to the account on every startup |
 | `PORT` | No | Default: 5001 |
 
 ### Client (`client/.env`)
