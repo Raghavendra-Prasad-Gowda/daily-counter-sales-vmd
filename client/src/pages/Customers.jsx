@@ -359,11 +359,15 @@ const Customers = () => {
                                     aria-invalid={nameTaken || undefined}
                                     required
                                 />
-                                {nameTaken && (
-                                    <p role="alert" className="mt-1 text-sm text-red-600">
-                                        A customer named “{formData.name.trim().replace(/\s+/g, ' ')}” already exists. Open them from the list instead.
-                                    </p>
-                                )}
+                                {/* Fixed-height slot: the warning appears ~0.5 s after typing, and if it pushed the buttons down
+                                    while a finger was already on Cancel/Save on a phone, the tap would miss. */}
+                                <div className="min-h-[3rem]">
+                                    {nameTaken && (
+                                        <p role="alert" className="mt-1 text-sm text-red-600">
+                                            A customer named “{formData.name.trim().replace(/\s+/g, ' ')}” already exists. Open them from the list instead.
+                                        </p>
+                                    )}
+                                </div>
                             </div>
                             <div>
                                 <label className="block text-sm font-medium text-gray-700">Mobile</label>
