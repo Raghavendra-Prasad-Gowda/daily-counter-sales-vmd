@@ -155,7 +155,7 @@ test.describe('POST /api/auth/register — role rules and persistence', () => {
     expect(hashedWith).toEqual(['secret99', 10]);
 
     const { data } = created.calls[0][0];
-    expect(data).toEqual({ username: 'bob', mobile: '98', password_hash: 'HASHED', role: 'salesperson', shift_id: 2 });
+    expect(data).toEqual({ username: 'bob', mobile: '98', password_hash: 'HASHED', role: 'salesperson', is_super_admin: false, shift_id: 2 });
     expect(JSON.stringify(created.calls)).not.toContain('secret99');
     expect(auditData()).toMatchObject({ action: 'USER_REGISTERED', record_id: 50, user_id: 1 });
     expect(auditData().new_values).not.toContain('secret99');
@@ -181,6 +181,19 @@ test.describe('POST /api/auth/register — role rules and persistence', () => {
 
     expect((await post(request, { username: 'plain', password: 'secret99' }, makeSuperAdminToken())).status()).toBe(201);
     expect(created.calls[1][0].data).toMatchObject({ role: 'salesperson', shift_id: null });
+  });
+
+  test('a super admin can create another super admin (stored as admin + is_super_admin)', async ({ request }) => {
+    const res = await post(request, { username: 'root3', password: 'secret99', role: 'super_admin' }, makeSuperAdminToken());
+    expect(res.status()).toBe(201);
+    expect(created.calls[0][0].data).toMatchObject({ role: 'admin', is_super_admin: true });
+    expect(JSON.parse(auditData().new_values)).toMatchObject({ role: 'admin', is_super_admin: true });
+  });
+
+  test('a regular admin cannot create a super admin', async ({ request }) => {
+    const res = await post(request, { username: 'eve', password: 'secret99', role: 'super_admin' }, makeAdminToken());
+    expect(res.status()).toBe(403);
+    expect(created.calls).toHaveLength(0);
   });
 
   test('duplicate username → 400 without creating anything', async ({ request }) => {
@@ -283,6 +296,29 @@ test.describe('PUT /api/users/:id — rules', () => {
   test('a super admin can promote to admin', async ({ request }) => {
     expect((await put(request, { role: 'admin' }, makeSuperAdminToken())).status()).toBe(200);
     expect(updater.calls[0][0].data.role).toBe('admin');
+  });
+
+  test('a super admin can promote a user to super admin (role admin + flag)', async ({ request }) => {
+    expect((await put(request, { role: 'super_admin' }, makeSuperAdminToken())).status()).toBe(200);
+    expect(updater.calls[0][0].data).toMatchObject({ role: 'admin', is_super_admin: true });
+  });
+
+  test('a regular admin cannot promote to super admin', async ({ request }) => {
+    expect((await put(request, { role: 'super_admin' })).status()).toBe(403);
+    expect(updater.calls).toHaveLength(0);
+  });
+
+  test('a super admin can never be demoted to admin or salesperson', async ({ request }) => {
+    ctx.mockPrisma.user.findUnique.mockResolvedValue(target({ is_super_admin: true, role: 'admin' }));
+    for (const role of ['admin', 'salesperson']) {
+      const res = await put(request, { role }, makeSuperAdminToken());
+      expect(res.status()).toBe(400);
+      expect((await res.json()).message).toMatch(/cannot be changed/i);
+    }
+    expect(updater.calls).toHaveLength(0);
+    // re-sending the same role is fine, and other fields can still be edited
+    expect((await put(request, { role: 'super_admin', mobile: '5' }, makeSuperAdminToken())).status()).toBe(200);
+    expect((await put(request, { mobile: '6' }, makeSuperAdminToken())).status()).toBe(200);
   });
 
   test('renaming to an existing username → 400', async ({ request }) => {

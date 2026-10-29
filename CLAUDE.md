@@ -146,7 +146,7 @@ This is atomic with the lock operation — both succeed or both roll back.
 | `admin` | Full access to all shifts, users, reports, settings |
 | `super_admin` | `admin` + can create other admins, backdate rates, override protected records |
 
-`is_super_admin` is a boolean flag on the User model, used alongside `role`. Only `admin + is_super_admin = true` gets super-admin privileges.
+`is_super_admin` is a boolean flag on the User model, used alongside `role`. Super admins are created/promoted through the API's `super_admin` request role (stored as `admin` + flag) and can never be demoted. Only `admin + is_super_admin = true` gets super-admin privileges.
 
 ### 4.5a MFA
 Admins can use TOTP (authenticator app) two-factor login. A super admin enrols themselves (Settings → Security) and can **require** MFA on other admins (Users page); a required admin who isn't enrolled must enrol at their next login before any session is issued. Salespersons never use MFA. Login pauses with a short-lived pending token that `verifyToken` rejects; see `server/CLAUDE.md` (Auth routes) for the flow. Files: `server/services/mfaService.js`, `server/utils/mfaCrypto.js`, `server/controllers/mfa.controller.js`, `server/routes/mfa.routes.js`, `client/src/components/MfaSettings.jsx`.

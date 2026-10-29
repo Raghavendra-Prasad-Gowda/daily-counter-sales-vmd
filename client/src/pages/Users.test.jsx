@@ -49,7 +49,7 @@ describe('Users — list', () => {
     expect(within(rowOf('manager')).getByText('Inactive')).toBeInTheDocument();
     expect(within(rowOf('manager')).getByText('—')).toBeInTheDocument();
     expect(within(rowOf('legacy')).getByText('Store Manager')).toBeInTheDocument();
-    expect(within(rowOf('boss')).getByText('Admin')).toBeInTheDocument();
+    expect(within(rowOf('boss')).getByText('Super Admin')).toBeInTheDocument();
     expect(rowOf('boss').querySelector('svg[title="Super Admin"], svg title')).toBeTruthy();
   });
 
@@ -110,7 +110,7 @@ describe('Users — create', () => {
   it('a super admin can also create admins (and then no shift is asked for)', async () => {
     currentUser = { role: 'admin', isSuperAdmin: true };
     const f = await open();
-    expect(within(fieldByLabel(f, 'Role')).getAllByRole('option').map((o) => o.value)).toEqual(['salesperson', 'admin']);
+    expect(within(fieldByLabel(f, 'Role')).getAllByRole('option').map((o) => o.value)).toEqual(['salesperson', 'admin', 'super_admin']);
     expect(fieldByLabel(f, 'Shift Assignment')).toBeInTheDocument();
     fireEvent.change(fieldByLabel(f, 'Role'), { target: { value: 'admin' } });
     expect(within(f).queryByText('Shift Assignment')).not.toBeInTheDocument();
@@ -243,6 +243,54 @@ describe('Users — reset password', () => {
     fireEvent.click(within(f).getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByPlaceholderText('Enter new password')).not.toBeInTheDocument();
     expect(api.post).not.toHaveBeenCalled();
+  });
+});
+
+describe('Users — super admin role', () => {
+  const openEdit = async (name) => {
+    mount();
+    await screen.findByText(name, { selector: 'td' });
+    fireEvent.click(within(rowOf(name)).getByTitle('Edit User'));
+    return screen.getByRole('heading', { name: /edit user/i }).closest('div.relative').querySelector('form');
+  };
+
+  it('labels a super admin\'s row "Super Admin"', async () => {
+    mount();
+    await screen.findByText('boss', { selector: 'td' });
+    expect(within(rowOf('boss')).getByText('Super Admin')).toBeInTheDocument();
+    expect(within(rowOf('manager')).getByText('Admin')).toBeInTheDocument();
+  });
+
+  it('creating a super admin posts role "super_admin"', async () => {
+    currentUser = { role: 'admin', isSuperAdmin: true };
+    api.post.mockResolvedValue({ data: {} });
+    mount();
+    await screen.findByText('ravi', { selector: 'td' });
+    fireEvent.click(screen.getByRole('button', { name: /add user/i }));
+    const f = form('Add New User');
+    fireEvent.change(fieldByLabel(f, 'Username'), { target: { value: 'root2' } });
+    fireEvent.change(fieldByLabel(f, 'Password'), { target: { value: 'secret123' } });
+    fireEvent.change(fieldByLabel(f, 'Role'), { target: { value: 'super_admin' } });
+    fireEvent.submit(f);
+    await waitFor(() => expect(api.post).toHaveBeenCalled());
+    expect(api.post.mock.calls[0][1].role).toBe('super_admin');
+  });
+
+  it('editing a super admin shows the Super Admin role, locked', async () => {
+    currentUser = { role: 'admin', isSuperAdmin: true };
+    const f = await openEdit('boss');
+    const role = fieldByLabel(f, 'Role');
+    expect(role).toHaveValue('super_admin');
+    expect(role).toBeDisabled();
+    expect(screen.getByText(/role cannot be changed/i)).toBeInTheDocument();
+  });
+
+  it('a regular admin never sees the Super Admin option', async () => {
+    mount();
+    await screen.findByText('ravi', { selector: 'td' });
+    fireEvent.click(screen.getByRole('button', { name: /add user/i }));
+    const opts = within(fieldByLabel(form('Add New User'), 'Role')).getAllByRole('option').map((o) => o.value);
+    expect(opts).toEqual(['salesperson']);
   });
 });
 

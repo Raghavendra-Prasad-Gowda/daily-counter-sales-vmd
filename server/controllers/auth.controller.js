@@ -25,10 +25,15 @@ const register = asyncHandler(async (req, res) => {
 
     const { username, mobile, password, role, shift_id } = data;
 
+    // 'super_admin' is a request-level role: it is stored as role 'admin' plus
+    // the is_super_admin flag (the flag is what every permission check reads).
+    const isSuperAdminRole = role === 'super_admin';
+    const storedRole = isSuperAdminRole ? 'admin' : (role || 'salesperson');
+
     // Role creation permissions:
-    // - Super admins can create 'admin' and 'salesperson' users
+    // - Super admins can create 'super_admin', 'admin' and 'salesperson' users
     // - Regular admins can only create 'salesperson' users
-    if (role === 'admin' && !req.user.is_super_admin) {
+    if ((role === 'admin' || isSuperAdminRole) && !req.user.is_super_admin) {
         throw new AppError('Only super admins can create admin users', 403);
     }
     if (!req.user.is_super_admin && role !== 'salesperson') {
@@ -42,7 +47,7 @@ const register = asyncHandler(async (req, res) => {
 
     const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
     const newUser = await prisma.user.create({
-        data: { username, mobile, password_hash: passwordHash, role: role || 'salesperson', shift_id: shift_id ?? null }
+        data: { username, mobile, password_hash: passwordHash, role: storedRole, is_super_admin: isSuperAdminRole, shift_id: shift_id ?? null }
     });
 
     await createAuditLog({
@@ -50,7 +55,7 @@ const register = asyncHandler(async (req, res) => {
         action: AUDIT_ACTIONS.USER_REGISTERED,
         tableName: 'users',
         recordId: newUser.id,
-        newValues: { username, role: newUser.role, shift_id: newUser.shift_id },
+        newValues: { username, role: newUser.role, is_super_admin: newUser.is_super_admin, shift_id: newUser.shift_id },
         ipAddress: req.ip
     });
 
