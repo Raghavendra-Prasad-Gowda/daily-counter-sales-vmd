@@ -148,7 +148,7 @@ Parses a route param string to a positive integer.
 | Schema Key | Used In | Required Fields | Optional Fields |
 |-----------|---------|-----------------|-----------------|
 | `login` | POST /api/auth/login | `username`, `password` | — |
-| `register` | POST /api/auth/register | `username`, `password` | `mobile`, `role`, `shift_id` |
+| `register` | POST /api/auth/register | `username`, `password` | `mobile`, `role` (`super_admin` \| `admin` \| `salesperson`), `shift_id` |
 | `createProduct` | POST /api/products | `name`, `unit` | `category_id`, `type` |
 | `updateProduct` | PUT /api/products/:id | — | `name`, `category_id`, `type`, `unit`, `is_active` |
 | `createCategory` | POST /api/categories | `name` | `description` |
@@ -158,7 +158,13 @@ Parses a route param string to a positive integer.
 | `upsertInventory` | POST /api/inventory/daily | `date`, `items[]` | `finalize` |
 | `resetPassword` | POST /api/users/:id/reset-password | `password` (min 8) | — |
 | `changePassword` | POST /api/settings/change-password | `currentPassword`, `newPassword` | — |
-| `updateUser` | PUT /api/users/:id | — | `username`, `mobile`, `role`, `shift_id`, `is_active` |
+| `verifyMfaLogin` | POST /api/auth/mfa/verify | `mfaToken`, `code` | — |
+| `mfaSetupToken` | POST /api/auth/mfa/setup-required | `mfaToken` | — |
+| `confirmRequiredMfa` | POST /api/auth/mfa/confirm-required | `mfaToken`, `code` (6 digits) | — |
+| `confirmMfa` | POST /api/mfa/confirm | `code` (6 digits) | — |
+| `disableMfa` | POST /api/mfa/disable | `password` | — |
+| `setMfaRequired` | PUT /api/users/:id/mfa-required | `required` (boolean) | — |
+| `updateUser` | PUT /api/users/:id | — | `username`, `mobile`, `role` (`super_admin` \| `admin` \| `salesperson`), `shift_id`, `is_active` |
 | `updateProfile` | PUT /api/settings/profile | — | `username`, `mobile` |
 | `updateAppSettings` | PUT /api/settings/app | `{ key: value }` map | — |
 | `reorderProducts` | PATCH /api/products/reorder | `productOrders[]` | — |
@@ -197,9 +203,10 @@ AppSettings (key-value store)
 - No cascade delete on `product_id` FK — rates survive product deactivation
 
 **`User`**
+- MFA columns: `mfa_secret` (encrypted TOTP secret), `mfa_enabled`, `mfa_backup_codes` (bcrypt hashes), `mfa_required` (policy set by a super admin). Demoting an admin to salesperson clears all four. `GET /api/users` also returns `mfa_enabled` / `mfa_required` (never the secret or codes). Deploying needs `npx prisma migrate deploy` + `npx prisma generate`
 - `is_active = false` = soft-delete (records are retained)
 - `is_super_admin` is a standalone boolean, not a role value
-- `role` enum values: `'admin'`, `'salesperson'`
+- `role` enum values: `'admin'`, `'salesperson'`. The API also accepts `'super_admin'` as a *request* role on register / `PUT /api/users/:id` (super admins only): it is stored as `role = 'admin'` + `is_super_admin = true`. A super admin can never be changed to another role (400)
 - `SYSTEM_USER_ID = 1` is reserved; never assign to a real person
 
 **`InventoryLock` vs `ShiftLock`**
@@ -230,6 +237,20 @@ All routes are under `/api/`. All routes require `verifyToken` unless explicitly
 | POST | `/login` | — | Authenticate; sets httpOnly cookie + returns `accessToken` in body |
 | POST | `/logout` | verifyToken | Clears httpOnly cookie; logs LOGOUT audit event |
 | POST | `/register` | verifyToken, isAdmin | Create new user; only super-admins can create admins |
+| POST | `/mfa/verify` | — (pending `mfaToken`; 15 req / 15 min) | MFA login step 2 for an enrolled admin: `{ mfaToken, code }` (6-digit TOTP or `XXXXX-XXXXX` backup code, which is consumed). Returns the normal login body |
+| POST | `/mfa/setup-required` | — (pending `mfaToken`; 30 req / 15 min) | Forced enrollment step 1 (account has `mfa_required`, not enrolled): returns `{ otpauth, qrCodeDataUrl }`, stores an encrypted pending secret |
+| POST | `/mfa/confirm-required` | — (pending `mfaToken`; 15 req / 15 min) | Forced enrollment step 2: `{ mfaToken, code }`; enables MFA and returns the login body plus one-time `backupCodes` |
+
+**MFA login flow (admins only; salespersons never):** after a correct password, `POST /login` returns `{ mfaVerifyRequired: true, mfaToken }` (`mfa_enabled`) or `{ mfaSetupRequired: true, mfaToken }` (`mfa_required` but not enrolled) **instead of a session** — no cookie, no `accessToken`. `mfaToken` is a 5-minute JWT `{ mfaUserId, mfaPending }`; `verifyToken` rejects any token carrying `mfaPending` (401), so it can only be redeemed at the `/mfa/*` endpoints above. TOTP secrets are AES-256-GCM encrypted at rest (`utils/mfaCrypto.js`, key derived from `JWT_SECRET` — rotating it forces re-enrollment); backup codes are bcrypt-hashed. Wrong codes write an `MFA_FAILED` audit row + Slack card. There is no account lockout; brute force is limited by the per-endpoint rate limiters.
+
+### MFA — `/api/mfa` (self-service, calling super admin only) and policy
+| Method | Path | Middleware | Notes |
+|--------|------|-----------|-------|
+| GET | `/api/mfa/status` | verifyToken, isSuperAdmin | `{ mfaEnabled }` |
+| POST | `/api/mfa/setup` | verifyToken, isSuperAdmin | Returns `{ otpauth, qrCodeDataUrl }`; 400 if already enabled |
+| POST | `/api/mfa/confirm` | verifyToken, isSuperAdmin | `{ code }` (6 digits); enables MFA, returns one-time `{ backupCodes }` |
+| POST | `/api/mfa/disable` | verifyToken, isSuperAdmin | `{ password }`; wipes secret + backup codes |
+| PUT | `/api/users/:id/mfa-required` | verifyToken, isSuperAdmin | `{ required: boolean }`; target must be an `admin`, not yourself. `true` only sets the policy (they enrol at next login); `false` also wipes their enrollment. Audited (`MFA_REQUIRED_SET/UNSET`) |
 
 ### Products — `/api/products`
 | Method | Path | Middleware | Description |
@@ -313,17 +334,17 @@ All routes are under `/api/`. All routes require `verifyToken` unless explicitly
 All routes are `[verifyToken, isAdmin]`. Balance = `SUM(signed_amount)`. **One concept for corrections: every entry — credit, payment or opening balance — is edited or hard-deleted** (there is no reversal any more). Because delete removes the row, every edit/delete is audited (`LEDGER_ENTRY_UPDATED` / `LEDGER_ENTRY_DELETED`, with the old values incl. type and products). Old `REVERSAL` rows and the entries they cancelled stay as read-only history.
 | Method | Path | Notes |
 |--------|------|-------|
-| GET | `/` | `?search=&include_inactive=true&page=&limit=`; search matches name or mobile on the server; returns `{ customers[], total_outstanding, pagination }`; each customer has `created_by_name` (null for customers created before creators were tracked). `total_outstanding` always covers **all** active customers, not just the page |
-| POST | `/` | `{ name, mobile }` — **both mandatory**. `mobile`: optional leading `+`, spaces/dashes allowed, 10–15 digits, ≤ 20 chars (trimmed). The schema is **strict**: `opening_balance` / `product_ids` (removed) are rejected with 400, never silently dropped. Stores `created_by` = the signed-in user; active names are unique (case-insensitive). Starts with a zero balance; balances come from ledger entries |
-| GET | `/daily-summary` | `?date=YYYY-MM-DD&page=&limit=` (paged like the ledger, 25 per page; strict date format; default today in India; future → 400). One day's activity per customer: `{ date, rows[{ customer_id, name, mobile, credit_given, recovered, balance_owed }], totals{ credit_given, recovered, balance_owed }, total_outstanding, pagination }`. Only customers with a credit or payment **dated that day** are listed (sorted by name). `credit_given` = `CREDIT_GIVEN` entries only (an opening balance is not credit given that day); `recovered` = `PAYMENT` entries; entries cancelled by an old reversal are left out of the day's figures. `balance_owed` = that customer's balance **as of the end of that day** (all entries dated ≤ it); `totals` cover **all** customers with activity that day (not just the page); `total_outstanding` covers **every active customer** as of that day. Registered before `/:id/*` routes |
+| GET | `/` | `?search=&include_inactive=true&status=pending\|cleared\|advance&page=&limit=`; search matches name or mobile on the server; `status` filters on the balance (`pending` = owes money, `cleared` = exactly 0 incl. no entries yet, `advance` = paid more than owed i.e. negative; anything else → 400) and applies before paging; returns `{ customers[], total_outstanding, total_advance, pending_count, advance_count, pagination }` — `total_outstanding` sums only the **positive** balances (advances are **not** netted off), `total_advance` is the sum of the negative ones (as a positive number), `pending_count` / `advance_count` count the customers, all over every active customer ignoring search/status; a customer's `balance` is **negative** when they hold an advance; each customer has `created_by_name` (null for customers created before creators were tracked). `total_outstanding` always covers **all** active customers, not just the page |
+| POST | `/` | `{ name, mobile }` — **both mandatory**. `mobile`: optional leading `+`, spaces/dashes allowed, 10–15 digits, ≤ 20 chars (trimmed). The schema is **strict**: `opening_balance` / `product_ids` (removed) are rejected with 400, never silently dropped. Stores `created_by` = the signed-in user; active names are unique (case-insensitive, and runs of spaces inside the name collapse to one first, so `Ravi  Kumar` clashes with `Ravi Kumar`; deleted customers do not hold a name). Starts with a zero balance; balances come from ledger entries |
+| GET | `/daily-summary` | `?date=YYYY-MM-DD&page=&limit=` (paged like the ledger, 25 per page; strict date format; default today in India; future → 400). One day's activity per customer: `{ date, rows[{ customer_id, name, mobile, credit_given, recovered, balance_owed }], totals{ credit_given, recovered, balance_owed, advance_held }, total_outstanding, total_advance, pagination }`. Only customers with a credit or payment **dated that day** are listed (sorted by name). `credit_given` = `CREDIT_GIVEN` entries only (an opening balance is not credit given that day); `recovered` = `PAYMENT` entries; entries cancelled by an old reversal are left out of the day's figures. `balance_owed` = that customer's balance **as of the end of that day** (all entries dated ≤ it; **negative** = advance held); `totals` cover **all** customers with activity that day (not just the page) — `totals.balance_owed` and `total_outstanding` add up only the positive balances, `advance_held` / `total_advance` the advances; `total_outstanding` covers **every active customer** as of that day. Registered before `/:id/*` routes |
 | GET | `/report` | `?from=&to=&created_by=&page=&limit=` — the **customer credit report**. `from`/`to` strict `YYYY-MM-DD`, default today in India, `from` ≤ `to`, not in the future; `created_by` = a user id (the "added by" filter; invalid → 400). Every `CREDIT_GIVEN` and `PAYMENT` dated in the range (both ends included), oldest first: `{ from, to, created_by, rows[{ …ledger entry fields, customer_id, customer_name, customer_mobile }], pagination, totals{ credit_given, recovered, entries }, filter_options{ users[] } }`. Only `rows` is paged; `totals` cover the whole range. Opening balances and entries cancelled by an old reversal are left out. `filter_options.users` lists everyone who has ever recorded a credit or payment, whatever the filter. Registered before `/:id/*` routes |
 | PUT | `/:id` | Mobile only; same rules as create (it cannot be cleared) |
-| DELETE | `/:id` | Soft delete; refused unless balance is exactly 0 |
+| DELETE | `/:id` | Soft delete; refused unless balance is exactly 0 (a customer holding an **advance** is refused too, with its own message) |
 | PATCH | `/:id/restore` | Re-activates; refused if an active customer holds the name |
 | GET | `/:id/ledger` | `?page=&limit=`; returns `{ customer, balance, entries[], pagination, entries_total, filter_options }` with entries **newest first** (page of 25 by default), each with running balance (computed over the full history), `products[{id,name,unit,quantity}]` (`quantity` null on older entries) and `created_by_name`. `balance` is the full total |
-| POST | `/:id/entries` | `CREDIT_GIVEN` (optional `products[{ product_id, quantity? }]` — every product must be active, `quantity` is optional, > 0, ≤ 3 decimals, in the product's own unit (packet, litre, …), each product once; stored in `customer_ledger_entry_products.quantity`. The older `product_ids[]` form is still accepted and means no quantity; sending both is a 400) or `PAYMENT` (+ `payment_mode`); `note` ≤ 2000 chars; payments may never take the balance below 0 at any date |
-| PUT | `/:id/entries/:entryId` | Any live entry. Body: any of `amount`, `entry_date`, `note` (≥ 1 field; empty/`null` note clears it), plus `payment_mode` (**payments only**) or `products[{ product_id, quantity? }]` / `product_ids[]` (**credits / opening balance only**; `[]` clears; the list replaces the entry's products *and* quantities; products already on the entry are kept even if switched off since, only newly added ones must be active). 400 if the entry is a legacy `REVERSAL` or was cancelled by one, the date is in the future, or the edit would take the balance below 0 at any date (different message for payments vs credits). 404 if not this customer's entry. Old/new values audited |
-| DELETE | `/:id/entries/:entryId` | Any live entry, hard delete (product links cascade). Refused (400) if removing it would leave a later payment larger than what was owed at its date — e.g. deleting a credit a payment depends on — and for legacy reversal rows / cancelled entries. Deleting a payment can never fail the balance check. Old values audited |
+| POST | `/:id/entries` | `CREDIT_GIVEN` (optional `products[{ product_id, quantity? }]` — every product must be active, `quantity` is optional, > 0, ≤ 3 decimals, in the product's own unit (packet, litre, …), each product once; stored in `customer_ledger_entry_products.quantity`. The older `product_ids[]` form is still accepted and means no quantity; sending both is a 400) or `PAYMENT` (+ `payment_mode`); `note` ≤ 2000 chars. **Excess amount:** a payment that would take the balance below 0 at any date is refused (400 "Payment exceeds the amount owed…") **unless the body has `allow_excess: true`** — then it is recorded and the extra is kept as an **advance** (negative balance); the audit row gets `excess_kept_as_advance: true`. `allow_excess` is boolean and for payments only (credit → 400); it does nothing when the payment is not actually excess. "Excess" means the entry takes the ledger **lower than it already went**, so a **credit is never excess** (a customer holding an advance can still take goods on credit; the advance is used up first) and **every further payment on a customer who already holds an advance is excess** again |
+| PUT | `/:id/entries/:entryId` | Any live entry. Body: any of `amount`, `entry_date`, `note` (≥ 1 field; empty/`null` note clears it), plus `payment_mode` (**payments only**) or `products[{ product_id, quantity? }]` / `product_ids[]` (**credits / opening balance only**; `[]` clears; the list replaces the entry's products *and* quantities; products already on the entry are kept even if switched off since, only newly added ones must be active). 400 if the entry is a legacy `REVERSAL` or was cancelled by one, the date is in the future, or the edit would push the ledger **further below 0 than it already was** (compared as the lowest running balance before vs after, so a ledger holding an advance can still have notes/modes edited) — except a **payment** edit sent with `allow_excess: true` (confirmed extra), which skips that check (`allow_excess` on a credit → 400; it alone is not an edit → "Nothing to update"); different message for payments vs credits. 404 if not this customer's entry. Old/new values audited |
+| DELETE | `/:id/entries/:entryId` | Any live entry, hard delete (product links cascade). Refused (400) if removing it would push the ledger further below 0 than it already was — e.g. deleting a credit a payment depends on (it would turn that payment into an unconfirmed advance) — and for legacy reversal rows / cancelled entries. Deleting a payment can never fail the balance check. Old values audited |
 
 Ledger column filters (`utils/ledgerFilters.js`, query params on `GET /:id/ledger`): `type` (OPENING|CREDIT_GIVEN|PAYMENT|REVERSAL), `from` / `to` (YYYY-MM-DD, inclusive), `product_id`, `created_by` (user id), `q` (note contains, case-insensitive, max 100 chars), `min_amount` / `max_amount` (absolute amount, so payments match on size). Blank values are ignored; invalid values or `from > to` / `min > max` return 400. Filters are applied **after** running balances are computed over the full history, so a filtered row keeps its true balance and `balance` stays the full total. `pagination.total` is the filtered count, `entries_total` the unfiltered one, and `filter_options` (`{ users[], products[] }`) lists only people/products present in that ledger.
 
@@ -420,6 +441,8 @@ totalProfit  = soldQty × (sellingPrice - purchasePrice)
 | `BCRYPT_ROUNDS` | 10 | No |
 | `JWT_EXPIRES_IN` | 7200 (2 hrs) | No |
 | `AUTO_LOCK_HOUR` | 1 (1 AM India) | No |
+| `MFA_PENDING_EXPIRES_IN` | 300 (5 min) | No |
+| `MFA_BACKUP_CODE_COUNT` | 8 | No |
 
 ---
 
@@ -476,7 +499,7 @@ Tests run the real Express app **in-process against a mocked Prisma client** —
 
 | Style | Files | Purpose |
 |-------|-------|---------|
-| Status-code specs (one per resource) | `auth`, `users`, `products`, `categories`, `rates`, `inventory`, `inventory-lock`, `reports`, `settings`, `shifts`, `audit-logs`, `health`, `customers` `.spec.js` | Per-endpoint contract: auth guard, validation, happy path, 404s |
+| Status-code specs (one per resource) | `auth`, `users`, `products`, `categories`, `rates`, `inventory`, `inventory-lock`, `reports`, `settings`, `shifts`, `audit-logs`, `health`, `customers`, `mfa` `.spec.js` | Per-endpoint contract: auth guard, validation, happy path, 404s |
 | Behavioural specs on an in-memory DB (`helpers/fake-db.js`) | `inventory-flow`, `reports-flow`, `rates-flow`, `catalog-flow`, `accounts-flow`, `locks-audit-flow` `.spec.js` | Real business rules end to end: shift hand-off, finalization chain, propagation, aggregation maths, privilege rules, cascades, audit trail |
 | Extra unit/logic specs | `app`, `auth-users`, `catalog`, `inventory-logic`, `rates-logic`, `reports-logic`, `settings-audit-locks`, `scripts`, `slack`, `unit-utils` `.spec.js` | Assert on what is *written* (Prisma call args, audit rows); auto-lock with a frozen India clock; startup scripts; Slack day-summary maths. `test.fixme` marks a known open bug with the desired behaviour encoded — flip to `test` when fixed |
 | Cross-cutting | `access-control.spec.js` (every route × every guard; fails if a route is added without a row), `error-handling.spec.js` (global handler, no leaks, races), `slack-events.spec.js` (every event renders a card), `utils-unit.spec.js` (pure helpers, schemas, constants) | Guarantees that don't belong to one resource |

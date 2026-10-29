@@ -10,6 +10,7 @@ import {
 import clsx from 'clsx';
 import InventoryForm from '../components/InventoryForm';
 import Notification from '../components/Notification';
+import MfaSettings from '../components/MfaSettings';
 
 const Settings = () => {
     const { user } = useAuth();
@@ -145,6 +146,7 @@ const Settings = () => {
     const tabs = [
         { id: 'profile', label: 'Profile', icon: User },
         { id: 'password', label: 'Password', icon: Lock },
+        ...(user?.role === 'admin' && user?.isSuperAdmin ? [{ id: 'security', label: 'Security', icon: Shield }] : []),
         ...(user?.role === 'admin' ? [{ id: 'layout', label: 'Counter Layout', icon: SettingsIcon }] : [])
     ];
 
@@ -199,6 +201,16 @@ const Settings = () => {
                 </div>
 
                 <div className="p-6">
+                    {/* Security (MFA) Tab — super admins only */}
+                    {activeTab === 'security' && (
+                        <MfaSettings
+                            onNotify={(message, type) => {
+                                setNotification({ type, message });
+                                setTimeout(() => setNotification(null), 3000);
+                            }}
+                        />
+                    )}
+
                     {/* Profile Tab */}
                     {activeTab === 'profile' && (
                         <div className="space-y-6 max-w-2xl">

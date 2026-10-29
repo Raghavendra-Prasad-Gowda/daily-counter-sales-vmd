@@ -28,6 +28,12 @@ const SLACK_EVENTS = {
     ADMIN_LOGOUT:         'ADMIN_LOGOUT',
     SALESPERSON_LOGIN:    'SALESPERSON_LOGIN',
     SALESPERSON_LOGOUT:   'SALESPERSON_LOGOUT',
+    // MFA — admin two-factor login (see services/mfaService.js)
+    MFA_ENABLED:          'MFA_ENABLED',
+    MFA_DISABLED:         'MFA_DISABLED',
+    MFA_FAILED:           'MFA_FAILED',
+    MFA_REQUIRED_SET:     'MFA_REQUIRED_SET',
+    MFA_REQUIRED_UNSET:   'MFA_REQUIRED_UNSET',
     // User CRUD
     USER_REGISTERED:      'USER_REGISTERED',
     USER_UPDATED:         'USER_UPDATED',
@@ -73,6 +79,11 @@ const EVENT_COLOR = {
     [SLACK_EVENTS.ADMIN_LOGOUT]:              COLORS.BLUE,
     [SLACK_EVENTS.SALESPERSON_LOGIN]:         COLORS.BLUE,
     [SLACK_EVENTS.SALESPERSON_LOGOUT]:        COLORS.BLUE,
+    [SLACK_EVENTS.MFA_ENABLED]:               COLORS.GREEN,
+    [SLACK_EVENTS.MFA_DISABLED]:              COLORS.RED,
+    [SLACK_EVENTS.MFA_FAILED]:                COLORS.RED,
+    [SLACK_EVENTS.MFA_REQUIRED_SET]:          COLORS.AMBER,
+    [SLACK_EVENTS.MFA_REQUIRED_UNSET]:        COLORS.BLUE,
     [SLACK_EVENTS.SERVER_ERROR]:              COLORS.RED,
     [SLACK_EVENTS.SERVER_STARTED]:            COLORS.GREEN,
     [SLACK_EVENTS.SERVER_SHUTDOWN]:           COLORS.AMBER,
@@ -640,6 +651,49 @@ function buildCard(event, data) {
                     ['\uD83D\uDC51 Added by',       data.registeredBy || '\u2014']
                 ])
             ], `New User Registered \u2014 ${data.username}`);
+
+        case SLACK_EVENTS.MFA_ENABLED:
+            return card(event, [
+                headerBlock('\uD83D\uDEE1\uFE0F MFA Enabled'),
+                fieldsBlock([
+                    ['\uD83D\uDC64 Username', data.username],
+                    ['\uD83D\uDCCB Enabled via', data.requiredBy || 'Self-service']
+                ])
+            ], `MFA Enabled \u2014 ${data.username}`);
+
+        case SLACK_EVENTS.MFA_DISABLED:
+            return card(event, [
+                headerBlock('\u26A0\uFE0F MFA Disabled'),
+                fieldsBlock([['\uD83D\uDC64 Username', data.username]])
+            ], `MFA Disabled \u2014 ${data.username}`);
+
+        case SLACK_EVENTS.MFA_FAILED:
+            return card(event, [
+                headerBlock('\uD83D\uDEAB Wrong MFA Code'),
+                fieldsBlock([
+                    ['\uD83D\uDC64 Username',   data.username],
+                    ['\uD83C\uDF10 IP Address', data.ip || 'unknown']
+                ])
+            ], `Wrong MFA Code \u2014 ${data.username}`);
+
+        case SLACK_EVENTS.MFA_REQUIRED_SET:
+            return card(event, [
+                headerBlock('\uD83D\uDD10 MFA Required'),
+                fieldsBlock([
+                    ['\uD83D\uDC64 User',        data.username],
+                    ['\uD83D\uDC51 Required by', actor]
+                ]),
+                textBlock('They will be asked to set up MFA the next time they log in.')
+            ], `MFA Required \u2014 ${data.username}`);
+
+        case SLACK_EVENTS.MFA_REQUIRED_UNSET:
+            return card(event, [
+                headerBlock('\uD83D\uDD13 MFA No Longer Required'),
+                fieldsBlock([
+                    ['\uD83D\uDC64 User',      data.username],
+                    ['\uD83D\uDC51 Lifted by', actor]
+                ])
+            ], `MFA No Longer Required \u2014 ${data.username}`);
 
         case SLACK_EVENTS.USER_UPDATED: {
             const changes = [];

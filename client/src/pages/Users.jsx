@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import api from '../api/axios';
-import { UserPlus, Trash2, Plus, Pencil, Key, X, Shield, Search, ChevronLeft, ChevronRight } from 'lucide-react';
+import { UserPlus, Trash2, Plus, Pencil, Key, X, Shield, ShieldCheck, Search, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import Notification from '../components/Notification';
 import ConfirmationModal from '../components/ConfirmationModal';
@@ -33,6 +33,29 @@ const Users = () => {
         userId: null,
         password: ''
     });
+
+    // Super admin forcing/lifting the MFA requirement on another admin.
+    const handleToggleMfaRequired = (user) => {
+        const requiring = !user.mfa_required;
+        setConfirmation({
+            isOpen: true,
+            title: requiring ? 'Require MFA' : 'Stop Requiring MFA',
+            message: requiring
+                ? `${user.username} will be asked to set up an authenticator app the next time they sign in.`
+                : `${user.username} will no longer need MFA, and their current MFA enrollment will be removed.`,
+            confirmText: requiring ? 'Require MFA' : 'Stop Requiring',
+            action: async () => {
+                try {
+                    await api.put(`/api/users/${user.id}/mfa-required`, { required: requiring });
+                    setNotification({ type: 'success', message: `MFA ${requiring ? 'required' : 'no longer required'} for ${user.username}` });
+                    await fetchUsers();
+                } catch (error) {
+                    setNotification({ type: 'error', message: error.response?.data?.message || 'Failed to update MFA requirement' });
+                }
+                setConfirmation({ isOpen: false });
+            }
+        });
+    };
 
     const fetchUsers = async () => {
         try {
@@ -81,7 +104,7 @@ const Users = () => {
             username: user.username,
             mobile: user.mobile || '',
             password: '',
-            role: user.role,
+            role: user.is_super_admin ? 'super_admin' : user.role,
             shift_id: user.shift_id ?? '',
             is_active: user.is_active
         });
@@ -263,6 +286,7 @@ const Users = () => {
                             <th className="px-6 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide">Role</th>
                             <th className="px-6 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide">Shift</th>
                             <th className="px-6 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide">Status</th>
+                            <th className="px-6 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide">MFA</th>
                             <th className="px-6 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide">Created At</th>
                             <th className="px-6 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide">Actions</th>
                         </tr>
@@ -280,7 +304,7 @@ const Users = () => {
                                                 ? 'bg-blue-100 text-blue-800'
                                                 : 'bg-green-100 text-green-800'
                                             }`}>
-                                            {user.role === 'salesperson' ? 'Salesperson' : user.role === 'user' ? 'Store Manager' : 'Admin'}
+                                            {user.is_super_admin ? 'Super Admin' : user.role === 'salesperson' ? 'Salesperson' : user.role === 'user' ? 'Store Manager' : 'Admin'}
                                         </span>
                                         {user.is_super_admin && (
                                             <Shield className="w-4 h-4 text-yellow-500" title="Super Admin" />
@@ -302,6 +326,18 @@ const Users = () => {
                                         {user.is_active ? 'Active' : 'Inactive'}
                                     </span>
                                 </td>
+                                <td className="px-6 py-4 whitespace-nowrap text-center">
+                                    {user.role === 'admin' ? (
+                                        <span className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${user.mfa_enabled
+                                            ? 'bg-green-100 text-green-800'
+                                            : user.mfa_required ? 'bg-amber-100 text-amber-800' : 'bg-gray-100 text-gray-600'
+                                            }`}>
+                                            {user.mfa_enabled ? 'On' : user.mfa_required ? 'Required' : 'Off'}
+                                        </span>
+                                    ) : (
+                                        <span className="text-xs text-gray-400">—</span>
+                                    )}
+                                </td>
                                 <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 text-center">
                                     {new Date(user.created_at).toLocaleDateString()}
                                 </td>
@@ -321,6 +357,15 @@ const Users = () => {
                                         >
                                             <Key className="w-4 h-4" />
                                         </button>
+                                        {currentUser?.isSuperAdmin && user.role === 'admin' && (
+                                            <button
+                                                onClick={() => handleToggleMfaRequired(user)}
+                                                className={user.mfa_required ? 'text-green-600 hover:text-green-900' : 'text-gray-500 hover:text-gray-800'}
+                                                title={user.mfa_required ? `Stop requiring MFA for ${user.username}` : `Require MFA for ${user.username}`}
+                                            >
+                                                <ShieldCheck className="w-4 h-4" />
+                                            </button>
+                                        )}
                                         <button
                                             onClick={() => handleDeleteClick(user)}
                                             className={`${user.is_super_admin
@@ -392,7 +437,8 @@ const Users = () => {
                                 <select
                                     value={formData.role}
                                     onChange={e => setFormData({ ...formData, role: e.target.value })}
-                                    className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2"
+                                    className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 disabled:bg-gray-100"
+                                    disabled={!!editingUser?.is_super_admin}
                                 >
                                     {/* Salesperson option - available to both admin and super admin */}
                                     <option value="salesperson">Salesperson</option>
@@ -401,7 +447,15 @@ const Users = () => {
                                     {currentUser?.isSuperAdmin && (
                                         <option value="admin">Admin</option>
                                     )}
+
+                                    {/* Super Admin option - only for super admins (a super admin can never be demoted) */}
+                                    {currentUser?.isSuperAdmin && (
+                                        <option value="super_admin">Super Admin</option>
+                                    )}
                                 </select>
+                                {editingUser?.is_super_admin && (
+                                    <p className="mt-1 text-xs text-gray-500">A super admin's role cannot be changed.</p>
+                                )}
                                 {!currentUser?.isSuperAdmin && (
                                     <p className="mt-1 text-xs text-gray-500">
                                         You can only create salesperson users. Only super admins can create admin users.
@@ -409,7 +463,7 @@ const Users = () => {
                                 )}
                                 {currentUser?.isSuperAdmin && (
                                     <p className="mt-1 text-xs text-blue-600">
-                                        As a super admin, you can create both admin and salesperson users.
+                                        As a super admin, you can create super admin, admin and salesperson users.
                                     </p>
                                 )}
                             </div>
@@ -528,7 +582,7 @@ const Users = () => {
                 title={confirmation.title}
                 message={confirmation.message}
                 isDanger={confirmation.isDanger}
-                confirmText="Delete"
+                confirmText={confirmation.confirmText || 'Delete'}
             />
         </div>
     );

@@ -5,8 +5,10 @@
  * stored: it is always SUM(signed_amount) over the customer's ledger entries,
  * so it carries forward automatically. Every entry — credit, payment or opening
  * balance — is corrected by editing or hard-deleting it; each edit and delete is
- * written to the audit log with the old values and may never take the balance
- * below zero at any date. (Old REVERSAL rows from before this are kept as
+ * written to the audit log with the old values. A payment may exceed what is owed only
+ * when the caller confirms it (allow_excess): the extra is kept as an advance, i.e. a
+ * negative balance. Edits and deletes may never push the ledger further below zero than
+ * it already was. (Old REVERSAL rows from before this are kept as
  * read-only history; new reversals can no longer be created.)
  *
  * Every write that touches a customer's ledger first locks the customer row
@@ -21,7 +23,7 @@ const { DB_TRANSACTION_TIMEOUT_MS, LEDGER_TYPES } = require('../utils/constants'
 const { createAuditLog, AUDIT_ACTIONS } = require('../utils/auditLog');
 const { parsePaging, buildPagination } = require('../utils/pagination');
 const { parseLedgerFilters, applyLedgerFilters, buildFilterOptions } = require('../utils/ledgerFilters');
-const { toPaise, fromPaise, withRunningBalance, sumBalance, isLedgerNonNegative } = require('../utils/customerLedger');
+const { toPaise, fromPaise, withRunningBalance, sumBalance, ledgerFloor } = require('../utils/customerLedger');
 
 const getIndiaDate = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 const toDbDate = (yyyyMmDd) => new Date(`${yyyyMmDd}T00:00:00.000Z`);
@@ -89,9 +91,19 @@ const assertNameAvailable = async (tx, name, excludeId = null) => {
     if (clash) throw new AppError('An active customer with this name already exists', 400);
 };
 
+const CUSTOMER_STATUSES = ['pending', 'cleared', 'advance'];
+const STATUS_MATCHES = {
+    pending: (paise) => paise > 0, // owes money
+    cleared: (paise) => paise === 0, // owes nothing and holds nothing (incl. no entries yet)
+    advance: (paise) => paise < 0 // paid more than was owed
+};
+
 const getCustomers = asyncHandler(async (req, res) => {
-    const { search, include_inactive } = req.query;
+    const { search, include_inactive, status } = req.query;
     const paging = parsePaging(req.query);
+    if (status !== undefined && status !== '' && !CUSTOMER_STATUSES.includes(status)) {
+        throw new AppError("status must be 'pending', 'cleared' or 'advance'", 400);
+    }
 
     const term = search ? String(search).trim() : '';
     const where = {
@@ -104,18 +116,34 @@ const getCustomers = asyncHandler(async (req, res) => {
         })
     };
 
-    const total = await prisma.customer.count({ where });
+    // Balances are not stored, so the matching customers' sums decide which ids qualify for a status.
+    let rowsWhere = where;
+    if (status) {
+        const [matching, sums] = await Promise.all([
+            prisma.customer.findMany({ where, select: { id: true } }),
+            prisma.customerLedgerEntry.groupBy({
+                by: ['customer_id'],
+                where: { customer: where },
+                _sum: { signed_amount: true }
+            })
+        ]);
+        const paiseById = new Map(sums.map(s => [s.customer_id, toPaise(s._sum.signed_amount || 0)]));
+        const ids = matching.map(c => c.id).filter(id => STATUS_MATCHES[status](paiseById.get(id) || 0));
+        rowsWhere = { ...where, id: { in: ids } };
+    }
+
+    const total = await prisma.customer.count({ where: rowsWhere });
     const pagination = buildPagination({ ...paging, total });
 
     const customers = await prisma.customer.findMany({
-        where,
+        where: rowsWhere,
         include: { creator: { select: { username: true } } },
         orderBy: { name: 'asc' },
         skip: (pagination.page - 1) * pagination.limit,
         take: pagination.limit
     });
 
-    // Balances for the rows on this page, and the outstanding total across ALL active customers.
+    // Balances for the rows on this page, and the totals across ALL active customers.
     const [pageSums, activeSums] = await Promise.all([
         prisma.customerLedgerEntry.groupBy({
             by: ['customer_id'],
@@ -135,9 +163,21 @@ const getCustomers = asyncHandler(async (req, res) => {
         created_by_name: creator?.username ?? null,
         balance: fromPaise(balanceById.get(c.id) || 0)
     }));
-    const totalOutstanding = fromPaise(activeSums.reduce((acc, s) => acc + toPaise(s._sum.signed_amount || 0), 0));
+    // Outstanding is only what customers owe; advances are not netted off against it but reported on their own.
+    const activePaise = activeSums.map(s => toPaise(s._sum.signed_amount || 0));
+    const totalOutstanding = fromPaise(activePaise.filter(p => p > 0).reduce((a, p) => a + p, 0));
+    const totalAdvance = fromPaise(-activePaise.filter(p => p < 0).reduce((a, p) => a + p, 0));
+    const pendingCount = activePaise.filter(p => p > 0).length;
+    const advanceCount = activePaise.filter(p => p < 0).length;
 
-    res.status(200).json({ customers: rows, total_outstanding: totalOutstanding, pagination });
+    res.status(200).json({
+        customers: rows,
+        total_outstanding: totalOutstanding,
+        total_advance: totalAdvance,
+        pending_count: pendingCount,
+        advance_count: advanceCount,
+        pagination
+    });
 });
 
 /**
@@ -146,6 +186,9 @@ const getCustomers = asyncHandler(async (req, res) => {
  * Entries an old reversal cancelled are left out of the day's figures (they never really happened);
  * the balance still includes every entry, exactly as the ledger does.
  */
+const owedOf = (paises) => fromPaise(paises.filter(p => p > 0).reduce((a, p) => a + p, 0));
+const advanceOf = (paises) => fromPaise(-paises.filter(p => p < 0).reduce((a, p) => a + p, 0));
+
 const getDailySummary = asyncHandler(async (req, res) => {
     const today = getIndiaDate();
     const raw = req.query.date;
@@ -213,9 +256,11 @@ const getDailySummary = asyncHandler(async (req, res) => {
         date,
         rows: rows.slice((pagination.page - 1) * pagination.limit, pagination.page * pagination.limit),
         pagination,
-        totals: { credit_given: sum('credit_given'), recovered: sum('recovered'), balance_owed: sum('balance_owed') },
+        totals: { credit_given: sum('credit_given'), recovered: sum('recovered'), balance_owed: owedOf(rows.map(r => toPaise(r.balance_owed))), advance_held: advanceOf(rows.map(r => toPaise(r.balance_owed))) },
         // Everything owed by all active customers at the end of that day, whether or not they had activity.
-        total_outstanding: fromPaise(activeBalances.reduce((acc, b) => acc + toPaise(b._sum.signed_amount || 0), 0))
+        // Advances (negative balances) are not netted off; they are reported separately.
+        total_outstanding: owedOf(activeBalances.map(b => toPaise(b._sum.signed_amount || 0))),
+        total_advance: advanceOf(activeBalances.map(b => toPaise(b._sum.signed_amount || 0)))
     });
 });
 
@@ -379,8 +424,11 @@ const deleteCustomer = asyncHandler(async (req, res) => {
             select: { signed_amount: true }
         });
         const balance = sumBalance(entries);
-        if (balance !== 0) {
+        if (balance > 0) {
             throw new AppError(`Cannot delete: customer still owes ₹${balance.toFixed(2)}. Settle the balance first.`, 400);
+        }
+        if (balance < 0) {
+            throw new AppError(`Cannot delete: customer holds an advance of ₹${Math.abs(balance).toFixed(2)}. Adjust or refund it first.`, 400);
         }
 
         const deleted = await tx.customer.update({ where: { id }, data: { is_active: false } });
@@ -483,7 +531,10 @@ const createLedgerEntry = asyncHandler(async (req, res) => {
         });
 
         const candidate = { id: Number.MAX_SAFE_INTEGER, entry_date: toDbDate(entryDate), signed_amount: signed };
-        if (!isLedgerNonNegative([...existing, candidate])) {
+        // Excess = this entry takes the ledger lower than it already went (a credit never does, so a customer
+        // holding an advance can still take goods on credit, and each extra payment on an advance is excess again).
+        const isExcess = ledgerFloor([...existing, candidate]) < ledgerFloor(existing);
+        if (isExcess && !data.allow_excess) {
             throw new AppError('Payment exceeds the amount owed by this customer', 400);
         }
 
@@ -513,7 +564,8 @@ const createLedgerEntry = asyncHandler(async (req, res) => {
                 payment_mode: data.payment_mode || null,
                 product_ids: items.map(i => i.product_id),
                 products: items.map(i => ({ product_id: i.product_id, quantity: i.quantity ?? null })),
-                entry_date: entryDate
+                entry_date: entryDate,
+                ...(isExcess && { excess_kept_as_advance: true })
             },
             ipAddress: req.ip,
             tx
@@ -577,6 +629,7 @@ const updateLedgerEntry = asyncHandler(async (req, res) => {
         if (!isPayment && data.payment_mode !== undefined) throw new AppError('Payment mode applies to payments only', 400);
         const items = productItemsFrom(data);
         if (isPayment && items !== undefined) throw new AppError('Products apply to credits, not payments', 400);
+        if (!isPayment && data.allow_excess) throw new AppError('Excess amount applies to payments only', 400);
 
         const before = entrySnapshot(entry); // taken first so the audit trail always shows the true old values
 
@@ -594,13 +647,15 @@ const updateLedgerEntry = asyncHandler(async (req, res) => {
             changes.products = { deleteMany: {}, create: linkRows(items) };
         }
 
-        // The ledger must still never go below zero at any point in time.
+        // The ledger may not go further below zero than it already was — unless a payment is being
+        // edited with allow_excess, i.e. the caller confirmed the extra is kept as an advance.
         const all = await tx.customerLedgerEntry.findMany({
             where: { customer_id: id },
             select: { id: true, entry_date: true, signed_amount: true }
         });
         const after = all.map(e => (e.id === entryId ? { ...e, ...changes } : e));
-        if (!isLedgerNonNegative(after)) throw new AppError(negativeBalanceMessage(entry.type), 400);
+        const confirmedExcess = isPayment && data.allow_excess;
+        if (!confirmedExcess && ledgerFloor(after) < ledgerFloor(all)) throw new AppError(negativeBalanceMessage(entry.type), 400);
 
         const result = await tx.customerLedgerEntry.update({ where: { id: entryId }, data: changes, include: ENTRY_INCLUDE });
 
@@ -637,7 +692,7 @@ const deleteLedgerEntry = asyncHandler(async (req, res) => {
             where: { customer_id: id },
             select: { id: true, entry_date: true, signed_amount: true }
         });
-        if (!isLedgerNonNegative(all.filter(e => e.id !== entryId))) {
+        if (ledgerFloor(all.filter(e => e.id !== entryId)) < ledgerFloor(all)) {
             throw new AppError('Cannot delete: a later payment would then be larger than the amount owed. Adjust or delete that payment first.', 400);
         }
 

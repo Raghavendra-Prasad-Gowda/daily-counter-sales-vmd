@@ -11,6 +11,12 @@ const BCRYPT_ROUNDS = 10;
 // JWT token lifetime in seconds (2 hours)
 const JWT_EXPIRES_IN = 7200;
 
+// How long a login gets to complete the MFA step before it must restart (seconds)
+const MFA_PENDING_EXPIRES_IN = 300;
+
+// One-time backup codes issued when MFA is enabled
+const MFA_BACKUP_CODE_COUNT = 8;
+
 // Auto-lock kicks in once the India clock passes this hour on the following day
 const AUTO_LOCK_HOUR = 1;
 
@@ -21,4 +27,4 @@ const DB_TRANSACTION_TIMEOUT_MS = 30000;
 const LEDGER_TYPES = { OPENING: 'OPENING', CREDIT_GIVEN: 'CREDIT_GIVEN', PAYMENT: 'PAYMENT', REVERSAL: 'REVERSAL' };
 const PAYMENT_MODES = ['CASH', 'UPI', 'BANK'];
 
-module.exports = { LEDGER_TYPES, PAYMENT_MODES, SYSTEM_USER_ID, MIN_PASSWORD_LENGTH, BCRYPT_ROUNDS, JWT_EXPIRES_IN, AUTO_LOCK_HOUR, DB_TRANSACTION_TIMEOUT_MS };
+module.exports = { LEDGER_TYPES, PAYMENT_MODES, SYSTEM_USER_ID, MIN_PASSWORD_LENGTH, BCRYPT_ROUNDS, JWT_EXPIRES_IN, MFA_PENDING_EXPIRES_IN, MFA_BACKUP_CODE_COUNT, AUTO_LOCK_HOUR, DB_TRANSACTION_TIMEOUT_MS };

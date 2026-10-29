@@ -30,6 +30,8 @@ const getAllUsers = asyncHandler(async (req, res) => {
             shift: { select: { id: true, name: true, login_time: true } },
             is_super_admin: true,
             is_active: true,
+            mfa_enabled: true,
+            mfa_required: true,
             created_at: true
         },
         orderBy: { id: 'asc' }
@@ -42,7 +44,10 @@ const updateUser = asyncHandler(async (req, res) => {
 
     const data = validate(schemas.updateUser, req, res);
     if (!data) return;
-    const { username, mobile, role, shift_id, is_active } = data;
+    const { username, mobile, role: requestedRole, shift_id, is_active } = data;
+    // 'super_admin' is a request-level role: stored as role 'admin' + is_super_admin.
+    const promoteToSuperAdmin = requestedRole === 'super_admin';
+    const role = promoteToSuperAdmin ? 'admin' : requestedRole;
 
     // Get the user being updated to check if they're a super admin
     const userToUpdate = await prisma.user.findUnique({
@@ -57,8 +62,13 @@ const updateUser = asyncHandler(async (req, res) => {
         throw new AppError('You do not have permission to edit this user', 403);
     }
 
+    // A super admin can never be demoted, by any code path (CLAUDE.md §8.9).
+    if (userToUpdate.is_super_admin && requestedRole && !promoteToSuperAdmin) {
+        throw new AppError('Super admin accounts cannot be changed to another role', 400);
+    }
+
     // Role update permissions:
-    // - Only super admins can set role to 'admin'
+    // - Only super admins can set role to 'admin' or 'super_admin'
     // - Regular admins can only set role to 'salesperson'
     if (role === 'admin' && !req.user.is_super_admin) {
         throw new AppError('Only super admins can promote users to admin role', 403);
@@ -75,9 +85,15 @@ const updateUser = asyncHandler(async (req, res) => {
         if (existingUser) throw new AppError('Username already exists', 400);
     }
 
+    // Demoting an admin to salesperson must wipe any MFA state — salespersons
+    // have no MFA UI, so a stray flag would be invisible and unfixable.
+    const clearMfa = role === 'salesperson' && userToUpdate.role === 'admin'
+        ? { mfa_enabled: false, mfa_required: false, mfa_secret: null, mfa_backup_codes: [] }
+        : {};
+
     const updatedUser = await prisma.user.update({
         where: { id },
-        data: { username, mobile, role, shift_id: shift_id !== undefined ? shift_id : undefined, is_active },
+        data: { username, mobile, role, shift_id: shift_id !== undefined ? shift_id : undefined, is_active, ...(promoteToSuperAdmin ? { is_super_admin: true } : {}), ...clearMfa },
         select: {
             id: true,
             username: true,

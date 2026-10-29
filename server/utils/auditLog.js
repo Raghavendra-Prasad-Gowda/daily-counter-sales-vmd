@@ -72,6 +72,11 @@ const AUDIT_ACTIONS = {
     FAILED_LOGIN:        'FAILED_LOGIN',
     LOGOUT:              'LOGOUT',
     USER_REGISTERED:     'USER_REGISTERED',
+    MFA_ENABLED:         'MFA_ENABLED',
+    MFA_DISABLED:        'MFA_DISABLED',
+    MFA_FAILED:          'MFA_FAILED',
+    MFA_REQUIRED_SET:    'MFA_REQUIRED_SET',
+    MFA_REQUIRED_UNSET:  'MFA_REQUIRED_UNSET',
 
     // User management
     USER_UPDATED:        'USER_UPDATED',

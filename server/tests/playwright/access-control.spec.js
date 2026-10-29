@@ -27,6 +27,10 @@ const ROUTES = [
   // auth
   ['POST', '/api/auth/register', 'admin'],
   ['POST', '/api/auth/logout', 'user'],
+  ['GET', '/api/mfa/status', 'super'],
+  ['POST', '/api/mfa/setup', 'super'],
+  ['POST', '/api/mfa/confirm', 'super'],
+  ['POST', '/api/mfa/disable', 'super'],
   // audit logs
   ['GET', '/api/audit-logs', 'super'],
   ['GET', '/api/audit-logs/filters', 'super'],
@@ -89,6 +93,7 @@ const ROUTES = [
   ['GET', '/api/users', 'admin'],
   ['PUT', '/api/users/1', 'admin'],
   ['POST', '/api/users/1/reset-password', 'admin'],
+  ['PUT', '/api/users/1/mfa-required', 'super'],
   ['DELETE', '/api/users/1', 'admin'],
 ];
 
@@ -189,8 +194,8 @@ test.describe('route inventory', () => {
     });
     // 8 + 8 + ... — exact count guards against adding a route without a matrix row
     const covered = ROUTES.length;
-    // login is public and therefore not in the matrix
-    const publicRoutes = declared.filter((d) => d.startsWith('auth POST /login')).length;
+    // login and the pending-token MFA steps are public (no session yet) and therefore not in the matrix
+    const publicRoutes = declared.filter((d) => d.startsWith('auth POST /login') || d.startsWith('auth POST /mfa/')).length;
     expect(declared.length - publicRoutes).toBe(covered);
   });
 });

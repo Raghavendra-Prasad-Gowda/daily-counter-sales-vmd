@@ -30,6 +30,15 @@ model User {
   shift_id          Int?
   is_super_admin    Boolean               @default(false)
   is_active         Boolean               @default(true)
+  // MFA (see services/mfaService.js). mfa_secret is the TOTP secret,
+  // AES-256-GCM-encrypted at rest; mfa_enabled stays false until a live code
+  // confirms enrollment. mfa_backup_codes holds bcrypt-hashed one-time codes.
+  // mfa_required is a policy a super admin sets on another admin: login then
+  // forces enrollment before a session is issued.
+  mfa_secret        String?
+  mfa_enabled       Boolean               @default(false)
+  mfa_backup_codes  String[]              @default([])
+  mfa_required      Boolean               @default(false)
   created_at        DateTime              @default(now())
   updated_at        DateTime              @updatedAt
   shift             Shift?                @relation(fields: [shift_id], references: [id])

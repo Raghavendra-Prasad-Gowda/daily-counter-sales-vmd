@@ -29,7 +29,7 @@
 | Backend | Node.js + Express | Express 5 |
 | ORM | Prisma | Latest |
 | Database | PostgreSQL | (Supabase) |
-| Authentication | JWT (httpOnly cookies + Bearer header) | — |
+| Authentication | JWT (httpOnly cookies + Bearer header); optional TOTP MFA for admins (otplib + qrcode) | — |
 | Input Validation | Zod | Latest |
 | Testing | Playwright | e2e / API-level |
 | Logging | Winston + Morgan | — |
@@ -146,7 +146,10 @@ This is atomic with the lock operation — both succeed or both roll back.
 | `admin` | Full access to all shifts, users, reports, settings |
 | `super_admin` | `admin` + can create other admins, backdate rates, override protected records |
 
-`is_super_admin` is a boolean flag on the User model, used alongside `role`. Only `admin + is_super_admin = true` gets super-admin privileges.
+`is_super_admin` is a boolean flag on the User model, used alongside `role`. Super admins are created/promoted through the API's `super_admin` request role (stored as `admin` + flag) and can never be demoted. Only `admin + is_super_admin = true` gets super-admin privileges.
+
+### 4.5a MFA
+Admins can use TOTP (authenticator app) two-factor login. A super admin enrols themselves (Settings → Security) and can **require** MFA on other admins (Users page); a required admin who isn't enrolled must enrol at their next login before any session is issued. Salespersons never use MFA. Login pauses with a short-lived pending token that `verifyToken` rejects; see `server/CLAUDE.md` (Auth routes) for the flow. Files: `server/services/mfaService.js`, `server/utils/mfaCrypto.js`, `server/controllers/mfa.controller.js`, `server/routes/mfa.routes.js`, `client/src/components/MfaSettings.jsx`.
 
 ### 4.6 Rate History
 `RateSheet` records are **immutable historical records**. Changing an `effective_date` creates a new entry rather than updating in place. `is_current = true` marks the active rate. Use `getRatesMapForDate(date)` from `server/utils/ratesHelper.js` — never query rates directly in reports/aggregation.
@@ -446,7 +449,7 @@ Supabase (PostgreSQL)
 | `server/config/logger.js` | Winston logger — use instead of `console.log` |
 | `server/controllers/inventory.controller.js` | Core domain logic (907 lines) |
 | `server/controllers/inventory-lock.controller.js` | Day-level lock + auto-lock logic |
-| `server/controllers/customers.controller.js` | Admin-only customer credit ledger (balance = SUM of `signed_amount`; every entry is corrected by edit or delete, audited; no reversals) |
+| `server/controllers/customers.controller.js` | Admin-only customer credit ledger (balance = SUM of `signed_amount`, negative = advance from a confirmed excess payment; every entry is corrected by edit or delete, audited; no reversals) |
 | `server/utils/pagination.js` | `parsePaging()` / `buildPagination()` — shared page/limit contract for list endpoints |
 | `server/utils/ledgerFilters.js` | Ledger column filters: `parseLedgerFilters()`, `applyLedgerFilters()`, `buildFilterOptions()` |
 | `server/utils/customerLedger.js` | Pure ledger helpers: running balance, non-negative check (integer paise) |
@@ -456,6 +459,9 @@ Supabase (PostgreSQL)
 | `client/src/utils/dateUtils.js` | India timezone date helpers |
 | `client/src/components/Layout.jsx` | App shell, sidebar nav, role-based menu |
 | `client/src/components/InventoryForm.jsx` | Core stock entry form |
+| `client/src/pages/Customers.jsx` | Customer Credit split view: collapsible customer list (search, All/Pending/Cleared) + the open customer's ledger |
+| `client/src/components/CustomerLedgerPanel.jsx` | One customer's balance, Record Payment / Add Credit and ledger — used by the split view and `/customers/:id` |
+| `client/src/utils/balance.js` | Customer balance presentation: owed red / settled green / advance (excess payment) purple, `formatBalance()` |
 
 ---
 

@@ -85,6 +85,16 @@ describe('response interceptor', () => {
     expect(window.location.href).toBe('/login');
   });
 
+  it('does NOT redirect on a 401 from an MFA login step (wrong code / expired pending token)', async () => {
+    seedSession();
+    await expect(captured.responseErr({
+      config: { url: '/api/auth/mfa/verify' },
+      response: { status: 401, data: { message: 'Invalid authentication code' } },
+    })).rejects.toBeTruthy();
+    expect(localStorage.getItem('token')).toBe('t');
+    expect(window.location.href).toBe('/dashboard');
+  });
+
   it('forces logout when the token is missing entirely (403 "No token provided!")', async () => {
     seedSession();
     await expect(failWith(403, 'No token provided!')).rejects.toBeTruthy();

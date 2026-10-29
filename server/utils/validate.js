@@ -44,7 +44,7 @@ const schemas = {
         username: z.string().min(1, 'Username is required').max(100, 'Username cannot exceed 100 characters'),
         password: z.string().min(MIN_PASSWORD_LENGTH, `Password must be at least ${MIN_PASSWORD_LENGTH} characters`),
         mobile: z.string().max(20, 'Mobile number cannot exceed 20 characters').optional(),
-        role: z.enum(['admin', 'salesperson']).optional(),
+        role: z.enum(['super_admin', 'admin', 'salesperson']).optional(),
         shift_id: z.number().int().positive().nullable().optional(),
     }),
 
@@ -115,10 +115,42 @@ const schemas = {
         newPassword: z.string().min(MIN_PASSWORD_LENGTH, `New password must be at least ${MIN_PASSWORD_LENGTH} characters`),
     }),
 
+    // MFA — login step 2: the short-lived mfaToken from login() plus a
+    // 6-digit TOTP code or an "XXXXX-XXXXX" backup code.
+    verifyMfaLogin: z.object({
+        mfaToken: z.string().min(1, 'MFA session token is required'),
+        code: z.string().min(6, 'Code is required').max(20, 'Code is too long'),
+    }),
+
+    // MFA — self-service enrollment confirmation (super admin's own account).
+    confirmMfa: z.object({
+        code: z.string().length(6, 'Code must be exactly 6 digits').regex(/^\d{6}$/, 'Code must be digits only'),
+    }),
+
+    disableMfa: z.object({
+        password: z.string().min(1, 'Password is required'),
+    }),
+
+    // MFA — forced first-time enrollment at login (mfa_required policy). No
+    // full session exists yet, so these carry the pending mfaToken instead.
+    mfaSetupToken: z.object({
+        mfaToken: z.string().min(1, 'MFA session token is required'),
+    }),
+
+    confirmRequiredMfa: z.object({
+        mfaToken: z.string().min(1, 'MFA session token is required'),
+        code: z.string().length(6, 'Code must be exactly 6 digits').regex(/^\d{6}$/, 'Code must be digits only'),
+    }),
+
+    // Super admin forcing/lifting an MFA requirement on another admin account.
+    setMfaRequired: z.object({
+        required: z.boolean(),
+    }),
+
     updateUser: z.object({
         username: z.string().min(1, 'Username cannot be empty').max(100, 'Username cannot exceed 100 characters').optional(),
         mobile: z.string().max(20, 'Mobile number cannot exceed 20 characters').optional(),
-        role: z.enum(['admin', 'salesperson']).optional(),
+        role: z.enum(['super_admin', 'admin', 'salesperson']).optional(),
         shift_id: z.number().int().positive().nullable().optional(),
         is_active: z.boolean().optional(),
     }),
@@ -139,7 +171,8 @@ const schemas = {
 
     // Mobile is mandatory: 10–15 digits, optionally with a leading + and spaces/dashes (stored as typed, trimmed).
     createCustomer: z.object({
-        name: z.string().trim().min(1, 'Customer name is required').max(255, 'Customer name cannot exceed 255 characters'),
+        // Inner runs of spaces collapse to one, so "Ravi  Kumar" cannot slip past the duplicate-name check.
+        name: z.string().trim().min(1, 'Customer name is required').max(255, 'Customer name cannot exceed 255 characters').transform((v) => v.replace(/\s+/g, ' ')),
         mobile: customerMobile,
     }).strict(), // an old client still sending opening_balance gets a clear 400 instead of silently losing it
 
@@ -155,7 +188,12 @@ const schemas = {
         note: z.string().trim().max(2000, 'Note cannot exceed 2000 characters').optional(),
         product_ids: productIds.optional(),
         products: productItems.optional(),
+        // A payment larger than what is owed is only accepted when the caller confirms it: the extra is kept as an advance.
+        allow_excess: z.boolean({ invalid_type_error: 'allow_excess must be true or false' }).optional(),
     }).superRefine((v, ctx) => {
+        if (v.allow_excess && v.type !== 'PAYMENT') {
+            ctx.addIssue({ code: 'custom', path: ['allow_excess'], message: 'Excess amount applies to payments only' });
+        }
         if (v.type === 'PAYMENT' && (v.product_ids?.length || v.products?.length)) {
             ctx.addIssue({ code: 'custom', path: ['products'], message: 'Products apply to credit entries only' });
         }
@@ -179,7 +217,8 @@ const schemas = {
         note: z.string().trim().max(2000, 'Note cannot exceed 2000 characters').nullable().optional(),
         product_ids: productIds.optional(),
         products: productItems.optional(),
-    }).refine((v) => Object.keys(v).length > 0, { message: 'Nothing to update' })
+        allow_excess: z.boolean({ invalid_type_error: 'allow_excess must be true or false' }).optional(),
+    }).refine((v) => Object.keys(v).some((k) => k !== 'allow_excess'), { message: 'Nothing to update' })
       .refine((v) => v.product_ids === undefined || v.products === undefined, { message: 'Send either products or product_ids, not both' }),
 
     reorderCategories: z.object({

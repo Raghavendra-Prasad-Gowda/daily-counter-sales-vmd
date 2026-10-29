@@ -6,12 +6,14 @@ import Notification from '../components/Notification';
 import InlineLoader from '../components/InlineLoader';
 import Pagination from '../components/Pagination';
 import { formatRupees } from '../utils/constants';
+import { balanceTextClass, formatBalance } from '../utils/balance';
 import { getIndiaDate, formatDateDisplay, formatShortDate } from '../utils/dateUtils';
 
 const EMPTY_SUMMARY = {
     rows: [],
     totals: { credit_given: 0, recovered: 0, balance_owed: 0 },
     total_outstanding: 0,
+    total_advance: 0,
     pagination: null,
 };
 
@@ -60,7 +62,7 @@ const CustomerDailySummary = () => {
         owes: isToday ? 'Owes till now' : `Owes till ${formatShortDate(date)}`,
     };
 
-    const { rows, totals, total_outstanding: totalOutstanding, pagination } = summary;
+    const { rows, totals, total_outstanding: totalOutstanding, total_advance: totalAdvance, pagination } = summary;
 
     return (
         <div className="space-y-6">
@@ -107,6 +109,7 @@ const CustomerDailySummary = () => {
                 <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4 md:p-6">
                     <p className="text-sm font-medium text-gray-500">Total outstanding (all customers)</p>
                     <p className="text-2xl md:text-3xl font-extrabold text-gray-900 mt-1">{formatRupees(totalOutstanding)}</p>
+                    {totalAdvance > 0 && <p className="text-sm font-semibold text-purple-600 mt-1">Advance held {formatRupees(totalAdvance)}</p>}
                 </div>
             </div>
 
@@ -140,8 +143,8 @@ const CustomerDailySummary = () => {
                                 <td className={`${CELL} ${r.recovered > 0 ? 'font-semibold text-green-600' : 'text-gray-400'}`}>
                                     {r.recovered > 0 ? formatRupees(r.recovered) : '—'}
                                 </td>
-                                <td className={`${CELL} font-semibold ${r.balance_owed > 0 ? 'text-red-600' : 'text-green-600'}`}>
-                                    {formatRupees(r.balance_owed)}
+                                <td className={`${CELL} font-semibold ${balanceTextClass(r.balance_owed)}`}>
+                                    {formatBalance(r.balance_owed)}
                                 </td>
                                 <td className="px-2 sm:px-4 py-3 sm:py-4 text-center">
                                     <Link to={`/customers/${r.customer_id}`} className="inline-flex text-blue-600 hover:text-blue-900"
