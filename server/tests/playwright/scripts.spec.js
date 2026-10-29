@@ -139,7 +139,7 @@ test.describe('lock-previous-dates', () => {
 // ─── seed-super-admin ─────────────────────────────────────────────────────────
 
 test.describe('seed-super-admin', () => {
-  const ENV_KEYS = ['SUPER_ADMIN_USERNAME', 'SUPER_ADMIN_PASSWORD', 'ROOT_SUPER_ADMIN_USERNAME', 'ROOT_SUPER_ADMIN_PASSWORD'];
+  const ENV_KEYS = ['ROOT_SUPER_ADMIN_USERNAME', 'ROOT_SUPER_ADMIN_PASSWORD'];
   const savedEnv = {};
   let db;
   let exits;
@@ -152,8 +152,6 @@ test.describe('seed-super-admin', () => {
     ENV_KEYS.forEach((k) => { savedEnv[k] = process.env[k]; });
     process.env.ROOT_SUPER_ADMIN_USERNAME = 'root';
     process.env.ROOT_SUPER_ADMIN_PASSWORD = 'S3cretPass!';
-    process.env.SUPER_ADMIN_USERNAME = 'boss';
-    process.env.SUPER_ADMIN_PASSWORD = 'AdminPass!1';
 
     exits = [];
     process.exit = (code) => { exits.push(code); throw new Error(`process.exit(${code})`); };
@@ -196,24 +194,22 @@ test.describe('seed-super-admin', () => {
     delete require.cache[scriptPath()];
   };
 
-  test('creates the super admin and a plain admin with bcrypt-hashed passwords when none exist', async () => {
-    const hashed = [];
-    ctx.mockBcrypt.hash = async (pw, rounds) => { hashed.push([pw, rounds]); return `HASH:${pw}`; };
+  test('creates the super admin with a bcrypt-hashed password when none exists', async () => {
+    let hashed;
+    ctx.mockBcrypt.hash = async (pw, rounds) => { hashed = [pw, rounds]; return 'HASH'; };
     await seed();
 
-    expect(hashed).toEqual([['S3cretPass!', 10], ['AdminPass!1', 10]]);
+    expect(hashed).toEqual(['S3cretPass!', 10]);
+    expect(db.create.calls).toHaveLength(1);
     expect(db.create.calls[0][0].data).toEqual({
-      username: 'root', password_hash: 'HASH:S3cretPass!', role: 'admin', is_super_admin: true, is_active: true,
-    });
-    expect(db.create.calls[1][0].data).toEqual({
-      username: 'boss', password_hash: 'HASH:AdminPass!1', role: 'admin', is_super_admin: false, is_active: true,
+      username: 'root', password_hash: 'HASH', role: 'admin', is_super_admin: true, is_active: true,
     });
     expect(db.update.calls).toHaveLength(0);
     expect(JSON.stringify(db.create.calls)).not.toContain('"S3cretPass!"');
     expect(db.disconnect.calls).toHaveLength(1);
   });
 
-  test('re-running is idempotent: re-asserts super admin and demotes the legacy account to admin only', async () => {
+  test('re-running updates the existing user (idempotent) and re-asserts super-admin flags', async () => {
     useFindUnique(async () => ({ id: 1 }));
     ctx.mockBcrypt.hash = async () => 'HASH2';
 
@@ -221,11 +217,10 @@ test.describe('seed-super-admin', () => {
     expect(db.create.calls).toHaveLength(0);
     expect(db.update.calls.map((c) => c[0])).toEqual([
       { where: { username: 'root' }, data: { password_hash: 'HASH2', role: 'admin', is_super_admin: true, is_active: true } },
-      { where: { username: 'boss' }, data: { password_hash: 'HASH2', role: 'admin', is_super_admin: false, is_active: true } },
     ]);
   });
 
-  for (const key of ['ROOT_SUPER_ADMIN_USERNAME', 'ROOT_SUPER_ADMIN_PASSWORD', 'SUPER_ADMIN_USERNAME', 'SUPER_ADMIN_PASSWORD']) {
+  for (const key of ['ROOT_SUPER_ADMIN_USERNAME', 'ROOT_SUPER_ADMIN_PASSWORD']) {
     test(`exits with code 1 and touches no data when ${key} is missing`, async () => {
       delete process.env[key];
       await expect(seed()).rejects.toThrow('process.exit(1)');
@@ -235,19 +230,6 @@ test.describe('seed-super-admin', () => {
       expect(db.disconnect.calls).toHaveLength(1);
     });
   }
-
-  test('refuses to run when both env pairs name the same account', async () => {
-    process.env.SUPER_ADMIN_USERNAME = 'root';
-    await expect(seed()).rejects.toThrow('process.exit(1)');
-    expect(db.create.calls).toHaveLength(0);
-    expect(db.update.calls).toHaveLength(0);
-  });
-
-  test('does not demote the legacy account if seeding the super admin fails', async () => {
-    useFindUnique(async ({ where }) => { if (where.username === 'root') throw new Error('db down'); return { id: 2 }; });
-    await expect(seed()).rejects.toThrow('process.exit(1)');
-    expect(db.update.calls).toHaveLength(0);
-  });
 
   test('exits with code 1 on database failure and still disconnects', async () => {
     db.findUnique = recorder(async () => { throw new Error('db down'); });
