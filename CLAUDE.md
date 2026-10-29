@@ -29,7 +29,7 @@
 | Backend | Node.js + Express | Express 5 |
 | ORM | Prisma | Latest |
 | Database | PostgreSQL | (Supabase) |
-| Authentication | JWT (httpOnly cookies + Bearer header) | — |
+| Authentication | JWT (httpOnly cookies + Bearer header); optional TOTP MFA for admins (otplib + qrcode) | — |
 | Input Validation | Zod | Latest |
 | Testing | Playwright | e2e / API-level |
 | Logging | Winston + Morgan | — |
@@ -147,6 +147,9 @@ This is atomic with the lock operation — both succeed or both roll back.
 | `super_admin` | `admin` + can create other admins, backdate rates, override protected records |
 
 `is_super_admin` is a boolean flag on the User model, used alongside `role`. Only `admin + is_super_admin = true` gets super-admin privileges.
+
+### 4.5a MFA
+Admins can use TOTP (authenticator app) two-factor login. A super admin enrols themselves (Settings → Security) and can **require** MFA on other admins (Users page); a required admin who isn't enrolled must enrol at their next login before any session is issued. Salespersons never use MFA. Login pauses with a short-lived pending token that `verifyToken` rejects; see `server/CLAUDE.md` (Auth routes) for the flow. Files: `server/services/mfaService.js`, `server/utils/mfaCrypto.js`, `server/controllers/mfa.controller.js`, `server/routes/mfa.routes.js`, `client/src/components/MfaSettings.jsx`.
 
 ### 4.6 Rate History
 `RateSheet` records are **immutable historical records**. Changing an `effective_date` creates a new entry rather than updating in place. `is_current = true` marks the active rate. Use `getRatesMapForDate(date)` from `server/utils/ratesHelper.js` — never query rates directly in reports/aggregation.

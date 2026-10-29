@@ -27,6 +27,11 @@ const verifyToken = (req, res, next) => {
         if (err) {
             return res.status(401).json({ message: 'Unauthorized!' });
         }
+        // A pending MFA token proves the password step only — it must never
+        // authenticate an ordinary request.
+        if (decoded.mfaPending) {
+            return res.status(401).json({ message: 'Unauthorized!' });
+        }
         req.user = {
             id: decoded.id,
             role: decoded.role,

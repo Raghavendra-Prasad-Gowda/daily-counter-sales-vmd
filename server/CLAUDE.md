@@ -158,6 +158,12 @@ Parses a route param string to a positive integer.
 | `upsertInventory` | POST /api/inventory/daily | `date`, `items[]` | `finalize` |
 | `resetPassword` | POST /api/users/:id/reset-password | `password` (min 8) | — |
 | `changePassword` | POST /api/settings/change-password | `currentPassword`, `newPassword` | — |
+| `verifyMfaLogin` | POST /api/auth/mfa/verify | `mfaToken`, `code` | — |
+| `mfaSetupToken` | POST /api/auth/mfa/setup-required | `mfaToken` | — |
+| `confirmRequiredMfa` | POST /api/auth/mfa/confirm-required | `mfaToken`, `code` (6 digits) | — |
+| `confirmMfa` | POST /api/mfa/confirm | `code` (6 digits) | — |
+| `disableMfa` | POST /api/mfa/disable | `password` | — |
+| `setMfaRequired` | PUT /api/users/:id/mfa-required | `required` (boolean) | — |
 | `updateUser` | PUT /api/users/:id | — | `username`, `mobile`, `role`, `shift_id`, `is_active` |
 | `updateProfile` | PUT /api/settings/profile | — | `username`, `mobile` |
 | `updateAppSettings` | PUT /api/settings/app | `{ key: value }` map | — |
@@ -197,6 +203,7 @@ AppSettings (key-value store)
 - No cascade delete on `product_id` FK — rates survive product deactivation
 
 **`User`**
+- MFA columns: `mfa_secret` (encrypted TOTP secret), `mfa_enabled`, `mfa_backup_codes` (bcrypt hashes), `mfa_required` (policy set by a super admin). Demoting an admin to salesperson clears all four. `GET /api/users` also returns `mfa_enabled` / `mfa_required` (never the secret or codes). Deploying needs `npx prisma migrate deploy` + `npx prisma generate`
 - `is_active = false` = soft-delete (records are retained)
 - `is_super_admin` is a standalone boolean, not a role value
 - `role` enum values: `'admin'`, `'salesperson'`
@@ -230,6 +237,20 @@ All routes are under `/api/`. All routes require `verifyToken` unless explicitly
 | POST | `/login` | — | Authenticate; sets httpOnly cookie + returns `accessToken` in body |
 | POST | `/logout` | verifyToken | Clears httpOnly cookie; logs LOGOUT audit event |
 | POST | `/register` | verifyToken, isAdmin | Create new user; only super-admins can create admins |
+| POST | `/mfa/verify` | — (pending `mfaToken`; 15 req / 15 min) | MFA login step 2 for an enrolled admin: `{ mfaToken, code }` (6-digit TOTP or `XXXXX-XXXXX` backup code, which is consumed). Returns the normal login body |
+| POST | `/mfa/setup-required` | — (pending `mfaToken`; 30 req / 15 min) | Forced enrollment step 1 (account has `mfa_required`, not enrolled): returns `{ otpauth, qrCodeDataUrl }`, stores an encrypted pending secret |
+| POST | `/mfa/confirm-required` | — (pending `mfaToken`; 15 req / 15 min) | Forced enrollment step 2: `{ mfaToken, code }`; enables MFA and returns the login body plus one-time `backupCodes` |
+
+**MFA login flow (admins only; salespersons never):** after a correct password, `POST /login` returns `{ mfaVerifyRequired: true, mfaToken }` (`mfa_enabled`) or `{ mfaSetupRequired: true, mfaToken }` (`mfa_required` but not enrolled) **instead of a session** — no cookie, no `accessToken`. `mfaToken` is a 5-minute JWT `{ mfaUserId, mfaPending }`; `verifyToken` rejects any token carrying `mfaPending` (401), so it can only be redeemed at the `/mfa/*` endpoints above. TOTP secrets are AES-256-GCM encrypted at rest (`utils/mfaCrypto.js`, key derived from `JWT_SECRET` — rotating it forces re-enrollment); backup codes are bcrypt-hashed. Wrong codes write an `MFA_FAILED` audit row + Slack card. There is no account lockout; brute force is limited by the per-endpoint rate limiters.
+
+### MFA — `/api/mfa` (self-service, calling super admin only) and policy
+| Method | Path | Middleware | Notes |
+|--------|------|-----------|-------|
+| GET | `/api/mfa/status` | verifyToken, isSuperAdmin | `{ mfaEnabled }` |
+| POST | `/api/mfa/setup` | verifyToken, isSuperAdmin | Returns `{ otpauth, qrCodeDataUrl }`; 400 if already enabled |
+| POST | `/api/mfa/confirm` | verifyToken, isSuperAdmin | `{ code }` (6 digits); enables MFA, returns one-time `{ backupCodes }` |
+| POST | `/api/mfa/disable` | verifyToken, isSuperAdmin | `{ password }`; wipes secret + backup codes |
+| PUT | `/api/users/:id/mfa-required` | verifyToken, isSuperAdmin | `{ required: boolean }`; target must be an `admin`, not yourself. `true` only sets the policy (they enrol at next login); `false` also wipes their enrollment. Audited (`MFA_REQUIRED_SET/UNSET`) |
 
 ### Products — `/api/products`
 | Method | Path | Middleware | Description |
@@ -420,6 +441,8 @@ totalProfit  = soldQty × (sellingPrice - purchasePrice)
 | `BCRYPT_ROUNDS` | 10 | No |
 | `JWT_EXPIRES_IN` | 7200 (2 hrs) | No |
 | `AUTO_LOCK_HOUR` | 1 (1 AM India) | No |
+| `MFA_PENDING_EXPIRES_IN` | 300 (5 min) | No |
+| `MFA_BACKUP_CODE_COUNT` | 8 | No |
 
 ---
 
@@ -476,7 +499,7 @@ Tests run the real Express app **in-process against a mocked Prisma client** —
 
 | Style | Files | Purpose |
 |-------|-------|---------|
-| Status-code specs (one per resource) | `auth`, `users`, `products`, `categories`, `rates`, `inventory`, `inventory-lock`, `reports`, `settings`, `shifts`, `audit-logs`, `health`, `customers` `.spec.js` | Per-endpoint contract: auth guard, validation, happy path, 404s |
+| Status-code specs (one per resource) | `auth`, `users`, `products`, `categories`, `rates`, `inventory`, `inventory-lock`, `reports`, `settings`, `shifts`, `audit-logs`, `health`, `customers`, `mfa` `.spec.js` | Per-endpoint contract: auth guard, validation, happy path, 404s |
 | Behavioural specs on an in-memory DB (`helpers/fake-db.js`) | `inventory-flow`, `reports-flow`, `rates-flow`, `catalog-flow`, `accounts-flow`, `locks-audit-flow` `.spec.js` | Real business rules end to end: shift hand-off, finalization chain, propagation, aggregation maths, privilege rules, cascades, audit trail |
 | Extra unit/logic specs | `app`, `auth-users`, `catalog`, `inventory-logic`, `rates-logic`, `reports-logic`, `settings-audit-locks`, `scripts`, `slack`, `unit-utils` `.spec.js` | Assert on what is *written* (Prisma call args, audit rows); auto-lock with a frozen India clock; startup scripts; Slack day-summary maths. `test.fixme` marks a known open bug with the desired behaviour encoded — flip to `test` when fixed |
 | Cross-cutting | `access-control.spec.js` (every route × every guard; fails if a route is added without a row), `error-handling.spec.js` (global handler, no leaks, races), `slack-events.spec.js` (every event renders a card), `utils-unit.spec.js` (pure helpers, schemas, constants) | Guarantees that don't belong to one resource |

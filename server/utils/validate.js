@@ -115,6 +115,38 @@ const schemas = {
         newPassword: z.string().min(MIN_PASSWORD_LENGTH, `New password must be at least ${MIN_PASSWORD_LENGTH} characters`),
     }),
 
+    // MFA — login step 2: the short-lived mfaToken from login() plus a
+    // 6-digit TOTP code or an "XXXXX-XXXXX" backup code.
+    verifyMfaLogin: z.object({
+        mfaToken: z.string().min(1, 'MFA session token is required'),
+        code: z.string().min(6, 'Code is required').max(20, 'Code is too long'),
+    }),
+
+    // MFA — self-service enrollment confirmation (super admin's own account).
+    confirmMfa: z.object({
+        code: z.string().length(6, 'Code must be exactly 6 digits').regex(/^\d{6}$/, 'Code must be digits only'),
+    }),
+
+    disableMfa: z.object({
+        password: z.string().min(1, 'Password is required'),
+    }),
+
+    // MFA — forced first-time enrollment at login (mfa_required policy). No
+    // full session exists yet, so these carry the pending mfaToken instead.
+    mfaSetupToken: z.object({
+        mfaToken: z.string().min(1, 'MFA session token is required'),
+    }),
+
+    confirmRequiredMfa: z.object({
+        mfaToken: z.string().min(1, 'MFA session token is required'),
+        code: z.string().length(6, 'Code must be exactly 6 digits').regex(/^\d{6}$/, 'Code must be digits only'),
+    }),
+
+    // Super admin forcing/lifting an MFA requirement on another admin account.
+    setMfaRequired: z.object({
+        required: z.boolean(),
+    }),
+
     updateUser: z.object({
         username: z.string().min(1, 'Username cannot be empty').max(100, 'Username cannot exceed 100 characters').optional(),
         mobile: z.string().max(20, 'Mobile number cannot exceed 20 characters').optional(),

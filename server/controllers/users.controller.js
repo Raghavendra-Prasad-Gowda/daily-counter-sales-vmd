@@ -30,6 +30,8 @@ const getAllUsers = asyncHandler(async (req, res) => {
             shift: { select: { id: true, name: true, login_time: true } },
             is_super_admin: true,
             is_active: true,
+            mfa_enabled: true,
+            mfa_required: true,
             created_at: true
         },
         orderBy: { id: 'asc' }
@@ -75,9 +77,15 @@ const updateUser = asyncHandler(async (req, res) => {
         if (existingUser) throw new AppError('Username already exists', 400);
     }
 
+    // Demoting an admin to salesperson must wipe any MFA state — salespersons
+    // have no MFA UI, so a stray flag would be invisible and unfixable.
+    const clearMfa = role === 'salesperson' && userToUpdate.role === 'admin'
+        ? { mfa_enabled: false, mfa_required: false, mfa_secret: null, mfa_backup_codes: [] }
+        : {};
+
     const updatedUser = await prisma.user.update({
         where: { id },
-        data: { username, mobile, role, shift_id: shift_id !== undefined ? shift_id : undefined, is_active },
+        data: { username, mobile, role, shift_id: shift_id !== undefined ? shift_id : undefined, is_active, ...clearMfa },
         select: {
             id: true,
             username: true,
