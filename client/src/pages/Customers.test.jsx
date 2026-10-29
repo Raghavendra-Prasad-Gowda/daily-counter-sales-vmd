@@ -300,6 +300,21 @@ describe('Customers — advance (excess amount)', () => {
     expect(within(group).getByRole('button', { name: 'Advance' })).toHaveAttribute('aria-pressed', 'true');
   });
 
+  it("has Today's Credit / Today's Recovery filters that ask the server for activity=… and show today's amount", async () => {
+    const todays = { ...ravi, today_amount: 250 };
+    serve(() => resolved({ customers: [todays], total_outstanding: 1500, total_advance: 0, pending_count: 1, advance_count: 0, pagination: pageOf(1, 1) }), [ravi]);
+    mount();
+    await screen.findByText('Ravi Kumar');
+    const group = screen.getByRole('group', { name: 'Filter by balance' });
+    fireEvent.click(within(group).getByRole('button', { name: "Today's Credit" }));
+    await waitFor(() => expect(api.get).toHaveBeenLastCalledWith('/api/customers', { params: { include_inactive: false, page: 1, limit: 25, activity: 'credit_today' } }));
+    expect(within(group).getByRole('button', { name: "Today's Credit" })).toHaveAttribute('aria-pressed', 'true');
+    expect(await screen.findByText('Credit today ₹250.00')).toHaveClass('text-red-600');
+    fireEvent.click(within(group).getByRole('button', { name: "Today's Recovery" }));
+    await waitFor(() => expect(api.get).toHaveBeenLastCalledWith('/api/customers', { params: { include_inactive: false, page: 1, limit: 25, activity: 'recovery_today' } }));
+    expect(await screen.findByText('Paid today ₹250.00')).toHaveClass('text-green-600');
+  });
+
   it('opening a customer with an advance shows "Advance held" on the right as well', async () => {
     withAdvance();
     mount();

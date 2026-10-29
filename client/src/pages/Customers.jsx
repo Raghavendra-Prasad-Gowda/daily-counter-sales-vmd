@@ -17,7 +17,11 @@ const STATUS_FILTERS = [
     { value: 'pending', label: 'Pending' },
     { value: 'cleared', label: 'Cleared' },
     { value: 'advance', label: 'Advance' },
+    { value: 'credit_today', label: "Today's Credit" },
+    { value: 'recovery_today', label: "Today's Recovery" },
 ];
+// These chips filter on today's activity (`activity=`) instead of the balance (`status=`).
+const ACTIVITY_FILTERS = ['credit_today', 'recovery_today'];
 const EMPTY_FORM = { name: '', mobile: '' };
 // Same normalisation the server applies, so "ravi   kumar" and "Ravi Kumar" are the same name.
 const normalizeName = (value) => value.trim().replace(/\s+/g, ' ').toLowerCase();
@@ -31,7 +35,7 @@ const Customers = () => {
     const [advanceCount, setAdvanceCount] = useState(0);
     const [totalAdvance, setTotalAdvance] = useState(0);
     const [takenNames, setTakenNames] = useState([]); // normalised names known to belong to an active customer
-    const [status, setStatus] = useState(''); // '' | 'pending' | 'cleared'
+    const [status, setStatus] = useState(''); // a STATUS_FILTERS value
     const [loading, setLoading] = useState(true);
     const [searchTerm, setSearchTerm] = useState('');
     const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -50,7 +54,8 @@ const Customers = () => {
     const fetchCustomers = useCallback(async () => {
         try {
             const params = { include_inactive: showInactive, page, limit: PAGE_SIZE };
-            if (status) params.status = status;
+            if (ACTIVITY_FILTERS.includes(status)) params.activity = status;
+            else if (status) params.status = status;
             if (debouncedSearch) params.search = debouncedSearch;
             const res = await api.get('/api/customers', { params });
             setCustomers(res.data.customers);
@@ -295,8 +300,15 @@ const Customers = () => {
                                                 </span>
                                                 <span className="block text-xs sm:text-sm text-gray-500 truncate">{c.mobile || '—'}</span>
                                             </span>
-                                            <span className={`shrink-0 text-sm font-bold ${balanceTextClass(c.balance)}`}>
-                                                {formatBalance(c.balance)}
+                                            <span className="shrink-0 sm:text-right">
+                                                <span className={`block text-sm font-bold ${balanceTextClass(c.balance)}`}>
+                                                    {formatBalance(c.balance)}
+                                                </span>
+                                                {c.today_amount !== undefined && (
+                                                    <span className={`block text-xs font-semibold ${status === 'credit_today' ? 'text-red-600' : 'text-green-600'}`}>
+                                                        {status === 'credit_today' ? 'Credit' : 'Paid'} today {formatRupees(c.today_amount)}
+                                                    </span>
+                                                )}
                                             </span>
                                         </button>
                                     </li>
