@@ -98,11 +98,40 @@ const STATUS_MATCHES = {
     advance: (paise) => paise < 0 // paid more than was owed
 };
 
+// Today's activity filters: who took credit / who paid today (India date). Value = the ledger entry type.
+const CUSTOMER_ACTIVITIES = {
+    credit_today: LEDGER_TYPES.CREDIT_GIVEN,
+    recovery_today: LEDGER_TYPES.PAYMENT
+};
+
+/** Paise of the given entry type per customer dated `date`; entries an old reversal cancelled are left out. */
+const activityPaiseByCustomer = async (type, date, customerWhere) => {
+    const found = await prisma.customerLedgerEntry.findMany({
+        where: { type, entry_date: toDbDate(date), customer: customerWhere },
+        select: { id: true, customer_id: true, signed_amount: true }
+    });
+    const reversals = found.length
+        ? await prisma.customerLedgerEntry.findMany({
+            where: { reverses_entry_id: { in: found.map(e => e.id) } },
+            select: { reverses_entry_id: true }
+        })
+        : [];
+    const cancelled = new Set(reversals.map(r => r.reverses_entry_id));
+    const byCustomer = new Map();
+    found.filter(e => !cancelled.has(e.id)).forEach((e) => {
+        byCustomer.set(e.customer_id, (byCustomer.get(e.customer_id) || 0) + Math.abs(toPaise(e.signed_amount)));
+    });
+    return byCustomer;
+};
+
 const getCustomers = asyncHandler(async (req, res) => {
-    const { search, include_inactive, status } = req.query;
+    const { search, include_inactive, status, activity } = req.query;
     const paging = parsePaging(req.query);
     if (status !== undefined && status !== '' && !CUSTOMER_STATUSES.includes(status)) {
         throw new AppError("status must be 'pending', 'cleared' or 'advance'", 400);
+    }
+    if (activity !== undefined && activity !== '' && !CUSTOMER_ACTIVITIES[activity]) {
+        throw new AppError("activity must be 'credit_today' or 'recovery_today'", 400);
     }
 
     const term = search ? String(search).trim() : '';
@@ -130,6 +159,15 @@ const getCustomers = asyncHandler(async (req, res) => {
         const paiseById = new Map(sums.map(s => [s.customer_id, toPaise(s._sum.signed_amount || 0)]));
         const ids = matching.map(c => c.id).filter(id => STATUS_MATCHES[status](paiseById.get(id) || 0));
         rowsWhere = { ...where, id: { in: ids } };
+    }
+
+    // Today's credit / recovery: only customers with such an entry dated today (combines with status and search).
+    let todayPaise = new Map();
+    if (activity) {
+        todayPaise = await activityPaiseByCustomer(CUSTOMER_ACTIVITIES[activity], getIndiaDate(), rowsWhere);
+        const statusIds = rowsWhere.id?.in; // already narrowed by status: keep only those
+        const ids = [...todayPaise.keys()].filter(id => !statusIds || statusIds.includes(id));
+        rowsWhere = { ...rowsWhere, id: { in: ids } };
     }
 
     const total = await prisma.customer.count({ where: rowsWhere });
@@ -161,7 +199,8 @@ const getCustomers = asyncHandler(async (req, res) => {
     const rows = customers.map(({ creator, ...c }) => ({
         ...c,
         created_by_name: creator?.username ?? null,
-        balance: fromPaise(balanceById.get(c.id) || 0)
+        balance: fromPaise(balanceById.get(c.id) || 0),
+        ...(activity && { today_amount: fromPaise(todayPaise.get(c.id) || 0) })
     }));
     // Outstanding is only what customers owe; advances are not netted off against it but reported on their own.
     const activePaise = activeSums.map(s => toPaise(s._sum.signed_amount || 0));
@@ -189,11 +228,29 @@ const getCustomers = asyncHandler(async (req, res) => {
 const owedOf = (paises) => fromPaise(paises.filter(p => p > 0).reduce((a, p) => a + p, 0));
 const advanceOf = (paises) => fromPaise(-paises.filter(p => p < 0).reduce((a, p) => a + p, 0));
 
+const SUMMARY_VIEWS = ['credit', 'recovery'];
+
+/** Products on a customer's credit entries that day, merged by product (quantities add up; null when none was recorded). */
+const mergeProducts = (entries) => {
+    const merged = new Map();
+    entries.flatMap(e => e.products || []).forEach((p) => {
+        const row = merged.get(p.product_id) || { id: p.product_id, name: p.product?.name ?? null, unit: p.product?.unit ?? null, quantity: null };
+        if (p.quantity != null) row.quantity = (row.quantity ?? 0) + Number(p.quantity);
+        merged.set(p.product_id, row);
+    });
+    return [...merged.values()];
+};
+const distinct = (values) => [...new Set(values.filter(Boolean))];
+
 const getDailySummary = asyncHandler(async (req, res) => {
     const today = getIndiaDate();
     const raw = req.query.date;
     if (raw !== undefined && (typeof raw !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(raw))) {
         throw new AppError('Invalid date format. Use YYYY-MM-DD', 400);
+    }
+    const view = req.query.view;
+    if (view !== undefined && view !== '' && !SUMMARY_VIEWS.includes(view)) {
+        throw new AppError("view must be 'credit' or 'recovery'", 400);
     }
     const date = raw ? toDateString(parseDateParam(raw)) : today;
     if (date > today) throw new AppError('Date cannot be in the future', 400);
@@ -201,7 +258,7 @@ const getDailySummary = asyncHandler(async (req, res) => {
 
     const dayEntries = await prisma.customerLedgerEntry.findMany({
         where: { entry_date: day, type: { in: [LEDGER_TYPES.CREDIT_GIVEN, LEDGER_TYPES.PAYMENT] } },
-        select: { id: true, customer_id: true, type: true, signed_amount: true }
+        include: ENTRY_INCLUDE
     });
 
     const reversals = dayEntries.length
@@ -214,9 +271,9 @@ const getDailySummary = asyncHandler(async (req, res) => {
 
     const byCustomer = new Map();
     dayEntries.filter(e => !cancelled.has(e.id)).forEach((e) => {
-        const row = byCustomer.get(e.customer_id) || { credit: 0, recovered: 0 };
+        const row = byCustomer.get(e.customer_id) || { credit: 0, recovered: 0, creditEntries: [], paymentEntries: [] };
         const paise = Math.abs(toPaise(e.signed_amount));
-        if (e.type === LEDGER_TYPES.PAYMENT) row.recovered += paise; else row.credit += paise;
+        if (e.type === LEDGER_TYPES.PAYMENT) { row.recovered += paise; row.paymentEntries.push(e); } else { row.credit += paise; row.creditEntries.push(e); }
         byCustomer.set(e.customer_id, row);
     });
 
@@ -238,7 +295,7 @@ const getDailySummary = asyncHandler(async (req, res) => {
     ]);
     const balanceById = new Map(balances.map(b => [b.customer_id, toPaise(b._sum.signed_amount || 0)]));
 
-    const rows = customers
+    const allRows = customers
         .map(c => ({
             customer_id: c.id,
             name: c.name,
@@ -249,11 +306,29 @@ const getDailySummary = asyncHandler(async (req, res) => {
         }))
         .sort((a, b) => a.name.localeCompare(b.name));
 
-    // Totals cover every customer with activity that day, not just the page being returned.
-    const sum = (key) => fromPaise(rows.reduce((acc, r) => acc + toPaise(r[key]), 0));
+    // The credit / recovery views list only customers with that kind of entry and add what the person needs
+    // to check it: the products and who gave the credit, or the payment mode and who took the payment.
+    const detail = {
+        credit: (id) => {
+            const entries = byCustomer.get(id).creditEntries;
+            return { products: mergeProducts(entries), added_by: distinct(entries.map(e => e.creator?.username)) };
+        },
+        recovery: (id) => {
+            const entries = byCustomer.get(id).paymentEntries;
+            return { payment_modes: distinct(entries.map(e => e.payment_mode)), added_by: distinct(entries.map(e => e.creator?.username)) };
+        }
+    };
+    const rows = view
+        ? allRows.filter(r => (view === 'credit' ? r.credit_given : r.recovered) > 0).map(r => ({ ...r, ...detail[view](r.customer_id) }))
+        : allRows;
+
+    // credit_given / recovered always cover the whole day (the summary cards show both whichever view is open);
+    // balance_owed / advance_held cover the customers listed, so they follow the view.
+    const sum = (key) => fromPaise(allRows.reduce((acc, r) => acc + toPaise(r[key]), 0));
     const pagination = buildPagination({ ...parsePaging(req.query), total: rows.length });
     res.status(200).json({
         date,
+        view: view || null,
         rows: rows.slice((pagination.page - 1) * pagination.limit, pagination.page * pagination.limit),
         pagination,
         totals: { credit_given: sum('credit_given'), recovered: sum('recovered'), balance_owed: owedOf(rows.map(r => toPaise(r.balance_owed))), advance_held: advanceOf(rows.map(r => toPaise(r.balance_owed))) },

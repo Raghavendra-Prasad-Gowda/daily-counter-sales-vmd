@@ -183,7 +183,7 @@ describe('Login — MFA', () => {
 
   const reachSetupStep = async () => {
     mockLogin.mockResolvedValue({ success: false, mfaSetupRequired: true, mfaToken: 'pending' });
-    mockSetupRequiredMfa.mockResolvedValue({ success: true, qrCodeDataUrl: 'data:image/png;base64,AAA', otpauth: 'otpauth://x' });
+    mockSetupRequiredMfa.mockResolvedValue({ success: true, qrCodeDataUrl: 'data:image/png;base64,AAA', otpauth: 'otpauth://totp/V:a?secret=JBSWY3DPEHPK3PXP&issuer=V' });
     render(<Login />);
     fill('boss', 'pw');
     submit();
@@ -194,6 +194,8 @@ describe('Login — MFA', () => {
     const input = await reachSetupStep();
     expect(mockSetupRequiredMfa).toHaveBeenCalledWith('pending');
     expect(screen.getByAltText('MFA enrollment QR code')).toHaveAttribute('src', 'data:image/png;base64,AAA');
+    expect(screen.getByLabelText('Setup key')).toHaveTextContent('JBSW Y3DP EHPK 3PXP'); // typed-key fallback for a phone that cannot scan itself
+    expect(screen.getByRole('button', { name: 'Copy key' })).toBeInTheDocument();
 
     mockConfirmRequiredMfa.mockResolvedValue({ success: true, backupCodes: ['AAAAA-11111', 'BBBBB-22222'], session: { accessToken: 't' } });
     fireEvent.change(input, { target: { value: '123456' } });

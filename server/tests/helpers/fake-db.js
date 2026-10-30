@@ -127,6 +127,10 @@ function installFakeDb(mock, seed = {}) {
   mock.user.findUnique.mockImplementation(async (a) => find('users', a)[0] || null);
   mock.user.findFirst.mockImplementation(async (a) => find('users', a)[0] || null);
   mock.user.findMany.mockImplementation(async (a) => find('users', a));
+  // Used by verifyToken to re-check a token's super-admin claim: a row that does not state
+  // is_super_admin is treated as agreeing with the token.
+  mock.user.count.mockImplementation(async ({ where: { is_super_admin: wanted, ...rest } = {} } = {}) =>
+    find('users', { where: rest }).filter((u) => u.is_super_admin === undefined || u.is_super_admin === wanted).length);
   mock.product.findMany.mockImplementation(async (a) => find('products', a));
   mock.product.findUnique.mockImplementation(async (a) => find('products', a)[0] || null);
   mock.rateSheet.findMany.mockImplementation(async (a) => find('rates', a));

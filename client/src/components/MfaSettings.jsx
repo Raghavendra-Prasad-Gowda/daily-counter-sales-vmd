@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import api from '../api/axios';
+import MfaManualKey from './MfaManualKey';
 
 /**
  * Self-service MFA for the signed-in super admin (Settings → Security).
@@ -101,6 +102,7 @@ const MfaSettings = ({ onNotify }) => {
                 <form onSubmit={confirm} className="space-y-4">
                     <p className="text-sm text-gray-600">Scan this QR code with your authenticator app, then enter the 6-digit code it shows.</p>
                     <img src={enrollment.qrCodeDataUrl} alt="MFA enrollment QR code" className="w-44 h-44 border border-gray-200 rounded-lg" />
+                    <MfaManualKey otpauth={enrollment.otpauth} />
                     <div>
                         <label htmlFor="mfaConfirmCode" className="block text-sm font-medium text-gray-700 mb-1">6-digit code</label>
                         <input

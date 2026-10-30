@@ -139,7 +139,7 @@ test.describe('lock-previous-dates', () => {
 // ─── seed-super-admin ─────────────────────────────────────────────────────────
 
 test.describe('seed-super-admin', () => {
-  const ENV_KEYS = ['SUPER_ADMIN_USERNAME', 'SUPER_ADMIN_PASSWORD'];
+  const ENV_KEYS = ['ROOT_SUPER_ADMIN_USERNAME', 'ROOT_SUPER_ADMIN_PASSWORD'];
   const savedEnv = {};
   let db;
   let exits;
@@ -150,8 +150,8 @@ test.describe('seed-super-admin', () => {
 
   test.beforeEach(() => {
     ENV_KEYS.forEach((k) => { savedEnv[k] = process.env[k]; });
-    process.env.SUPER_ADMIN_USERNAME = 'root';
-    process.env.SUPER_ADMIN_PASSWORD = 'S3cretPass!';
+    process.env.ROOT_SUPER_ADMIN_USERNAME = 'root';
+    process.env.ROOT_SUPER_ADMIN_PASSWORD = 'S3cretPass!';
 
     exits = [];
     process.exit = (code) => { exits.push(code); throw new Error(`process.exit(${code})`); };
@@ -186,44 +186,50 @@ test.describe('seed-super-admin', () => {
 
   const seed = () => require('../../scripts/seed-super-admin').seedSuperAdmin();
 
+  const useFindUnique = (fn) => {
+    db.findUnique = recorder(fn);
+    require.cache[prismaClientPath()].exports.PrismaClient = class {
+      constructor() { this.user = { findUnique: db.findUnique, create: db.create, update: db.update }; this.$disconnect = db.disconnect; }
+    };
+    delete require.cache[scriptPath()];
+  };
+
   test('creates the super admin with a bcrypt-hashed password when none exists', async () => {
     let hashed;
     ctx.mockBcrypt.hash = async (pw, rounds) => { hashed = [pw, rounds]; return 'HASH'; };
     await seed();
 
     expect(hashed).toEqual(['S3cretPass!', 10]);
+    expect(db.create.calls).toHaveLength(1);
     expect(db.create.calls[0][0].data).toEqual({
       username: 'root', password_hash: 'HASH', role: 'admin', is_super_admin: true, is_active: true,
     });
     expect(db.update.calls).toHaveLength(0);
-    expect(JSON.stringify(db.create.calls)).not.toContain('S3cretPass!');
+    expect(JSON.stringify(db.create.calls)).not.toContain('"S3cretPass!"');
     expect(db.disconnect.calls).toHaveLength(1);
   });
 
   test('re-running updates the existing user (idempotent) and re-asserts super-admin flags', async () => {
-    db.findUnique = recorder(async () => ({ id: 1 }));
-    require.cache[prismaClientPath()].exports.PrismaClient = class {
-      constructor() { this.user = { findUnique: db.findUnique, create: db.create, update: db.update }; this.$disconnect = db.disconnect; }
-    };
-    delete require.cache[scriptPath()];
+    useFindUnique(async () => ({ id: 1 }));
     ctx.mockBcrypt.hash = async () => 'HASH2';
 
     await seed();
     expect(db.create.calls).toHaveLength(0);
-    expect(db.update.calls[0][0]).toEqual({
-      where: { username: 'root' },
-      data: { password_hash: 'HASH2', role: 'admin', is_super_admin: true, is_active: true },
-    });
+    expect(db.update.calls.map((c) => c[0])).toEqual([
+      { where: { username: 'root' }, data: { password_hash: 'HASH2', role: 'admin', is_super_admin: true, is_active: true } },
+    ]);
   });
 
-  test('exits with code 1 and touches no data when SUPER_ADMIN_PASSWORD is missing', async () => {
-    delete process.env.SUPER_ADMIN_PASSWORD;
-    await expect(seed()).rejects.toThrow('process.exit(1)');
-    expect(exits[0]).toBe(1);
-    expect(db.create.calls).toHaveLength(0);
-    expect(db.update.calls).toHaveLength(0);
-    expect(db.disconnect.calls).toHaveLength(1);
-  });
+  for (const key of ['ROOT_SUPER_ADMIN_USERNAME', 'ROOT_SUPER_ADMIN_PASSWORD']) {
+    test(`exits with code 1 and touches no data when ${key} is missing`, async () => {
+      delete process.env[key];
+      await expect(seed()).rejects.toThrow('process.exit(1)');
+      expect(exits[0]).toBe(1);
+      expect(db.create.calls).toHaveLength(0);
+      expect(db.update.calls).toHaveLength(0);
+      expect(db.disconnect.calls).toHaveLength(1);
+    });
+  }
 
   test('exits with code 1 on database failure and still disconnects', async () => {
     db.findUnique = recorder(async () => { throw new Error('db down'); });

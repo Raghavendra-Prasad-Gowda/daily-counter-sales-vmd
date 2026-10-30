@@ -370,6 +370,39 @@ test.describe('GET /api/customers — pagination and search', () => {
     expect((await list(request, '?search=cust 02&status=cleared')).pending_count).toBe(2);
   });
 
+  test('activity=credit_today / recovery_today lists only customers with such an entry dated today, with today\'s amount', async ({ request }) => {
+    await seed(request, 4); // 10 each
+    await addEntry(request, 1, { type: 'CREDIT_GIVEN', amount: 30, entry_date: TODAY });
+    await addEntry(request, 1, { type: 'CREDIT_GIVEN', amount: 20, entry_date: TODAY });
+    await addEntry(request, 2, { type: 'CREDIT_GIVEN', amount: 99, entry_date: '2026-01-01' }); // not today
+    await addEntry(request, 3, { type: 'PAYMENT', amount: 10, payment_mode: 'CASH', entry_date: TODAY });
+    const credit = await list(request, '?activity=credit_today');
+    expect(credit.customers.map((c) => [c.name, c.today_amount, c.balance])).toEqual([['Cust 01', 50, 60]]);
+    expect(credit.pagination.total).toBe(1);
+    const recovery = await list(request, '?activity=recovery_today');
+    expect(recovery.customers.map((c) => [c.name, c.today_amount])).toEqual([['Cust 03', 10]]);
+    expect((await list(request)).customers[0]).not.toHaveProperty('today_amount');
+  });
+
+  test('activity combines with status and search, and ignores a cancelled entry', async ({ request }) => {
+    await seed(request, 3);
+    await addEntry(request, 1, { type: 'PAYMENT', amount: 10, payment_mode: 'CASH', entry_date: TODAY }); // clears Cust 01
+    await addEntry(request, 2, { type: 'PAYMENT', amount: 4, payment_mode: 'CASH', entry_date: TODAY });
+    const both = await list(request, '?activity=recovery_today&status=cleared');
+    expect(both.customers.map((c) => c.name)).toEqual(['Cust 01']);
+    expect((await list(request, '?activity=recovery_today&search=cust 02')).customers.map((c) => c.name)).toEqual(['Cust 02']);
+    seedReversal(entries.find((e) => e.customer_id === 2 && e.type === 'PAYMENT').id);
+    expect((await list(request, '?activity=recovery_today')).customers.map((c) => c.name)).toEqual(['Cust 01']);
+  });
+
+  test('rejects an unknown activity with 400 and treats a blank one as no filter', async ({ request }) => {
+    await seed(request, 2);
+    const res = await request.get('/api/customers?activity=bogus', { headers: asAdmin() });
+    expect(res.status()).toBe(400);
+    expect((await res.json()).message).toMatch(/credit_today.*recovery_today/);
+    expect((await list(request, '?activity=')).pagination.total).toBe(2);
+  });
+
   test('rejects an unknown status with 400 and treats a blank one as no filter', async ({ request }) => {
     await seed(request, 2);
     const res = await request.get('/api/customers?status=bogus', { headers: asAdmin() });
@@ -644,6 +677,52 @@ test.describe('GET /api/customers/daily-summary', () => {
     expect(rowFor(await summary(request, `?date=${DAY}`), 'C Chitra')).toBeUndefined();
     const other = await summary(request, '?date=2026-10-14');
     expect(other.rows.map((r) => [r.name, r.credit_given, r.recovered, r.balance_owed])).toEqual([['C Chitra', 700, 0, 700]]);
+  });
+
+  test('view=credit lists only customers who took credit, with their products and who added it; cards keep whole-day figures', async ({ request }) => {
+    const A = customers.find((c) => c.name === 'A Anil').id;
+    await addEntry(request, A, { type: 'CREDIT_GIVEN', amount: 40, entry_date: DAY, products: [{ product_id: 10, quantity: 4 }, { product_id: 12 }] });
+    await addEntry(request, A, { type: 'CREDIT_GIVEN', amount: 10, entry_date: DAY, products: [{ product_id: 10, quantity: 1.5 }] });
+    const body = await summary(request, `?date=${DAY}&view=credit`);
+    expect(body.view).toBe('credit');
+    expect(body.rows).toEqual([
+      { customer_id: A, name: 'A Anil', mobile: '9000000001', credit_given: 370, recovered: 200, balance_owed: 670,
+        products: [{ id: 10, name: 'Milk 500ml', unit: 'Packets', quantity: 5.5 }, { id: 12, name: 'Curd 1kg', unit: 'Liters', quantity: null }],
+        added_by: ['admin'] },
+    ]);
+    expect(body.pagination.total).toBe(1);
+    expect(body.totals).toEqual({ credit_given: 370, recovered: 350, balance_owed: 670, advance_held: 0 });
+  });
+
+  test('view=recovery lists only customers who paid, with the payment modes and who took them', async ({ request }) => {
+    const A = customers.find((c) => c.name === 'A Anil').id;
+    await addEntry(request, A, { type: 'PAYMENT', amount: 20, payment_mode: 'UPI', entry_date: DAY });
+    const body = await summary(request, `?date=${DAY}&view=recovery`);
+    expect(body.rows.map((r) => [r.name, r.recovered, r.payment_modes, r.added_by])).toEqual([
+      ['A Anil', 220, ['CASH', 'UPI'], ['admin']],
+      ['B Bhanu', 150, ['UPI'], ['admin']],
+    ]);
+    expect(body.rows[0]).not.toHaveProperty('products');
+    expect(body.totals.recovered).toBe(370);
+  });
+
+  test('a view pages only its own rows, and an empty view is just empty', async ({ request }) => {
+    const first = await summary(request, `?date=${DAY}&view=recovery&limit=1`);
+    expect(first.rows.map((r) => r.name)).toEqual(['A Anil']);
+    expect(first.pagination).toEqual({ total: 2, page: 1, limit: 1, totalPages: 2 });
+    const none = await summary(request, '?date=2026-10-14&view=recovery');
+    expect(none.rows).toEqual([]);
+    expect(none.totals.credit_given).toBe(700);
+  });
+
+  test('no view (or a blank one) keeps the combined list and adds no detail; an unknown view is a 400', async ({ request }) => {
+    const all = await summary(request, `?date=${DAY}&view=`);
+    expect(all.view).toBeNull();
+    expect(all.rows.map((r) => r.name)).toEqual(['A Anil', 'B Bhanu']);
+    expect(all.rows[0]).not.toHaveProperty('added_by');
+    const res = await request.get(`/api/customers/daily-summary?date=${DAY}&view=bogus`, { headers: asAdmin() });
+    expect(res.status()).toBe(400);
+    expect((await res.json()).message).toMatch(/credit.*recovery/);
   });
 
   test('rows are sorted by name', async ({ request }) => {

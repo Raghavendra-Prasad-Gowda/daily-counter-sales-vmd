@@ -62,9 +62,18 @@ const updateUser = asyncHandler(async (req, res) => {
         throw new AppError('You do not have permission to edit this user', 403);
     }
 
-    // A super admin can never be demoted, by any code path (CLAUDE.md §8.9).
-    if (userToUpdate.is_super_admin && requestedRole && !promoteToSuperAdmin) {
-        throw new AppError('Super admin accounts cannot be changed to another role', 400);
+    // A super admin can be demoted to admin (and only to admin), by another super admin.
+    // Not themselves (that could leave no super admin) and not the root super admin (named by
+    // ROOT_SUPER_ADMIN_USERNAME), which the startup seed would simply promote again.
+    const demoteToAdmin = userToUpdate.is_super_admin && requestedRole === 'admin';
+    if (userToUpdate.is_super_admin && requestedRole === 'salesperson') {
+        throw new AppError('A super admin can only be changed to Admin. Change them to Admin first, then to Salesperson.', 400);
+    }
+    if (demoteToAdmin && id === req.user.id) {
+        throw new AppError('You cannot demote yourself. Ask another super admin to do it.', 400);
+    }
+    if (demoteToAdmin && userToUpdate.username === process.env.ROOT_SUPER_ADMIN_USERNAME) {
+        throw new AppError('The root super admin account cannot be demoted.', 400);
     }
 
     // Role update permissions:
@@ -93,7 +102,7 @@ const updateUser = asyncHandler(async (req, res) => {
 
     const updatedUser = await prisma.user.update({
         where: { id },
-        data: { username, mobile, role, shift_id: shift_id !== undefined ? shift_id : undefined, is_active, ...(promoteToSuperAdmin ? { is_super_admin: true } : {}), ...clearMfa },
+        data: { username, mobile, role, shift_id: shift_id !== undefined ? shift_id : undefined, is_active, ...(promoteToSuperAdmin ? { is_super_admin: true } : {}), ...(demoteToAdmin ? { is_super_admin: false } : {}), ...clearMfa },
         select: {
             id: true,
             username: true,
@@ -118,14 +127,16 @@ const updateUser = asyncHandler(async (req, res) => {
             mobile: userToUpdate.mobile,
             role: userToUpdate.role,
             shift_id: userToUpdate.shift_id,
-            is_active: userToUpdate.is_active
+            is_active: userToUpdate.is_active,
+            ...(demoteToAdmin && { is_super_admin: true })
         },
         newValues: {
             username: updatedUser.username,
             mobile: updatedUser.mobile,
             role: updatedUser.role,
             shift_id: updatedUser.shift_id,
-            is_active: updatedUser.is_active
+            is_active: updatedUser.is_active,
+            ...(demoteToAdmin && { is_super_admin: false })
         },
         ipAddress: req.ip
     });
