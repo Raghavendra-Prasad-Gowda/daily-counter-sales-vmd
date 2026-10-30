@@ -105,6 +105,9 @@ function setupSuite(bcryptDefaults = {}, options = {}) {
 
   test.beforeEach(() => {
     ctx.mockPrisma.reset();
+    // A token that claims super admin is re-checked against the database on every request;
+    // by default the database agrees. Tests of a demoted super admin override this.
+    ctx.mockPrisma.user.count.mockResolvedValue(1);
     // Restore bcrypt to defaults before each test so individual tests can override
     ctx.mockBcrypt.hash = defaultHash;
     ctx.mockBcrypt.compare = defaultCompare;

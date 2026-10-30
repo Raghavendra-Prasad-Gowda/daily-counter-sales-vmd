@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { AlertCircle } from 'lucide-react';
 import VersionTag from '../components/VersionTag';
 import PageLoader from '../components/PageLoader';
+import MfaManualKey from '../components/MfaManualKey';
 
 const Login = () => {
     const [username, setUsername] = useState('');
@@ -166,6 +167,7 @@ const Login = () => {
                                 {enrollment?.qrCodeDataUrl && (
                                     <img src={enrollment.qrCodeDataUrl} alt="MFA enrollment QR code" className="mx-auto w-44 h-44 border border-gray-200 rounded-lg" />
                                 )}
+                                <MfaManualKey otpauth={enrollment?.otpauth} />
                             </div>
                         ) : (
                             <p className="text-sm text-gray-600 text-center">

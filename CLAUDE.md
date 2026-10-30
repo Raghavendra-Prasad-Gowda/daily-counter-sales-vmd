@@ -146,7 +146,7 @@ This is atomic with the lock operation — both succeed or both roll back.
 | `admin` | Full access to all shifts, users, reports, settings |
 | `super_admin` | `admin` + can create other admins, backdate rates, override protected records |
 
-`is_super_admin` is a boolean flag on the User model, used alongside `role`. Super admins are created/promoted through the API's `super_admin` request role (stored as `admin` + flag) and can never be demoted. Only `admin + is_super_admin = true` gets super-admin privileges.
+`is_super_admin` is a boolean flag on the User model, used alongside `role`. Super admins are created/promoted through the API's `super_admin` request role (stored as `admin` + flag). Another super admin can demote one to `admin` (`PUT /api/users/:id` with `role: 'admin'`) — never yourself, never the root super admin named by `ROOT_SUPER_ADMIN_USERNAME`, and never straight to `salesperson`. Only `admin + is_super_admin = true` gets super-admin privileges, and `verifyToken` re-checks that flag in the database on every request, so a demotion takes effect at once rather than when the token expires.
 
 ### 4.5a MFA
 Admins can use TOTP (authenticator app) two-factor login. A super admin enrols themselves (Settings → Security) and can **require** MFA on other admins (Users page); a required admin who isn't enrolled must enrol at their next login before any session is issued. Salespersons never use MFA. Login pauses with a short-lived pending token that `verifyToken` rejects; see `server/CLAUDE.md` (Auth routes) for the flow. Files: `server/services/mfaService.js`, `server/utils/mfaCrypto.js`, `server/controllers/mfa.controller.js`, `server/routes/mfa.routes.js`, `client/src/components/MfaSettings.jsx`.
@@ -346,7 +346,7 @@ The following security controls are always required:
 6. **Rate Limiting**: Do not remove or weaken the existing rate limiters in `app.js`. The login endpoint has a 20/hr strict limit to prevent brute force.
 7. **CORS**: Only origins listed in `CLIENT_URL` env var are allowed. Never set `origin: '*'` in production.
 8. **Audit Trail**: Destructive operations (delete user, lock day) should produce audit records in `AuditLog`.
-9. **Super-admin Protection**: No code path may delete or demote a `is_super_admin = true` user, including via cascade.
+9. **Super-admin Protection**: No code path may delete a `is_super_admin = true` user, including via cascade. The only way to remove the flag is an explicit demotion to admin by *another* super admin (`PUT /api/users/:id`, audited with old/new `is_super_admin`); the root super admin (`ROOT_SUPER_ADMIN_USERNAME`) and the caller themself are refused.
 10. **SQL Injection**: All DB access is through Prisma ORM. Never use raw `prisma.$queryRaw` with user input without parameterized bindings.
 
 ---

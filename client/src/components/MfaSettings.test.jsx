@@ -41,7 +41,7 @@ describe('MfaSettings — status', () => {
 describe('MfaSettings — enrollment', () => {
   const startEnrollment = async () => {
     mount(false);
-    api.post.mockResolvedValueOnce({ data: { qrCodeDataUrl: 'data:image/png;base64,AAA', otpauth: 'otpauth://x' } });
+    api.post.mockResolvedValueOnce({ data: { qrCodeDataUrl: 'data:image/png;base64,AAA', otpauth: 'otpauth://totp/V:a?secret=JBSWY3DPEHPK3PXP&issuer=V' } });
     fireEvent.click(await screen.findByRole('button', { name: 'Enable MFA' }));
     return screen.findByLabelText('6-digit code');
   };
@@ -50,6 +50,7 @@ describe('MfaSettings — enrollment', () => {
     const input = await startEnrollment();
     expect(api.post).toHaveBeenCalledWith('/api/mfa/setup');
     expect(screen.getByAltText('MFA enrollment QR code')).toBeInTheDocument();
+    expect(screen.getByLabelText('Setup key')).toHaveTextContent('JBSW Y3DP EHPK 3PXP');
     expect(screen.getByRole('button', { name: 'Confirm & enable' })).toBeDisabled();
 
     api.post.mockResolvedValueOnce({ data: { backupCodes: ['AAAAA-11111'] } });

@@ -438,23 +438,27 @@ const Users = () => {
                                     value={formData.role}
                                     onChange={e => setFormData({ ...formData, role: e.target.value })}
                                     className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 disabled:bg-gray-100"
-                                    disabled={!!editingUser?.is_super_admin}
                                 >
-                                    {/* Salesperson option - available to both admin and super admin */}
-                                    <option value="salesperson">Salesperson</option>
+                                    {/* Salesperson option - available to both admin and super admin (a super admin must go via Admin first) */}
+                                    {!editingUser?.is_super_admin && <option value="salesperson">Salesperson</option>}
 
                                     {/* Admin option - only for super admins */}
                                     {currentUser?.isSuperAdmin && (
                                         <option value="admin">Admin</option>
                                     )}
 
-                                    {/* Super Admin option - only for super admins (a super admin can never be demoted) */}
+                                    {/* Super Admin option - only for super admins */}
                                     {currentUser?.isSuperAdmin && (
                                         <option value="super_admin">Super Admin</option>
                                     )}
                                 </select>
-                                {editingUser?.is_super_admin && (
-                                    <p className="mt-1 text-xs text-gray-500">A super admin's role cannot be changed.</p>
+                                {editingUser?.is_super_admin && formData.role === 'admin' && (
+                                    <p role="alert" className="mt-1 text-xs font-medium text-amber-700">
+                                        {editingUser.username} will lose super admin rights as soon as you save: Audit Logs, MFA settings, creating admins and backdating rates.
+                                    </p>
+                                )}
+                                {editingUser?.is_super_admin && formData.role !== 'admin' && (
+                                    <p className="mt-1 text-xs text-gray-500">Choose Admin to remove this person's super admin rights.</p>
                                 )}
                                 {!currentUser?.isSuperAdmin && (
                                     <p className="mt-1 text-xs text-gray-500">

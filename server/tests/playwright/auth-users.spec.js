@@ -308,17 +308,63 @@ test.describe('PUT /api/users/:id — rules', () => {
     expect(updater.calls).toHaveLength(0);
   });
 
-  test('a super admin can never be demoted to admin or salesperson', async ({ request }) => {
+  test('a super admin can demote another super admin to admin; the change is audited', async ({ request }) => {
     ctx.mockPrisma.user.findUnique.mockResolvedValue(target({ is_super_admin: true, role: 'admin' }));
-    for (const role of ['admin', 'salesperson']) {
-      const res = await put(request, { role }, makeSuperAdminToken());
-      expect(res.status()).toBe(400);
-      expect((await res.json()).message).toMatch(/cannot be changed/i);
-    }
+    const res = await put(request, { role: 'admin' }, makeSuperAdminToken());
+    expect(res.status()).toBe(200);
+    expect(updater.calls[0][0].data).toMatchObject({ role: 'admin', is_super_admin: false });
+    expect(JSON.parse(auditData().old_values)).toMatchObject({ role: 'admin', is_super_admin: true });
+    expect(JSON.parse(auditData().new_values)).toMatchObject({ role: 'admin', is_super_admin: false });
+  });
+
+  test('a super admin cannot be changed straight to salesperson — admin first', async ({ request }) => {
+    ctx.mockPrisma.user.findUnique.mockResolvedValue(target({ is_super_admin: true, role: 'admin' }));
+    const res = await put(request, { role: 'salesperson' }, makeSuperAdminToken());
+    expect(res.status()).toBe(400);
+    expect((await res.json()).message).toMatch(/only be changed to Admin/i);
     expect(updater.calls).toHaveLength(0);
-    // re-sending the same role is fine, and other fields can still be edited
+  });
+
+  test('a super admin cannot demote themselves', async ({ request }) => {
+    ctx.mockPrisma.user.findUnique.mockResolvedValue(target({ is_super_admin: true, role: 'admin' }));
+    const res = await put(request, { role: 'admin' }, makeSuperAdminToken(), 1); // the token belongs to user 1
+    expect(res.status()).toBe(400);
+    expect((await res.json()).message).toMatch(/cannot demote yourself/i);
+    expect(updater.calls).toHaveLength(0);
+  });
+
+  test('the root super admin (ROOT_SUPER_ADMIN_USERNAME) cannot be demoted', async ({ request }) => {
+    const saved = process.env.ROOT_SUPER_ADMIN_USERNAME;
+    process.env.ROOT_SUPER_ADMIN_USERNAME = 'bob';
+    try {
+      ctx.mockPrisma.user.findUnique.mockResolvedValue(target({ is_super_admin: true, role: 'admin', username: 'bob' }));
+      const res = await put(request, { role: 'admin' }, makeSuperAdminToken());
+      expect(res.status()).toBe(400);
+      expect((await res.json()).message).toMatch(/root super admin/i);
+      expect(updater.calls).toHaveLength(0);
+    } finally {
+      if (saved === undefined) delete process.env.ROOT_SUPER_ADMIN_USERNAME; else process.env.ROOT_SUPER_ADMIN_USERNAME = saved;
+    }
+  });
+
+  test('re-sending super_admin or editing other fields on a super admin is still fine, and never demotes', async ({ request }) => {
+    ctx.mockPrisma.user.findUnique.mockResolvedValue(target({ is_super_admin: true, role: 'admin' }));
     expect((await put(request, { role: 'super_admin', mobile: '5' }, makeSuperAdminToken())).status()).toBe(200);
     expect((await put(request, { mobile: '6' }, makeSuperAdminToken())).status()).toBe(200);
+    expect(updater.calls.every(([a]) => a.data.is_super_admin !== false)).toBe(true);
+  });
+
+  test('a demoted super admin loses super-admin rights at once, even with an unexpired token', async ({ request }) => {
+    const counter = recorder(async () => 0); // the database no longer says super admin
+    ctx.mockPrisma.user.count.mockImplementation(counter);
+    expect((await put(request, { role: 'admin' }, makeSuperAdminToken())).status()).toBe(403); // cannot promote any more
+    expect((await request.get('/api/audit-logs', { headers: bearer(makeSuperAdminToken()) })).status()).toBe(403);
+    expect(counter.calls[0][0]).toEqual({ where: { id: 1, is_super_admin: true } });
+  });
+
+  test('a database error while re-checking a super-admin token is a 500, not a pass', async ({ request }) => {
+    ctx.mockPrisma.user.count.mockRejectedValue(new Error('db down'));
+    expect((await request.get('/api/audit-logs', { headers: bearer(makeSuperAdminToken()) })).status()).toBe(500);
   });
 
   test('renaming to an existing username → 400', async ({ request }) => {
