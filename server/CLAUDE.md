@@ -55,7 +55,7 @@ Extracts JWT from one of (priority order):
 2. `Authorization: Bearer <token>` header — primary method for API calls
 3. `x-access-token` header — legacy fallback
 
-Sets `req.user = { id, role, is_super_admin }` on success.
+Sets `req.user = { id, role, is_super_admin }` on success. When the token claims `isSuperAdmin`, `is_super_admin` is **re-checked in the database** (`prisma.user.count({ where: { id, is_super_admin: true } })`) on every request, so a demoted super admin loses the rights immediately instead of keeping them until the token expires (a database error there is a 500, never a pass).
 
 | Failure Condition | HTTP Status | Message |
 |-------------------|:-----------:|---------|
@@ -206,7 +206,7 @@ AppSettings (key-value store)
 - MFA columns: `mfa_secret` (encrypted TOTP secret), `mfa_enabled`, `mfa_backup_codes` (bcrypt hashes), `mfa_required` (policy set by a super admin). Demoting an admin to salesperson clears all four. `GET /api/users` also returns `mfa_enabled` / `mfa_required` (never the secret or codes). Deploying needs `npx prisma migrate deploy` + `npx prisma generate`
 - `is_active = false` = soft-delete (records are retained)
 - `is_super_admin` is a standalone boolean, not a role value
-- `role` enum values: `'admin'`, `'salesperson'`. The API also accepts `'super_admin'` as a *request* role on register / `PUT /api/users/:id` (super admins only): it is stored as `role = 'admin'` + `is_super_admin = true`. A super admin can never be changed to another role (400)
+- `role` enum values: `'admin'`, `'salesperson'`. The API also accepts `'super_admin'` as a *request* role on register / `PUT /api/users/:id` (super admins only): it is stored as `role = 'admin'` + `is_super_admin = true`. A super admin can only be changed to `admin` (demotion — see `PUT /api/users/:id`), never straight to `salesperson` (400)
 - `SYSTEM_USER_ID = 1` is reserved; never assign to a real person
 
 **`InventoryLock` vs `ShiftLock`**
@@ -311,7 +311,7 @@ All routes are under `/api/`. All routes require `verifyToken` unless explicitly
 | Method | Path | Middleware | Notes |
 |--------|------|-----------|-------|
 | GET | `/` | verifyToken, isAdmin | Excludes current user; super-admins hidden from non-super-admins |
-| PUT | `/:id` | verifyToken, isAdmin | Only super-admins can modify super-admins |
+| PUT | `/:id` | verifyToken, isAdmin | Only super-admins can modify super-admins. **Demotion:** a super admin sends `role: 'admin'` for another super admin → `is_super_admin` becomes false (audited with old/new `is_super_admin`). Refused with 400: yourself, the root super admin (`ROOT_SUPER_ADMIN_USERNAME`), and `role: 'salesperson'` on a super admin (go via admin first) |
 | POST | `/:id/reset-password` | verifyToken, isAdmin | Rate limited to 20 req/hr |
 | DELETE | `/:id` | verifyToken, isAdmin | Cannot delete if has related records; cannot delete super-admins |
 

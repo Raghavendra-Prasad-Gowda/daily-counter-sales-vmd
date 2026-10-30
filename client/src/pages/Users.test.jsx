@@ -276,13 +276,34 @@ describe('Users — super admin role', () => {
     expect(api.post.mock.calls[0][1].role).toBe('super_admin');
   });
 
-  it('editing a super admin shows the Super Admin role, locked', async () => {
+  it('editing a super admin shows the Super Admin role and offers only Admin or Super Admin (never Salesperson)', async () => {
     currentUser = { role: 'admin', isSuperAdmin: true };
     const f = await openEdit('boss');
     const role = fieldByLabel(f, 'Role');
     expect(role).toHaveValue('super_admin');
-    expect(role).toBeDisabled();
-    expect(screen.getByText(/role cannot be changed/i)).toBeInTheDocument();
+    expect(role).toBeEnabled();
+    expect(within(role).getAllByRole('option').map((o) => o.value)).toEqual(['admin', 'super_admin']);
+    expect(screen.getByText(/choose admin to remove/i)).toBeInTheDocument();
+  });
+
+  it('choosing Admin for a super admin warns what is lost and saves role "admin"', async () => {
+    currentUser = { role: 'admin', isSuperAdmin: true };
+    api.put.mockResolvedValue({ data: {} });
+    const f = await openEdit('boss');
+    fireEvent.change(fieldByLabel(f, 'Role'), { target: { value: 'admin' } });
+    expect(screen.getByRole('alert')).toHaveTextContent(/boss will lose super admin rights/i);
+    fireEvent.submit(f);
+    await waitFor(() => expect(api.put).toHaveBeenCalled());
+    expect(api.put.mock.calls[0][1].role).toBe('admin');
+  });
+
+  it('shows the server message when a demotion is refused (e.g. the root super admin)', async () => {
+    currentUser = { role: 'admin', isSuperAdmin: true };
+    api.put.mockRejectedValue({ response: { data: { message: 'The root super admin account cannot be demoted.' } } });
+    const f = await openEdit('boss');
+    fireEvent.change(fieldByLabel(f, 'Role'), { target: { value: 'admin' } });
+    fireEvent.submit(f);
+    expect(await screen.findByText('The root super admin account cannot be demoted.')).toBeInTheDocument();
   });
 
   it('a regular admin never sees the Super Admin option', async () => {
