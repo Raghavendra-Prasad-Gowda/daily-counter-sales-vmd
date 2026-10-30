@@ -47,6 +47,7 @@ src/
 │   ├── InventoryForm.jsx   # Core stock entry form
 │   ├── Notification.jsx    # Toast notifications
 │   ├── MfaSettings.jsx     # Settings → Security: super admin's own MFA enroll / disable
+│   ├── MfaManualKey.jsx    # Typed setup key + Copy button shown under the MFA QR code
 │   ├── ConfirmationModal.jsx
 │   ├── PageLoader.jsx      # Full-page spinner
 │   ├── DateRangePicker.jsx # From/To date inputs shared by the Reports tabs
@@ -313,7 +314,7 @@ const { user } = useAuth();
 - Calls `useAuth().login(username, password)` on submit
 - Handles Render cold-start: shows "Server is waking up..." message if request takes >5s
 - Redirects to `/` on success
-- **MFA:** if `login()` resolves `{ mfaVerifyRequired, mfaToken }` the page switches to a code step (`useAuth().verifyMfa(mfaToken, code)`; TOTP or backup code; "Back to sign in" resets). If it resolves `{ mfaSetupRequired, mfaToken }` the page calls `setupRequiredMfa`, shows the QR + a 6-digit box, then `confirmRequiredMfa`; the one-time backup codes are shown and the session is only started (`finishSetup`) once the user clicks "I've saved my codes". The axios interceptor does not redirect on 401s from `/api/auth/mfa/*`, so wrong-code errors stay on the form
+- **MFA:** if `login()` resolves `{ mfaVerifyRequired, mfaToken }` the page switches to a code step (`useAuth().verifyMfa(mfaToken, code)`; TOTP or backup code; "Back to sign in" resets). If it resolves `{ mfaSetupRequired, mfaToken }` the page calls `setupRequiredMfa`, shows the QR **plus the typed setup key with a Copy button** (`components/MfaManualKey.jsx`, parsed from the `otpauth` link; also under the QR in Settings → Security — for a phone that cannot scan its own screen) and a 6-digit box, then `confirmRequiredMfa`; the one-time backup codes are shown and the session is only started (`finishSetup`) once the user clicks "I've saved my codes". The axios interceptor does not redirect on 401s from `/api/auth/mfa/*`, so wrong-code errors stay on the form
 - Do NOT add any auth checks here — already handled by `ProtectedRoute` in App.jsx
 
 ### `Dashboard.jsx` — `/`
