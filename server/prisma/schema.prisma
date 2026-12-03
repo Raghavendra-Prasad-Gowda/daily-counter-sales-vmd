@@ -195,6 +195,7 @@ model Customer {
   name           String
   mobile         String?
   is_active      Boolean               @default(true)
+  display_order  Int                   @default(0) // position in the Customer Credit list (lower = higher up); set by drag-and-drop
   created_at     DateTime              @default(now())
   updated_at     DateTime              @updatedAt
   created_by     Int? // who added the customer; null for customers created before this was tracked
@@ -202,6 +203,7 @@ model Customer {
   ledger_entries CustomerLedgerEntry[]
 
   @@index([is_active, name])
+  @@index([display_order])
   @@map("customers")
 }
 
