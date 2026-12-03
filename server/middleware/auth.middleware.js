@@ -68,4 +68,23 @@ const isSuperAdmin = (req, res, next) => {
     next();
 };
 
-module.exports = { verifyToken, isAdmin, isSuperAdmin };
+/**
+ * Allows only salespersons, and re-checks the database: the JWT stays valid for hours, so a salesperson
+ * who was deactivated, deleted or re-roled in the meantime must not keep recording money.
+ */
+const isSalesperson = async (req, res, next) => {
+    if (req.user.role !== 'salesperson') {
+        return res.status(403).json({ message: 'Require Salesperson Role!' });
+    }
+    try {
+        const user = await prisma.user.findUnique({ where: { id: req.user.id }, select: { role: true, is_active: true } });
+        if (!user || !user.is_active || user.role !== 'salesperson') {
+            return res.status(403).json({ message: 'Require Salesperson Role!' });
+        }
+    } catch (dbErr) {
+        return next(dbErr);
+    }
+    next();
+};
+
+module.exports = { verifyToken, isAdmin, isSuperAdmin, isSalesperson };

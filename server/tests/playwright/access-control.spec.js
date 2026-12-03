@@ -22,7 +22,7 @@ const { test, ctx, makeAdminToken, makeSuperAdminToken, makeSalespersonToken } =
 
 const D = '2026-04-03';
 
-// [method, path, minimum role]
+// [method, path, minimum role]  — 'sales' = salespersons only (admins use the /api/customers routes)
 const ROUTES = [
   // auth
   ['POST', '/api/auth/register', 'admin'],
@@ -52,6 +52,10 @@ const ROUTES = [
   ['POST', '/api/customers/1/entries', 'admin'],
   ['PUT', '/api/customers/1/entries/1', 'admin'],
   ['DELETE', '/api/customers/1/entries/1', 'admin'],
+  // salesperson customer credit (salesperson only)
+  ['GET', '/api/sales-credit/customers', 'sales'],
+  ['GET', '/api/sales-credit/customers/1/ledger', 'sales'],
+  ['POST', '/api/sales-credit/customers/1/entries', 'sales'],
   // inventory
   ['GET', `/api/inventory/daily/${D}`, 'user'],
   ['GET', `/api/inventory/daily/${D}/aggregate`, 'admin'],
@@ -164,6 +168,13 @@ test.describe('role enforcement (isAdmin / isSuperAdmin)', () => {
       expect((await call(request, method, url, bearer(makeSalespersonToken()))).status()).toBe(403);
     });
   }
+
+  test('salesperson-only routes → 403 for an admin and a super admin', async ({ request }) => {
+    for (const [method, url] of ROUTES.filter(([, , role]) => role === 'sales')) {
+      expect((await call(request, method, url, bearer(makeAdminToken()))).status(), `${method} ${url}`).toBe(403);
+      expect((await call(request, method, url, bearer(makeSuperAdminToken()))).status(), `${method} ${url}`).toBe(403);
+    }
+  });
 
   test('super-admin routes admit a super admin (not blocked by the guard)', async ({ request }) => {
     ctx.mockPrisma.auditLog.findMany.mockResolvedValue([]);

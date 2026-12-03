@@ -208,6 +208,26 @@ const schemas = {
         }
     }),
 
+    // Salesperson entry: no entry_date (always today) and no allow_excess (a payment can never exceed what is owed);
+    // .strict() turns any extra field into a clear 400 instead of silently ignoring it.
+    salesCreateLedgerEntry: z.object({
+        type: z.enum(['CREDIT_GIVEN', 'PAYMENT'], { errorMap: () => ({ message: 'Type must be CREDIT_GIVEN or PAYMENT' }) }),
+        amount: moneyAmount,
+        payment_mode: z.enum(PAYMENT_MODES, { errorMap: () => ({ message: 'Payment mode must be CASH, UPI or BANK' }) }).optional(),
+        note: z.string().trim().max(2000, 'Note cannot exceed 2000 characters').optional(),
+        products: productItems.optional(),
+    }).strict().superRefine((v, ctx) => {
+        if (v.type === 'PAYMENT' && v.products?.length) {
+            ctx.addIssue({ code: 'custom', path: ['products'], message: 'Products apply to credit entries only' });
+        }
+        if (v.type === 'PAYMENT' && !v.payment_mode) {
+            ctx.addIssue({ code: 'custom', path: ['payment_mode'], message: 'Payment mode is required for a payment' });
+        }
+        if (v.type === 'CREDIT_GIVEN' && v.payment_mode) {
+            ctx.addIssue({ code: 'custom', path: ['payment_mode'], message: 'Payment mode applies to payments only' });
+        }
+    }),
+
     // Edit any entry: every field optional, but at least one must be sent. Which fields make sense
     // depends on the entry's type (payment_mode → payments, product_ids → credits), checked in the controller.
     updateLedgerEntry: z.object({

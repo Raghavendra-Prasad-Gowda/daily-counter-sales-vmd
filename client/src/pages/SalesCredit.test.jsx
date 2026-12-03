@@ -1,0 +1,171 @@
+/**
+ * SalesCredit page tests — a salesperson finds a customer, reads the ledger and records a
+ * payment or credit. There is no edit, delete or add-customer anywhere on this page.
+ */
+import React from 'react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { mockApi, resolved, rejected, fieldByLabel } from '../test/helpers';
+
+const api = mockApi();
+vi.mock('../api/axios', () => ({ default: api }));
+
+const { default: SalesCredit } = await import('./SalesCredit');
+
+const CUSTOMERS = [{ id: 7, name: 'Ravi Kumar', balance: 700 }, { id: 8, name: 'Asha', balance: 0 }];
+const PRODUCTS = [{ id: 10, name: 'Milk 500ml', unit: 'Packets' }];
+const entry = (over) => ({
+  id: 1, type: 'CREDIT_GIVEN', amount: 1000, signed_amount: 1000, payment_mode: null, note: null, products: [],
+  entry_date: '2026-03-01', is_reversed: false, running_balance: 1000, created_by_name: 'admin', ...over,
+});
+const LEDGER = {
+  customer: { id: 7, name: 'Ravi Kumar' }, balance: 700,
+  entries: [entry({ id: 2, type: 'PAYMENT', amount: 300, signed_amount: -300, payment_mode: 'UPI', note: 'Part', running_balance: 700 }), entry()],
+  pagination: { total: 2, page: 1, limit: 25, totalPages: 1 },
+};
+
+const route = (url, { ledger = LEDGER, customers = CUSTOMERS } = {}) => {
+  if (url === '/api/products') return resolved(PRODUCTS);
+  if (url === '/api/sales-credit/customers') return resolved({ customers, pagination: {} });
+  if (url === '/api/sales-credit/customers/7/ledger') return resolved(ledger);
+  return rejected('unexpected ' + url);
+};
+
+const openRavi = async () => {
+  render(<SalesCredit />);
+  fireEvent.click(await screen.findByRole('button', { name: /Ravi Kumar/ }));
+  await screen.findByTestId('balance');
+  await waitFor(() => expect(screen.getByRole('button', { name: /Record Payment/ })).toBeEnabled());
+};
+const modalForm = (title) => screen.getByRole('heading', { name: title }).parentElement.querySelector('form');
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  api.get.mockImplementation((url) => route(url));
+  api.post.mockImplementation(() => resolved({ id: 9 }));
+});
+
+describe('SalesCredit — customer list', () => {
+  it('lists customers with their balance and offers no add / edit / delete customer controls', async () => {
+    render(<SalesCredit />);
+    expect(await screen.findByText('Ravi Kumar')).toBeInTheDocument();
+    expect(screen.getByText('₹700.00')).toBeInTheDocument();
+    expect(screen.queryByText(/add new customer|delete customer|restore/i)).not.toBeInTheDocument();
+  });
+
+  it('searches on the server after a pause', async () => {
+    render(<SalesCredit />);
+    await screen.findByText('Ravi Kumar');
+    fireEvent.change(screen.getByLabelText('Search customers'), { target: { value: 'ash' } });
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith('/api/sales-credit/customers', { params: { search: 'ash', limit: 50 } }));
+  });
+
+  it('shows an empty state', async () => {
+    api.get.mockImplementation((url) => route(url, { customers: [] }));
+    render(<SalesCredit />);
+    expect(await screen.findByText('No customers yet')).toBeInTheDocument();
+  });
+
+  it('shows the server message when the list fails', async () => {
+    api.get.mockImplementation((url) => (url === '/api/sales-credit/customers' ? rejected('Require Salesperson Role!', 403) : route(url)));
+    render(<SalesCredit />);
+    expect(await screen.findByText('Require Salesperson Role!')).toBeInTheDocument();
+  });
+});
+
+describe('SalesCredit — ledger', () => {
+  it('shows the balance and a read-only history with no edit or delete actions', async () => {
+    await openRavi();
+    expect(screen.getByTestId('balance')).toHaveTextContent('₹700.00');
+    expect(screen.getByText('Payment received')).toBeInTheDocument();
+    expect(screen.getByText('Part')).toBeInTheDocument();
+    expect(screen.queryByLabelText(/edit entry|delete entry/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: /action/i })).not.toBeInTheDocument();
+  });
+
+  it('shows "Advance held" for a customer who has paid ahead', async () => {
+    api.get.mockImplementation((url) => route(url, { ledger: { ...LEDGER, balance: -50 } }));
+    await openRavi();
+    expect(screen.getByText('Advance held')).toBeInTheDocument();
+    expect(screen.getByTestId('balance')).toHaveTextContent('Adv ₹50.00');
+  });
+
+  it('shows an empty ledger message', async () => {
+    api.get.mockImplementation((url) => route(url, { ledger: { ...LEDGER, entries: [], balance: 0 } }));
+    await openRavi();
+    expect(screen.getByText('No entries yet')).toBeInTheDocument();
+  });
+
+  it('goes back to the customer list', async () => {
+    await openRavi();
+    fireEvent.click(screen.getByRole('button', { name: /All customers/ }));
+    expect(await screen.findByLabelText('Search customers')).toBeInTheDocument();
+  });
+
+  it('shows the server message when the ledger fails to load', async () => {
+    api.get.mockImplementation((url) => (url.endsWith('/ledger') ? rejected('Customer not found', 404) : route(url)));
+    render(<SalesCredit />);
+    fireEvent.click(await screen.findByRole('button', { name: /Ravi Kumar/ }));
+    expect(await screen.findByText('Customer not found')).toBeInTheDocument();
+  });
+});
+
+describe('SalesCredit — recording entries', () => {
+  it('records a payment: sends type, amount and mode — never a date or allow_excess', async () => {
+    await openRavi();
+    fireEvent.click(screen.getByRole('button', { name: /Record Payment/ }));
+    const form = modalForm('Record Payment');
+    expect(screen.getByText(/owes ₹700.00/)).toBeInTheDocument();
+    fireEvent.click(within(form).getByRole('button', { name: /Full amount/ }));
+    expect(fieldByLabel(form, 'Amount')).toHaveValue(700);
+    fireEvent.change(fieldByLabel(form, 'Payment mode'), { target: { value: 'UPI' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/sales-credit/customers/7/entries', { type: 'PAYMENT', amount: 700, payment_mode: 'UPI' }));
+    expect(await screen.findByText('Payment recorded')).toBeInTheDocument();
+  });
+
+  it('records a credit with a note (no products)', async () => {
+    await openRavi();
+    fireEvent.click(screen.getByRole('button', { name: /Add Credit/ }));
+    const form = modalForm('Add Credit');
+    fireEvent.change(fieldByLabel(form, 'Amount'), { target: { value: '120.5' } });
+    fireEvent.change(fieldByLabel(form, 'Note'), { target: { value: ' Milk ' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/sales-credit/customers/7/entries', { type: 'CREDIT_GIVEN', amount: 120.5, note: 'Milk' }));
+    expect(await screen.findByText('Credit recorded')).toBeInTheDocument();
+  });
+
+  it('shows the server refusal (e.g. payment above what is owed) and keeps the form open', async () => {
+    api.post.mockImplementation(() => rejected('Payment exceeds the amount owed by this customer'));
+    await openRavi();
+    fireEvent.click(screen.getByRole('button', { name: /Record Payment/ }));
+    const form = modalForm('Record Payment');
+    fireEvent.change(fieldByLabel(form, 'Amount'), { target: { value: '9999' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Payment exceeds the amount owed by this customer')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Record Payment' })).toBeInTheDocument();
+  });
+
+  it('cancel closes the form without saving', async () => {
+    await openRavi();
+    fireEvent.click(screen.getByRole('button', { name: /Add Credit/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('heading', { name: 'Add Credit' })).not.toBeInTheDocument();
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it('disables Save while a submit is in flight so a double tap sends one request', async () => {
+    let finish;
+    api.post.mockImplementation(() => new Promise((r) => { finish = r; }));
+    await openRavi();
+    fireEvent.click(screen.getByRole('button', { name: /Record Payment/ }));
+    const form = modalForm('Record Payment');
+    fireEvent.change(fieldByLabel(form, 'Amount'), { target: { value: '100' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    expect(api.post).toHaveBeenCalledTimes(1);
+    expect(within(form).getByRole('button', { name: 'Save' })).toBeDisabled();
+    finish({ data: {} });
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Record Payment' })).not.toBeInTheDocument());
+  });
+});

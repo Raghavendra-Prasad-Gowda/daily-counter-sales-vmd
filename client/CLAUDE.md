@@ -80,6 +80,7 @@ src/
   /rates                       → AdminRoute → Rates
   /users                       → AdminRoute → Users
   /reports                     → AdminRoute → Reports
+  /sales-credit                → SalespersonRoute → SalesCredit  (salespersons only)
   /settings                    → ProtectedRoute → Settings  (any logged-in user)
 ```
 
@@ -89,6 +90,8 @@ src/
 - `loading = true` → renders `<PageLoader />`
 - `user = null` → redirects to `/login`
 - Otherwise → renders `{children}`
+
+**`SalespersonRoute`** — salespersons only (`user.role === 'salesperson'`, else redirect to `/`)
 
 **`AdminRoute`** — admin users only
 - `loading = true` → renders `<PageLoader />`
@@ -405,6 +408,7 @@ App shell. Wraps all authenticated routes via `<Outlet />`.
 | Rates | ✓ | — |
 | Users | ✓ | — |
 | Reports | ✓ | — |
+| Customer Credit | ✓ (`/customers`) | ✓ (`/sales-credit`) |
 | Settings | ✓ | ✓ |
 
 Responsive: hamburger menu on mobile, expanded sidebar on desktop.
@@ -621,3 +625,5 @@ Thresholds live in `vite.config.js` (`statements 92 / branches 82 / functions 86
 - **Customer Credit Report** (third tab on `/reports`, `components/CustomerCreditReport.jsx`, data `GET /api/customers/report`): `DateRangePicker` (shared component, defaults to today, no future dates) + an **Added by** dropdown (Everyone + everyone who has recorded entries, from `filter_options.users`). Shows cards (credit given, recovered, entries), and one **All entries** table — Date, Customer (+mobile), Type (Credit given / Recovered + payment mode), Products (chips with quantity and unit), Note, Added by, Amount (+ red credit / − green recovery) — paged 25 per page with `components/Pagination.jsx`. Changing the range or the person returns to page 1; only the newest request may update the screen. The cards cover the whole range, not just the page. Loading uses `InlineLoader`.
 - **Duplicate-name check (Add New Customer):** while the form is open, the typed name is checked **before Save** — after the 300 ms debounce the page asks `GET /api/customers?search=<tidied name>&include_inactive=false&limit=100` and looks for an *exact* match among **active** customers (case-insensitive, runs of spaces collapsed — the same normalisation the server applies). A match shows a red `role="alert"` under the field — "A customer named “X” already exists. Open them from the list instead." — marks the input `aria-invalid` / red border and **disables Save** (Enter is ignored too); changing the name clears it. A name that merely contains another one is fine; a deleted customer is not a clash. A **failed check never blocks saving** (the server validates again), and if the server answers "already exists" on save, the same warning appears. Known-taken names are remembered per form session and cleared when the form is reopened.
 - **Add New Customer** form has exactly two fields, **Name** and **Mobile**, both `required` (no opening balance, no products). Mobile is `type="tel"` with a browser-side `pattern` (optional `+`, digits/spaces/dashes, surrounding spaces allowed) as a hint only — the server enforces the real 10–15 digit rule and its message is shown on failure. Both values are trimmed before `POST /api/customers { name, mobile }`. Balances are created only through ledger entries (Add Credit); existing opening-balance rows still display and can still be reversed.
+
+- **Salesperson Customer Credit** (`pages/SalesCredit.jsx`, `/sales-credit`, `SalespersonRoute`; nav item "Customer Credit" for salespersons): search (server-side, debounced) → customer list with balances → open a customer to see a **read-only** ledger (no Action column, no filters) and **Record Payment / Add Credit**. The form sends only `{ type, amount, payment_mode? | products?, note? }` to `POST /api/sales-credit/customers/:id/entries` — never a date or `allow_excess` (the server forces today and refuses overpayment, showing its message). Save is disabled while submitting (double-tap = one request; the server also refuses an identical entry within 60 s). No add / edit / delete customer or entry controls exist for salespersons; admins correct mistakes on `/customers`.

@@ -81,6 +81,7 @@ app.use('/api/settings', settingsRoutes);
 app.use('/api/shifts', require('./routes/shifts.routes'));
 app.use('/api/audit-logs', require('./routes/audit-logs.routes'));
 app.use('/api/customers', require('./routes/customers.routes'));
+app.use('/api/sales-credit', require('./routes/sales-credit.routes'));
 
 app.get('/', (req, res) => {
     res.send('Dairy Sales Counter API is running');

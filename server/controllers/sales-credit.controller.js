@@ -1,0 +1,84 @@
+/**
+ * sales-credit.controller.js — Customer credit for salespersons (collect money / record credit).
+ *
+ * A deliberately narrow surface next to the admin-only customers controller:
+ *   - customers: id, name and balance only (no mobile, no creator, no deleted customers)
+ *   - ledger: read-only
+ *   - entries: create only — always dated today, a payment can never exceed what is owed, and an identical
+ *     entry repeated within a minute is refused. There is no edit or delete; admins correct mistakes.
+ * Customers can never be created or changed from here.
+ */
+
+const prisma = require('../lib/prisma');
+const asyncHandler = require('../middleware/asyncHandler');
+const AppError = require('../utils/AppError');
+const { schemas, validate, parseId } = require('../utils/validate');
+const { DB_TRANSACTION_TIMEOUT_MS } = require('../utils/constants');
+const { parsePaging, buildPagination } = require('../utils/pagination');
+const { toPaise, fromPaise } = require('../utils/customerLedger');
+const { getIndiaDate, formatEntry, recordLedgerEntry, loadLedgerView } = require('../services/customerLedgerService');
+
+const DUPLICATE_WINDOW_MS = 60 * 1000;
+const MAX_SEARCH_LENGTH = 100;
+
+const getCustomers = asyncHandler(async (req, res) => {
+    const term = typeof req.query.search === 'string' ? req.query.search.trim().slice(0, MAX_SEARCH_LENGTH) : '';
+    const where = {
+        is_active: true,
+        ...(term && { name: { contains: term, mode: 'insensitive' } })
+    };
+
+    const total = await prisma.customer.count({ where });
+    const pagination = buildPagination({ ...parsePaging(req.query), total });
+    const customers = await prisma.customer.findMany({
+        where,
+        select: { id: true, name: true },
+        orderBy: { name: 'asc' },
+        skip: (pagination.page - 1) * pagination.limit,
+        take: pagination.limit
+    });
+
+    const sums = await prisma.customerLedgerEntry.groupBy({
+        by: ['customer_id'],
+        where: { customer_id: { in: customers.map(c => c.id) } },
+        _sum: { signed_amount: true }
+    });
+    const paiseById = new Map(sums.map(s => [s.customer_id, toPaise(s._sum.signed_amount || 0)]));
+
+    res.status(200).json({
+        customers: customers.map(c => ({ id: c.id, name: c.name, balance: fromPaise(paiseById.get(c.id) || 0) })),
+        pagination
+    });
+});
+
+const getCustomerLedger = asyncHandler(async (req, res) => {
+    const id = parseId(req.params.id, 'Customer ID');
+    const view = await loadLedgerView(prisma, id, req.query);
+    // A deleted customer is gone as far as a salesperson can tell.
+    if (!view.customer.is_active) throw new AppError('Customer not found', 404);
+    res.status(200).json({ ...view, customer: { id: view.customer.id, name: view.customer.name } });
+});
+
+const createEntry = asyncHandler(async (req, res) => {
+    const id = parseId(req.params.id, 'Customer ID');
+    const data = validate(schemas.salesCreateLedgerEntry, req, res);
+    if (!data) return;
+
+    const entry = await prisma.$transaction(
+        (tx) => recordLedgerEntry(tx, {
+            customerId: id,
+            data,
+            entryDate: getIndiaDate(),
+            allowExcess: false,
+            duplicateWindowMs: DUPLICATE_WINDOW_MS,
+            source: 'salesperson',
+            user: req.user,
+            ip: req.ip
+        }),
+        { timeout: DB_TRANSACTION_TIMEOUT_MS }
+    );
+
+    res.status(201).json(formatEntry(entry));
+});
+
+module.exports = { getCustomers, getCustomerLedger, createEntry };
