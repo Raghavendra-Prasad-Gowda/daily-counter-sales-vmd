@@ -176,6 +176,14 @@ const schemas = {
         mobile: customerMobile,
     }).strict(), // an old client still sending opening_balance gets a clear 400 instead of silently losing it
 
+    // The customers in their new top-to-bottom order (one page of the list, or a filtered subset).
+    reorderCustomers: z.object({
+        customerIds: z.array(z.number().int().positive('Customer ID must be a positive integer'))
+            .min(1, 'At least one customer is required')
+            .max(500, 'Too many customers in one reorder')
+            .refine((ids) => new Set(ids).size === ids.length, 'Customer IDs must be unique'),
+    }).strict(),
+
     updateCustomer: z.object({
         mobile: customerMobile,
     }),
