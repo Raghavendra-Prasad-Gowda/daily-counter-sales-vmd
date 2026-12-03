@@ -77,10 +77,11 @@ const isSalesperson = async (req, res, next) => {
         return res.status(403).json({ message: 'Require Salesperson Role!' });
     }
     try {
-        const user = await prisma.user.findUnique({ where: { id: req.user.id }, select: { role: true, is_active: true } });
+        const user = await prisma.user.findUnique({ where: { id: req.user.id }, select: { role: true, is_active: true, shift_id: true } });
         if (!user || !user.is_active || user.role !== 'salesperson') {
             return res.status(403).json({ message: 'Require Salesperson Role!' });
         }
+        req.user.shift_id = user.shift_id ?? null;
     } catch (dbErr) {
         return next(dbErr);
     }

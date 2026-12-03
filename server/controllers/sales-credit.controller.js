@@ -4,7 +4,7 @@
  * A deliberately narrow surface next to the admin-only customers controller:
  *   - customers: id, name and balance only (no mobile, no creator, no deleted customers)
  *   - ledger: read-only
- *   - entries: create only — always dated today, a payment can never exceed what is owed, and an identical
+ *   - entries: create only — always dated today, refused once their shift or the day is locked, a payment can never exceed what is owed, and an identical
  *     entry repeated within a minute is refused. There is no edit or delete; admins correct mistakes.
  * Customers can never be created or changed from here.
  */
@@ -16,10 +16,24 @@ const { schemas, validate, parseId } = require('../utils/validate');
 const { DB_TRANSACTION_TIMEOUT_MS } = require('../utils/constants');
 const { parsePaging, buildPagination } = require('../utils/pagination');
 const { toPaise, fromPaise } = require('../utils/customerLedger');
-const { getIndiaDate, formatEntry, recordLedgerEntry, loadLedgerView } = require('../services/customerLedgerService');
+const { getIndiaDate, toDbDate, formatEntry, recordLedgerEntry, loadLedgerView } = require('../services/customerLedgerService');
 
 const DUPLICATE_WINDOW_MS = 60 * 1000;
 const MAX_SEARCH_LENGTH = 100;
+
+/**
+ * Salespersons stop recording customer money once the day's books are closed: when their shift has been
+ * finalized / locked, or the whole day has been locked by an admin. An admin unlocking re-opens it.
+ */
+const assertEntriesOpen = async (shiftId, date) => {
+    const day = toDbDate(date);
+    if (shiftId) {
+        const shiftLock = await prisma.shiftLock.findUnique({ where: { date_shift_id: { date: day, shift_id: shiftId } } });
+        if (shiftLock?.is_locked) throw new AppError('Your shift has been finalized and locked. Contact admin to record more entries.', 403);
+    }
+    const dayLock = await prisma.inventoryLock.findUnique({ where: { date: day } });
+    if (dayLock?.is_locked) throw new AppError('Today has been locked by admin. Contact admin to record more entries.', 403);
+};
 
 const getCustomers = asyncHandler(async (req, res) => {
     const term = typeof req.query.search === 'string' ? req.query.search.trim().slice(0, MAX_SEARCH_LENGTH) : '';
@@ -64,11 +78,14 @@ const createEntry = asyncHandler(async (req, res) => {
     const data = validate(schemas.salesCreateLedgerEntry, req, res);
     if (!data) return;
 
+    const entryDate = getIndiaDate();
+    await assertEntriesOpen(req.user.shift_id, entryDate);
+
     const entry = await prisma.$transaction(
         (tx) => recordLedgerEntry(tx, {
             customerId: id,
             data,
-            entryDate: getIndiaDate(),
+            entryDate,
             allowExcess: false,
             duplicateWindowMs: DUPLICATE_WINDOW_MS,
             source: 'salesperson',

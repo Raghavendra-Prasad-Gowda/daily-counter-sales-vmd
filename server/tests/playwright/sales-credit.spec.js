@@ -25,6 +25,8 @@ let customers;
 let entries;
 let auditLogs;
 let userRow;
+let shiftLocks;
+let dayLocks;
 
 test.beforeEach(() => {
   currentUserId = nextUserId++;
@@ -38,13 +40,18 @@ test.beforeEach(() => {
     { id: 1, customer_id: 1, type: 'CREDIT_GIVEN', signed_amount: 500, payment_mode: null, note: null, entry_date: dbDate('2026-01-01'), reverses_entry_id: null, created_by: 1, created_at: new Date('2026-01-01T10:00:00Z'), products: [], creator: { username: 'admin' } },
   ];
   auditLogs = [];
-  userRow = { role: 'salesperson', is_active: true };
+  userRow = { role: 'salesperson', is_active: true, shift_id: 2 };
+  shiftLocks = [];
+  dayLocks = [];
 
   m.user.findUnique.mockImplementation(async () => userRow);
   m.$queryRaw.mockResolvedValue([]);
   m.$transaction.mockImplementation(async (cb) => cb(m));
   m.auditLog.create.mockImplementation(async ({ data }) => { auditLogs.push(data); return {}; });
   m.product.findMany.mockResolvedValue([]);
+  m.shiftLock.findUnique.mockImplementation(async ({ where }) =>
+    shiftLocks.find((l) => l.shift_id === where.date_shift_id.shift_id && l.date.getTime() === where.date_shift_id.date.getTime()) || null);
+  m.inventoryLock.findUnique.mockImplementation(async ({ where }) => dayLocks.find((l) => l.date.getTime() === where.date.getTime()) || null);
 
   m.customer.count.mockImplementation(async ({ where }) => customers.filter((c) => c.is_active === where.is_active && (!where.name || c.name.toLowerCase().includes(where.name.contains.toLowerCase()))).length);
   m.customer.findMany.mockImplementation(async ({ where }) =>
@@ -245,6 +252,52 @@ test.describe('POST /api/sales-credit/customers/:id/entries', () => {
   test('an identical entry from long ago is not a duplicate', async ({ request }) => {
     entries.push({ id: 9, customer_id: 2, type: 'CREDIT_GIVEN', signed_amount: 40, entry_date: dbDate('2026-01-02'), created_by: currentUserId, created_at: new Date(Date.now() - 5 * 60 * 1000), products: [] });
     expect((await post(request, 2, { type: 'CREDIT_GIVEN', amount: 40 })).status()).toBe(201);
+  });
+});
+
+test.describe('locks', () => {
+  const body = { type: 'PAYMENT', amount: 100, payment_mode: 'CASH' };
+
+  test('refused once the salesperson\'s shift is finalized for today, and nothing is stored', async ({ request }) => {
+    shiftLocks.push({ date: dbDate(TODAY), shift_id: 2, is_locked: true });
+    const res = await post(request, 1, body);
+    expect(res.status()).toBe(403);
+    expect((await res.json()).message).toMatch(/shift has been finalized/i);
+    expect(entries).toHaveLength(1);
+  });
+
+  test('refused once the whole day is locked by admin', async ({ request }) => {
+    dayLocks.push({ date: dbDate(TODAY), is_locked: true });
+    const res = await post(request, 1, body);
+    expect(res.status()).toBe(403);
+    expect((await res.json()).message).toMatch(/locked by admin/i);
+    expect(entries).toHaveLength(1);
+  });
+
+  test('another shift being locked does not block this salesperson', async ({ request }) => {
+    shiftLocks.push({ date: dbDate(TODAY), shift_id: 1, is_locked: true });
+    expect((await post(request, 1, body)).status()).toBe(201);
+  });
+
+  test('an unlocked record (is_locked false) does not block', async ({ request }) => {
+    shiftLocks.push({ date: dbDate(TODAY), shift_id: 2, is_locked: false });
+    dayLocks.push({ date: dbDate(TODAY), is_locked: false });
+    expect((await post(request, 1, body)).status()).toBe(201);
+  });
+
+  test('a salesperson with no shift is only held by the day lock', async ({ request }) => {
+    userRow = { role: 'salesperson', is_active: true, shift_id: null };
+    shiftLocks.push({ date: dbDate(TODAY), shift_id: 2, is_locked: true });
+    expect((await post(request, 1, body)).status()).toBe(201);
+    dayLocks.push({ date: dbDate(TODAY), is_locked: true });
+    expect((await post(request, 1, { ...body, amount: 101 })).status()).toBe(403);
+  });
+
+  test('reading customers and the ledger still works when locked', async ({ request }) => {
+    shiftLocks.push({ date: dbDate(TODAY), shift_id: 2, is_locked: true });
+    dayLocks.push({ date: dbDate(TODAY), is_locked: true });
+    expect((await request.get('/api/sales-credit/customers', { headers: asSales() })).status()).toBe(200);
+    expect((await request.get('/api/sales-credit/customers/1/ledger', { headers: asSales() })).status()).toBe(200);
   });
 });
 
