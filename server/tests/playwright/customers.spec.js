@@ -58,9 +58,10 @@ test.beforeEach(() => {
 
   m.customer.count.mockImplementation(async ({ where } = {}) => customers.filter((c) => matchesWhere(c, where)).length);
   m.customer.findMany.mockImplementation(async ({ where, skip = 0, take } = {}) => {
-    const rows = customers.filter((c) => matchesWhere(c, where)).sort((a, b) => a.name.localeCompare(b.name));
+    const rows = customers.filter((c) => matchesWhere(c, where)).sort((a, b) => (a.display_order ?? 0) - (b.display_order ?? 0) || a.name.localeCompare(b.name));
     return take === undefined ? rows : rows.slice(skip, skip + take);
   });
+  m.customer.aggregate.mockImplementation(async () => ({ _max: { display_order: customers.reduce((mx, c) => Math.max(mx, c.display_order ?? 0), 0) || null } }));
   m.customer.findUnique.mockImplementation(async ({ where }) => customers.find((c) => c.id === where.id) || null);
   m.customer.findFirst.mockImplementation(async ({ where }) => customers.find((c) => matchesWhere(c, where)) || null);
   m.customer.create.mockImplementation(async ({ data }) => {
@@ -1511,5 +1512,66 @@ test.describe('POST /api/customers — duplicate names', () => {
     expect((await request.delete('/api/customers/1', { headers: asAdmin() })).status()).toBe(200);
     expect((await postCustomer(request, { name: 'Old Name', mobile: '9333333333' })).status()).toBe(201);
     expect((await request.patch('/api/customers/1/restore', { headers: asAdmin() })).status()).toBe(400);
+  });
+});
+
+
+test.describe('customer display order', () => {
+  const seed = () => {
+    customers.push(
+      { id: 1, name: 'Asha', mobile: '9876543210', is_active: true, display_order: 1, creator: null },
+      { id: 2, name: 'Bala', mobile: '9876543211', is_active: true, display_order: 2, creator: null },
+      { id: 3, name: 'Chitra', mobile: '9876543212', is_active: true, display_order: 3, creator: null },
+      { id: 4, name: 'Dev', mobile: '9876543213', is_active: true, display_order: 4, creator: null },
+    );
+  };
+  const reorder = (request, body, headers = asAdmin()) => request.patch('/api/customers/reorder', { headers, data: body });
+  const listNames = async (request) => (await (await request.get('/api/customers', { headers: asAdmin() })).json()).customers.map((c) => c.name);
+
+  test('lists customers by display order, not alphabetically', async ({ request }) => {
+    seed();
+    customers[0].display_order = 9;
+    expect(await listNames(request)).toEqual(['Bala', 'Chitra', 'Dev', 'Asha']);
+  });
+
+  test('a new customer joins the end of the list', async ({ request }) => {
+    seed();
+    const res = await postCustomer(request, { name: 'Zed', mobile: '9876543299' });
+    expect(res.status()).toBe(201);
+    expect(customers.find((c) => c.name === 'Zed').display_order).toBe(5);
+    expect((await listNames(request)).at(-1)).toBe('Zed');
+  });
+
+  test('reorders the given customers and audits it', async ({ request }) => {
+    seed();
+    const res = await reorder(request, { customerIds: [3, 1, 2, 4] });
+    expect(res.status()).toBe(200);
+    expect(await listNames(request)).toEqual(['Chitra', 'Asha', 'Bala', 'Dev']);
+    expect(auditLogs.some((l) => l.action === 'CUSTOMER_REORDERED' && JSON.parse(l.new_values).affected_count === 4)).toBe(true);
+  });
+
+  test('a subset swaps among its own positions; customers left out keep theirs', async ({ request }) => {
+    seed();
+    expect((await reorder(request, { customerIds: [4, 2] })).status()).toBe(200);
+    expect(await listNames(request)).toEqual(['Asha', 'Dev', 'Chitra', 'Bala']);
+  });
+
+  test('404 when a customer does not exist, and nothing is changed', async ({ request }) => {
+    seed();
+    const res = await reorder(request, { customerIds: [2, 99] });
+    expect(res.status()).toBe(404);
+    expect(await listNames(request)).toEqual(['Asha', 'Bala', 'Chitra', 'Dev']);
+  });
+
+  test('400 for an empty, duplicated or malformed list', async ({ request }) => {
+    for (const body of [{ customerIds: [] }, { customerIds: [1, 1] }, { customerIds: ['a'] }, { customerIds: [0] }, {}, { customerIds: [1], extra: 1 }]) {
+      expect((await reorder(request, body)).status(), JSON.stringify(body)).toBe(400);
+    }
+  });
+
+  test('admin only', async ({ request }) => {
+    seed();
+    expect((await request.patch('/api/customers/reorder', { data: { customerIds: [1] } })).status()).toBe(403);
+    expect((await reorder(request, { customerIds: [1] }, { Authorization: `Bearer ${makeSalespersonToken()}` })).status()).toBe(403);
   });
 });
