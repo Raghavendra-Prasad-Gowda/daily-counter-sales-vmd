@@ -1,7 +1,10 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../api/axios';
-import { Plus, Search, Trash2, RotateCcw, CalendarDays, PanelLeftClose, PanelLeftOpen, Users } from 'lucide-react';
+import { Plus, Search, Trash2, RotateCcw, CalendarDays, PanelLeftClose, PanelLeftOpen, Users, GripVertical } from 'lucide-react';
+import { DndContext, closestCenter, PointerSensor, KeyboardSensor, useSensor, useSensors } from '@dnd-kit/core';
+import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy, sortableKeyboardCoordinates } from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
 import Notification from '../components/Notification';
 import InlineLoader from '../components/InlineLoader';
 import ConfirmationModal from '../components/ConfirmationModal';
@@ -27,6 +30,28 @@ const EMPTY_FORM = { name: '', mobile: '' };
 const normalizeName = (value) => value.trim().replace(/\s+/g, ' ').toLowerCase();
 // Browser-side hint only (optional +, digits, spaces, dashes); the server checks the real 10–15 digit rule.
 const MOBILE_PATTERN = '\\s*\\+?[0-9][0-9 \\-]{8,18}[0-9]\\s*'; // surrounding spaces are fine — they are trimmed before sending
+
+// One list row that can be dragged by its grip handle (the row itself still opens the customer).
+const SortableCustomerItem = ({ customer, children }) => {
+    const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: customer.id });
+    const style = { transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.5 : 1 };
+    return (
+        <li ref={setNodeRef} style={style} className={`flex items-stretch bg-white ${isDragging ? 'ring-2 ring-blue-500 relative z-10' : ''}`}>
+            <button
+                type="button"
+                {...attributes}
+                {...listeners}
+                aria-label={`Reorder ${customer.name}`}
+                title="Drag to reorder"
+                className="shrink-0 px-1 sm:px-2 flex items-center cursor-grab active:cursor-grabbing text-gray-400 hover:text-gray-600 hover:bg-gray-100"
+                style={{ touchAction: 'none' }}
+            >
+                <GripVertical className="w-4 h-4" />
+            </button>
+            <div className="min-w-0 flex-1">{children}</div>
+        </li>
+    );
+};
 
 const Customers = () => {
     const [customers, setCustomers] = useState([]);
@@ -160,6 +185,27 @@ const Customers = () => {
     // The row in the list is fresher than the copy captured when it was clicked (balance, deleted flag).
     const current = selected && (customers.find(c => c.id === selected.id) || selected);
 
+    const sensors = useSensors(
+        useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
+        useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
+    );
+
+    // Show the new order at once, then save it; the server keeps these customers in the positions they already held.
+    const handleDragEnd = async ({ active, over }) => {
+        if (!over || active.id === over.id) return;
+        const from = customers.findIndex(c => c.id === active.id);
+        const to = customers.findIndex(c => c.id === over.id);
+        if (from === -1 || to === -1) return;
+        const reordered = arrayMove(customers, from, to);
+        setCustomers(reordered);
+        try {
+            await api.patch('/api/customers/reorder', { customerIds: reordered.map(c => c.id) });
+        } catch (err) {
+            setNotification({ type: 'error', message: err.response?.data?.message || 'Failed to save the new order. Please try again.' });
+            fetchCustomers(); // put the list back to what the server has
+        }
+    };
+
     const changeStatus = (value) => {
         setStatus(value);
         setPage(1);
@@ -280,10 +326,13 @@ const Customers = () => {
                             {!loading && customers.length === 0 && (
                                 <li className="px-6 py-8 text-center text-gray-500">No customers found</li>
                             )}
+                            {customers.length > 0 && (
+                            <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
+                            <SortableContext items={customers.map(c => c.id)} strategy={verticalListSortingStrategy}>
                             {customers.map((c) => {
                                 const isOpen = current?.id === c.id;
                                 return (
-                                    <li key={c.id}>
+                                    <SortableCustomerItem key={c.id} customer={c}>
                                         <button
                                             type="button"
                                             onClick={() => openCustomer(c)}
@@ -311,9 +360,12 @@ const Customers = () => {
                                                 )}
                                             </span>
                                         </button>
-                                    </li>
+                                    </SortableCustomerItem>
                                 );
                             })}
+                            </SortableContext>
+                            </DndContext>
+                            )}
                         </ul>
 
                         <div className="px-2 sm:px-4 py-2 text-xs text-gray-500 bg-gray-50 border-t border-gray-200">
