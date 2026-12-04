@@ -63,10 +63,11 @@ describe('Layout — navigation by role', () => {
     expect(labels()).toContain('Audit Logs');
   });
 
-  it('salesperson only sees Dashboard, Daily Sales Counter and Settings — no customer or admin pages', () => {
+  it('salesperson sees Dashboard, Daily Sales Counter, Customer Credit and Settings — no admin pages', () => {
     currentUser = salesperson;
     mount();
-    expect(labels().sort()).toEqual(['Daily Sales Counter', 'Dashboard', 'Settings'].sort());
+    expect(labels().sort()).toEqual(['Customer Credit', 'Daily Sales Counter', 'Dashboard', 'Settings'].sort());
+    expect(screen.getAllByRole('link', { name: 'Customer Credit' })[0]).toHaveAttribute('href', '/sales-credit');
   });
 
   it('a super-admin flag on a salesperson does not reveal Audit Logs', () => {

@@ -752,39 +752,139 @@ describe('Customers — duplicate name check while adding', () => {
 
 
 describe('Customers — reorder', () => {
-  it('shows a drag handle for every customer', async () => {
+  const names = () => screen.getAllByRole('listitem').map((li) => li.textContent);
+  const confirmModal = (title) => screen.getByRole('heading', { name: title }).closest('.bg-white');
+  const startReordering = async () => {
     mount();
     await screen.findByText('Ravi Kumar');
+    fireEvent.click(screen.getByRole('button', { name: /Reorder customers/ }));
+    expect(screen.getByRole('heading', { name: 'Reorder customers' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Start reordering' }));
+  };
+
+  it('has no drag handles until reordering is started and confirmed', async () => {
+    mount();
+    await screen.findByText('Ravi Kumar');
+    expect(screen.queryByRole('button', { name: 'Reorder Ravi Kumar' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Reorder customers/ })).toBeInTheDocument();
+  });
+
+  it('declining the first confirmation leaves reordering off', async () => {
+    mount();
+    await screen.findByText('Ravi Kumar');
+    fireEvent.click(screen.getByRole('button', { name: /Reorder customers/ }));
+    fireEvent.click(within(confirmModal('Reorder customers')).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('button', { name: 'Reorder Ravi Kumar' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save order' })).not.toBeInTheDocument();
+  });
+
+  it('after confirming, shows handles, Save order and Cancel, and locks the rest of the page', async () => {
+    await startReordering();
     expect(screen.getByRole('button', { name: 'Reorder Ravi Kumar' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Reorder Sita Devi' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save order' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Reorder customers/ })).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Search customers')).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Add Customer/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /^Ravi Kumar/ })).toBeDisabled(); // rows do not open a customer meanwhile
   });
 
-  it('saves the new order and shows it at once', async () => {
-    api.patch.mockResolvedValue({ data: {} });
-    mount();
-    await screen.findByText('Ravi Kumar');
+  it('dragging only rearranges the list on screen — nothing is sent until saved', async () => {
+    await startReordering();
     await dragEnd(1, 2);
-    expect(api.patch).toHaveBeenCalledWith('/api/customers/reorder', { customerIds: [2, 1] });
-    const names = screen.getAllByRole('listitem').map((li) => li.textContent);
-    expect(names[0]).toContain('Sita Devi');
-    expect(names[1]).toContain('Ravi Kumar');
+    expect(api.patch).not.toHaveBeenCalled();
+    expect(names()[0]).toContain('Sita Devi');
+    expect(names()[1]).toContain('Ravi Kumar');
   });
 
-  it('does nothing when dropped in place or outside the list', async () => {
-    mount();
-    await screen.findByText('Ravi Kumar');
+  it('Save order asks to confirm, then saves the order and shows a success message', async () => {
+    api.patch.mockResolvedValue({ data: {} });
+    await startReordering();
+    await dragEnd(1, 2);
+    fireEvent.click(screen.getByRole('button', { name: 'Save order' }));
+    expect(screen.getByRole('heading', { name: 'Save new order' })).toBeInTheDocument();
+    expect(api.patch).not.toHaveBeenCalled();
+    fireEvent.click(within(confirmModal('Save new order')).getByRole('button', { name: 'Save order' }));
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/api/customers/reorder', { customerIds: [2, 1] }));
+    expect(await screen.findByText('Customer order saved')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reorder Ravi Kumar' })).not.toBeInTheDocument(); // reordering is over
+    expect(screen.getByRole('button', { name: /Reorder customers/ })).toBeInTheDocument();
+  });
+
+  it('declining the save confirmation keeps the draft and sends nothing', async () => {
+    await startReordering();
+    await dragEnd(1, 2);
+    fireEvent.click(screen.getByRole('button', { name: 'Save order' }));
+    fireEvent.click(within(confirmModal('Save new order')).getByRole('button', { name: 'Cancel' }));
+    expect(api.patch).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Save order' })).toBeInTheDocument();
+    expect(names()[0]).toContain('Sita Devi');
+  });
+
+  it('Cancel throws the draft away and restores the original order, without saving', async () => {
+    await startReordering();
+    await dragEnd(1, 2);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(api.patch).not.toHaveBeenCalled();
+    expect(names()[0]).toContain('Ravi Kumar');
+    expect(screen.getByText(/order was not changed/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reorder Ravi Kumar' })).not.toBeInTheDocument();
+  });
+
+  it('Save order with nothing moved just leaves reordering, with no popup and no request', async () => {
+    await startReordering();
+    fireEvent.click(screen.getByRole('button', { name: 'Save order' }));
+    expect(screen.queryByRole('heading', { name: 'Save new order' })).not.toBeInTheDocument();
+    expect(api.patch).not.toHaveBeenCalled();
+    expect(screen.getByText('The order was not changed.')).toBeInTheDocument();
+  });
+
+  it('a drop in place or outside the list changes nothing', async () => {
+    await startReordering();
     await dragEnd(1, 1);
     await dragEnd(1, null);
-    expect(api.patch).not.toHaveBeenCalled();
+    expect(names()[0]).toContain('Ravi Kumar');
+    fireEvent.click(screen.getByRole('button', { name: 'Save order' }));
+    expect(screen.queryByRole('heading', { name: 'Save new order' })).not.toBeInTheDocument();
   });
 
-  it('reloads the list and shows the server message when saving fails', async () => {
-    api.patch.mockImplementation(() => rejected('Order not saved'));
+  it('a failed save shows the server message and keeps the draft so it can be saved again', async () => {
+    api.patch.mockImplementationOnce(() => rejected('Order not saved')).mockResolvedValue({ data: {} });
+    await startReordering();
+    await dragEnd(1, 2);
+    fireEvent.click(screen.getByRole('button', { name: 'Save order' }));
+    fireEvent.click(within(confirmModal('Save new order')).getByRole('button', { name: 'Save order' }));
+    expect(await screen.findByText('Order not saved')).toBeInTheDocument();
+    expect(names()[0]).toContain('Sita Devi'); // draft intact, still reordering
+    expect(screen.getByRole('button', { name: 'Save order' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Save order' }));
+    fireEvent.click(within(confirmModal('Save new order')).getByRole('button', { name: 'Save order' }));
+    await waitFor(() => expect(api.patch).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText('Customer order saved')).toBeInTheDocument();
+  });
+
+  it('the Reorder button is unavailable with fewer than two customers', async () => {
+    serve(() => listResponse([ravi]));
     mount();
     await screen.findByText('Ravi Kumar');
-    const callsBefore = api.get.mock.calls.length;
+    expect(screen.getByRole('button', { name: /Reorder customers/ })).toBeDisabled();
+  });
+
+  it('a drag outside reorder mode is ignored', async () => {
+    mount();
+    await screen.findByText('Ravi Kumar');
     await dragEnd(1, 2);
-    expect(await screen.findByText('Order not saved')).toBeInTheDocument();
-    await waitFor(() => expect(api.get.mock.calls.length).toBeGreaterThan(callsBefore));
+    expect(api.patch).not.toHaveBeenCalled();
+    expect(names()[0]).toContain('Ravi Kumar');
+  });
+
+  it('deleting a customer still uses the Delete button on its confirmation', async () => {
+    api.delete.mockResolvedValue({ data: {} });
+    mount();
+    await screen.findByText('Ravi Kumar');
+    openRow('Ravi Kumar');
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete Ravi Kumar' }));
+    expect(within(confirmModal('Delete Customer')).getByRole('button', { name: 'Delete' })).toBeInTheDocument();
   });
 });

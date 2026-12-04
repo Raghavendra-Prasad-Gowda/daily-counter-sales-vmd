@@ -28,6 +28,7 @@ vi.mock('./pages/AuditLogs', () => stub('AuditLogs'));
 vi.mock('./pages/Customers', () => stub('Customers'));
 vi.mock('./pages/CustomerLedger', () => stub('CustomerLedger'));
 vi.mock('./pages/CustomerDailySummary', () => stub('CustomerDailySummary'));
+vi.mock('./pages/SalesCredit', () => stub('SalesCredit'));
 
 const { default: App } = await import('./App');
 
@@ -67,7 +68,7 @@ describe('App routing — logged out', () => {
     expect(screen.queryByTestId('layout')).not.toBeInTheDocument();
   });
 
-  it.each(['/', '/inventory', '/settings', '/users', '/customers', '/customers/daily-summary', '/audit-logs'])('%s redirects to login', (path) => {
+  it.each(['/', '/inventory', '/settings', '/users', '/customers', '/customers/daily-summary', '/sales-credit', '/audit-logs'])('%s redirects to login', (path) => {
     goto(path);
     expect(page()).toBe('Login');
   });
@@ -83,7 +84,7 @@ describe('App routing — logged out', () => {
 describe('App routing — salesperson', () => {
   beforeEach(() => signIn(salesperson));
 
-  it.each([['/', 'Dashboard'], ['/inventory', 'DailyInventory'], ['/settings', 'Settings']])('can open %s', (path, label) => {
+  it.each([['/', 'Dashboard'], ['/inventory', 'DailyInventory'], ['/settings', 'Settings'], ['/sales-credit', 'SalesCredit']])('can open %s', (path, label) => {
     goto(path);
     expect(page()).toBe(label);
     expect(screen.getByTestId('layout')).toBeInTheDocument();
@@ -97,6 +98,11 @@ describe('App routing — salesperson', () => {
 
 describe('App routing — admin', () => {
   beforeEach(() => signIn(admin));
+
+  it('is bounced from the salesperson credit page (admins use /customers)', () => {
+    goto('/sales-credit');
+    expect(page()).toBe('Dashboard');
+  });
 
   it.each([['/', 'Dashboard'], ['/inventory', 'DailyInventory'], ['/settings', 'Settings'], ...ADMIN_ONLY])('can open %s', (path, label) => {
     goto(path);

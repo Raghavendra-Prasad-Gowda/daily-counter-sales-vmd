@@ -21,6 +21,7 @@ import AuditLogs from './pages/AuditLogs';
 import Customers from './pages/Customers';
 import CustomerLedger from './pages/CustomerLedger';
 import CustomerDailySummary from './pages/CustomerDailySummary';
+import SalesCredit from './pages/SalesCredit';
 
 
 const ProtectedRoute = ({ children }) => {
@@ -37,6 +38,15 @@ const AdminRoute = ({ children }) => {
 
   if (loading) return <PageLoader />;
   if (!user || user.role !== 'admin') return <Navigate to="/" />;
+
+  return children;
+};
+
+const SalespersonRoute = ({ children }) => {
+  const { user, loading } = useAuth();
+
+  if (loading) return <PageLoader />;
+  if (!user || user.role !== 'salesperson') return <Navigate to="/" />;
 
   return children;
 };
@@ -115,6 +125,11 @@ function App() {
               <AdminRoute>
                 <CustomerLedger />
               </AdminRoute>
+            } />
+            <Route path="sales-credit" element={
+              <SalespersonRoute>
+                <SalesCredit />
+              </SalespersonRoute>
             } />
             <Route path="settings" element={<Settings />} />
             <Route path="audit-logs" element={

@@ -216,6 +216,31 @@ const schemas = {
         }
     }),
 
+    // Salesperson entry: no entry_date (always today). A payment above what is owed is only accepted with
+    // allow_excess: true (the extra is kept as an advance), like the admin form. .strict() turns any extra
+    // field into a clear 400 instead of silently ignoring it.
+    salesCreateLedgerEntry: z.object({
+        type: z.enum(['CREDIT_GIVEN', 'PAYMENT'], { errorMap: () => ({ message: 'Type must be CREDIT_GIVEN or PAYMENT' }) }),
+        amount: moneyAmount,
+        payment_mode: z.enum(PAYMENT_MODES, { errorMap: () => ({ message: 'Payment mode must be CASH, UPI or BANK' }) }).optional(),
+        note: z.string().trim().max(2000, 'Note cannot exceed 2000 characters').optional(),
+        products: productItems.optional(),
+        allow_excess: z.boolean({ invalid_type_error: 'allow_excess must be true or false' }).optional(),
+    }).strict().superRefine((v, ctx) => {
+        if (v.allow_excess && v.type !== 'PAYMENT') {
+            ctx.addIssue({ code: 'custom', path: ['allow_excess'], message: 'Excess amount applies to payments only' });
+        }
+        if (v.type === 'PAYMENT' && v.products?.length) {
+            ctx.addIssue({ code: 'custom', path: ['products'], message: 'Products apply to credit entries only' });
+        }
+        if (v.type === 'PAYMENT' && !v.payment_mode) {
+            ctx.addIssue({ code: 'custom', path: ['payment_mode'], message: 'Payment mode is required for a payment' });
+        }
+        if (v.type === 'CREDIT_GIVEN' && v.payment_mode) {
+            ctx.addIssue({ code: 'custom', path: ['payment_mode'], message: 'Payment mode applies to payments only' });
+        }
+    }),
+
     // Edit any entry: every field optional, but at least one must be sent. Which fields make sense
     // depends on the entry's type (payment_mode → payments, product_ids → credits), checked in the controller.
     updateLedgerEntry: z.object({
