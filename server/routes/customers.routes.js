@@ -8,6 +8,7 @@ router.get('/', [verifyToken, isAdmin], controller.getCustomers);
 router.get('/daily-summary', [verifyToken, isAdmin], controller.getDailySummary);
 router.get('/report', [verifyToken, isAdmin], controller.getCustomerReport);
 router.post('/', [verifyToken, isAdmin], controller.createCustomer);
+router.patch('/reorder', [verifyToken, isAdmin], controller.reorderCustomers);
 router.put('/:id', [verifyToken, isAdmin], controller.updateCustomer);
 router.delete('/:id', [verifyToken, isAdmin], controller.deleteCustomer);
 router.patch('/:id/restore', [verifyToken, isAdmin], controller.restoreCustomer);

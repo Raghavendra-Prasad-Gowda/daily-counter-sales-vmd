@@ -127,7 +127,7 @@ const getCustomers = asyncHandler(async (req, res) => {
     const customers = await prisma.customer.findMany({
         where: rowsWhere,
         include: { creator: { select: { username: true } } },
-        orderBy: { name: 'asc' },
+        orderBy: [{ display_order: 'asc' }, { name: 'asc' }],
         skip: (pagination.page - 1) * pagination.limit,
         take: pagination.limit
     });
@@ -386,8 +386,10 @@ const createCustomer = asyncHandler(async (req, res) => {
     const customer = await prisma.$transaction(async (tx) => {
         await assertNameAvailable(tx, name);
 
+        // New customers join the end of the list.
+        const last = await tx.customer.aggregate({ _max: { display_order: true } });
         const created = await tx.customer.create({
-            data: { name, mobile, created_by: req.user.id },
+            data: { name, mobile, created_by: req.user.id, display_order: (last._max?.display_order ?? 0) + 1 },
             include: { creator: { select: { username: true } } }
         });
 
@@ -406,6 +408,40 @@ const createCustomer = asyncHandler(async (req, res) => {
 
     const { creator, ...created } = customer;
     res.status(201).json({ ...created, created_by_name: creator?.username ?? null, balance: 0 });
+});
+
+/**
+ * Saves a new top-to-bottom order for the given customers. They swap among the positions they
+ * already hold, so customers on other pages (or hidden by a filter) keep their place.
+ */
+const reorderCustomers = asyncHandler(async (req, res) => {
+    const data = validate(schemas.reorderCustomers, req, res);
+    if (!data) return;
+    const { customerIds } = data;
+
+    await prisma.$transaction(async (tx) => {
+        const existing = await tx.customer.findMany({
+            where: { id: { in: customerIds } },
+            select: { id: true, display_order: true }
+        });
+        if (existing.length !== customerIds.length) throw new AppError('One or more customers were not found', 404);
+
+        const slots = existing.map(c => c.display_order).sort((a, b) => a - b);
+        for (let i = 0; i < customerIds.length; i++) {
+            await tx.customer.update({ where: { id: customerIds[i] }, data: { display_order: slots[i] } });
+        }
+
+        await createAuditLog({
+            userId: req.user.id,
+            action: AUDIT_ACTIONS.CUSTOMER_REORDERED,
+            tableName: 'customers',
+            newValues: { affected_count: customerIds.length },
+            ipAddress: req.ip,
+            tx
+        });
+    }, { timeout: DB_TRANSACTION_TIMEOUT_MS });
+
+    res.status(200).json({ message: 'Customer order updated successfully' });
 });
 
 const updateCustomer = asyncHandler(async (req, res) => {
@@ -668,6 +704,7 @@ module.exports = {
     getDailySummary,
     getCustomerReport,
     createCustomer,
+    reorderCustomers,
     updateCustomer,
     deleteCustomer,
     restoreCustomer,

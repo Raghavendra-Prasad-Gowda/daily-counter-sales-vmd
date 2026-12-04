@@ -2,13 +2,21 @@
  * Customers page tests — list, search, inactive toggle, create, delete, restore.
  */
 import React from 'react';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { mockApi, resolved, rejected, fieldByLabel } from '../test/helpers';
 
 const api = mockApi();
 vi.mock('../api/axios', () => ({ default: api }));
+
+// jsdom has no layout, so a real drag cannot run: keep the latest DndContext props and fire onDragEnd by hand.
+const dnd = { props: null };
+vi.mock('@dnd-kit/core', async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, DndContext: (props) => { dnd.props = props; return <actual.DndContext {...props} />; } };
+});
+const dragEnd = (activeId, overId) => act(async () => { await dnd.props.onDragEnd({ active: { id: activeId }, over: overId === null ? null : { id: overId } }); });
 
 const { default: Customers } = await import('./Customers');
 
@@ -739,5 +747,44 @@ describe('Customers — duplicate name check while adding', () => {
     fireEvent.click(within(form).getByRole('button', { name: 'Cancel' }));
     fireEvent.click(screen.getByRole('button', { name: /add customer/i }));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+});
+
+
+describe('Customers — reorder', () => {
+  it('shows a drag handle for every customer', async () => {
+    mount();
+    await screen.findByText('Ravi Kumar');
+    expect(screen.getByRole('button', { name: 'Reorder Ravi Kumar' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reorder Sita Devi' })).toBeInTheDocument();
+  });
+
+  it('saves the new order and shows it at once', async () => {
+    api.patch.mockResolvedValue({ data: {} });
+    mount();
+    await screen.findByText('Ravi Kumar');
+    await dragEnd(1, 2);
+    expect(api.patch).toHaveBeenCalledWith('/api/customers/reorder', { customerIds: [2, 1] });
+    const names = screen.getAllByRole('listitem').map((li) => li.textContent);
+    expect(names[0]).toContain('Sita Devi');
+    expect(names[1]).toContain('Ravi Kumar');
+  });
+
+  it('does nothing when dropped in place or outside the list', async () => {
+    mount();
+    await screen.findByText('Ravi Kumar');
+    await dragEnd(1, 1);
+    await dragEnd(1, null);
+    expect(api.patch).not.toHaveBeenCalled();
+  });
+
+  it('reloads the list and shows the server message when saving fails', async () => {
+    api.patch.mockImplementation(() => rejected('Order not saved'));
+    mount();
+    await screen.findByText('Ravi Kumar');
+    const callsBefore = api.get.mock.calls.length;
+    await dragEnd(1, 2);
+    expect(await screen.findByText('Order not saved')).toBeInTheDocument();
+    await waitFor(() => expect(api.get.mock.calls.length).toBeGreaterThan(callsBefore));
   });
 });
