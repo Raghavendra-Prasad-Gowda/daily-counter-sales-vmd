@@ -32,9 +32,9 @@ test.beforeEach(() => {
   currentUserId = nextUserId++;
   const m = ctx.mockPrisma;
   customers = [
-    { id: 1, name: 'Ramesh', mobile: '9000000001', is_active: true, created_by: 1 },
-    { id: 2, name: 'Suresh', mobile: '9000000002', is_active: true, created_by: 1 },
-    { id: 3, name: 'Gone', mobile: '9000000003', is_active: false, created_by: 1 },
+    { id: 1, name: 'Ramesh', mobile: '9000000001', is_active: true, created_by: 1, display_order: 1 },
+    { id: 2, name: 'Suresh', mobile: '9000000002', is_active: true, created_by: 1, display_order: 2 },
+    { id: 3, name: 'Gone', mobile: '9000000003', is_active: false, created_by: 1, display_order: 3 },
   ];
   entries = [
     { id: 1, customer_id: 1, type: 'CREDIT_GIVEN', signed_amount: 500, payment_mode: null, note: null, entry_date: dbDate('2026-01-01'), reverses_entry_id: null, created_by: 1, created_at: new Date('2026-01-01T10:00:00Z'), products: [], creator: { username: 'admin' } },
@@ -54,9 +54,12 @@ test.beforeEach(() => {
   m.inventoryLock.findUnique.mockImplementation(async ({ where }) => dayLocks.find((l) => l.date.getTime() === where.date.getTime()) || null);
 
   m.customer.count.mockImplementation(async ({ where }) => customers.filter((c) => c.is_active === where.is_active && (!where.name || c.name.toLowerCase().includes(where.name.contains.toLowerCase()))).length);
-  m.customer.findMany.mockImplementation(async ({ where }) =>
-    customers.filter((c) => c.is_active === where.is_active && (!where.name || c.name.toLowerCase().includes(where.name.contains.toLowerCase())))
-      .map(({ id, name, mobile }) => ({ id, name, mobile })));
+  m.customer.findMany.mockImplementation(async ({ where, orderBy }) => {
+    expect(orderBy).toEqual([{ display_order: 'asc' }, { name: 'asc' }]); // the order an admin set, then name
+    return customers.filter((c) => c.is_active === where.is_active && (!where.name || c.name.toLowerCase().includes(where.name.contains.toLowerCase())))
+      .sort((a, b) => a.display_order - b.display_order || a.name.localeCompare(b.name))
+      .map(({ id, name, mobile }) => ({ id, name, mobile }));
+  });
   m.customer.findUnique.mockImplementation(async ({ where }) => customers.find((c) => c.id === where.id) || null);
   m.customerLedgerEntry.groupBy.mockImplementation(async ({ where }) => {
     const sums = {};
@@ -130,6 +133,12 @@ test.describe('GET /api/sales-credit/customers', () => {
       { id: 2, name: 'Suresh', mobile: '9000000002', balance: 0 },
     ]);
     expect(body.pagination.total).toBe(2);
+  });
+
+  test('lists customers in the order an admin set by drag and drop', async ({ request }) => {
+    customers[0].display_order = 5; // Ramesh moved below Suresh
+    const body = await (await request.get('/api/sales-credit/customers', { headers: asSales() })).json();
+    expect(body.customers.map((c) => c.name)).toEqual(['Suresh', 'Ramesh']);
   });
 
   test('searches by name', async ({ request }) => {

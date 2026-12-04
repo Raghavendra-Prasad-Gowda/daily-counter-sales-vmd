@@ -47,7 +47,7 @@ const getCustomers = asyncHandler(async (req, res) => {
     const customers = await prisma.customer.findMany({
         where,
         select: { id: true, name: true, mobile: true },
-        orderBy: { name: 'asc' },
+        orderBy: [{ display_order: 'asc' }, { name: 'asc' }], // the order an admin set by drag and drop
         skip: (pagination.page - 1) * pagination.limit,
         take: pagination.limit
     });
