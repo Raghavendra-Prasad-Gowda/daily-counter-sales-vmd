@@ -31,23 +31,26 @@ const normalizeName = (value) => value.trim().replace(/\s+/g, ' ').toLowerCase()
 // Browser-side hint only (optional +, digits, spaces, dashes); the server checks the real 10–15 digit rule.
 const MOBILE_PATTERN = '\\s*\\+?[0-9][0-9 \\-]{8,18}[0-9]\\s*'; // surrounding spaces are fine — they are trimmed before sending
 
-// One list row that can be dragged by its grip handle (the row itself still opens the customer).
-const SortableCustomerItem = ({ customer, children }) => {
-    const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: customer.id });
+// One list row. Only while the admin is in reorder mode does it show a grip handle and accept a drag
+// (the row itself still opens the customer the rest of the time).
+const SortableCustomerItem = ({ customer, reorder, children }) => {
+    const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: customer.id, disabled: !reorder });
     const style = { transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.5 : 1 };
     return (
         <li ref={setNodeRef} style={style} className={`flex items-stretch bg-white ${isDragging ? 'ring-2 ring-blue-500 relative z-10' : ''}`}>
-            <button
-                type="button"
-                {...attributes}
-                {...listeners}
-                aria-label={`Reorder ${customer.name}`}
-                title="Drag to reorder"
-                className="shrink-0 px-1 sm:px-2 flex items-center cursor-grab active:cursor-grabbing text-gray-400 hover:text-gray-600 hover:bg-gray-100"
-                style={{ touchAction: 'none' }}
-            >
-                <GripVertical className="w-4 h-4" />
-            </button>
+            {reorder && (
+                <button
+                    type="button"
+                    {...attributes}
+                    {...listeners}
+                    aria-label={`Reorder ${customer.name}`}
+                    title="Drag to reorder"
+                    className="shrink-0 px-1 sm:px-2 flex items-center cursor-grab active:cursor-grabbing text-gray-400 hover:text-gray-600 hover:bg-gray-100"
+                    style={{ touchAction: 'none' }}
+                >
+                    <GripVertical className="w-4 h-4" />
+                </button>
+            )}
             <div className="min-w-0 flex-1">{children}</div>
         </li>
     );
@@ -73,6 +76,9 @@ const Customers = () => {
     const [confirmation, setConfirmation] = useState({ isOpen: false });
     const [submitting, setSubmitting] = useState(false);
     const [selected, setSelected] = useState(null); // the customer open on the right
+    // Reordering is a deliberate mode: the admin confirms to start, drags (nothing is sent), then confirms to save.
+    const [reorderMode, setReorderMode] = useState(false);
+    const [orderBackup, setOrderBackup] = useState([]); // the list as it was when reordering started
     const [listCollapsed, setListCollapsed] = useState(false); // desktop: shrink the list to a thin rail
     const [ledgerVersion, setLedgerVersion] = useState(0); // bumped to reload the open ledger after delete / restore
 
@@ -190,20 +196,59 @@ const Customers = () => {
         useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
     );
 
-    // Show the new order at once, then save it; the server keeps these customers in the positions they already held.
-    const handleDragEnd = async ({ active, over }) => {
-        if (!over || active.id === over.id) return;
+    const orderChanged = reorderMode && customers.map(c => c.id).join() !== orderBackup.map(c => c.id).join();
+
+    const startReorder = () => {
+        setConfirmation({
+            isOpen: true,
+            title: 'Reorder customers',
+            message: 'You can now drag customers to change the order everyone sees. Nothing is saved until you press "Save order" and confirm.',
+            confirmText: 'Start reordering',
+            action: () => { setOrderBackup(customers); setReorderMode(true); }
+        });
+    };
+
+    // While reordering a drag only rearranges the list on screen; nothing is sent to the server.
+    const handleDragEnd = ({ active, over }) => {
+        if (!reorderMode || !over || active.id === over.id) return;
         const from = customers.findIndex(c => c.id === active.id);
         const to = customers.findIndex(c => c.id === over.id);
         if (from === -1 || to === -1) return;
-        const reordered = arrayMove(customers, from, to);
-        setCustomers(reordered);
-        try {
-            await api.patch('/api/customers/reorder', { customerIds: reordered.map(c => c.id) });
-        } catch (err) {
-            setNotification({ type: 'error', message: err.response?.data?.message || 'Failed to save the new order. Please try again.' });
-            fetchCustomers(); // put the list back to what the server has
+        setCustomers(arrayMove(customers, from, to));
+    };
+
+    const cancelReorder = () => {
+        setCustomers(orderBackup);
+        setReorderMode(false);
+        setNotification({ type: 'info', message: 'Reordering cancelled. The order was not changed.' });
+    };
+
+    const saveOrder = () => {
+        if (!orderChanged) {
+            setReorderMode(false);
+            setNotification({ type: 'info', message: 'The order was not changed.' });
+            return;
         }
+        setConfirmation({
+            isOpen: true,
+            title: 'Save new order',
+            message: 'Save this order? Everyone, including salespersons, will see customers in this order.',
+            confirmText: 'Save order',
+            action: async () => {
+                setSubmitting(true);
+                try {
+                    await api.patch('/api/customers/reorder', { customerIds: customers.map(c => c.id) });
+                    setReorderMode(false);
+                    setNotification({ type: 'success', message: 'Customer order saved' });
+                    fetchCustomers();
+                } catch (err) {
+                    // Stay in reorder mode with the draft intact so it can be saved again.
+                    setNotification({ type: 'error', message: err.response?.data?.message || 'Failed to save the new order. Please try again.' });
+                } finally {
+                    setSubmitting(false);
+                }
+            }
+        });
     };
 
     const changeStatus = (value) => {
@@ -243,7 +288,8 @@ const Customers = () => {
                         </Link>
                         <button
                             onClick={() => { setFormData(EMPTY_FORM); setTakenNames([]); setIsModalOpen(true); }}
-                            className="flex-1 sm:flex-none flex items-center justify-center whitespace-nowrap text-sm sm:text-base px-3 sm:px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
+                            disabled={reorderMode}
+                            className="flex-1 sm:flex-none flex items-center justify-center whitespace-nowrap text-sm sm:text-base px-3 sm:px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                         >
                             <Plus className="w-4 h-4 sm:w-5 sm:h-5 mr-1 sm:mr-2" />
                             Add Customer
@@ -281,6 +327,7 @@ const Customers = () => {
                                         placeholder="Search by name or mobile..."
                                         aria-label="Search customers"
                                         value={searchTerm}
+                                        disabled={reorderMode}
                                         onChange={(e) => setSearchTerm(e.target.value)}
                                         className="block w-full pl-9 sm:pl-10 pr-2 sm:pr-3 py-2 text-sm sm:text-base border border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500"
                                     />
@@ -288,6 +335,7 @@ const Customers = () => {
                                 <button
                                     type="button"
                                     onClick={() => setListCollapsed(true)}
+                                    disabled={reorderMode}
                                     title="Collapse customer list"
                                     aria-label="Collapse customer list"
                                     className="shrink-0 flex p-2 rounded-lg border border-gray-300 text-gray-600 hover:bg-gray-50"
@@ -295,7 +343,7 @@ const Customers = () => {
                                     <PanelLeftClose className="w-5 h-5" />
                                 </button>
                             </div>
-                            <div className="flex flex-wrap gap-1 sm:gap-2" role="group" aria-label="Filter by balance">
+                            <div className={`flex flex-wrap gap-1 sm:gap-2 ${reorderMode ? 'opacity-50' : ''}`} role="group" aria-label="Filter by balance" inert={reorderMode}>
                                 {STATUS_FILTERS.map(f => (
                                     <button
                                         key={f.value}
@@ -308,15 +356,43 @@ const Customers = () => {
                                     </button>
                                 ))}
                             </div>
-                            <label className="flex items-center text-xs sm:text-sm text-gray-700 select-none">
-                                <input
-                                    type="checkbox"
-                                    checked={showInactive}
-                                    onChange={(e) => { setShowInactive(e.target.checked); setPage(1); }}
-                                    className="h-4 w-4 mr-2 text-blue-600 border-gray-300 rounded"
-                                />
-                                Show deleted customers
-                            </label>
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <label className={`flex items-center text-xs sm:text-sm text-gray-700 select-none ${reorderMode ? 'opacity-50' : ''}`}>
+                                    <input
+                                        type="checkbox"
+                                        checked={showInactive}
+                                        disabled={reorderMode}
+                                        onChange={(e) => { setShowInactive(e.target.checked); setPage(1); }}
+                                        className="h-4 w-4 mr-2 text-blue-600 border-gray-300 rounded"
+                                    />
+                                    Show deleted customers
+                                </label>
+                                {!reorderMode && (
+                                    <button
+                                        type="button"
+                                        onClick={startReorder}
+                                        disabled={loading || customers.length < 2}
+                                        className="inline-flex items-center px-2 sm:px-3 py-1 text-xs sm:text-sm font-semibold rounded-lg border border-gray-300 text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                                    >
+                                        <GripVertical className="w-4 h-4 mr-1" aria-hidden="true" /> Reorder customers
+                                    </button>
+                                )}
+                            </div>
+                            {reorderMode && (
+                                <div className="p-2 sm:p-3 rounded-lg border border-blue-200 bg-blue-50 space-y-2" role="status">
+                                    <p className="text-xs sm:text-sm font-medium text-blue-900">Reordering — drag a customer by its handle to move it. Nothing is saved yet.</p>
+                                    <div className="flex gap-2">
+                                        <button type="button" onClick={cancelReorder}
+                                            className="flex-1 px-3 py-1.5 text-xs sm:text-sm font-semibold rounded-lg border border-gray-300 bg-white text-gray-700 hover:bg-gray-50">
+                                            Cancel
+                                        </button>
+                                        <button type="button" onClick={saveOrder}
+                                            className="flex-1 px-3 py-1.5 text-xs sm:text-sm font-semibold rounded-lg bg-blue-600 text-white hover:bg-blue-700">
+                                            Save order
+                                        </button>
+                                    </div>
+                                </div>
+                            )}
                         </div>
 
                         <ul className="divide-y divide-gray-100 overflow-y-auto">
@@ -332,10 +408,11 @@ const Customers = () => {
                             {customers.map((c) => {
                                 const isOpen = current?.id === c.id;
                                 return (
-                                    <SortableCustomerItem key={c.id} customer={c}>
+                                    <SortableCustomerItem key={c.id} customer={c} reorder={reorderMode}>
                                         <button
                                             type="button"
                                             onClick={() => openCustomer(c)}
+                                            disabled={reorderMode}
                                             aria-current={isOpen ? 'true' : undefined}
                                             className={`w-full flex flex-col items-start sm:flex-row sm:items-center gap-1 sm:gap-3 px-2 sm:px-4 py-2 sm:py-3 text-left border-l-4 ${isOpen ? 'bg-blue-50 border-blue-600' : 'border-transparent hover:bg-gray-50'} ${c.is_active ? '' : 'text-gray-400'}`}
                                         >
@@ -372,11 +449,11 @@ const Customers = () => {
                             {pagination?.total ?? 0} customers · {pendingCount} pending · {advanceCount} advance
                         </div>
                     </div>
-                    {!listCollapsed && <div className="mt-3"><Pagination pagination={pagination} onPageChange={setPage} noun="customers" /></div>}
+                    {!listCollapsed && <div className={`mt-3 ${reorderMode ? 'opacity-50' : ''}`} inert={reorderMode}><Pagination pagination={pagination} onPageChange={setPage} noun="customers" /></div>}
                 </aside>
 
                 {/* Right: the open customer — balance, Record Payment / Add Credit and the ledger. */}
-                <section aria-label="Customer ledger" className="min-w-0 flex-1">
+                <section aria-label="Customer ledger" className={`min-w-0 flex-1 ${reorderMode ? 'opacity-50' : ''}`} inert={reorderMode}>
                     {current ? (
                         <div className="space-y-4">
                             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -471,7 +548,7 @@ const Customers = () => {
                 title={confirmation.title}
                 message={confirmation.message}
                 isDanger={confirmation.isDanger}
-                confirmText="Delete"
+                confirmText={confirmation.confirmText || 'Delete'}
             />
         </div>
     );

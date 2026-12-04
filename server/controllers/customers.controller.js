@@ -25,59 +25,10 @@ const { parsePaging, buildPagination } = require('../utils/pagination');
 const { parseLedgerFilters, applyLedgerFilters, buildFilterOptions } = require('../utils/ledgerFilters');
 const { toPaise, fromPaise, withRunningBalance, sumBalance, ledgerFloor } = require('../utils/customerLedger');
 
-const getIndiaDate = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
-const toDbDate = (yyyyMmDd) => new Date(`${yyyyMmDd}T00:00:00.000Z`);
-const toDateString = (d) => new Date(d).toISOString().slice(0, 10);
-
-// Relations loaded with every ledger entry so formatEntry can name the products and the creator.
-const ENTRY_INCLUDE = {
-    products: { include: { product: { select: { name: true, unit: true } } } },
-    creator: { select: { username: true } }
-};
-
-/** Returns the ids if every one is an active product; otherwise throws 400. */
-const assertActiveProducts = async (tx, ids = []) => {
-    if (ids.length === 0) return;
-    const found = await tx.product.findMany({ where: { id: { in: ids }, is_active: true }, select: { id: true } });
-    if (found.length !== ids.length) throw new AppError('One or more selected products are not available', 400);
-};
-
-/** Products chosen on a request as [{ product_id, quantity }]; plain `product_ids` (older clients) mean no quantity. */
-const productItemsFrom = (data) => data.products
-    ?? (data.product_ids ? data.product_ids.map(product_id => ({ product_id, quantity: null })) : undefined);
-
-const linkRows = (items) => items.map(({ product_id, quantity }) => ({ product_id, quantity: quantity ?? null }));
-const productLinks = (items = []) => (items.length ? { products: { create: linkRows(items) } } : {});
-
-const formatEntry = (e, reversedIds = new Set()) => ({
-    id: e.id,
-    type: e.type,
-    amount: Math.abs(Number(e.signed_amount)),
-    signed_amount: Number(e.signed_amount),
-    payment_mode: e.payment_mode,
-    note: e.note,
-    products: (e.products || []).map(p => ({
-        id: p.product_id,
-        name: p.product?.name ?? null,
-        unit: p.product?.unit ?? null,
-        quantity: p.quantity == null ? null : Number(p.quantity)
-    })),
-    entry_date: toDateString(e.entry_date),
-    reverses_entry_id: e.reverses_entry_id,
-    is_reversed: reversedIds.has(e.id),
-    created_by: e.created_by,
-    created_by_name: e.creator?.username ?? null,
-    created_at: e.created_at,
-    ...(e.running_balance !== undefined && { running_balance: e.running_balance })
-});
-
-/** Locks the customer row for the duration of the transaction and returns it. */
-const lockCustomer = async (tx, id) => {
-    await tx.$queryRaw`SELECT id FROM customers WHERE id = ${id} FOR UPDATE`;
-    const customer = await tx.customer.findUnique({ where: { id } });
-    if (!customer) throw new AppError('Customer not found', 404);
-    return customer;
-};
+const {
+    getIndiaDate, toDbDate, toDateString, ENTRY_INCLUDE, assertActiveProducts, productItemsFrom,
+    linkRows, productLinks, formatEntry, lockCustomer, recordLedgerEntry, loadLedgerView
+} = require('../services/customerLedgerService');
 
 const assertNameAvailable = async (tx, name, excludeId = null) => {
     const clash = await tx.customer.findFirst({
@@ -591,32 +542,7 @@ const restoreCustomer = asyncHandler(async (req, res) => {
 
 const getCustomerLedger = asyncHandler(async (req, res) => {
     const id = parseId(req.params.id, 'Customer ID');
-    const paging = parsePaging(req.query);
-    const filters = parseLedgerFilters(req.query);
-
-    const customer = await prisma.customer.findUnique({ where: { id } });
-    if (!customer) throw new AppError('Customer not found', 404);
-
-    // Running balances depend on the whole history, so they are computed over every entry
-    // first; filters and paging only narrow which rows are returned.
-    const all = await prisma.customerLedgerEntry.findMany({
-        where: { customer_id: id },
-        include: ENTRY_INCLUDE
-    });
-
-    const reversedIds = new Set(all.filter(e => e.reverses_entry_id).map(e => e.reverses_entry_id));
-    const matching = applyLedgerFilters(withRunningBalance(all).reverse(), filters); // newest first
-    const pagination = buildPagination({ ...paging, total: matching.length });
-    const pageRows = matching.slice((pagination.page - 1) * pagination.limit, pagination.page * pagination.limit);
-
-    res.status(200).json({
-        customer,
-        balance: sumBalance(all),
-        entries: pageRows.map(e => formatEntry(e, reversedIds)),
-        pagination,
-        entries_total: all.length,
-        filter_options: buildFilterOptions(all)
-    });
+    res.status(200).json(await loadLedgerView(prisma, id, req.query));
 });
 
 const createLedgerEntry = asyncHandler(async (req, res) => {
@@ -627,63 +553,12 @@ const createLedgerEntry = asyncHandler(async (req, res) => {
     const entryDate = data.entry_date || getIndiaDate();
     if (entryDate > getIndiaDate()) throw new AppError('Entry date cannot be in the future', 400);
 
-    const signed = data.type === LEDGER_TYPES.PAYMENT ? -data.amount : data.amount;
-
-    const entry = await prisma.$transaction(async (tx) => {
-        const customer = await lockCustomer(tx, id);
-        if (!customer.is_active) throw new AppError('Customer is deleted. Restore the customer first.', 400);
-
-        const items = productItemsFrom(data) || [];
-        await assertActiveProducts(tx, items.map(i => i.product_id));
-
-        const existing = await tx.customerLedgerEntry.findMany({
-            where: { customer_id: id },
-            select: { id: true, entry_date: true, signed_amount: true }
-        });
-
-        const candidate = { id: Number.MAX_SAFE_INTEGER, entry_date: toDbDate(entryDate), signed_amount: signed };
-        // Excess = this entry takes the ledger lower than it already went (a credit never does, so a customer
-        // holding an advance can still take goods on credit, and each extra payment on an advance is excess again).
-        const isExcess = ledgerFloor([...existing, candidate]) < ledgerFloor(existing);
-        if (isExcess && !data.allow_excess) {
-            throw new AppError('Payment exceeds the amount owed by this customer', 400);
-        }
-
-        const created = await tx.customerLedgerEntry.create({
-            data: {
-                customer_id: id,
-                type: data.type,
-                signed_amount: signed,
-                payment_mode: data.payment_mode || null,
-                note: data.note || null,
-                entry_date: toDbDate(entryDate),
-                created_by: req.user.id,
-                ...productLinks(items)
-            },
-            include: ENTRY_INCLUDE
-        });
-
-        await createAuditLog({
-            userId: req.user.id,
-            action: AUDIT_ACTIONS.LEDGER_ENTRY_CREATED,
-            tableName: 'customer_ledger_entries',
-            recordId: created.id,
-            newValues: {
-                customer_id: id,
-                type: data.type,
-                amount: data.amount,
-                payment_mode: data.payment_mode || null,
-                product_ids: items.map(i => i.product_id),
-                products: items.map(i => ({ product_id: i.product_id, quantity: i.quantity ?? null })),
-                entry_date: entryDate,
-                ...(isExcess && { excess_kept_as_advance: true })
-            },
-            ipAddress: req.ip,
-            tx
-        });
-
-        return created;
-    }, { timeout: DB_TRANSACTION_TIMEOUT_MS });
+    const entry = await prisma.$transaction(
+        (tx) => recordLedgerEntry(tx, {
+            customerId: id, data, entryDate, allowExcess: data.allow_excess, source: 'admin', user: req.user, ip: req.ip
+        }),
+        { timeout: DB_TRANSACTION_TIMEOUT_MS }
+    );
 
     res.status(201).json(formatEntry(entry));
 });
