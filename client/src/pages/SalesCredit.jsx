@@ -83,6 +83,9 @@ const SalesCredit = () => {
 
     const balance = ledger?.balance ?? 0;
     const owed = Math.max(balance, 0);
+    // Anything typed above what is owed is kept as an advance: shown to the salesperson and sent as allow_excess.
+    const typedAmount = Number(form.amount) || 0;
+    const excess = entryType === 'PAYMENT' ? Math.max(Number((typedAmount - owed).toFixed(2)), 0) : 0;
 
     const handleSubmit = async (e) => {
         e.preventDefault();
@@ -91,7 +94,10 @@ const SalesCredit = () => {
         try {
             const payload = { type: entryType, amount: Number(form.amount) };
             if (form.note.trim()) payload.note = form.note.trim();
-            if (entryType === 'PAYMENT') payload.payment_mode = form.payment_mode;
+            if (entryType === 'PAYMENT') {
+                payload.payment_mode = form.payment_mode;
+                if (excess > 0) payload.allow_excess = true;
+            }
             else if (form.products.length > 0) payload.products = toPayloadProducts(form.products);
 
             await api.post(`/api/sales-credit/customers/${selected.id}/entries`, payload);
@@ -218,7 +224,7 @@ const SalesCredit = () => {
                         <h3 className="text-lg font-bold mb-1">{entryType === 'PAYMENT' ? 'Record Payment' : 'Add Credit'}</h3>
                         <p className="text-sm text-gray-500 mb-4">
                             {selected.name}
-                            {entryType === 'PAYMENT' && ` — ${owed > 0 ? `owes ${formatRupees(owed)}` : 'owes nothing'}`}
+                            {entryType === 'PAYMENT' && ` — ${balance < 0 ? `advance held ${formatRupees(-balance)}` : owed > 0 ? `owes ${formatRupees(owed)}` : 'owes nothing'}`}
                         </p>
                         <form onSubmit={handleSubmit} className="space-y-4">
                             <div>
@@ -235,6 +241,13 @@ const SalesCredit = () => {
                                     </button>
                                 )}
                             </div>
+                            {excess > 0 && (
+                                <p className="p-3 rounded-md border border-purple-200 bg-purple-50 text-sm font-medium text-purple-900" aria-live="polite">
+                                    {owed > 0
+                                        ? `${formatRupees(excess)} is more than the ${formatRupees(owed)} owed. The extra ${formatRupees(excess)} will be saved as advance.`
+                                        : `Nothing is owed. The whole ${formatRupees(excess)} will be saved as advance.`}
+                                </p>
+                            )}
                             {entryType === 'PAYMENT' ? (
                                 <div>
                                     <label className="block text-sm font-medium text-gray-700">Payment mode</label>

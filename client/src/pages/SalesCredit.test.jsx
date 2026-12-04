@@ -110,8 +110,56 @@ describe('SalesCredit — ledger', () => {
   });
 });
 
+describe('SalesCredit — excess payment', () => {
+  const openPayment = async () => {
+    await openRavi();
+    fireEvent.click(screen.getByRole('button', { name: /Record Payment/ }));
+    return modalForm('Record Payment');
+  };
+
+  it('a payment within what is owed shows no notice and sends no allow_excess', async () => {
+    const form = await openPayment();
+    fireEvent.change(fieldByLabel(form, 'Amount'), { target: { value: '700' } });
+    expect(screen.queryByText(/saved as advance/)).not.toBeInTheDocument();
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/sales-credit/customers/7/entries', { type: 'PAYMENT', amount: 700, payment_mode: 'CASH' }));
+  });
+
+  it('a payment above what is owed shows the advance notice and sends allow_excess', async () => {
+    const form = await openPayment();
+    fireEvent.change(fieldByLabel(form, 'Amount'), { target: { value: '1000' } });
+    expect(screen.getByText('₹300.00 is more than the ₹700.00 owed. The extra ₹300.00 will be saved as advance.')).toBeInTheDocument();
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/sales-credit/customers/7/entries', { type: 'PAYMENT', amount: 1000, payment_mode: 'CASH', allow_excess: true }));
+  });
+
+  it('when nothing is owed the whole payment is an advance', async () => {
+    api.get.mockImplementation((url) => route(url, { ledger: { ...LEDGER, balance: 0 } }));
+    const form = await openPayment();
+    expect(screen.getByText(/owes nothing/)).toBeInTheDocument();
+    fireEvent.change(fieldByLabel(form, 'Amount'), { target: { value: '50' } });
+    expect(screen.getByText('Nothing is owed. The whole ₹50.00 will be saved as advance.')).toBeInTheDocument();
+  });
+
+  it('a customer already holding an advance: more payments are advance again', async () => {
+    api.get.mockImplementation((url) => route(url, { ledger: { ...LEDGER, balance: -100 } }));
+    const form = await openPayment();
+    expect(screen.getByText(/advance held ₹100.00/)).toBeInTheDocument();
+    fireEvent.change(fieldByLabel(form, 'Amount'), { target: { value: '20' } });
+    expect(screen.getByText(/whole ₹20.00 will be saved as advance/)).toBeInTheDocument();
+  });
+
+  it('a credit never shows the advance notice', async () => {
+    await openRavi();
+    fireEvent.click(screen.getByRole('button', { name: /Add Credit/ }));
+    const form = modalForm('Add Credit');
+    fireEvent.change(fieldByLabel(form, 'Amount'), { target: { value: '5000' } });
+    expect(screen.queryByText(/saved as advance/)).not.toBeInTheDocument();
+  });
+});
+
 describe('SalesCredit — recording entries', () => {
-  it('records a payment: sends type, amount and mode — never a date or allow_excess', async () => {
+  it('records a payment: sends type, amount and mode — never a date', async () => {
     await openRavi();
     fireEvent.click(screen.getByRole('button', { name: /Record Payment/ }));
     const form = modalForm('Record Payment');

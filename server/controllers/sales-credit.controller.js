@@ -4,7 +4,7 @@
  * A deliberately narrow surface next to the admin-only customers controller:
  *   - customers: id, name and balance only (no mobile, no creator, no deleted customers)
  *   - ledger: read-only
- *   - entries: create only — always dated today, refused once their shift or the day is locked, a payment can never exceed what is owed, and an identical
+ *   - entries: create only — always dated today, a payment above what is owed is kept as an advance only when confirmed (allow_excess), refused once their shift or the day is locked, and an identical
  *     entry repeated within a minute is refused. There is no edit or delete; admins correct mistakes.
  * Customers can never be created or changed from here.
  */
@@ -86,7 +86,7 @@ const createEntry = asyncHandler(async (req, res) => {
             customerId: id,
             data,
             entryDate,
-            allowExcess: false,
+            allowExcess: data.allow_excess,
             duplicateWindowMs: DUPLICATE_WINDOW_MS,
             source: 'salesperson',
             user: req.user,

@@ -174,17 +174,31 @@ test.describe('POST /api/sales-credit/customers/:id/entries', () => {
     expect(await res.json()).toMatchObject({ type: 'CREDIT_GIVEN', amount: 120.5, signed_amount: 120.5, entry_date: TODAY });
   });
 
-  test('a payment larger than the amount owed is refused and nothing is stored', async ({ request }) => {
+  test('a payment larger than the amount owed is refused unless confirmed, and nothing is stored', async ({ request }) => {
     const res = await post(request, 1, { type: 'PAYMENT', amount: 501, payment_mode: 'UPI' });
     expect(res.status()).toBe(400);
     expect((await res.json()).message).toMatch(/exceeds the amount owed/i);
     expect(entries).toHaveLength(1);
   });
 
-  test('allow_excess cannot be sent', async ({ request }) => {
-    const res = await post(request, 1, { type: 'PAYMENT', amount: 501, payment_mode: 'UPI', allow_excess: true });
-    expect(res.status()).toBe(400);
-    expect(entries).toHaveLength(1);
+  test('with allow_excess a payment above what is owed is kept as an advance and audited', async ({ request }) => {
+    const res = await post(request, 1, { type: 'PAYMENT', amount: 800, payment_mode: 'CASH', allow_excess: true });
+    expect(res.status()).toBe(201);
+    expect(await res.json()).toMatchObject({ type: 'PAYMENT', amount: 800, signed_amount: -800 });
+    expect(JSON.parse(auditLogs.at(-1).new_values)).toMatchObject({ excess_kept_as_advance: true, source: 'salesperson' });
+    // 500 owed - 800 paid = 300 advance
+    const sum = entries.filter((e) => e.customer_id === 1).reduce((a, e) => a + Number(e.signed_amount), 0);
+    expect(sum).toBe(-300);
+  });
+
+  test('allow_excess does nothing for a payment within what is owed, and is refused on a credit', async ({ request }) => {
+    const ok = await post(request, 1, { type: 'PAYMENT', amount: 100, payment_mode: 'CASH', allow_excess: true });
+    expect(ok.status()).toBe(201);
+    expect(JSON.parse(auditLogs.at(-1).new_values).excess_kept_as_advance).toBeUndefined();
+    const bad = await post(request, 1, { type: 'CREDIT_GIVEN', amount: 10, allow_excess: true });
+    expect(bad.status()).toBe(400);
+    expect((await bad.json()).message).toMatch(/payments only/i);
+    expect((await post(request, 1, { type: 'PAYMENT', amount: 5, payment_mode: 'CASH', allow_excess: 'yes' })).status()).toBe(400);
   });
 
   test('a salesperson cannot choose the date (no backdating)', async ({ request }) => {
