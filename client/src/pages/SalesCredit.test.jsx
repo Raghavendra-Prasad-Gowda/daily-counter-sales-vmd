@@ -12,7 +12,7 @@ vi.mock('../api/axios', () => ({ default: api }));
 
 const { default: SalesCredit } = await import('./SalesCredit');
 
-const CUSTOMERS = [{ id: 7, name: 'Ravi Kumar', balance: 700 }, { id: 8, name: 'Asha', balance: 0 }];
+const CUSTOMERS = [{ id: 7, name: 'Ravi Kumar', mobile: '98765 43210', balance: 700 }, { id: 8, name: 'Asha', mobile: null, balance: 0 }];
 const PRODUCTS = [{ id: 10, name: 'Milk 500ml', unit: 'Packets' }];
 const entry = (over) => ({
   id: 1, type: 'CREDIT_GIVEN', amount: 1000, signed_amount: 1000, payment_mode: null, note: null, products: [],
@@ -53,6 +53,13 @@ describe('SalesCredit — customer list', () => {
     expect(screen.queryByText(/add new customer|delete customer|restore/i)).not.toBeInTheDocument();
   });
 
+  it('shows each customer\'s mobile number, and nothing for a customer without one', async () => {
+    render(<SalesCredit />);
+    await screen.findByText('Ravi Kumar');
+    expect(screen.getByText('98765 43210')).toBeInTheDocument();
+    expect(screen.getAllByText(/\d{5} \d{5}/)).toHaveLength(1);
+  });
+
   it('searches on the server after a pause', async () => {
     render(<SalesCredit />);
     await screen.findByText('Ravi Kumar');
@@ -81,6 +88,11 @@ describe('SalesCredit — ledger', () => {
     expect(screen.getByText('Part')).toBeInTheDocument();
     expect(screen.queryByLabelText(/edit entry|delete entry/i)).not.toBeInTheDocument();
     expect(screen.queryByRole('columnheader', { name: /action/i })).not.toBeInTheDocument();
+  });
+
+  it('shows the mobile number in the ledger header as a call link', async () => {
+    await openRavi();
+    expect(screen.getByRole('link', { name: '98765 43210' })).toHaveAttribute('href', 'tel:9876543210');
   });
 
   it('shows "Advance held" for a customer who has paid ahead', async () => {

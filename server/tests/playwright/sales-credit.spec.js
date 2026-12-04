@@ -56,7 +56,7 @@ test.beforeEach(() => {
   m.customer.count.mockImplementation(async ({ where }) => customers.filter((c) => c.is_active === where.is_active && (!where.name || c.name.toLowerCase().includes(where.name.contains.toLowerCase()))).length);
   m.customer.findMany.mockImplementation(async ({ where }) =>
     customers.filter((c) => c.is_active === where.is_active && (!where.name || c.name.toLowerCase().includes(where.name.contains.toLowerCase())))
-      .map(({ id, name }) => ({ id, name })));
+      .map(({ id, name, mobile }) => ({ id, name, mobile })));
   m.customer.findUnique.mockImplementation(async ({ where }) => customers.find((c) => c.id === where.id) || null);
   m.customerLedgerEntry.groupBy.mockImplementation(async ({ where }) => {
     const sums = {};
@@ -123,11 +123,11 @@ test.describe('role guard', () => {
 });
 
 test.describe('GET /api/sales-credit/customers', () => {
-  test('lists active customers with id, name and balance only', async ({ request }) => {
+  test('lists active customers with id, name, mobile and balance only', async ({ request }) => {
     const body = await (await request.get('/api/sales-credit/customers', { headers: asSales() })).json();
     expect(body.customers).toEqual([
-      { id: 1, name: 'Ramesh', balance: 500 },
-      { id: 2, name: 'Suresh', balance: 0 },
+      { id: 1, name: 'Ramesh', mobile: '9000000001', balance: 500 },
+      { id: 2, name: 'Suresh', mobile: '9000000002', balance: 0 },
     ]);
     expect(body.pagination.total).toBe(2);
   });
@@ -139,11 +139,11 @@ test.describe('GET /api/sales-credit/customers', () => {
 });
 
 test.describe('GET /api/sales-credit/customers/:id/ledger', () => {
-  test('returns the ledger and balance with the customer reduced to id and name', async ({ request }) => {
+  test('returns the ledger and balance with the customer reduced to id, name and mobile (no creator or other fields)', async ({ request }) => {
     const res = await request.get('/api/sales-credit/customers/1/ledger', { headers: asSales() });
     expect(res.status()).toBe(200);
     const body = await res.json();
-    expect(body.customer).toEqual({ id: 1, name: 'Ramesh' });
+    expect(body.customer).toEqual({ id: 1, name: 'Ramesh', mobile: '9000000001' });
     expect(body.balance).toBe(500);
     expect(body.entries).toHaveLength(1);
   });

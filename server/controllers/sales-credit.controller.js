@@ -2,7 +2,7 @@
  * sales-credit.controller.js — Customer credit for salespersons (collect money / record credit).
  *
  * A deliberately narrow surface next to the admin-only customers controller:
- *   - customers: id, name and balance only (no mobile, no creator, no deleted customers)
+ *   - customers: id, name, mobile and balance only (no creator, no deleted customers)
  *   - ledger: read-only
  *   - entries: create only — always dated today, a payment above what is owed is kept as an advance only when confirmed (allow_excess), refused once their shift or the day is locked, and an identical
  *     entry repeated within a minute is refused. There is no edit or delete; admins correct mistakes.
@@ -46,7 +46,7 @@ const getCustomers = asyncHandler(async (req, res) => {
     const pagination = buildPagination({ ...parsePaging(req.query), total });
     const customers = await prisma.customer.findMany({
         where,
-        select: { id: true, name: true },
+        select: { id: true, name: true, mobile: true },
         orderBy: { name: 'asc' },
         skip: (pagination.page - 1) * pagination.limit,
         take: pagination.limit
@@ -60,7 +60,7 @@ const getCustomers = asyncHandler(async (req, res) => {
     const paiseById = new Map(sums.map(s => [s.customer_id, toPaise(s._sum.signed_amount || 0)]));
 
     res.status(200).json({
-        customers: customers.map(c => ({ id: c.id, name: c.name, balance: fromPaise(paiseById.get(c.id) || 0) })),
+        customers: customers.map(c => ({ id: c.id, name: c.name, mobile: c.mobile, balance: fromPaise(paiseById.get(c.id) || 0) })),
         pagination
     });
 });
@@ -70,7 +70,7 @@ const getCustomerLedger = asyncHandler(async (req, res) => {
     const view = await loadLedgerView(prisma, id, req.query);
     // A deleted customer is gone as far as a salesperson can tell.
     if (!view.customer.is_active) throw new AppError('Customer not found', 404);
-    res.status(200).json({ ...view, customer: { id: view.customer.id, name: view.customer.name } });
+    res.status(200).json({ ...view, customer: { id: view.customer.id, name: view.customer.name, mobile: view.customer.mobile } });
 });
 
 const createEntry = asyncHandler(async (req, res) => {

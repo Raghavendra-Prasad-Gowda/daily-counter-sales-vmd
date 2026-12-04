@@ -139,7 +139,10 @@ const SalesCredit = () => {
                         {customers.map(c => (
                             <button key={c.id} type="button" onClick={() => openCustomer(c)}
                                 className="w-full flex items-center justify-between gap-3 px-4 py-3 text-left hover:bg-gray-50">
-                                <span className="font-medium text-gray-900 truncate">{c.name}</span>
+                                <span className="min-w-0">
+                                    <span className="block font-medium text-gray-900 truncate">{c.name}</span>
+                                    {c.mobile && <span className="block text-xs text-gray-500">{c.mobile}</span>}
+                                </span>
                                 <span className={`text-sm font-semibold whitespace-nowrap ${balanceTextClass(c.balance)}`}>{formatBalance(c.balance)}</span>
                             </button>
                         ))}
@@ -156,6 +159,11 @@ const SalesCredit = () => {
                     <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4 md:p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
                         <div>
                             <h2 className="text-xl font-bold text-gray-900">{selected.name}</h2>
+                            {selected.mobile && (
+                                <p className="text-sm text-gray-600 mt-0.5">
+                                    <a href={`tel:${selected.mobile.replace(/[^\d+]/g, '')}`} className="text-blue-700 hover:underline">{selected.mobile}</a>
+                                </p>
+                            )}
                             <p className="text-sm text-gray-500 mt-1 flex items-center gap-1">
                                 <Wallet className="w-4 h-4" aria-hidden="true" /> {balance < 0 ? 'Advance held' : 'Balance owed'}
                             </p>
