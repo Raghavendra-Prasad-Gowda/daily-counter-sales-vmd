@@ -108,10 +108,35 @@ describe('SalesCredit — ledger', () => {
     expect(screen.getByText('No entries yet')).toBeInTheDocument();
   });
 
-  it('goes back to the customer list', async () => {
+  it('keeps the customer list beside the ledger and marks the open customer', async () => {
     await openRavi();
-    fireEvent.click(screen.getByRole('button', { name: /All customers/ }));
-    expect(await screen.findByLabelText('Search customers')).toBeInTheDocument();
+    expect(screen.getByLabelText('Search customers')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Ravi Kumar/ })).toHaveAttribute('aria-current', 'true');
+    expect(screen.getByRole('button', { name: /Asha/ })).not.toHaveAttribute('aria-current');
+  });
+
+  it('asks to select a customer before anything is open, so a payment cannot land on the wrong person', async () => {
+    render(<SalesCredit />);
+    expect(await screen.findByText('Select a customer')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Record Payment/ })).not.toBeInTheDocument();
+  });
+
+  it('switches to another customer straight from the list', async () => {
+    api.get.mockImplementation((url) => (url === '/api/sales-credit/customers/8/ledger'
+      ? resolved({ ...LEDGER, customer: { id: 8, name: 'Asha' }, balance: 0, entries: [] }) : route(url)));
+    await openRavi();
+    fireEvent.click(screen.getByRole('button', { name: /Asha/ }));
+    expect(await screen.findByText('No entries yet')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Asha/ })).toHaveAttribute('aria-current', 'true');
+  });
+
+  it('collapses and expands the customer list', async () => {
+    render(<SalesCredit />);
+    await screen.findByText('Ravi Kumar');
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse customer list' }));
+    expect(screen.getByRole('button', { name: 'Expand customer list' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Expand customer list' }));
+    expect(screen.queryByRole('button', { name: 'Expand customer list' })).not.toBeInTheDocument();
   });
 
   it('shows the server message when the ledger fails to load', async () => {
