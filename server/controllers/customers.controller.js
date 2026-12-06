@@ -427,7 +427,10 @@ const reorderCustomers = asyncHandler(async (req, res) => {
         if (existing.length !== customerIds.length) throw new AppError('One or more customers were not found', 404);
 
         const slots = existing.map(c => c.display_order).sort((a, b) => a - b);
+        const currentById = new Map(existing.map(c => [c.id, c.display_order]));
         for (let i = 0; i < customerIds.length; i++) {
+            // Only rows whose position actually changes are written (a long list with one move is a handful of updates).
+            if (currentById.get(customerIds[i]) === slots[i]) continue;
             await tx.customer.update({ where: { id: customerIds[i] }, data: { display_order: slots[i] } });
         }
 

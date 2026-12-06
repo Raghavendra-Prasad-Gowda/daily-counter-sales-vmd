@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../api/axios';
-import { Plus, Search, Trash2, RotateCcw, CalendarDays, PanelLeftClose, PanelLeftOpen, Users, GripVertical } from 'lucide-react';
+import { Plus, Search, Trash2, RotateCcw, CalendarDays, PanelLeftClose, PanelLeftOpen, Users, GripVertical, ChevronUp, ChevronDown, ChevronsUp } from 'lucide-react';
 import { DndContext, closestCenter, PointerSensor, KeyboardSensor, useSensor, useSensors } from '@dnd-kit/core';
 import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy, sortableKeyboardCoordinates } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
@@ -14,6 +14,7 @@ import { formatRupees } from '../utils/constants';
 import { balanceTextClass, balanceAvatarClass, formatBalance } from '../utils/balance';
 
 const PAGE_SIZE = 25;
+const REORDER_FETCH_LIMIT = 100; // the server's largest page; the whole list is read in pages of this size
 const SEARCH_DEBOUNCE_MS = 300;
 const STATUS_FILTERS = [
     { value: '', label: 'All' },
@@ -31,11 +32,13 @@ const normalizeName = (value) => value.trim().replace(/\s+/g, ' ').toLowerCase()
 // Browser-side hint only (optional +, digits, spaces, dashes); the server checks the real 10–15 digit rule.
 const MOBILE_PATTERN = '\\s*\\+?[0-9][0-9 \\-]{8,18}[0-9]\\s*'; // surrounding spaces are fine — they are trimmed before sending
 
-// One list row. Only while the admin is in reorder mode does it show a grip handle and accept a drag
-// (the row itself still opens the customer the rest of the time).
-const SortableCustomerItem = ({ customer, reorder, children }) => {
+// One list row. Only while the admin is in reorder mode does it show a grip handle (drag) and move buttons
+// (up / down / to top — the reliable way on a phone or for a long list); the row itself still opens the
+// customer the rest of the time.
+const SortableCustomerItem = ({ customer, reorder, position, total, onMove, children }) => {
     const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: customer.id, disabled: !reorder });
     const style = { transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.5 : 1 };
+    const moveBtn = 'p-1 rounded border border-gray-300 text-gray-600 hover:bg-gray-100 disabled:opacity-30 disabled:hover:bg-transparent';
     return (
         <li ref={setNodeRef} style={style} className={`flex items-stretch bg-white ${isDragging ? 'ring-2 ring-blue-500 relative z-10' : ''}`}>
             {reorder && (
@@ -52,6 +55,14 @@ const SortableCustomerItem = ({ customer, reorder, children }) => {
                 </button>
             )}
             <div className="min-w-0 flex-1">{children}</div>
+            {reorder && (
+                <div className="shrink-0 flex flex-col sm:flex-row items-center justify-center gap-1 px-1 sm:px-2">
+                    <span className="hidden sm:block text-xs font-semibold text-gray-400 w-7 text-right" aria-hidden="true">{position}</span>
+                    <button type="button" className={moveBtn} disabled={position === 1} onClick={() => onMove(customer.id, 'top')} aria-label={`Move ${customer.name} to top`} title="Move to top"><ChevronsUp className="w-4 h-4" /></button>
+                    <button type="button" className={moveBtn} disabled={position === 1} onClick={() => onMove(customer.id, 'up')} aria-label={`Move ${customer.name} up`} title="Move up"><ChevronUp className="w-4 h-4" /></button>
+                    <button type="button" className={moveBtn} disabled={position === total} onClick={() => onMove(customer.id, 'down')} aria-label={`Move ${customer.name} down`} title="Move down"><ChevronDown className="w-4 h-4" /></button>
+                </div>
+            )}
         </li>
     );
 };
@@ -78,7 +89,8 @@ const Customers = () => {
     const [selected, setSelected] = useState(null); // the customer open on the right
     // Reordering is a deliberate mode: the admin confirms to start, drags (nothing is sent), then confirms to save.
     const [reorderMode, setReorderMode] = useState(false);
-    const [orderBackup, setOrderBackup] = useState([]); // the list as it was when reordering started
+    const [orderBackup, setOrderBackup] = useState([]); // the whole list as it was when reordering started
+    const [reorderList, setReorderList] = useState([]); // the whole active list being arranged (every page, no filters)
     const [listCollapsed, setListCollapsed] = useState(false); // desktop: shrink the list to a thin rail
     const [ledgerVersion, setLedgerVersion] = useState(0); // bumped to reload the open ledger after delete / restore
 
@@ -196,29 +208,68 @@ const Customers = () => {
         useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
     );
 
-    const orderChanged = reorderMode && customers.map(c => c.id).join() !== orderBackup.map(c => c.id).join();
+    const orderChanged = reorderMode && reorderList.map(c => c.id).join() !== orderBackup.map(c => c.id).join();
+    // While reordering the screen shows the WHOLE active list (not one page), so a customer can be moved anywhere.
+    const rows = reorderMode ? reorderList : customers;
+
+    // Reads every page of the active list in the server's saved order, ignoring search / filters.
+    const loadWholeList = async () => {
+        const all = [];
+        let pageNo = 1;
+        let totalPages = 1;
+        do {
+            const res = await api.get('/api/customers', { params: { include_inactive: false, page: pageNo, limit: REORDER_FETCH_LIMIT } });
+            all.push(...res.data.customers);
+            totalPages = res.data.pagination?.totalPages ?? 1;
+            pageNo += 1;
+        } while (pageNo <= totalPages);
+        return all;
+    };
+
+    const beginReorder = async () => {
+        setSubmitting(true);
+        try {
+            const all = await loadWholeList();
+            setOrderBackup(all);
+            setReorderList(all);
+            setReorderMode(true);
+        } catch (err) {
+            setNotification({ type: 'error', message: err.response?.data?.message || 'Could not load all customers to reorder. Please try again.' });
+        } finally {
+            setSubmitting(false);
+        }
+    };
 
     const startReorder = () => {
         setConfirmation({
             isOpen: true,
             title: 'Reorder customers',
-            message: 'You can now drag customers to change the order everyone sees. Nothing is saved until you press "Save order" and confirm.',
+            message: 'You can now arrange all customers (every page) and the order everyone sees will change. Nothing is saved until you press "Save order" and confirm.',
             confirmText: 'Start reordering',
-            action: () => { setOrderBackup(customers); setReorderMode(true); }
+            action: beginReorder
         });
     };
 
-    // While reordering a drag only rearranges the list on screen; nothing is sent to the server.
+    // While reordering a drag / move only rearranges the list on screen; nothing is sent to the server.
     const handleDragEnd = ({ active, over }) => {
         if (!reorderMode || !over || active.id === over.id) return;
-        const from = customers.findIndex(c => c.id === active.id);
-        const to = customers.findIndex(c => c.id === over.id);
+        const from = reorderList.findIndex(c => c.id === active.id);
+        const to = reorderList.findIndex(c => c.id === over.id);
         if (from === -1 || to === -1) return;
-        setCustomers(arrayMove(customers, from, to));
+        setReorderList(arrayMove(reorderList, from, to));
+    };
+
+    const moveCustomer = (id, where) => {
+        const from = reorderList.findIndex(c => c.id === id);
+        if (from === -1) return;
+        const to = where === 'top' ? 0 : where === 'up' ? from - 1 : from + 1;
+        if (to < 0 || to >= reorderList.length) return;
+        setReorderList(arrayMove(reorderList, from, to));
     };
 
     const cancelReorder = () => {
-        setCustomers(orderBackup);
+        setReorderList([]);
+        setOrderBackup([]);
         setReorderMode(false);
         setNotification({ type: 'info', message: 'Reordering cancelled. The order was not changed.' });
     };
@@ -237,8 +288,10 @@ const Customers = () => {
             action: async () => {
                 setSubmitting(true);
                 try {
-                    await api.patch('/api/customers/reorder', { customerIds: customers.map(c => c.id) });
+                    await api.patch('/api/customers/reorder', { customerIds: reorderList.map(c => c.id) });
                     setReorderMode(false);
+                    setReorderList([]);
+                    setOrderBackup([]);
                     setNotification({ type: 'success', message: 'Customer order saved' });
                     fetchCustomers();
                 } catch (err) {
@@ -371,7 +424,7 @@ const Customers = () => {
                                     <button
                                         type="button"
                                         onClick={startReorder}
-                                        disabled={loading || customers.length < 2}
+                                        disabled={loading || (pagination?.total ?? customers.length) < 2}
                                         className="inline-flex items-center px-2 sm:px-3 py-1 text-xs sm:text-sm font-semibold rounded-lg border border-gray-300 text-gray-700 hover:bg-gray-50 disabled:opacity-50"
                                     >
                                         <GripVertical className="w-4 h-4 mr-1" aria-hidden="true" /> Reorder customers
@@ -380,7 +433,7 @@ const Customers = () => {
                             </div>
                             {reorderMode && (
                                 <div className="p-2 sm:p-3 rounded-lg border border-blue-200 bg-blue-50 space-y-2" role="status">
-                                    <p className="text-xs sm:text-sm font-medium text-blue-900">Reordering — drag a customer by its handle to move it. Nothing is saved yet.</p>
+                                    <p className="text-xs sm:text-sm font-medium text-blue-900">Reordering all {reorderList.length} customers — drag by the handle, or use the arrows to move one up, down or to the top. Nothing is saved yet.</p>
                                     <div className="flex gap-2">
                                         <button type="button" onClick={cancelReorder}
                                             className="flex-1 px-3 py-1.5 text-xs sm:text-sm font-semibold rounded-lg border border-gray-300 bg-white text-gray-700 hover:bg-gray-50">
@@ -399,16 +452,16 @@ const Customers = () => {
                             {loading && (
                                 <li><InlineLoader message="Loading customers…" /></li>
                             )}
-                            {!loading && customers.length === 0 && (
+                            {!loading && rows.length === 0 && (
                                 <li className="px-6 py-8 text-center text-gray-500">No customers found</li>
                             )}
-                            {customers.length > 0 && (
+                            {rows.length > 0 && (
                             <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
-                            <SortableContext items={customers.map(c => c.id)} strategy={verticalListSortingStrategy}>
-                            {customers.map((c) => {
+                            <SortableContext items={rows.map(c => c.id)} strategy={verticalListSortingStrategy}>
+                            {rows.map((c, index) => {
                                 const isOpen = current?.id === c.id;
                                 return (
-                                    <SortableCustomerItem key={c.id} customer={c} reorder={reorderMode}>
+                                    <SortableCustomerItem key={c.id} customer={c} reorder={reorderMode} position={index + 1} total={rows.length} onMove={moveCustomer}>
                                         <button
                                             type="button"
                                             onClick={() => openCustomer(c)}
@@ -446,7 +499,7 @@ const Customers = () => {
                         </ul>
 
                         <div className="px-2 sm:px-4 py-2 text-xs text-gray-500 bg-gray-50 border-t border-gray-200">
-                            {pagination?.total ?? 0} customers · {pendingCount} pending · {advanceCount} advance
+                            {reorderMode ? reorderList.length : (pagination?.total ?? 0)} customers · {pendingCount} pending · {advanceCount} advance
                         </div>
                     </div>
                     {!listCollapsed && <div className={`mt-3 ${reorderMode ? 'opacity-50' : ''}`} inert={reorderMode}><Pagination pagination={pagination} onPageChange={setPage} noun="customers" /></div>}

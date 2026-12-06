@@ -760,6 +760,7 @@ describe('Customers — reorder', () => {
     fireEvent.click(screen.getByRole('button', { name: /Reorder customers/ }));
     expect(screen.getByRole('heading', { name: 'Reorder customers' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Start reordering' }));
+    await screen.findByRole('button', { name: 'Reorder Ravi Kumar' }); // the whole list is loaded first
   };
 
   it('has no drag handles until reordering is started and confirmed', async () => {
@@ -886,5 +887,76 @@ describe('Customers — reorder', () => {
     openRow('Ravi Kumar');
     fireEvent.click(await screen.findByRole('button', { name: 'Delete Ravi Kumar' }));
     expect(within(confirmModal('Delete Customer')).getByRole('button', { name: 'Delete' })).toBeInTheDocument();
+  });
+});
+
+describe('Customers — reorder across pages', () => {
+  const names = () => screen.getAllByRole('listitem').map((li) => li.textContent);
+  const confirmModal = (title) => screen.getByRole('heading', { name: title }).closest('.bg-white');
+  const many = Array.from({ length: 130 }, (_, i) => ({ id: i + 1, name: `Cust ${i + 1}`, mobile: null, is_active: true, balance: 0 }));
+  // The list endpoint pages by `limit`; the reorder screen must read every page, not just the first.
+  const servePaged = () => serve((cfg) => {
+    const { page = 1, limit = 25 } = cfg?.params || {};
+    return listResponse(many.slice((page - 1) * limit, page * limit), 0, pageOf(page, many.length, limit));
+  });
+  const start = async () => {
+    servePaged();
+    mount();
+    await screen.findByText('Cust 1');
+    fireEvent.click(screen.getByRole('button', { name: /Reorder customers/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start reordering' }));
+    await screen.findByRole('button', { name: 'Reorder Cust 130' });
+  };
+
+  it('loads every customer, not just the first page, so one from page 2 can be moved', async () => {
+    await start();
+    expect(names()).toHaveLength(130);
+    expect(api.get.mock.calls.some(([u, c]) => u === '/api/customers' && c?.params?.page === 2 && c.params.limit === 100)).toBe(true);
+    expect(screen.getByText(/Reordering all 130 customers/)).toBeInTheDocument();
+  });
+
+  it('Move to top brings a far-down customer to the first place; saving sends the whole list', async () => {
+    api.patch.mockResolvedValue({ data: {} });
+    await start();
+    fireEvent.click(screen.getByRole('button', { name: 'Move Cust 60 to top' }));
+    expect(names()[0]).toContain('Cust 60');
+    fireEvent.click(screen.getByRole('button', { name: 'Save order' }));
+    fireEvent.click(within(confirmModal('Save new order')).getByRole('button', { name: 'Save order' }));
+    await waitFor(() => expect(api.patch).toHaveBeenCalled());
+    const ids = api.patch.mock.calls[0][1].customerIds;
+    expect(ids).toHaveLength(130);
+    expect(ids.slice(0, 3)).toEqual([60, 1, 2]);
+  });
+
+  it('Move up / down swap neighbours, and the ends are disabled', async () => {
+    await start();
+    expect(screen.getByRole('button', { name: 'Move Cust 1 up' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Move Cust 1 to top' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Move Cust 130 down' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Move Cust 1 down' }));
+    expect(names()[0]).toContain('Cust 2');
+    expect(names()[1]).toContain('Cust 1');
+    fireEvent.click(screen.getByRole('button', { name: 'Move Cust 1 up' }));
+    expect(names()[0]).toContain('Cust 1');
+  });
+
+  it('Cancel leaves the saved order untouched and shows the normal page list again', async () => {
+    await start();
+    fireEvent.click(screen.getByRole('button', { name: 'Move Cust 60 to top' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(api.patch).not.toHaveBeenCalled();
+    expect(names()).toHaveLength(25);
+    expect(names()[0]).toContain('Cust 1');
+  });
+
+  it('shows the server message and stays out of reorder mode when the list cannot be loaded', async () => {
+    servePaged();
+    mount();
+    await screen.findByText('Cust 1');
+    api.get.mockImplementation(() => rejected('Customers are unavailable right now', 500));
+    fireEvent.click(screen.getByRole('button', { name: /Reorder customers/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start reordering' }));
+    expect(await screen.findByText('Customers are unavailable right now')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save order' })).not.toBeInTheDocument();
   });
 });
