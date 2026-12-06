@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import api from '../api/axios';
 import { Plus, Search, Trash2, RotateCcw, CalendarDays, PanelLeftClose, PanelLeftOpen, Users, GripVertical, ChevronUp, ChevronDown, ChevronsUp } from 'lucide-react';
 import { DndContext, closestCenter, PointerSensor, KeyboardSensor, useSensor, useSensors } from '@dnd-kit/core';
-import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy, sortableKeyboardCoordinates } from '@dnd-kit/sortable';
+import { SortableContext, arrayMove, useSortable, rectSortingStrategy, sortableKeyboardCoordinates } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import Notification from '../components/Notification';
 import InlineLoader from '../components/InlineLoader';
@@ -37,31 +37,34 @@ const SortableCustomerItem = ({ customer, reorder, position, total, onMove, chil
     const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: customer.id, disabled: !reorder });
     const style = { transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.5 : 1 };
     const moveBtn = 'p-1.5 rounded border border-gray-300 text-gray-600 hover:bg-gray-100 disabled:opacity-30 disabled:hover:bg-transparent';
+    if (!reorder) {
+        return <li ref={setNodeRef} style={style} className="flex items-stretch bg-white"><div className="min-w-0 flex-1">{children}</div></li>;
+    }
+    // Reorder mode: each customer is a card in a grid (many visible at once); "No. N" and the move buttons sit at the bottom of the card.
     return (
-        <li ref={setNodeRef} style={style} className={`flex items-stretch bg-white ${isDragging ? 'ring-2 ring-blue-500 relative z-10' : ''}`}>
-            {reorder && (
+        <li ref={setNodeRef} style={style} className={`flex flex-col bg-white border border-gray-200 rounded-lg shadow-sm overflow-hidden ${isDragging ? 'ring-2 ring-blue-500 relative z-10' : ''}`}>
+            <div className="flex items-stretch flex-1">
                 <button
                     type="button"
                     {...attributes}
                     {...listeners}
                     aria-label={`Reorder ${customer.name}`}
                     title="Drag to reorder"
-                    className="shrink-0 px-2 flex items-center cursor-grab active:cursor-grabbing text-gray-400 hover:text-gray-600 hover:bg-gray-100"
+                    className="shrink-0 px-1.5 flex items-center cursor-grab active:cursor-grabbing text-gray-400 hover:text-gray-600 hover:bg-gray-100"
                     style={{ touchAction: 'none' }}
                 >
                     <GripVertical className="w-5 h-5" />
                 </button>
-            )}
-            <div className="min-w-0 flex-1">{children}</div>
-            {reorder && (
-                // The list is full width while reordering, so the position and the move buttons sit on the same line as the name.
-                <div className="shrink-0 flex items-center gap-1 pl-1 pr-2">
-                    <span className="w-12 text-right pr-1 text-xs font-semibold text-gray-500">No. {position}</span>
+                <div className="min-w-0 flex-1">{children}</div>
+            </div>
+            <div className="flex items-center justify-between gap-1 px-2 py-1.5 bg-gray-50 border-t border-gray-200">
+                <span className="text-xs font-bold text-gray-600">No. {position}</span>
+                <div className="flex items-center gap-1">
                     <button type="button" className={moveBtn} disabled={position === 1} onClick={() => onMove(customer.id, 'top')} aria-label={`Move ${customer.name} to top`} title="Move to top"><ChevronsUp className="w-5 h-5" /></button>
                     <button type="button" className={moveBtn} disabled={position === 1} onClick={() => onMove(customer.id, 'up')} aria-label={`Move ${customer.name} up`} title="Move up"><ChevronUp className="w-5 h-5" /></button>
                     <button type="button" className={moveBtn} disabled={position === total} onClick={() => onMove(customer.id, 'down')} aria-label={`Move ${customer.name} down`} title="Move down"><ChevronDown className="w-5 h-5" /></button>
                 </div>
-            )}
+            </div>
         </li>
     );
 };
@@ -448,16 +451,16 @@ const Customers = () => {
                             )}
                         </div>
 
-                        <ul className="divide-y divide-gray-100 overflow-y-auto overscroll-contain min-h-[18rem] max-h-[70vh]" aria-label="Customer list">
+                        <ul className={reorderMode ? 'grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-2 p-2 bg-gray-50 overflow-y-auto overscroll-contain min-h-[18rem] max-h-[80vh]' : 'divide-y divide-gray-100 overflow-y-auto overscroll-contain min-h-[18rem] max-h-[70vh]'} aria-label="Customer list">
                             {loading && (
-                                <li><InlineLoader message="Loading customers…" /></li>
+                                <li className="col-span-full"><InlineLoader message="Loading customers…" /></li>
                             )}
                             {!loading && rows.length === 0 && (
-                                <li className="px-6 py-8 text-center text-gray-500">No customers found</li>
+                                <li className="col-span-full px-6 py-8 text-center text-gray-500">No customers found</li>
                             )}
                             {rows.length > 0 && (
                             <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
-                            <SortableContext items={rows.map(c => c.id)} strategy={verticalListSortingStrategy}>
+                            <SortableContext items={rows.map(c => c.id)} strategy={rectSortingStrategy}>
                             {rows.map((c, index) => {
                                 const isOpen = current?.id === c.id;
                                 return (
@@ -467,19 +470,19 @@ const Customers = () => {
                                             onClick={() => openCustomer(c)}
                                             disabled={reorderMode}
                                             aria-current={isOpen ? 'true' : undefined}
-                                            className={`w-full flex flex-col items-start sm:flex-row sm:items-center gap-1 sm:gap-3 px-2 sm:px-4 py-2 sm:py-3 text-left border-l-4 ${isOpen ? 'bg-blue-50 border-blue-600' : 'border-transparent hover:bg-gray-50'} ${c.is_active ? '' : 'text-gray-400'}`}
+                                            className={`w-full flex flex-col items-start ${reorderMode ? 'gap-0.5 px-2 py-2' : 'sm:flex-row sm:items-center gap-1 sm:gap-3 px-2 sm:px-4 py-2 sm:py-3'} text-left border-l-4 ${isOpen ? 'bg-blue-50 border-blue-600' : 'border-transparent hover:bg-gray-50'} ${c.is_active ? '' : 'text-gray-400'}`}
                                         >
                                             <span aria-hidden="true" className={`shrink-0 w-9 h-9 rounded-full ${reorderMode ? 'hidden' : 'hidden sm:flex'} items-center justify-center text-xs font-bold ${balanceAvatarClass(c.balance)}`}>
                                                 {c.name.trim().slice(0, 2).toUpperCase()}
                                             </span>
-                                            <span className="min-w-0 w-full sm:w-auto sm:flex-1">
+                                            <span className={`min-w-0 w-full ${reorderMode ? '' : 'sm:w-auto sm:flex-1'}`}>
                                                 <span className="block font-semibold text-gray-900 truncate">
                                                     {c.name}
                                                     {!c.is_active && <span className="ml-2 px-2 text-xs font-semibold rounded-full bg-red-100 text-red-800">Deleted</span>}
                                                 </span>
                                                 <span className="block text-xs sm:text-sm text-gray-500 truncate">{c.mobile || '—'}</span>
                                             </span>
-                                            <span className="shrink-0 sm:text-right">
+                                            <span className={`shrink-0 ${reorderMode ? '' : 'sm:text-right'}`}>
                                                 <span className={`block text-sm font-bold ${balanceTextClass(c.balance)}`}>
                                                     {formatBalance(c.balance)}
                                                 </span>
