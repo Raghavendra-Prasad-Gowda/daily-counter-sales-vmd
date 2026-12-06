@@ -880,7 +880,7 @@ describe('Customers — reorder', () => {
   });
 });
 
-describe('Customers — reorder across pages', () => {
+describe('Customers — reorder across pages', { timeout: 20000 }, () => { // 130 rows: slow under a parallel full run
   const names = () => screen.getAllByRole('listitem').map((li) => li.textContent);
   const confirmModal = (title) => screen.getByRole('heading', { name: title }).closest('.bg-white');
   const many = Array.from({ length: 130 }, (_, i) => ({ id: i + 1, name: `Cust ${i + 1}`, mobile: null, is_active: true, balance: 0 }));

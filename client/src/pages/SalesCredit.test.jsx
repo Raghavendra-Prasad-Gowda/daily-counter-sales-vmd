@@ -76,6 +76,23 @@ describe('SalesCredit — customer list', () => {
     expect(api.get.mock.calls.filter(([u]) => u === '/api/sales-credit/customers').map(([, c]) => c.params.page)).toEqual([1, 2, 3]);
   });
 
+  it('shows the ledger as one scrolling table: every entry, read 100 at a time, no pager', async () => {
+    const many = Array.from({ length: 230 }, (_, i) => entry({ id: i + 1, note: `row ${i + 1}`, running_balance: 100 }));
+    api.get.mockImplementation((url, cfg) => {
+      if (url === '/api/sales-credit/customers/7/ledger') {
+        const { page = 1, limit = 25 } = cfg.params;
+        return resolved({ ...LEDGER, entries: many.slice((page - 1) * limit, page * limit), pagination: { total: 230, page, limit, totalPages: 3 } });
+      }
+      return route(url);
+    });
+    render(<SalesCredit />);
+    fireEvent.click(await screen.findByRole('button', { name: /Ravi Kumar/ }));
+    expect(await screen.findByText('row 230')).toBeInTheDocument();
+    expect(api.get.mock.calls.filter(([u]) => u.endsWith('/ledger')).map(([, c]) => c.params.page)).toEqual([1, 2, 3]);
+    expect(screen.getByLabelText('Ledger entries')).toHaveClass('overflow-auto');
+    expect(screen.queryByRole('button', { name: /next/i })).not.toBeInTheDocument();
+  });
+
   it('searches on the server after a pause', async () => {
     render(<SalesCredit />);
     await screen.findByText('Ravi Kumar');

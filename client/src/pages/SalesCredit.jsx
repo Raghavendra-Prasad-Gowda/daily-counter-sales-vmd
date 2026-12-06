@@ -4,12 +4,11 @@ import { Plus, Search, Wallet, PanelLeftClose, PanelLeftOpen, Users } from 'luci
 import Notification from '../components/Notification';
 import InlineLoader from '../components/InlineLoader';
 import ProductPicker from '../components/ProductPicker';
-import Pagination from '../components/Pagination';
 import { formatRupees, PAYMENT_MODES } from '../utils/constants';
 import { balanceTextClass, balanceAvatarClass, formatBalance } from '../utils/balance';
 import { formatShortDate } from '../utils/dateUtils';
+import { fetchAllPages } from '../utils/fetchAllPages';
 
-const PAGE_SIZE = 25;
 const LIST_FETCH_SIZE = 100; // the server's largest page; the whole list is read in pages of this size and shown in one scrolling list
 const SEARCH_DEBOUNCE_MS = 300;
 const EMPTY_FORM = { amount: '', payment_mode: 'CASH', note: '', products: [] };
@@ -32,7 +31,6 @@ const SalesCredit = () => {
     const [notification, setNotification] = useState(null);
 
     const [ledger, setLedger] = useState(null);
-    const [ledgerPage, setLedgerPage] = useState(1);
     const [ledgerLoading, setLedgerLoading] = useState(false);
 
     const [products, setProducts] = useState([]);
@@ -66,18 +64,24 @@ const SalesCredit = () => {
         return () => clearTimeout(timer);
     }, [search, fetchCustomers]);
 
+    // No pages: every entry (newest first) is read 100 at a time into one scrolling table; only the newest request updates the screen.
+    const latestLedgerFetch = useRef(0);
     const fetchLedger = useCallback(async () => {
         if (!selected) return;
+        const mine = ++latestLedgerFetch.current;
         setLedgerLoading(true);
         try {
-            const res = await api.get(`/api/sales-credit/customers/${selected.id}/ledger`, { params: { page: ledgerPage, limit: PAGE_SIZE } });
-            setLedger(res.data);
+            const { first, rows } = await fetchAllPages(
+                (page) => api.get(`/api/sales-credit/customers/${selected.id}/ledger`, { params: { page, limit: LIST_FETCH_SIZE } }),
+                (data) => data.entries,
+            );
+            if (mine === latestLedgerFetch.current) setLedger({ ...first, entries: rows });
         } catch (err) {
-            setNotification({ type: 'error', message: err.response?.data?.message || 'Failed to load ledger. Please refresh.' });
+            if (mine === latestLedgerFetch.current) setNotification({ type: 'error', message: err.response?.data?.message || 'Failed to load ledger. Please refresh.' });
         } finally {
-            setLedgerLoading(false);
+            if (mine === latestLedgerFetch.current) setLedgerLoading(false);
         }
-    }, [selected, ledgerPage]);
+    }, [selected]);
 
     useEffect(() => { fetchLedger(); }, [fetchLedger]);
 
@@ -87,7 +91,7 @@ const SalesCredit = () => {
             .catch(() => setProducts([])); // products are optional on a credit
     }, []);
 
-    const openCustomer = (c) => { setSelected(c); setLedger(null); setLedgerPage(1); };
+    const openCustomer = (c) => { setSelected(c); setLedger(null); };
 
     const openEntry = (type) => { setForm(EMPTY_FORM); setEntryType(type); };
     const closeEntry = () => { setEntryType(null); setForm(EMPTY_FORM); };
@@ -114,7 +118,6 @@ const SalesCredit = () => {
             await api.post(`/api/sales-credit/customers/${selected.id}/entries`, payload);
             setNotification({ type: 'success', message: entryType === 'PAYMENT' ? 'Payment recorded' : 'Credit recorded' });
             closeEntry();
-            setLedgerPage(1);
             fetchLedger();
             fetchCustomers(search.trim()); // keep the list's balance current
         } catch (err) {
@@ -226,9 +229,9 @@ const SalesCredit = () => {
                                 </button>
                             </div>
 
-                        <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-x-auto">
+                        <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-auto overscroll-contain max-h-[70vh]" aria-label="Ledger entries" tabIndex={0}>
                             <table className="min-w-full divide-y divide-gray-200">
-                                <thead className="bg-blue-50 border-b border-blue-100">
+                                <thead className="bg-blue-50 border-b border-blue-100 sticky top-0 z-10">
                                     <tr>
                                         {['Date', 'Type', 'Products', 'Note', 'Added By'].map(h => (
                                             <th key={h} className="px-4 py-3 text-left text-sm font-bold text-blue-800 uppercase tracking-wide">{h}</th>
@@ -267,7 +270,6 @@ const SalesCredit = () => {
                                 </tbody>
                             </table>
                         </div>
-                        <Pagination pagination={ledger?.pagination} onPageChange={setLedgerPage} noun="entries" />
                         </div>
                     )}
                 </section>

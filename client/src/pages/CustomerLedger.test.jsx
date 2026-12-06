@@ -70,7 +70,7 @@ describe('CustomerLedger — display', () => {
   it('shows the customer, their balance and the history newest-first with running balances', async () => {
     mount();
     expect(await screen.findByText('Ravi Kumar')).toBeInTheDocument();
-    expect(api.get).toHaveBeenCalledWith('/api/customers/7/ledger', { params: { page: 1, limit: 25 } });
+    expect(api.get).toHaveBeenCalledWith('/api/customers/7/ledger', { params: { page: 1, limit: 100 } });
     expect(screen.getByText('9876543210')).toBeInTheDocument();
     expect(screen.getAllByText('₹700.00').length).toBeGreaterThanOrEqual(2); // header + running balance
     const rows = screen.getAllByRole('row');
@@ -464,73 +464,61 @@ describe('CustomerLedger — add credit', () => {
   });
 });
 
-describe('CustomerLedger — pagination', () => {
-  const pagedLedger = (page, total = 60) => ledger({
-    ...paged([entry({ id: page, note: `page ${page} row` })], page, 25, total),
+describe('CustomerLedger — one scrolling table (no pages)', () => {
+  const many = Array.from({ length: 230 }, (_, i) => entry({ id: i + 1, note: `row ${i + 1}` }));
+  const serveMany = () => api.get.mockImplementation((url, cfg) => {
+    if (url === '/api/products') return resolved(PRODUCTS);
+    const { page = 1, limit = 25 } = cfg.params;
+    return resolved(ledger({ ...paged(many.slice().reverse().slice((page - 1) * limit, page * limit), page, limit, many.length) , entries: many.slice().reverse().slice((page - 1) * limit, page * limit) }));
   });
-  const serve = (pageFor = (page) => pagedLedger(page)) =>
-    api.get.mockImplementation((url, cfg) => (url === '/api/products' ? resolved(PRODUCTS) : resolved(pageFor(cfg?.params?.page ?? 1))));
+  const ledgerPages = () => api.get.mock.calls.filter(([u]) => /ledger$/.test(u)).map(([, c]) => c.params.page);
 
-  it('shows the range and total, and pages forward and back', async () => {
-    serve();
+  it('has no pager: every entry is in one scrolling table, read 100 at a time', async () => {
+    serveMany();
     mount();
-    expect(await screen.findByText('page 1 row')).toBeInTheDocument();
-    expect(screen.getByText('1–25')).toBeInTheDocument();
-    expect(screen.getByText('60')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /prev/i })).toBeDisabled();
-
-    fireEvent.click(screen.getByRole('button', { name: /next/i }));
-    expect(await screen.findByText('page 2 row')).toBeInTheDocument();
-    expect(api.get).toHaveBeenLastCalledWith('/api/customers/7/ledger', { params: { page: 2, limit: 25 } });
-    expect(screen.getByText('26–50')).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: /next/i }));
-    expect(await screen.findByText('page 3 row')).toBeInTheDocument();
-    expect(screen.getByText('51–60')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /next/i })).toBeDisabled();
-
-    fireEvent.click(screen.getByRole('button', { name: /prev/i }));
-    expect(await screen.findByText('page 2 row')).toBeInTheDocument();
-  });
-
-  it('shows no pager buttons when everything fits on one page', async () => {
-    mount();
-    await screen.findByText('Ravi Kumar');
-    expect(screen.getByText('1–2')).toBeInTheDocument();
+    expect(await screen.findByText('row 1')).toBeInTheDocument();
+    expect(screen.getByText('row 230')).toBeInTheDocument();
+    expect(ledgerPages()).toEqual([1, 2, 3]);
+    expect(screen.getAllByRole('row')).toHaveLength(231); // header + 230 entries
+    expect(screen.getByLabelText('Ledger entries')).toHaveClass('overflow-auto');
     expect(screen.queryByRole('button', { name: /next/i })).not.toBeInTheDocument();
-  });
-
-  it('shows no pager for an empty ledger', async () => {
-    api.get.mockImplementation((url) => url === '/api/products' ? resolved(PRODUCTS) : resolved(ledger({ entries: [], balance: 0 })));
-    mount();
-    expect(await screen.findByText('No entries yet')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /prev/i })).not.toBeInTheDocument();
     expect(screen.queryByText(/Showing/)).not.toBeInTheDocument();
   });
 
-  it('jumps back to page 1 after adding an entry so the new one is visible', async () => {
-    serve();
+  it('keeps the column headings in view while the table scrolls', async () => {
+    mount();
+    await screen.findByText('Ravi Kumar');
+    expect(screen.getAllByRole('columnheader')[0].closest('thead')).toHaveClass('sticky');
+  });
+
+  it('shows the server message when a later page fails to load', async () => {
+    api.get.mockImplementation((url, cfg) => {
+      if (url === '/api/products') return resolved(PRODUCTS);
+      return cfg.params.page === 2 ? rejected('Could not load more entries', 500) : resolved(ledger({ ...paged(many.slice(0, 100), 1, 100, 230) }));
+    });
+    mount();
+    expect(await screen.findByText('Could not load more entries')).toBeInTheDocument();
+  });
+
+  it('shows no entries message for an empty ledger', async () => {
+    api.get.mockImplementation((url) => url === '/api/products' ? resolved(PRODUCTS) : resolved(ledger({ entries: [], balance: 0 })));
+    mount();
+    expect(await screen.findByText('No entries yet')).toBeInTheDocument();
+  });
+
+  it('reloads the whole ledger after adding an entry so the new one shows', async () => {
+    serveMany();
     api.post.mockResolvedValue({ data: {} });
     mount();
-    await screen.findByText('page 1 row');
-    fireEvent.click(screen.getByRole('button', { name: /next/i }));
-    await screen.findByText('page 2 row');
-
+    await screen.findByText('row 230');
+    api.get.mockClear();
     fireEvent.click(screen.getByRole('button', { name: /add credit/i }));
     const form = modalForm('Add Credit');
     fireEvent.change(fieldByLabel(form, 'Amount'), { target: { value: '5' } });
     fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
-    expect(await screen.findByText('page 1 row')).toBeInTheDocument();
-    expect(api.get).toHaveBeenLastCalledWith('/api/customers/7/ledger', { params: { page: 1, limit: 25 } });
-  });
-
-  it('follows the server when it clamps a page past the end', async () => {
-    api.get.mockImplementation((url, cfg) => {
-      if (url === '/api/products') return resolved(PRODUCTS);
-      return resolved(cfg.params.page === 1 ? ledger({ ...paged([entry({ note: 'last page row' })], 1, 25, 1) }) : ledger({ ...paged([entry({ note: 'x' })], 1, 25, 1) }));
-    });
-    mount();
-    expect(await screen.findByText('last page row')).toBeInTheDocument();
-    expect(api.get.mock.calls.filter(([u]) => u !== '/api/products')).toHaveLength(1);
+    await screen.findByText('Credit recorded');
+    await waitFor(() => expect(ledgerPages()).toEqual([1, 2, 3]));
   });
 });
 
@@ -552,11 +540,11 @@ describe('CustomerLedger — column filters', () => {
     expect(screen.getByRole('option', { name: 'Milk 500ml' })).toBeInTheDocument();
   });
 
-  it('sends a filter to the server (debounced), resets to page 1 and says how many match', async () => {
+  it('sends a filter to the server (debounced), reloads the whole list and says how many match', async () => {
     api.get.mockImplementation((url) => (url === '/api/products' ? resolved(PRODUCTS) : resolved(withOptions())));
     await openFilters();
     fireEvent.change(screen.getByLabelText('Type'), { target: { value: 'PAYMENT' } });
-    await waitFor(() => expect(lastLedgerParams()).toEqual({ page: 1, limit: 25, type: 'PAYMENT' }));
+    await waitFor(() => expect(lastLedgerParams()).toEqual({ page: 1, limit: 100, type: 'PAYMENT' }));
     expect(screen.getByText('2 of 60 entries match')).toBeInTheDocument();
   });
 
@@ -567,7 +555,7 @@ describe('CustomerLedger — column filters', () => {
     fireEvent.change(screen.getByLabelText('Product'), { target: { value: '10' } });
     fireEvent.change(screen.getByLabelText('Note contains'), { target: { value: ' wedding ' } });
     fireEvent.change(screen.getByLabelText('Min amount (₹)'), { target: { value: '100' } });
-    await waitFor(() => expect(lastLedgerParams()).toEqual({ page: 1, limit: 25, created_by: '5', product_id: '10', q: 'wedding', min_amount: '100' }));
+    await waitFor(() => expect(lastLedgerParams()).toEqual({ page: 1, limit: 100, created_by: '5', product_id: '10', q: 'wedding', min_amount: '100' }));
   });
 
   it('sends one request for a burst of keystrokes', async () => {
@@ -577,19 +565,6 @@ describe('CustomerLedger — column filters', () => {
     ['w', 'we', 'wed'].forEach((v) => fireEvent.change(screen.getByLabelText('Note contains'), { target: { value: v } }));
     await waitFor(() => expect(lastLedgerParams().q).toBe('wed'));
     expect(ledgerCalls()).toBe(before + 1);
-  });
-
-  it('goes back to page 1 when a filter changes', async () => {
-    api.get.mockImplementation((url, cfg) => (url === '/api/products'
-      ? resolved(PRODUCTS)
-      : resolved(withOptions({ ...paged([entry({ id: cfg.params.page, note: `page ${cfg.params.page} row` })], cfg.params.page, 25, 60) }))));
-    mount();
-    await screen.findByText('page 1 row');
-    fireEvent.click(screen.getByRole('button', { name: /next/i }));
-    await screen.findByText('page 2 row');
-    fireEvent.click(screen.getByRole('button', { name: /^filters/i }));
-    fireEvent.change(screen.getByLabelText('Type'), { target: { value: 'CREDIT_GIVEN' } });
-    await waitFor(() => expect(lastLedgerParams()).toEqual({ page: 1, limit: 25, type: 'CREDIT_GIVEN' }));
   });
 
   it('says the filters are the reason when nothing matches, and Clear filters restores the list', async () => {
@@ -603,7 +578,7 @@ describe('CustomerLedger — column filters', () => {
     expect(screen.queryByText('No entries yet')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /clear filters/i }));
-    await waitFor(() => expect(lastLedgerParams()).toEqual({ page: 1, limit: 25 }));
+    await waitFor(() => expect(lastLedgerParams()).toEqual({ page: 1, limit: 100 }));
     expect(await screen.findByText('Part payment')).toBeInTheDocument();
   });
 
@@ -886,26 +861,27 @@ describe('CustomerLedger — edit and delete entries', () => {
     expect(await screen.findByText('Failed to delete entry.')).toBeInTheDocument();
   });
 
-  it('stays on the current page after editing or deleting', async () => {
+  it('reloads the whole ledger after editing or deleting', async () => {
     api.put.mockResolvedValue({ data: {} });
     api.delete.mockResolvedValue({ data: {} });
     api.get.mockImplementation((url, cfg) => (url === '/api/products'
       ? resolved(PRODUCTS)
-      : resolved(ledger({ ...paged([entry({ id: 40 + cfg.params.page, type: 'PAYMENT', amount: 5, signed_amount: -5, payment_mode: 'CASH', note: `page ${cfg.params.page} row` })], cfg.params.page, 25, 60) }))));
+      : resolved(ledger({ ...paged([entry({ id: 40 + cfg.params.page, type: 'PAYMENT', amount: 5, signed_amount: -5, payment_mode: 'CASH', note: `page ${cfg.params.page} row` })], cfg.params.page, 100, 250) }))));
     mount();
-    await screen.findByText('page 1 row');
-    fireEvent.click(screen.getByRole('button', { name: /next/i }));
-    await screen.findByText('page 2 row');
+    await screen.findByText('page 3 row');
+    const ledgerPages = () => api.get.mock.calls.filter(([u]) => /ledger$/.test(u)).map(([, c]) => c.params.page);
 
-    fireEvent.click(screen.getByLabelText('Edit entry'));
+    api.get.mockClear();
+    fireEvent.click(screen.getAllByLabelText('Edit entry')[0]);
     fireEvent.click(within(modalForm('Edit Payment')).getByRole('button', { name: 'Save' }));
     await screen.findByText('Payment updated');
-    await waitFor(() => expect(api.get).toHaveBeenLastCalledWith('/api/customers/7/ledger', { params: { page: 2, limit: 25 } }));
+    await waitFor(() => expect(ledgerPages()).toEqual([1, 2, 3]));
 
-    fireEvent.click(screen.getByLabelText('Delete entry'));
+    api.get.mockClear();
+    fireEvent.click(screen.getAllByLabelText('Delete entry')[0]);
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
     await screen.findByText('Entry deleted');
-    await waitFor(() => expect(api.get).toHaveBeenLastCalledWith('/api/customers/7/ledger', { params: { page: 2, limit: 25 } }));
+    await waitFor(() => expect(ledgerPages()).toEqual([1, 2, 3]));
   });
 });
 
