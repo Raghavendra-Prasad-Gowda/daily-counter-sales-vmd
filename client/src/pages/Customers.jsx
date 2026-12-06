@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../api/axios';
 import { Plus, Search, Trash2, RotateCcw, CalendarDays, PanelLeftClose, PanelLeftOpen, Users, GripVertical, ChevronUp, ChevronDown, ChevronsUp } from 'lucide-react';
@@ -8,13 +8,11 @@ import { CSS } from '@dnd-kit/utilities';
 import Notification from '../components/Notification';
 import InlineLoader from '../components/InlineLoader';
 import ConfirmationModal from '../components/ConfirmationModal';
-import Pagination from '../components/Pagination';
 import CustomerLedgerPanel from '../components/CustomerLedgerPanel';
 import { formatRupees } from '../utils/constants';
 import { balanceTextClass, balanceAvatarClass, formatBalance } from '../utils/balance';
 
-const PAGE_SIZE = 25;
-const REORDER_FETCH_LIMIT = 100; // the server's largest page; the whole list is read in pages of this size
+const FETCH_PAGE_SIZE = 100; // the server's largest page; the whole list is read in pages of this size and shown in one scrolling list
 const SEARCH_DEBOUNCE_MS = 300;
 const STATUS_FILTERS = [
     { value: '', label: 'All' },
@@ -83,8 +81,6 @@ const Customers = () => {
     const [loading, setLoading] = useState(true);
     const [searchTerm, setSearchTerm] = useState('');
     const [debouncedSearch, setDebouncedSearch] = useState('');
-    const [page, setPage] = useState(1);
-    const [pagination, setPagination] = useState(null);
     const [showInactive, setShowInactive] = useState(false);
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [formData, setFormData] = useState(EMPTY_FORM);
@@ -99,38 +95,44 @@ const Customers = () => {
     const [listCollapsed, setListCollapsed] = useState(false); // desktop: shrink the list to a thin rail
     const [ledgerVersion, setLedgerVersion] = useState(0); // bumped to reload the open ledger after delete / restore
 
+    // The list has no pages: every matching customer is read (in pages of 100, behind the scenes) and shown in one
+    // scrolling list. Only the newest request may update the screen, so a slow older answer cannot overwrite it.
+    const latestFetch = useRef(0);
     const fetchCustomers = useCallback(async () => {
+        const mine = ++latestFetch.current;
         try {
-            const params = { include_inactive: showInactive, page, limit: PAGE_SIZE };
+            const params = { include_inactive: showInactive, limit: FETCH_PAGE_SIZE };
             if (ACTIVITY_FILTERS.includes(status)) params.activity = status;
             else if (status) params.status = status;
             if (debouncedSearch) params.search = debouncedSearch;
-            const res = await api.get('/api/customers', { params });
-            setCustomers(res.data.customers);
-            setTotalOutstanding(res.data.total_outstanding);
-            setPendingCount(res.data.pending_count ?? 0);
-            setAdvanceCount(res.data.advance_count ?? 0);
-            setTotalAdvance(res.data.total_advance ?? 0);
-            setPagination(res.data.pagination || null);
-            // The server clamps a page past the end (e.g. after deleting the last row on it).
-            if (res.data.pagination && res.data.pagination.page !== page) setPage(res.data.pagination.page);
+            const first = await api.get('/api/customers', { params: { ...params, page: 1 } });
+            const rows = [...first.data.customers];
+            const totalPages = first.data.pagination?.totalPages ?? 1;
+            for (let pageNo = 2; pageNo <= totalPages; pageNo += 1) {
+                const more = await api.get('/api/customers', { params: { ...params, page: pageNo } });
+                rows.push(...more.data.customers);
+            }
+            if (mine !== latestFetch.current) return;
+            setCustomers(rows);
+            setTotalOutstanding(first.data.total_outstanding);
+            setPendingCount(first.data.pending_count ?? 0);
+            setAdvanceCount(first.data.advance_count ?? 0);
+            setTotalAdvance(first.data.total_advance ?? 0);
         } catch (err) {
+            if (mine !== latestFetch.current) return;
             setNotification({ type: 'error', message: err.response?.data?.message || 'Failed to load customers. Please refresh.' });
         } finally {
-            setLoading(false);
+            if (mine === latestFetch.current) setLoading(false);
         }
-    }, [showInactive, page, debouncedSearch, status]);
+    }, [showInactive, debouncedSearch, status]);
 
     useEffect(() => {
         fetchCustomers();
     }, [fetchCustomers]);
 
-    // Search runs on the server so it covers every customer, not just the current page.
+    // Search runs on the server so it covers every customer.
     useEffect(() => {
-        const timer = setTimeout(() => {
-            setDebouncedSearch(searchTerm.trim());
-            setPage(1);
-        }, SEARCH_DEBOUNCE_MS);
+        const timer = setTimeout(() => setDebouncedSearch(searchTerm.trim()), SEARCH_DEBOUNCE_MS);
         return () => clearTimeout(timer);
     }, [searchTerm]);
 
@@ -223,7 +225,7 @@ const Customers = () => {
         let pageNo = 1;
         let totalPages = 1;
         do {
-            const res = await api.get('/api/customers', { params: { include_inactive: false, page: pageNo, limit: REORDER_FETCH_LIMIT } });
+            const res = await api.get('/api/customers', { params: { include_inactive: false, page: pageNo, limit: FETCH_PAGE_SIZE } });
             all.push(...res.data.customers);
             totalPages = res.data.pagination?.totalPages ?? 1;
             pageNo += 1;
@@ -249,7 +251,7 @@ const Customers = () => {
         setConfirmation({
             isOpen: true,
             title: 'Reorder customers',
-            message: 'You can now arrange all customers (every page) and the order everyone sees will change. Nothing is saved until you press "Save order" and confirm.',
+            message: 'You can now arrange all customers and the order everyone sees will change. Nothing is saved until you press "Save order" and confirm.',
             confirmText: 'Start reordering',
             action: beginReorder
         });
@@ -309,10 +311,7 @@ const Customers = () => {
         });
     };
 
-    const changeStatus = (value) => {
-        setStatus(value);
-        setPage(1);
-    };
+    const changeStatus = (value) => setStatus(value);
 
     return (
         <div className="space-y-4">
@@ -373,7 +372,7 @@ const Customers = () => {
                             <PanelLeftOpen className="w-6 h-6" />
                         </button>
                     )}
-                    <div className={`${listCollapsed ? 'hidden' : 'flex'} bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden flex-col max-h-[calc(100vh-2rem)]`}>
+                    <div className={`${listCollapsed ? 'hidden' : 'flex'} bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden flex-col`}>
                         <div className="p-2 sm:p-3 space-y-2 sm:space-y-3 border-b border-gray-200">
                             <div className="flex items-center gap-1 sm:gap-2">
                                 <div className="relative flex-1 min-w-0">
@@ -420,7 +419,7 @@ const Customers = () => {
                                         type="checkbox"
                                         checked={showInactive}
                                         disabled={reorderMode}
-                                        onChange={(e) => { setShowInactive(e.target.checked); setPage(1); }}
+                                        onChange={(e) => setShowInactive(e.target.checked)}
                                         className="h-4 w-4 mr-2 text-blue-600 border-gray-300 rounded"
                                     />
                                     Show deleted customers
@@ -429,7 +428,7 @@ const Customers = () => {
                                     <button
                                         type="button"
                                         onClick={startReorder}
-                                        disabled={loading || (pagination?.total ?? customers.length) < 2}
+                                        disabled={loading || customers.length < 2}
                                         className="inline-flex items-center px-2 sm:px-3 py-1 text-xs sm:text-sm font-semibold rounded-lg border border-gray-300 text-gray-700 hover:bg-gray-50 disabled:opacity-50"
                                     >
                                         <GripVertical className="w-4 h-4 mr-1" aria-hidden="true" /> Reorder customers
@@ -453,7 +452,7 @@ const Customers = () => {
                             )}
                         </div>
 
-                        <ul className="divide-y divide-gray-100 overflow-y-auto">
+                        <ul className="divide-y divide-gray-100 overflow-y-auto overscroll-contain min-h-[18rem] max-h-[70vh]" aria-label="Customer list">
                             {loading && (
                                 <li><InlineLoader message="Loading customers…" /></li>
                             )}
@@ -504,10 +503,9 @@ const Customers = () => {
                         </ul>
 
                         <div className="px-2 sm:px-4 py-2 text-xs text-gray-500 bg-gray-50 border-t border-gray-200">
-                            {reorderMode ? reorderList.length : (pagination?.total ?? 0)} customers · {pendingCount} pending · {advanceCount} advance
+                            {rows.length} customers · {pendingCount} pending · {advanceCount} advance
                         </div>
                     </div>
-                    {!listCollapsed && !reorderMode && <div className="mt-3"><Pagination pagination={pagination} onPageChange={setPage} noun="customers" /></div>}
                 </aside>
 
                 {/* Right: the open customer — balance, Record Payment / Add Credit and the ledger. */}

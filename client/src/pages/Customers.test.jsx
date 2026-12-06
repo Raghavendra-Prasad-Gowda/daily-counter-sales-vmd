@@ -71,7 +71,7 @@ describe('Customers — list', () => {
     expect(screen.getByText('9876543210')).toBeInTheDocument();
     expect(screen.getAllByText('₹1,500.00')).toHaveLength(2); // total + Ravi's row
     expect(screen.getByText('₹0.00')).toBeInTheDocument();
-    expect(api.get).toHaveBeenCalledWith('/api/customers', { params: { include_inactive: false, page: 1, limit: 25 } });
+    expect(api.get).toHaveBeenCalledWith('/api/customers', { params: { include_inactive: false, page: 1, limit: 100 } });
     expect(ledgerCalls()).toHaveLength(0);
     expect(screen.getByText('Select a customer')).toBeInTheDocument();
   });
@@ -214,19 +214,16 @@ describe('Customers — split view', () => {
 describe('Customers — Pending / Cleared filter', () => {
   const lastParams = () => api.get.mock.calls.filter(([u]) => u === '/api/customers').at(-1)[1].params;
 
-  it('starts on All, asks the server for pending or cleared customers, and returns to page 1', async () => {
-    serve((cfg) => listResponse([ravi], 1500, pageOf(cfg.params.page, 60)));
+  it('starts on All and asks the server for pending or cleared customers', async () => {
+    serve(() => listResponse([ravi], 1500));
     mount();
     await screen.findByText('Ravi Kumar');
     const group = screen.getByRole('group', { name: 'Filter by balance' });
     expect(within(group).getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true');
     expect(lastParams()).not.toHaveProperty('status');
 
-    fireEvent.click(screen.getByRole('button', { name: /next/i }));
-    await waitFor(() => expect(lastParams().page).toBe(2));
-
     fireEvent.click(within(group).getByRole('button', { name: 'Pending' }));
-    await waitFor(() => expect(lastParams()).toEqual({ include_inactive: false, page: 1, limit: 25, status: 'pending' }));
+    await waitFor(() => expect(lastParams()).toEqual({ include_inactive: false, page: 1, limit: 100, status: 'pending' }));
     expect(within(group).getByRole('button', { name: 'Pending' })).toHaveAttribute('aria-pressed', 'true');
     expect(within(group).getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'false');
 
@@ -242,7 +239,7 @@ describe('Customers — Pending / Cleared filter', () => {
     await screen.findByText('Ravi Kumar');
     fireEvent.click(screen.getByRole('button', { name: 'Pending' }));
     fireEvent.change(screen.getByPlaceholderText(/search by name or mobile/i), { target: { value: 'rav' } });
-    await waitFor(() => expect(lastParams()).toEqual({ include_inactive: false, page: 1, limit: 25, status: 'pending', search: 'rav' }));
+    await waitFor(() => expect(lastParams()).toEqual({ include_inactive: false, page: 1, limit: 100, status: 'pending', search: 'rav' }));
   });
 });
 
@@ -304,7 +301,7 @@ describe('Customers — advance (excess amount)', () => {
     await screen.findByText('Seena');
     const group = screen.getByRole('group', { name: 'Filter by balance' });
     fireEvent.click(within(group).getByRole('button', { name: 'Advance' }));
-    await waitFor(() => expect(api.get).toHaveBeenLastCalledWith('/api/customers', { params: { include_inactive: false, page: 1, limit: 25, status: 'advance' } }));
+    await waitFor(() => expect(api.get).toHaveBeenLastCalledWith('/api/customers', { params: { include_inactive: false, page: 1, limit: 100, status: 'advance' } }));
     expect(within(group).getByRole('button', { name: 'Advance' })).toHaveAttribute('aria-pressed', 'true');
   });
 
@@ -315,11 +312,11 @@ describe('Customers — advance (excess amount)', () => {
     await screen.findByText('Ravi Kumar');
     const group = screen.getByRole('group', { name: 'Filter by balance' });
     fireEvent.click(within(group).getByRole('button', { name: "Today's Credit" }));
-    await waitFor(() => expect(api.get).toHaveBeenLastCalledWith('/api/customers', { params: { include_inactive: false, page: 1, limit: 25, activity: 'credit_today' } }));
+    await waitFor(() => expect(api.get).toHaveBeenLastCalledWith('/api/customers', { params: { include_inactive: false, page: 1, limit: 100, activity: 'credit_today' } }));
     expect(within(group).getByRole('button', { name: "Today's Credit" })).toHaveAttribute('aria-pressed', 'true');
     expect(await screen.findByText('Credit today ₹250.00')).toHaveClass('text-red-600');
     fireEvent.click(within(group).getByRole('button', { name: "Today's Recovery" }));
-    await waitFor(() => expect(api.get).toHaveBeenLastCalledWith('/api/customers', { params: { include_inactive: false, page: 1, limit: 25, activity: 'recovery_today' } }));
+    await waitFor(() => expect(api.get).toHaveBeenLastCalledWith('/api/customers', { params: { include_inactive: false, page: 1, limit: 100, activity: 'recovery_today' } }));
     expect(await screen.findByText('Paid today ₹250.00')).toHaveClass('text-green-600');
   });
 
@@ -342,7 +339,7 @@ describe('Customers — search and inactive toggle', () => {
     fireEvent.change(box, { target: { value: ' sita ' } });
     await waitFor(() => expect(screen.queryByText('Ravi Kumar')).not.toBeInTheDocument()); // waits out the debounce
     expect(screen.getByText('Sita Devi')).toBeInTheDocument();
-    expect(api.get).toHaveBeenLastCalledWith('/api/customers', { params: { include_inactive: false, page: 1, limit: 25, search: 'sita' } });
+    expect(api.get).toHaveBeenLastCalledWith('/api/customers', { params: { include_inactive: false, page: 1, limit: 100, search: 'sita' } });
   });
 
   it('sends one request for a burst of keystrokes', async () => {
@@ -370,7 +367,7 @@ describe('Customers — search and inactive toggle', () => {
     serve(() => listResponse([ravi, old]));
     fireEvent.click(screen.getByLabelText('Show deleted customers'));
     expect(await screen.findByText('Old Customer')).toBeInTheDocument();
-    expect(api.get).toHaveBeenLastCalledWith('/api/customers', { params: { include_inactive: true, page: 1, limit: 25 } });
+    expect(api.get).toHaveBeenLastCalledWith('/api/customers', { params: { include_inactive: true, page: 1, limit: 100 } });
     expect(screen.getByText('Deleted')).toBeInTheDocument();
 
     openRow('Old Customer');
@@ -384,66 +381,59 @@ describe('Customers — search and inactive toggle', () => {
   });
 });
 
-describe('Customers — pagination', () => {
-  const pagedList = (page, total = 60) => listResponse([{ ...ravi, id: page, name: `Person ${page}` }], 9999, pageOf(page, total));
-  const serve = () => api.get.mockImplementation((_url, cfg) => pagedList(cfg?.params?.page ?? 1)); // nothing is opened here, so only the list is asked for
-
-  it('shows the range and total and pages forward and back', async () => {
-    serve();
-    mount();
-    expect(await screen.findByText('Person 1')).toBeInTheDocument();
-    expect(screen.getByText('1–25')).toBeInTheDocument();
-    expect(screen.getByText('60')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /prev/i })).toBeDisabled();
-
-    fireEvent.click(screen.getByRole('button', { name: /next/i }));
-    expect(await screen.findByText('Person 2')).toBeInTheDocument();
-    expect(api.get).toHaveBeenLastCalledWith('/api/customers', { params: { include_inactive: false, page: 2, limit: 25 } });
-    expect(screen.getByText('26–50')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /next/i }));
-    expect(await screen.findByText('Person 3')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /next/i })).toBeDisabled();
-    fireEvent.click(screen.getByRole('button', { name: /prev/i }));
-    expect(await screen.findByText('Person 2')).toBeInTheDocument();
+describe('Customers — one scrolling list (no pages)', () => {
+  const people = Array.from({ length: 230 }, (_, i) => ({ ...ravi, id: i + 1, name: `Person ${i + 1}` }));
+  const servePaged = () => api.get.mockImplementation((_url, cfg) => {
+    const { page = 1, limit = 25 } = cfg?.params || {};
+    return listResponse(people.slice((page - 1) * limit, page * limit), 9999, pageOf(page, people.length, limit));
   });
 
-  it('keeps the total outstanding for all customers while paging', async () => {
-    serve();
+  it('has no pager: every customer is in one scrolling list, read 100 at a time behind the scenes', async () => {
+    servePaged();
     mount();
-    await screen.findByText('Person 1');
-    expect(screen.getByText('₹9,999.00')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /next/i }));
-    await screen.findByText('Person 2');
-    expect(screen.getByText('₹9,999.00')).toBeInTheDocument();
-  });
-
-  it('goes back to page 1 when the search or the deleted toggle changes', async () => {
-    serve();
-    mount();
-    await screen.findByText('Person 1');
-    fireEvent.click(screen.getByRole('button', { name: /next/i }));
-    await screen.findByText('Person 2');
-
-    fireEvent.click(screen.getByLabelText('Show deleted customers'));
-    await waitFor(() => expect(api.get).toHaveBeenLastCalledWith('/api/customers', { params: { include_inactive: true, page: 1, limit: 25 } }));
-
-    fireEvent.click(screen.getByRole('button', { name: /next/i }));
-    await screen.findByText('Person 2');
-    fireEvent.change(screen.getByPlaceholderText(/search by name or mobile/i), { target: { value: 'pers' } });
-    await waitFor(() => expect(api.get).toHaveBeenLastCalledWith('/api/customers', { params: { include_inactive: true, page: 1, limit: 25, search: 'pers' } }));
-  });
-
-  it('hides the pager buttons when everything fits on one page', async () => {
-    mount();
-    await screen.findByText('Ravi Kumar');
-    expect(screen.getByText('1–2')).toBeInTheDocument();
+    expect(await screen.findByText('Person 230')).toBeInTheDocument();
+    expect(screen.getByRole('list', { name: 'Customer list' })).toHaveClass('overflow-y-auto');
+    expect(screen.getAllByRole('listitem')).toHaveLength(230);
     expect(screen.queryByRole('button', { name: /next/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /prev/i })).not.toBeInTheDocument();
+    const pages = api.get.mock.calls.filter(([u]) => u === '/api/customers').map(([, c]) => c.params.page);
+    expect(pages).toEqual([1, 2, 3]);
+    expect(screen.getByText(/230 customers/)).toBeInTheDocument();
   });
 
-  it('follows the server when it clamps the page (e.g. the last row of a page was deleted)', async () => {
-    api.get.mockImplementation((_url, cfg) => listResponse([ravi], 1500, pageOf(cfg.params.page === 1 ? 1 : 1, 1)));
+  it('keeps the total outstanding for all customers', async () => {
+    servePaged();
     mount();
-    expect(await screen.findByText('Ravi Kumar')).toBeInTheDocument();
+    await screen.findByText('Person 230');
+    expect(screen.getByText('₹9,999.00')).toBeInTheDocument();
+  });
+
+  it('search and the deleted toggle reload the whole matching list', async () => {
+    servePaged();
+    mount();
+    await screen.findByText('Person 230');
+    fireEvent.click(screen.getByLabelText('Show deleted customers'));
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith('/api/customers', { params: { include_inactive: true, page: 1, limit: 100 } }));
+    fireEvent.change(screen.getByPlaceholderText(/search by name or mobile/i), { target: { value: 'pers' } });
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith('/api/customers', { params: { include_inactive: true, page: 1, limit: 100, search: 'pers' } }));
+  });
+
+  it('shows the server message when a later page fails to load', async () => {
+    api.get.mockImplementation((_url, cfg) => (cfg?.params?.page === 2 ? rejected('Could not load more customers', 500) : listResponse(people.slice(0, 100), 1, pageOf(1, 230, 100))));
+    mount();
+    expect(await screen.findByText('Could not load more customers')).toBeInTheDocument();
+  });
+
+  it('a slow older answer cannot overwrite a newer one', async () => {
+    let releaseFirst;
+    api.get.mockImplementationOnce(() => new Promise((r) => { releaseFirst = () => r({ data: { customers: [ravi], total_outstanding: 0, pagination: pageOf(1, 1, 100) } }); }));
+    api.get.mockImplementation(() => listResponse([sita], 0, pageOf(1, 1, 100)));
+    mount();
+    fireEvent.click(await screen.findByLabelText('Show deleted customers')); // a newer request than the first, still pending
+    await screen.findByText('Sita Devi');
+    await act(async () => { releaseFirst(); });
+    expect(screen.queryByText('Ravi Kumar')).not.toBeInTheDocument();
+    expect(screen.getByText('Sita Devi')).toBeInTheDocument();
   });
 });
 
@@ -637,11 +627,11 @@ describe('Customers — duplicate name check while adding', () => {
   };
   const type = (form, name) => fireEvent.change(fieldByLabel(form, 'Name'), { target: { value: name } });
   const saveButton = (form) => within(form).getByRole('button', { name: 'Save' });
-  const checkCalls = () => api.get.mock.calls.filter(([u, c]) => u === '/api/customers' && c.params.limit === 100);
+  const checkCalls = () => api.get.mock.calls.filter(([u, c]) => u === '/api/customers' && c.params.limit === 100 && c.params.page === undefined);
   // The check asks the list endpoint for names like the one typed; the fake answers from a small fixed list.
   const everyone = [ravi, sita, { ...old, name: 'Old Customer' }];
   const answerChecks = (fn = (search) => everyone.filter((c) => c.name.toLowerCase().includes(search.toLowerCase()))) =>
-    serve((cfg) => (cfg.params.limit === 100
+    serve((cfg) => (cfg.params.limit === 100 && cfg.params.page === undefined
       ? resolved({ customers: fn(cfg.params.search), total_outstanding: 0, pagination: pageOf(1, 1, 100) })
       : listResponse([ravi, sita])));
 
@@ -717,7 +707,7 @@ describe('Customers — duplicate name check while adding', () => {
   });
 
   it('a failed check never blocks saving — the server still validates', async () => {
-    serve((cfg) => (cfg.params.limit === 100 ? rejected('boom', 500) : listResponse([ravi, sita])));
+    serve((cfg) => (cfg.params.limit === 100 && cfg.params.page === undefined ? rejected('boom', 500) : listResponse([ravi, sita])));
     api.post.mockResolvedValue({ data: {} });
     const form = await openForm();
     fireEvent.change(fieldByLabel(form, 'Mobile'), { target: { value: '9000000000' } });
@@ -940,12 +930,12 @@ describe('Customers — reorder across pages', () => {
     expect(names()[0]).toContain('Cust 1');
   });
 
-  it('Cancel leaves the saved order untouched and shows the normal page list again', async () => {
+  it('Cancel leaves the saved order untouched and shows the normal list again', async () => {
     await start();
     fireEvent.click(screen.getByRole('button', { name: 'Move Cust 60 to top' }));
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(api.patch).not.toHaveBeenCalled();
-    expect(names()).toHaveLength(25);
+    expect(names()).toHaveLength(130);
     expect(names()[0]).toContain('Cust 1');
   });
 

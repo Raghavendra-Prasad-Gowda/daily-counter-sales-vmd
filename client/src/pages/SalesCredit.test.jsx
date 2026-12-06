@@ -60,11 +60,27 @@ describe('SalesCredit — customer list', () => {
     expect(screen.getAllByText(/\d{5} \d{5}/)).toHaveLength(1);
   });
 
+  it('has no pages: every customer is in one scrolling list, read 100 at a time', async () => {
+    const many = Array.from({ length: 230 }, (_, i) => ({ id: 100 + i, name: `Person ${i + 1}`, mobile: null, balance: 0 }));
+    api.get.mockImplementation((url, cfg) => {
+      if (url === '/api/sales-credit/customers') {
+        const { page = 1, limit = 25 } = cfg.params;
+        return resolved({ customers: many.slice((page - 1) * limit, page * limit), pagination: { total: 230, page, limit, totalPages: 3 } });
+      }
+      return route(url);
+    });
+    render(<SalesCredit />);
+    expect(await screen.findByText('Person 230')).toBeInTheDocument();
+    expect(screen.getByRole('list', { name: 'Customer list' })).toHaveClass('overflow-y-auto');
+    expect(screen.getAllByRole('listitem')).toHaveLength(230);
+    expect(api.get.mock.calls.filter(([u]) => u === '/api/sales-credit/customers').map(([, c]) => c.params.page)).toEqual([1, 2, 3]);
+  });
+
   it('searches on the server after a pause', async () => {
     render(<SalesCredit />);
     await screen.findByText('Ravi Kumar');
     fireEvent.change(screen.getByLabelText('Search customers'), { target: { value: 'ash' } });
-    await waitFor(() => expect(api.get).toHaveBeenCalledWith('/api/sales-credit/customers', { params: { search: 'ash', limit: 50 } }));
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith('/api/sales-credit/customers', { params: { search: 'ash', limit: 100, page: 1 } }));
   });
 
   it('shows an empty state', async () => {

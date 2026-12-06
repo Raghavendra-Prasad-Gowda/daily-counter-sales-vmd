@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import api from '../api/axios';
 import { Plus, Search, Wallet, PanelLeftClose, PanelLeftOpen, Users } from 'lucide-react';
 import Notification from '../components/Notification';
@@ -10,6 +10,7 @@ import { balanceTextClass, balanceAvatarClass, formatBalance } from '../utils/ba
 import { formatShortDate } from '../utils/dateUtils';
 
 const PAGE_SIZE = 25;
+const LIST_FETCH_SIZE = 100; // the server's largest page; the whole list is read in pages of this size and shown in one scrolling list
 const SEARCH_DEBOUNCE_MS = 300;
 const EMPTY_FORM = { amount: '', payment_mode: 'CASH', note: '', products: [] };
 
@@ -39,14 +40,24 @@ const SalesCredit = () => {
     const [form, setForm] = useState(EMPTY_FORM);
     const [submitting, setSubmitting] = useState(false);
 
+    // No pages: every matching customer is read (100 at a time) into one scrolling list. Only the newest request updates the screen.
+    const latestFetch = useRef(0);
     const fetchCustomers = useCallback(async (term) => {
+        const mine = ++latestFetch.current;
         try {
-            const res = await api.get('/api/sales-credit/customers', { params: { search: term || undefined, limit: 50 } });
-            setCustomers(res.data.customers || []);
+            const params = { search: term || undefined, limit: LIST_FETCH_SIZE };
+            const first = await api.get('/api/sales-credit/customers', { params: { ...params, page: 1 } });
+            const rows = [...(first.data.customers || [])];
+            const totalPages = first.data.pagination?.totalPages ?? 1;
+            for (let pageNo = 2; pageNo <= totalPages; pageNo += 1) {
+                const more = await api.get('/api/sales-credit/customers', { params: { ...params, page: pageNo } });
+                rows.push(...(more.data.customers || []));
+            }
+            if (mine === latestFetch.current) setCustomers(rows);
         } catch (err) {
-            setNotification({ type: 'error', message: err.response?.data?.message || 'Failed to load customers. Please refresh.' });
+            if (mine === latestFetch.current) setNotification({ type: 'error', message: err.response?.data?.message || 'Failed to load customers. Please refresh.' });
         } finally {
-            setListLoading(false);
+            if (mine === latestFetch.current) setListLoading(false);
         }
     }, []);
 
@@ -131,7 +142,7 @@ const SalesCredit = () => {
                             <PanelLeftOpen className="w-6 h-6" />
                         </button>
                     )}
-                    <div className={`${listCollapsed ? 'hidden' : 'flex'} bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden flex-col max-h-[calc(100vh-2rem)]`}>
+                    <div className={`${listCollapsed ? 'hidden' : 'flex'} bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden flex-col`}>
                         <div className="p-2 sm:p-3 border-b border-gray-200">
                             <div className="flex items-center gap-1 sm:gap-2">
                                 <div className="relative flex-1 min-w-0">
@@ -150,7 +161,7 @@ const SalesCredit = () => {
                                 </button>
                             </div>
                         </div>
-                        <ul className="divide-y divide-gray-100 overflow-y-auto">
+                        <ul className="divide-y divide-gray-100 overflow-y-auto overscroll-contain min-h-[18rem] max-h-[70vh]" aria-label="Customer list">
                             {listLoading && <li><InlineLoader message="Loading customers…" /></li>}
                             {!listLoading && customers.length === 0 && (
                                 <li className="px-6 py-8 text-center text-gray-500">{search.trim() ? 'No customers match your search' : 'No customers yet'}</li>
