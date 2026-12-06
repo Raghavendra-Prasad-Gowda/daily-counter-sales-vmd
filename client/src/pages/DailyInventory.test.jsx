@@ -22,7 +22,7 @@ const morning = { id: 1, name: 'Morning', display_order: 1 };
 const midday = { id: 2, name: 'Midday', display_order: 2 };
 const shiftLock = (shift, over = {}) => ({
   shift_id: shift.id, shift_name: shift.name, display_order: shift.display_order,
-  is_locked: false, locked_at: null, locked_by: null, ...over,
+  is_locked: false, credit_locked: false, locked_at: null, locked_by: null, ...over,
 });
 
 let dayLock;
@@ -136,36 +136,53 @@ describe('DailyInventory — admin', () => {
 
   it('shows each shift\'s submission state and who submitted it', async () => {
     shiftLocks = [
-      shiftLock(morning, { is_locked: true, locked_at: '2026-04-03T03:00:00Z', locked_by: { username: 'ravi' } }),
+      shiftLock(morning, { is_locked: true, credit_locked: true, locked_at: '2026-04-03T03:00:00Z', locked_by: { username: 'ravi' } }),
       shiftLock(midday),
     ];
     mount();
     await screen.findByText('Shift Submission Status');
     expect(screen.getByText('by ravi')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /unlock/i, exact: false })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Unlock Stock entries for Morning' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Unlock Customer credit for Morning' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Lock Stock entries for Midday' })).toBeInTheDocument();
   });
 
-  it('locks and unlocks an individual shift with confirmation', async () => {
-    shiftLocks = [shiftLock(morning, { is_locked: true, locked_by: { username: 'ravi' } }), shiftLock(midday)];
+  it('locks and unlocks stock entries and customer credit independently, each with confirmation', async () => {
+    shiftLocks = [
+      shiftLock(morning, { is_locked: true, credit_locked: true, locked_by: { username: 'ravi' } }),
+      shiftLock(midday),
+    ];
     api.post.mockResolvedValue({ data: {} });
     api.delete.mockResolvedValue({ data: {} });
     mount();
     await screen.findByText('Shift Submission Status');
 
-    // Midday is not locked → "Lock"
-    const status = screen.getByText('Shift Submission Status').parentElement;
-    fireEvent.click(within(status).getByRole('button', { name: /^lock$/i }));
-    expect(screen.getByText('Lock Midday Shift')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Yes, Lock Shift' }));
-    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/inventory/lock/shift-lock/2026-04-03/2'));
-    expect(await screen.findByText('Shift locked successfully')).toBeInTheDocument();
+    // Midday stock is open → lock it (scope=stock only)
+    fireEvent.click(screen.getByRole('button', { name: 'Lock Stock entries for Midday' }));
+    expect(screen.getByText('Lock Midday — Stock entries')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, Lock Stock' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/inventory/lock/shift-lock/2026-04-03/2?scope=stock'));
+    expect(await screen.findByText('Stock entries locked successfully')).toBeInTheDocument();
 
-    // Morning is locked → "Unlock"
-    fireEvent.click(within(status).getByRole('button', { name: /^unlock$/i }));
-    expect(screen.getByText('Unlock Morning Shift')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Yes, Unlock Shift' }));
-    await waitFor(() => expect(api.delete).toHaveBeenCalledWith('/api/inventory/lock/shift-lock/2026-04-03/1'));
-    expect(await screen.findByText('Shift unlocked successfully')).toBeInTheDocument();
+    // Morning customer credit is locked → unlock just the credit lock
+    fireEvent.click(screen.getByRole('button', { name: 'Unlock Customer credit for Morning' }));
+    expect(screen.getByText('Unlock Morning — Customer credit')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, Unlock Credit' }));
+    await waitFor(() => expect(api.delete).toHaveBeenCalledWith('/api/inventory/lock/shift-lock/2026-04-03/1?scope=credit'));
+    expect(await screen.findByText('Customer credit unlocked successfully')).toBeInTheDocument();
+
+    // Morning stock entries are unlocked on their own too
+    fireEvent.click(screen.getByRole('button', { name: 'Unlock Stock entries for Morning' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, Unlock Stock' }));
+    await waitFor(() => expect(api.delete).toHaveBeenCalledWith('/api/inventory/lock/shift-lock/2026-04-03/1?scope=stock'));
+  });
+
+  it('reflects stock open / credit locked independently', async () => {
+    shiftLocks = [shiftLock(morning, { is_locked: false, credit_locked: true, locked_by: { username: 'admin' } }), shiftLock(midday)];
+    mount();
+    await screen.findByText('Shift Submission Status');
+    expect(screen.getAllByText('Stock entries: Open')).toHaveLength(2);
+    expect(screen.getByText('Customer credit: Locked')).toBeInTheDocument();
   });
 
   it('reports failed shift lock / unlock', async () => {
@@ -174,14 +191,13 @@ describe('DailyInventory — admin', () => {
     api.delete.mockRejectedValue(new Error('x'));
     mount();
     await screen.findByText('Shift Submission Status');
-    const status = screen.getByText('Shift Submission Status').parentElement;
-    fireEvent.click(within(status).getByRole('button', { name: /^lock$/i }));
-    fireEvent.click(screen.getByRole('button', { name: 'Yes, Lock Shift' }));
-    expect(await screen.findByText('Failed to lock shift')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Lock Customer credit for Morning' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, Lock Credit' }));
+    expect(await screen.findByText('Failed to lock customer credit')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'OK' }));
-    fireEvent.click(within(status).getByRole('button', { name: /^unlock$/i }));
-    fireEvent.click(screen.getByRole('button', { name: 'Yes, Unlock Shift' }));
-    expect(await screen.findByText('Failed to unlock shift')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Unlock Stock entries for Morning' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, Unlock Stock' }));
+    expect(await screen.findByText('Failed to unlock stock entries')).toBeInTheDocument();
   });
 });
 

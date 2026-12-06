@@ -428,7 +428,7 @@ const Customers = () => {
                                         type="button"
                                         onClick={startReorder}
                                         disabled={loading || customers.length < 2}
-                                        className="inline-flex items-center px-2 sm:px-3 py-1 text-xs sm:text-sm font-semibold rounded-lg border border-gray-300 text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                                        className="inline-flex items-center px-2 sm:px-3 py-1 text-xs sm:text-sm font-semibold rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50"
                                     >
                                         <GripVertical className="w-4 h-4 mr-1" aria-hidden="true" /> Reorder customers
                                     </button>

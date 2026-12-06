@@ -291,6 +291,7 @@ const upsertInventory = asyncHandler(async (req, res) => {
                 where: { date_shift_id: { date: inventoryDate, shift_id: shift.id } },
                 update: {
                     is_locked: true,
+                    credit_locked: true,
                     locked_by: userId,
                     locked_at: new Date(),
                     updated_at: new Date()
@@ -299,6 +300,7 @@ const upsertInventory = asyncHandler(async (req, res) => {
                     date: inventoryDate,
                     shift_id: shift.id,
                     is_locked: true,
+                    credit_locked: true,
                     locked_by: userId,
                     locked_at: new Date()
                 }

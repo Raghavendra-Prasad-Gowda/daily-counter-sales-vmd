@@ -214,7 +214,7 @@ AppSettings (key-value store)
 
 **`InventoryLock` vs `ShiftLock`**
 - `InventoryLock`: one record per day; locking triggers opening stock propagation
-- `ShiftLock`: one record per `(date, shift_id)` pair; controls per-shift editing
+- `ShiftLock`: one record per `(date, shift_id)` pair; `is_locked` controls stock editing, `credit_locked` (separate) controls the salesperson's customer credit entries. Migration `20261206000000_shift_lock_credit_locked` (needs `prisma migrate deploy` + `generate`) backfills `credit_locked = is_locked`
 
 ### DB Access Rules
 ```js
@@ -297,9 +297,9 @@ All routes are under `/api/`. All routes require `verifyToken` unless explicitly
 | GET | `/:date` | verifyToken | Returns lock status; auto-locks past dates at 1 AM India time |
 | POST | `/:date` | verifyToken, isAdmin | Lock day + propagate opening stock to next day (atomic) |
 | DELETE | `/:date` | verifyToken, isAdmin | Unlock day + clear next day's system rows (atomic) |
-| GET | `/shift-lock/:date` | verifyToken | All shifts' lock status for a date |
-| POST | `/shift-lock/:date/:shiftId` | verifyToken, isAdmin | Lock specific shift |
-| DELETE | `/shift-lock/:date/:shiftId` | verifyToken, isAdmin | Unlock specific shift |
+| GET | `/shift-lock/:date` | verifyToken | All shifts' lock status for a date (`is_locked` = stock entries, `credit_locked` = customer credit) |
+| POST | `/shift-lock/:date/:shiftId` | verifyToken, isAdmin | Lock a shift; `?scope=stock\|credit\|both` (default `both`, else 400) |
+| DELETE | `/shift-lock/:date/:shiftId` | verifyToken, isAdmin | Unlock a shift; same `?scope=`. Two independent locks: a salesperson finalizing sets both; admin can release stock editing without credit, or vice versa |
 
 ### Reports — `/api/reports`
 | Method | Path | Middleware | Notes |
@@ -356,7 +356,7 @@ All routes are `[verifyToken, isSalesperson]` (`routes/sales-credit.routes.js`, 
 |--------|------|-------|
 | GET | `/customers` | `?search=&page=&limit=` — **active** customers only, each `{ id, name, mobile, balance }` (no creator or deleted customers), **in the order an admin set by drag and drop** (`display_order`, then name); salespersons cannot reorder; `{ customers[], pagination }` |
 | GET | `/customers/:id/ledger` | Same payload as the admin ledger (`balance`, `entries[]` newest first with running balance, paging, `filter_options`) but `customer` is reduced to `{ id, name, mobile }`; a deleted customer is 404 |
-| POST | `/customers/:id/entries` | Strict body `{ type: CREDIT_GIVEN\|PAYMENT, amount, payment_mode? (payments, required), note?, products? (credits only) }` — any other field (`entry_date`, `created_by`, `product_ids`, …) is a 400; the one optional flag is `allow_excess` (boolean, payments only — credit → 400). **Always dated today (India)**; **403 once the salesperson's shift is locked for today (`ShiftLock`) or the whole day is locked (`InventoryLock`)** — an admin unlocking re-opens it (reads stay available); a payment above what is owed is refused **unless `allow_excess: true`**, then the extra is kept as an **advance** (negative balance) and the audit row gets `excess_kept_as_advance: true` — same rule as the admin endpoint; an identical entry (same customer, type, amount) by the same user within 60 s is refused with 409; limited to 20 entries/minute **per user** (429). Audited with `source: 'salesperson'`, `created_by` = the caller |
+| POST | `/customers/:id/entries` | Strict body `{ type: CREDIT_GIVEN\|PAYMENT, amount, payment_mode? (payments, required), note?, products? (credits only) }` — any other field (`entry_date`, `created_by`, `product_ids`, …) is a 400; the one optional flag is `allow_excess` (boolean, payments only — credit → 400). **Always dated today (India)**; **403 once the shift's `credit_locked` is set for today (`ShiftLock`; a stock-only lock does not block it) or the whole day is locked (`InventoryLock`)** — an admin unlocking re-opens it (reads stay available); a payment above what is owed is refused **unless `allow_excess: true`**, then the extra is kept as an **advance** (negative balance) and the audit row gets `excess_kept_as_advance: true` — same rule as the admin endpoint; an identical entry (same customer, type, amount) by the same user within 60 s is refused with 409; limited to 20 entries/minute **per user** (429). Audited with `source: 'salesperson'`, `created_by` = the caller |
 
 Ledger column filters (`utils/ledgerFilters.js`, query params on `GET /:id/ledger`): `type` (OPENING|CREDIT_GIVEN|PAYMENT|REVERSAL), `from` / `to` (YYYY-MM-DD, inclusive), `product_id`, `created_by` (user id), `q` (note contains, case-insensitive, max 100 chars), `min_amount` / `max_amount` (absolute amount, so payments match on size). Blank values are ignored; invalid values or `from > to` / `min > max` return 400. Filters are applied **after** running balances are computed over the full history, so a filtered row keeps its true balance and `balance` stays the full total. `pagination.total` is the filtered count, `entries_total` the unfiltered one, and `filter_options` (`{ users[], products[] }`) lists only people/products present in that ledger.
 
