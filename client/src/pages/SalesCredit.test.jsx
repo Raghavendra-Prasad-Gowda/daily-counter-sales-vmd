@@ -60,11 +60,44 @@ describe('SalesCredit — customer list', () => {
     expect(screen.getAllByText(/\d{5} \d{5}/)).toHaveLength(1);
   });
 
+  it('has no pages: every customer is in one scrolling list, read 100 at a time', async () => {
+    const many = Array.from({ length: 230 }, (_, i) => ({ id: 100 + i, name: `Person ${i + 1}`, mobile: null, balance: 0 }));
+    api.get.mockImplementation((url, cfg) => {
+      if (url === '/api/sales-credit/customers') {
+        const { page = 1, limit = 25 } = cfg.params;
+        return resolved({ customers: many.slice((page - 1) * limit, page * limit), pagination: { total: 230, page, limit, totalPages: 3 } });
+      }
+      return route(url);
+    });
+    render(<SalesCredit />);
+    expect(await screen.findByText('Person 230')).toBeInTheDocument();
+    expect(screen.getByRole('list', { name: 'Customer list' })).toHaveClass('overflow-y-auto');
+    expect(screen.getAllByRole('listitem')).toHaveLength(230);
+    expect(api.get.mock.calls.filter(([u]) => u === '/api/sales-credit/customers').map(([, c]) => c.params.page)).toEqual([1, 2, 3]);
+  });
+
+  it('shows the ledger as one scrolling table: every entry, read 100 at a time, no pager', async () => {
+    const many = Array.from({ length: 230 }, (_, i) => entry({ id: i + 1, note: `row ${i + 1}`, running_balance: 100 }));
+    api.get.mockImplementation((url, cfg) => {
+      if (url === '/api/sales-credit/customers/7/ledger') {
+        const { page = 1, limit = 25 } = cfg.params;
+        return resolved({ ...LEDGER, entries: many.slice((page - 1) * limit, page * limit), pagination: { total: 230, page, limit, totalPages: 3 } });
+      }
+      return route(url);
+    });
+    render(<SalesCredit />);
+    fireEvent.click(await screen.findByRole('button', { name: /Ravi Kumar/ }));
+    expect(await screen.findByText('row 230')).toBeInTheDocument();
+    expect(api.get.mock.calls.filter(([u]) => u.endsWith('/ledger')).map(([, c]) => c.params.page)).toEqual([1, 2, 3]);
+    expect(screen.getByLabelText('Ledger entries')).toHaveClass('overflow-auto');
+    expect(screen.queryByRole('button', { name: /next/i })).not.toBeInTheDocument();
+  });
+
   it('searches on the server after a pause', async () => {
     render(<SalesCredit />);
     await screen.findByText('Ravi Kumar');
     fireEvent.change(screen.getByLabelText('Search customers'), { target: { value: 'ash' } });
-    await waitFor(() => expect(api.get).toHaveBeenCalledWith('/api/sales-credit/customers', { params: { search: 'ash', limit: 50 } }));
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith('/api/sales-credit/customers', { params: { search: 'ash', limit: 100, page: 1 } }));
   });
 
   it('shows an empty state', async () => {
@@ -108,10 +141,35 @@ describe('SalesCredit — ledger', () => {
     expect(screen.getByText('No entries yet')).toBeInTheDocument();
   });
 
-  it('goes back to the customer list', async () => {
+  it('keeps the customer list beside the ledger and marks the open customer', async () => {
     await openRavi();
-    fireEvent.click(screen.getByRole('button', { name: /All customers/ }));
-    expect(await screen.findByLabelText('Search customers')).toBeInTheDocument();
+    expect(screen.getByLabelText('Search customers')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Ravi Kumar/ })).toHaveAttribute('aria-current', 'true');
+    expect(screen.getByRole('button', { name: /Asha/ })).not.toHaveAttribute('aria-current');
+  });
+
+  it('asks to select a customer before anything is open, so a payment cannot land on the wrong person', async () => {
+    render(<SalesCredit />);
+    expect(await screen.findByText('Select a customer')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Record Payment/ })).not.toBeInTheDocument();
+  });
+
+  it('switches to another customer straight from the list', async () => {
+    api.get.mockImplementation((url) => (url === '/api/sales-credit/customers/8/ledger'
+      ? resolved({ ...LEDGER, customer: { id: 8, name: 'Asha' }, balance: 0, entries: [] }) : route(url)));
+    await openRavi();
+    fireEvent.click(screen.getByRole('button', { name: /Asha/ }));
+    expect(await screen.findByText('No entries yet')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Asha/ })).toHaveAttribute('aria-current', 'true');
+  });
+
+  it('collapses and expands the customer list', async () => {
+    render(<SalesCredit />);
+    await screen.findByText('Ravi Kumar');
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse customer list' }));
+    expect(screen.getByRole('button', { name: 'Expand customer list' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Expand customer list' }));
+    expect(screen.queryByRole('button', { name: 'Expand customer list' })).not.toBeInTheDocument();
   });
 
   it('shows the server message when the ledger fails to load', async () => {

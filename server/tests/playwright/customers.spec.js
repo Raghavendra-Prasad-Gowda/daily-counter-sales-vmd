@@ -1569,6 +1569,13 @@ test.describe('customer display order', () => {
     }
   });
 
+  test('the whole list can be sent at once: 2000 ids pass validation (404, ids unknown), 2001 is refused', async ({ request }) => {
+    seed();
+    const ids = (n) => Array.from({ length: n }, (_, i) => i + 1);
+    expect((await reorder(request, { customerIds: ids(2000) })).status()).toBe(404); // valid shape, but those customers do not exist
+    expect((await reorder(request, { customerIds: ids(2001) })).status()).toBe(400);
+  });
+
   test('admin only', async ({ request }) => {
     seed();
     expect((await request.patch('/api/customers/reorder', { data: { customerIds: [1] } })).status()).toBe(403);
