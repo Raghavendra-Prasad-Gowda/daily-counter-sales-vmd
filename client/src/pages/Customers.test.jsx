@@ -880,6 +880,65 @@ describe('Customers — reorder', () => {
   });
 });
 
+describe('Customers — reorder card grid', () => {
+  const startReordering = async () => {
+    mount();
+    await screen.findByText('Ravi Kumar');
+    fireEvent.click(screen.getByRole('button', { name: /Reorder customers/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start reordering' }));
+    await screen.findByRole('button', { name: 'Reorder Ravi Kumar' });
+  };
+  const card = (name) => screen.getByRole('button', { name: `Reorder ${name}` }).closest('li');
+
+  it('is a plain divided list normally and a scrolling card grid while reordering', async () => {
+    mount();
+    await screen.findByText('Ravi Kumar');
+    expect(screen.getByRole('list', { name: 'Customer list' }).className).not.toMatch(/grid/);
+    fireEvent.click(screen.getByRole('button', { name: /Reorder customers/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start reordering' }));
+    await screen.findByRole('button', { name: 'Reorder Ravi Kumar' });
+    const list = screen.getByRole('list', { name: 'Customer list' });
+    expect(list.className).toMatch(/grid-cols-2/);
+    expect(list.className).toMatch(/md:grid-cols-3/);
+    expect(list.className).toMatch(/xl:grid-cols-4/);
+    expect(list.className).toMatch(/overflow-y-auto/);
+    expect(list.className).toMatch(/max-h-\[80vh\]/);
+  });
+
+  it('uses the full width: the list column is full width and the ledger section is hidden', async () => {
+    await startReordering();
+    expect(screen.getByRole('complementary', { name: 'Customers' }).className).toMatch(/\bw-full\b/);
+    expect(document.querySelector('section[aria-label="Customer ledger"]').className).toMatch(/\bhidden\b/);
+  });
+
+  it('puts "No. N" and the three move buttons in the bottom bar of each card', async () => {
+    await startReordering();
+    const li = card('Ravi Kumar');
+    const bar = within(li).getByText('No. 1').parentElement;
+    expect(within(bar).getByRole('button', { name: 'Move Ravi Kumar to top' })).toBeInTheDocument();
+    expect(within(bar).getByRole('button', { name: 'Move Ravi Kumar up' })).toBeInTheDocument();
+    expect(within(bar).getByRole('button', { name: 'Move Ravi Kumar down' })).toBeInTheDocument();
+    expect(bar.className).toMatch(/border-t/); // below the name, not beside it
+  });
+
+  it('the numbers follow the cards when one is moved, and the initials badge is not shown', async () => {
+    await startReordering();
+    expect(within(card('Ravi Kumar')).getByText('RA')).toHaveClass('hidden');
+    fireEvent.click(screen.getByRole('button', { name: 'Move Ravi Kumar down' }));
+    expect(within(card('Ravi Kumar')).getByText('No. 2')).toBeInTheDocument();
+    const items = screen.getAllByRole('listitem');
+    expect(within(items[0]).getByText('No. 1')).toBeInTheDocument();
+    expect(items[0]).not.toBe(card('Ravi Kumar'));
+    expect(items.every((li, i) => within(li).queryByText(`No. ${i + 1}`))).toBe(true);
+  });
+
+  it('the loading and empty rows span the whole grid', async () => {
+    serve(() => listResponse([], 0, pageOf(1, 0, 25)));
+    mount();
+    expect(await screen.findByText('No customers found')).toHaveClass('col-span-full');
+  });
+});
+
 describe('Customers — reorder across pages', { timeout: 20000 }, () => { // 130 rows: slow under a parallel full run
   const names = () => screen.getAllByRole('listitem').map((li) => li.textContent);
   const confirmModal = (title) => screen.getByRole('heading', { name: title }).closest('.bg-white');
