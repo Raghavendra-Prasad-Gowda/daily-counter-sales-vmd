@@ -71,7 +71,7 @@ describe('Customers — list', () => {
     expect(screen.getByText('9876543210')).toBeInTheDocument();
     expect(screen.getAllByText('₹1,500.00')).toHaveLength(2); // total + Ravi's row
     expect(screen.getByText('₹0.00')).toBeInTheDocument();
-    expect(api.get).toHaveBeenCalledWith('/api/customers', { params: { include_inactive: false, page: 1, limit: 25 } });
+    expect(api.get).toHaveBeenCalledWith('/api/customers', { params: { include_inactive: false, page: 1, limit: 100 } });
     expect(ledgerCalls()).toHaveLength(0);
     expect(screen.getByText('Select a customer')).toBeInTheDocument();
   });
@@ -214,19 +214,16 @@ describe('Customers — split view', () => {
 describe('Customers — Pending / Cleared filter', () => {
   const lastParams = () => api.get.mock.calls.filter(([u]) => u === '/api/customers').at(-1)[1].params;
 
-  it('starts on All, asks the server for pending or cleared customers, and returns to page 1', async () => {
-    serve((cfg) => listResponse([ravi], 1500, pageOf(cfg.params.page, 60)));
+  it('starts on All and asks the server for pending or cleared customers', async () => {
+    serve(() => listResponse([ravi], 1500));
     mount();
     await screen.findByText('Ravi Kumar');
     const group = screen.getByRole('group', { name: 'Filter by balance' });
     expect(within(group).getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true');
     expect(lastParams()).not.toHaveProperty('status');
 
-    fireEvent.click(screen.getByRole('button', { name: /next/i }));
-    await waitFor(() => expect(lastParams().page).toBe(2));
-
     fireEvent.click(within(group).getByRole('button', { name: 'Pending' }));
-    await waitFor(() => expect(lastParams()).toEqual({ include_inactive: false, page: 1, limit: 25, status: 'pending' }));
+    await waitFor(() => expect(lastParams()).toEqual({ include_inactive: false, page: 1, limit: 100, status: 'pending' }));
     expect(within(group).getByRole('button', { name: 'Pending' })).toHaveAttribute('aria-pressed', 'true');
     expect(within(group).getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'false');
 
@@ -242,7 +239,7 @@ describe('Customers — Pending / Cleared filter', () => {
     await screen.findByText('Ravi Kumar');
     fireEvent.click(screen.getByRole('button', { name: 'Pending' }));
     fireEvent.change(screen.getByPlaceholderText(/search by name or mobile/i), { target: { value: 'rav' } });
-    await waitFor(() => expect(lastParams()).toEqual({ include_inactive: false, page: 1, limit: 25, status: 'pending', search: 'rav' }));
+    await waitFor(() => expect(lastParams()).toEqual({ include_inactive: false, page: 1, limit: 100, status: 'pending', search: 'rav' }));
   });
 });
 
@@ -304,7 +301,7 @@ describe('Customers — advance (excess amount)', () => {
     await screen.findByText('Seena');
     const group = screen.getByRole('group', { name: 'Filter by balance' });
     fireEvent.click(within(group).getByRole('button', { name: 'Advance' }));
-    await waitFor(() => expect(api.get).toHaveBeenLastCalledWith('/api/customers', { params: { include_inactive: false, page: 1, limit: 25, status: 'advance' } }));
+    await waitFor(() => expect(api.get).toHaveBeenLastCalledWith('/api/customers', { params: { include_inactive: false, page: 1, limit: 100, status: 'advance' } }));
     expect(within(group).getByRole('button', { name: 'Advance' })).toHaveAttribute('aria-pressed', 'true');
   });
 
@@ -315,11 +312,11 @@ describe('Customers — advance (excess amount)', () => {
     await screen.findByText('Ravi Kumar');
     const group = screen.getByRole('group', { name: 'Filter by balance' });
     fireEvent.click(within(group).getByRole('button', { name: "Today's Credit" }));
-    await waitFor(() => expect(api.get).toHaveBeenLastCalledWith('/api/customers', { params: { include_inactive: false, page: 1, limit: 25, activity: 'credit_today' } }));
+    await waitFor(() => expect(api.get).toHaveBeenLastCalledWith('/api/customers', { params: { include_inactive: false, page: 1, limit: 100, activity: 'credit_today' } }));
     expect(within(group).getByRole('button', { name: "Today's Credit" })).toHaveAttribute('aria-pressed', 'true');
     expect(await screen.findByText('Credit today ₹250.00')).toHaveClass('text-red-600');
     fireEvent.click(within(group).getByRole('button', { name: "Today's Recovery" }));
-    await waitFor(() => expect(api.get).toHaveBeenLastCalledWith('/api/customers', { params: { include_inactive: false, page: 1, limit: 25, activity: 'recovery_today' } }));
+    await waitFor(() => expect(api.get).toHaveBeenLastCalledWith('/api/customers', { params: { include_inactive: false, page: 1, limit: 100, activity: 'recovery_today' } }));
     expect(await screen.findByText('Paid today ₹250.00')).toHaveClass('text-green-600');
   });
 
@@ -342,7 +339,7 @@ describe('Customers — search and inactive toggle', () => {
     fireEvent.change(box, { target: { value: ' sita ' } });
     await waitFor(() => expect(screen.queryByText('Ravi Kumar')).not.toBeInTheDocument()); // waits out the debounce
     expect(screen.getByText('Sita Devi')).toBeInTheDocument();
-    expect(api.get).toHaveBeenLastCalledWith('/api/customers', { params: { include_inactive: false, page: 1, limit: 25, search: 'sita' } });
+    expect(api.get).toHaveBeenLastCalledWith('/api/customers', { params: { include_inactive: false, page: 1, limit: 100, search: 'sita' } });
   });
 
   it('sends one request for a burst of keystrokes', async () => {
@@ -370,7 +367,7 @@ describe('Customers — search and inactive toggle', () => {
     serve(() => listResponse([ravi, old]));
     fireEvent.click(screen.getByLabelText('Show deleted customers'));
     expect(await screen.findByText('Old Customer')).toBeInTheDocument();
-    expect(api.get).toHaveBeenLastCalledWith('/api/customers', { params: { include_inactive: true, page: 1, limit: 25 } });
+    expect(api.get).toHaveBeenLastCalledWith('/api/customers', { params: { include_inactive: true, page: 1, limit: 100 } });
     expect(screen.getByText('Deleted')).toBeInTheDocument();
 
     openRow('Old Customer');
@@ -384,66 +381,59 @@ describe('Customers — search and inactive toggle', () => {
   });
 });
 
-describe('Customers — pagination', () => {
-  const pagedList = (page, total = 60) => listResponse([{ ...ravi, id: page, name: `Person ${page}` }], 9999, pageOf(page, total));
-  const serve = () => api.get.mockImplementation((_url, cfg) => pagedList(cfg?.params?.page ?? 1)); // nothing is opened here, so only the list is asked for
-
-  it('shows the range and total and pages forward and back', async () => {
-    serve();
-    mount();
-    expect(await screen.findByText('Person 1')).toBeInTheDocument();
-    expect(screen.getByText('1–25')).toBeInTheDocument();
-    expect(screen.getByText('60')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /prev/i })).toBeDisabled();
-
-    fireEvent.click(screen.getByRole('button', { name: /next/i }));
-    expect(await screen.findByText('Person 2')).toBeInTheDocument();
-    expect(api.get).toHaveBeenLastCalledWith('/api/customers', { params: { include_inactive: false, page: 2, limit: 25 } });
-    expect(screen.getByText('26–50')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /next/i }));
-    expect(await screen.findByText('Person 3')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /next/i })).toBeDisabled();
-    fireEvent.click(screen.getByRole('button', { name: /prev/i }));
-    expect(await screen.findByText('Person 2')).toBeInTheDocument();
+describe('Customers — one scrolling list (no pages)', () => {
+  const people = Array.from({ length: 230 }, (_, i) => ({ ...ravi, id: i + 1, name: `Person ${i + 1}` }));
+  const servePaged = () => api.get.mockImplementation((_url, cfg) => {
+    const { page = 1, limit = 25 } = cfg?.params || {};
+    return listResponse(people.slice((page - 1) * limit, page * limit), 9999, pageOf(page, people.length, limit));
   });
 
-  it('keeps the total outstanding for all customers while paging', async () => {
-    serve();
+  it('has no pager: every customer is in one scrolling list, read 100 at a time behind the scenes', async () => {
+    servePaged();
     mount();
-    await screen.findByText('Person 1');
-    expect(screen.getByText('₹9,999.00')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /next/i }));
-    await screen.findByText('Person 2');
-    expect(screen.getByText('₹9,999.00')).toBeInTheDocument();
-  });
-
-  it('goes back to page 1 when the search or the deleted toggle changes', async () => {
-    serve();
-    mount();
-    await screen.findByText('Person 1');
-    fireEvent.click(screen.getByRole('button', { name: /next/i }));
-    await screen.findByText('Person 2');
-
-    fireEvent.click(screen.getByLabelText('Show deleted customers'));
-    await waitFor(() => expect(api.get).toHaveBeenLastCalledWith('/api/customers', { params: { include_inactive: true, page: 1, limit: 25 } }));
-
-    fireEvent.click(screen.getByRole('button', { name: /next/i }));
-    await screen.findByText('Person 2');
-    fireEvent.change(screen.getByPlaceholderText(/search by name or mobile/i), { target: { value: 'pers' } });
-    await waitFor(() => expect(api.get).toHaveBeenLastCalledWith('/api/customers', { params: { include_inactive: true, page: 1, limit: 25, search: 'pers' } }));
-  });
-
-  it('hides the pager buttons when everything fits on one page', async () => {
-    mount();
-    await screen.findByText('Ravi Kumar');
-    expect(screen.getByText('1–2')).toBeInTheDocument();
+    expect(await screen.findByText('Person 230')).toBeInTheDocument();
+    expect(screen.getByRole('list', { name: 'Customer list' })).toHaveClass('overflow-y-auto');
+    expect(screen.getAllByRole('listitem')).toHaveLength(230);
     expect(screen.queryByRole('button', { name: /next/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /prev/i })).not.toBeInTheDocument();
+    const pages = api.get.mock.calls.filter(([u]) => u === '/api/customers').map(([, c]) => c.params.page);
+    expect(pages).toEqual([1, 2, 3]);
+    expect(screen.getByText(/230 customers/)).toBeInTheDocument();
   });
 
-  it('follows the server when it clamps the page (e.g. the last row of a page was deleted)', async () => {
-    api.get.mockImplementation((_url, cfg) => listResponse([ravi], 1500, pageOf(cfg.params.page === 1 ? 1 : 1, 1)));
+  it('keeps the total outstanding for all customers', async () => {
+    servePaged();
     mount();
-    expect(await screen.findByText('Ravi Kumar')).toBeInTheDocument();
+    await screen.findByText('Person 230');
+    expect(screen.getByText('₹9,999.00')).toBeInTheDocument();
+  });
+
+  it('search and the deleted toggle reload the whole matching list', async () => {
+    servePaged();
+    mount();
+    await screen.findByText('Person 230');
+    fireEvent.click(screen.getByLabelText('Show deleted customers'));
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith('/api/customers', { params: { include_inactive: true, page: 1, limit: 100 } }));
+    fireEvent.change(screen.getByPlaceholderText(/search by name or mobile/i), { target: { value: 'pers' } });
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith('/api/customers', { params: { include_inactive: true, page: 1, limit: 100, search: 'pers' } }));
+  });
+
+  it('shows the server message when a later page fails to load', async () => {
+    api.get.mockImplementation((_url, cfg) => (cfg?.params?.page === 2 ? rejected('Could not load more customers', 500) : listResponse(people.slice(0, 100), 1, pageOf(1, 230, 100))));
+    mount();
+    expect(await screen.findByText('Could not load more customers')).toBeInTheDocument();
+  });
+
+  it('a slow older answer cannot overwrite a newer one', async () => {
+    let releaseFirst;
+    api.get.mockImplementationOnce(() => new Promise((r) => { releaseFirst = () => r({ data: { customers: [ravi], total_outstanding: 0, pagination: pageOf(1, 1, 100) } }); }));
+    api.get.mockImplementation(() => listResponse([sita], 0, pageOf(1, 1, 100)));
+    mount();
+    fireEvent.click(await screen.findByLabelText('Show deleted customers')); // a newer request than the first, still pending
+    await screen.findByText('Sita Devi');
+    await act(async () => { releaseFirst(); });
+    expect(screen.queryByText('Ravi Kumar')).not.toBeInTheDocument();
+    expect(screen.getByText('Sita Devi')).toBeInTheDocument();
   });
 });
 
@@ -637,11 +627,11 @@ describe('Customers — duplicate name check while adding', () => {
   };
   const type = (form, name) => fireEvent.change(fieldByLabel(form, 'Name'), { target: { value: name } });
   const saveButton = (form) => within(form).getByRole('button', { name: 'Save' });
-  const checkCalls = () => api.get.mock.calls.filter(([u, c]) => u === '/api/customers' && c.params.limit === 100);
+  const checkCalls = () => api.get.mock.calls.filter(([u, c]) => u === '/api/customers' && c.params.limit === 100 && c.params.page === undefined);
   // The check asks the list endpoint for names like the one typed; the fake answers from a small fixed list.
   const everyone = [ravi, sita, { ...old, name: 'Old Customer' }];
   const answerChecks = (fn = (search) => everyone.filter((c) => c.name.toLowerCase().includes(search.toLowerCase()))) =>
-    serve((cfg) => (cfg.params.limit === 100
+    serve((cfg) => (cfg.params.limit === 100 && cfg.params.page === undefined
       ? resolved({ customers: fn(cfg.params.search), total_outstanding: 0, pagination: pageOf(1, 1, 100) })
       : listResponse([ravi, sita])));
 
@@ -717,7 +707,7 @@ describe('Customers — duplicate name check while adding', () => {
   });
 
   it('a failed check never blocks saving — the server still validates', async () => {
-    serve((cfg) => (cfg.params.limit === 100 ? rejected('boom', 500) : listResponse([ravi, sita])));
+    serve((cfg) => (cfg.params.limit === 100 && cfg.params.page === undefined ? rejected('boom', 500) : listResponse([ravi, sita])));
     api.post.mockResolvedValue({ data: {} });
     const form = await openForm();
     fireEvent.change(fieldByLabel(form, 'Mobile'), { target: { value: '9000000000' } });
@@ -760,6 +750,7 @@ describe('Customers — reorder', () => {
     fireEvent.click(screen.getByRole('button', { name: /Reorder customers/ }));
     expect(screen.getByRole('heading', { name: 'Reorder customers' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Start reordering' }));
+    await screen.findByRole('button', { name: 'Reorder Ravi Kumar' }); // the whole list is loaded first
   };
 
   it('has no drag handles until reordering is started and confirmed', async () => {
@@ -886,5 +877,135 @@ describe('Customers — reorder', () => {
     openRow('Ravi Kumar');
     fireEvent.click(await screen.findByRole('button', { name: 'Delete Ravi Kumar' }));
     expect(within(confirmModal('Delete Customer')).getByRole('button', { name: 'Delete' })).toBeInTheDocument();
+  });
+});
+
+describe('Customers — reorder card grid', () => {
+  const startReordering = async () => {
+    mount();
+    await screen.findByText('Ravi Kumar');
+    fireEvent.click(screen.getByRole('button', { name: /Reorder customers/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start reordering' }));
+    await screen.findByRole('button', { name: 'Reorder Ravi Kumar' });
+  };
+  const card = (name) => screen.getByRole('button', { name: `Reorder ${name}` }).closest('li');
+
+  it('is a plain divided list normally and a scrolling card grid while reordering', async () => {
+    mount();
+    await screen.findByText('Ravi Kumar');
+    expect(screen.getByRole('list', { name: 'Customer list' }).className).not.toMatch(/grid/);
+    fireEvent.click(screen.getByRole('button', { name: /Reorder customers/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start reordering' }));
+    await screen.findByRole('button', { name: 'Reorder Ravi Kumar' });
+    const list = screen.getByRole('list', { name: 'Customer list' });
+    expect(list.className).toMatch(/grid-cols-2/);
+    expect(list.className).toMatch(/md:grid-cols-3/);
+    expect(list.className).toMatch(/xl:grid-cols-4/);
+    expect(list.className).toMatch(/overflow-y-auto/);
+    expect(list.className).toMatch(/max-h-\[80vh\]/);
+  });
+
+  it('uses the full width: the list column is full width and the ledger section is hidden', async () => {
+    await startReordering();
+    expect(screen.getByRole('complementary', { name: 'Customers' }).className).toMatch(/\bw-full\b/);
+    expect(document.querySelector('section[aria-label="Customer ledger"]').className).toMatch(/\bhidden\b/);
+  });
+
+  it('puts "No. N" and the three move buttons in the bottom bar of each card', async () => {
+    await startReordering();
+    const li = card('Ravi Kumar');
+    const bar = within(li).getByText('No. 1').parentElement;
+    expect(within(bar).getByRole('button', { name: 'Move Ravi Kumar to top' })).toBeInTheDocument();
+    expect(within(bar).getByRole('button', { name: 'Move Ravi Kumar up' })).toBeInTheDocument();
+    expect(within(bar).getByRole('button', { name: 'Move Ravi Kumar down' })).toBeInTheDocument();
+    expect(bar.className).toMatch(/border-t/); // below the name, not beside it
+  });
+
+  it('the numbers follow the cards when one is moved, and the initials badge is not shown', async () => {
+    await startReordering();
+    expect(within(card('Ravi Kumar')).getByText('RA')).toHaveClass('hidden');
+    fireEvent.click(screen.getByRole('button', { name: 'Move Ravi Kumar down' }));
+    expect(within(card('Ravi Kumar')).getByText('No. 2')).toBeInTheDocument();
+    const items = screen.getAllByRole('listitem');
+    expect(within(items[0]).getByText('No. 1')).toBeInTheDocument();
+    expect(items[0]).not.toBe(card('Ravi Kumar'));
+    expect(items.every((li, i) => within(li).queryByText(`No. ${i + 1}`))).toBe(true);
+  });
+
+  it('the loading and empty rows span the whole grid', async () => {
+    serve(() => listResponse([], 0, pageOf(1, 0, 25)));
+    mount();
+    expect(await screen.findByText('No customers found')).toHaveClass('col-span-full');
+  });
+});
+
+describe('Customers — reorder across pages', { timeout: 20000 }, () => { // 130 rows: slow under a parallel full run
+  const names = () => screen.getAllByRole('listitem').map((li) => li.textContent);
+  const confirmModal = (title) => screen.getByRole('heading', { name: title }).closest('.bg-white');
+  const many = Array.from({ length: 130 }, (_, i) => ({ id: i + 1, name: `Cust ${i + 1}`, mobile: null, is_active: true, balance: 0 }));
+  // The list endpoint pages by `limit`; the reorder screen must read every page, not just the first.
+  const servePaged = () => serve((cfg) => {
+    const { page = 1, limit = 25 } = cfg?.params || {};
+    return listResponse(many.slice((page - 1) * limit, page * limit), 0, pageOf(page, many.length, limit));
+  });
+  const start = async () => {
+    servePaged();
+    mount();
+    await screen.findByText('Cust 1');
+    fireEvent.click(screen.getByRole('button', { name: /Reorder customers/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start reordering' }));
+    await screen.findByRole('button', { name: 'Reorder Cust 130' });
+  };
+
+  it('loads every customer, not just the first page, so one from page 2 can be moved', async () => {
+    await start();
+    expect(names()).toHaveLength(130);
+    expect(api.get.mock.calls.some(([u, c]) => u === '/api/customers' && c?.params?.page === 2 && c.params.limit === 100)).toBe(true);
+    expect(screen.getByText(/Reordering all 130 customers/)).toBeInTheDocument();
+  });
+
+  it('Move to top brings a far-down customer to the first place; saving sends the whole list', async () => {
+    api.patch.mockResolvedValue({ data: {} });
+    await start();
+    fireEvent.click(screen.getByRole('button', { name: 'Move Cust 60 to top' }));
+    expect(names()[0]).toContain('Cust 60');
+    fireEvent.click(screen.getByRole('button', { name: 'Save order' }));
+    fireEvent.click(within(confirmModal('Save new order')).getByRole('button', { name: 'Save order' }));
+    await waitFor(() => expect(api.patch).toHaveBeenCalled());
+    const ids = api.patch.mock.calls[0][1].customerIds;
+    expect(ids).toHaveLength(130);
+    expect(ids.slice(0, 3)).toEqual([60, 1, 2]);
+  });
+
+  it('Move up / down swap neighbours, and the ends are disabled', async () => {
+    await start();
+    expect(screen.getByRole('button', { name: 'Move Cust 1 up' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Move Cust 1 to top' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Move Cust 130 down' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Move Cust 1 down' }));
+    expect(names()[0]).toContain('Cust 2');
+    expect(names()[1]).toContain('Cust 1');
+    fireEvent.click(screen.getByRole('button', { name: 'Move Cust 1 up' }));
+    expect(names()[0]).toContain('Cust 1');
+  });
+
+  it('Cancel leaves the saved order untouched and shows the normal list again', async () => {
+    await start();
+    fireEvent.click(screen.getByRole('button', { name: 'Move Cust 60 to top' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(api.patch).not.toHaveBeenCalled();
+    expect(names()).toHaveLength(130);
+    expect(names()[0]).toContain('Cust 1');
+  });
+
+  it('shows the server message and stays out of reorder mode when the list cannot be loaded', async () => {
+    servePaged();
+    mount();
+    await screen.findByText('Cust 1');
+    api.get.mockImplementation(() => rejected('Customers are unavailable right now', 500));
+    fireEvent.click(screen.getByRole('button', { name: /Reorder customers/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start reordering' }));
+    expect(await screen.findByText('Customers are unavailable right now')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save order' })).not.toBeInTheDocument();
   });
 });

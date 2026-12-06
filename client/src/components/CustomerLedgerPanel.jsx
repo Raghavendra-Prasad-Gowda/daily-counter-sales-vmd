@@ -1,18 +1,18 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import api from '../api/axios';
 import { Plus, Wallet, Pencil, Trash2 } from 'lucide-react';
 import Notification from './Notification';
 import InlineLoader from './InlineLoader';
 import ConfirmationModal from './ConfirmationModal';
 import ProductPicker from './ProductPicker';
-import Pagination from './Pagination';
 import LedgerFilters from './LedgerFilters';
 import { EMPTY_FILTERS, filtersToParams, countActiveFilters } from '../utils/ledgerFilters';
 import { formatRupees, PAYMENT_MODES } from '../utils/constants';
 import { balanceTextClass, formatBalance } from '../utils/balance';
 import { getIndiaDate, formatShortDate } from '../utils/dateUtils';
+import { fetchAllPages } from '../utils/fetchAllPages';
 
-const PAGE_SIZE = 25;
+const LEDGER_FETCH_SIZE = 100; // the server's largest page; the whole ledger is read in pages of this size and shown in one scrolling table
 const FILTER_DEBOUNCE_MS = 300;
 
 // Names used in the edit form's title ("Edit Credit") — the table column uses TYPE_LABELS below.
@@ -41,8 +41,6 @@ const CustomerLedgerPanel = ({ customerId: id, onChanged }) => {
     const [customer, setCustomer] = useState(null);
     const [balance, setBalance] = useState(0);
     const [entries, setEntries] = useState([]);
-    const [page, setPage] = useState(1);
-    const [pagination, setPagination] = useState(null);
     const [entriesTotal, setEntriesTotal] = useState(0);
     const [filterOptions, setFilterOptions] = useState({ users: [], products: [] });
     const [filters, setFilters] = useState(EMPTY_FILTERS);
@@ -56,33 +54,37 @@ const CustomerLedgerPanel = ({ customerId: id, onChanged }) => {
     const [confirmation, setConfirmation] = useState({ isOpen: false });
     const [submitting, setSubmitting] = useState(false);
 
+    // No pages: every entry (newest first) is read 100 at a time into one scrolling table. Only the newest request
+    // may update the screen, so a slow older answer cannot overwrite a newer one (e.g. after typing a filter).
+    const latestFetch = useRef(0);
     const fetchLedger = useCallback(async () => {
+        const mine = ++latestFetch.current;
         try {
-            const res = await api.get(`/api/customers/${id}/ledger`, { params: { page, limit: PAGE_SIZE, ...filtersToParams(appliedFilters) } });
-            setCustomer(res.data.customer);
-            setBalance(res.data.balance);
-            setEntries(res.data.entries);
-            setPagination(res.data.pagination || null);
-            setEntriesTotal(res.data.entries_total ?? res.data.entries.length);
-            if (res.data.filter_options) setFilterOptions(res.data.filter_options);
-            if (res.data.pagination && res.data.pagination.page !== page) setPage(res.data.pagination.page);
+            const { first, rows } = await fetchAllPages(
+                (page) => api.get(`/api/customers/${id}/ledger`, { params: { page, limit: LEDGER_FETCH_SIZE, ...filtersToParams(appliedFilters) } }),
+                (data) => data.entries,
+            );
+            if (mine !== latestFetch.current) return;
+            setCustomer(first.customer);
+            setBalance(first.balance);
+            setEntries(rows);
+            setEntriesTotal(first.entries_total ?? rows.length);
+            if (first.filter_options) setFilterOptions(first.filter_options);
         } catch (err) {
+            if (mine !== latestFetch.current) return;
             setNotification({ type: 'error', message: err.response?.data?.message || 'Failed to load ledger. Please refresh.' });
         } finally {
-            setLoading(false);
+            if (mine === latestFetch.current) setLoading(false);
         }
-    }, [id, page, appliedFilters]);
+    }, [id, appliedFilters]);
 
     useEffect(() => {
         fetchLedger();
     }, [fetchLedger]);
 
-    // Filters run on the server (they must cover every page); wait for typing to settle, then go back to page 1.
+    // Filters run on the server (they must cover every entry); wait for typing to settle, then reload.
     useEffect(() => {
-        const timer = setTimeout(() => {
-            setAppliedFilters(filters);
-            setPage(1);
-        }, FILTER_DEBOUNCE_MS);
+        const timer = setTimeout(() => setAppliedFilters(filters), FILTER_DEBOUNCE_MS);
         return () => clearTimeout(timer);
     }, [filters]);
 
@@ -134,7 +136,7 @@ const CustomerLedgerPanel = ({ customerId: id, onChanged }) => {
                 closeEntryModal();
                 onChanged?.();
                 setNotification({ type: 'success', message: `${EDIT_LABELS[editing.type]} updated` });
-                fetchLedger(); // stay on the current page
+                fetchLedger();
                 return;
             }
             const payload = {
@@ -152,8 +154,7 @@ const CustomerLedgerPanel = ({ customerId: id, onChanged }) => {
             closeEntryModal();
             onChanged?.();
             setNotification({ type: 'success', message: entryType === 'PAYMENT' ? 'Payment recorded' : 'Credit recorded' });
-            // New entries are the newest, so jump back to the first page to show them.
-            if (page === 1) fetchLedger(); else setPage(1);
+            fetchLedger();
         } catch (err) {
             setNotification({ type: 'error', message: err.response?.data?.message || 'Failed to save entry. Please try again.' });
         } finally {
@@ -239,11 +240,11 @@ const CustomerLedgerPanel = ({ customerId: id, onChanged }) => {
             )}
 
             <LedgerFilters filters={filters} onChange={setFilters} options={filterOptions}
-                matching={pagination?.total ?? 0} total={entriesTotal} />
+                matching={entries.length} total={entriesTotal} />
 
-            <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-x-auto">
+            <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-auto overscroll-contain max-h-[70vh]" aria-label="Ledger entries" tabIndex={0}>
                 <table className="min-w-full divide-y divide-gray-200">
-                    <thead className="bg-blue-50 border-b border-blue-100">
+                    <thead className="bg-blue-50 border-b border-blue-100 sticky top-0 z-10">
                         <tr>
                             <th className="px-4 py-3 text-left text-sm font-bold text-blue-800 uppercase tracking-wide">Date</th>
                             <th className="px-4 py-3 text-left text-sm font-bold text-blue-800 uppercase tracking-wide">Type</th>
@@ -308,8 +309,6 @@ const CustomerLedgerPanel = ({ customerId: id, onChanged }) => {
                     </tbody>
                 </table>
             </div>
-
-            <Pagination pagination={pagination} onPageChange={setPage} noun="entries" />
 
             {entryType && (
                 <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">

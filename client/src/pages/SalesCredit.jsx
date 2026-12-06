@@ -1,15 +1,15 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import api from '../api/axios';
-import { ArrowLeft, Plus, Search, Wallet } from 'lucide-react';
+import { Plus, Search, Wallet, PanelLeftClose, PanelLeftOpen, Users } from 'lucide-react';
 import Notification from '../components/Notification';
 import InlineLoader from '../components/InlineLoader';
 import ProductPicker from '../components/ProductPicker';
-import Pagination from '../components/Pagination';
 import { formatRupees, PAYMENT_MODES } from '../utils/constants';
-import { balanceTextClass, formatBalance } from '../utils/balance';
+import { balanceTextClass, balanceAvatarClass, formatBalance } from '../utils/balance';
 import { formatShortDate } from '../utils/dateUtils';
+import { fetchAllPages } from '../utils/fetchAllPages';
 
-const PAGE_SIZE = 25;
+const LIST_FETCH_SIZE = 100; // the server's largest page; the whole list is read in pages of this size and shown in one scrolling list
 const SEARCH_DEBOUNCE_MS = 300;
 const EMPTY_FORM = { amount: '', payment_mode: 'CASH', note: '', products: [] };
 
@@ -27,10 +27,10 @@ const SalesCredit = () => {
     const [customers, setCustomers] = useState([]);
     const [listLoading, setListLoading] = useState(true);
     const [selected, setSelected] = useState(null); // { id, name }
+    const [listCollapsed, setListCollapsed] = useState(false); // shrink the list to a thin rail
     const [notification, setNotification] = useState(null);
 
     const [ledger, setLedger] = useState(null);
-    const [ledgerPage, setLedgerPage] = useState(1);
     const [ledgerLoading, setLedgerLoading] = useState(false);
 
     const [products, setProducts] = useState([]);
@@ -38,14 +38,24 @@ const SalesCredit = () => {
     const [form, setForm] = useState(EMPTY_FORM);
     const [submitting, setSubmitting] = useState(false);
 
+    // No pages: every matching customer is read (100 at a time) into one scrolling list. Only the newest request updates the screen.
+    const latestFetch = useRef(0);
     const fetchCustomers = useCallback(async (term) => {
+        const mine = ++latestFetch.current;
         try {
-            const res = await api.get('/api/sales-credit/customers', { params: { search: term || undefined, limit: 50 } });
-            setCustomers(res.data.customers || []);
+            const params = { search: term || undefined, limit: LIST_FETCH_SIZE };
+            const first = await api.get('/api/sales-credit/customers', { params: { ...params, page: 1 } });
+            const rows = [...(first.data.customers || [])];
+            const totalPages = first.data.pagination?.totalPages ?? 1;
+            for (let pageNo = 2; pageNo <= totalPages; pageNo += 1) {
+                const more = await api.get('/api/sales-credit/customers', { params: { ...params, page: pageNo } });
+                rows.push(...(more.data.customers || []));
+            }
+            if (mine === latestFetch.current) setCustomers(rows);
         } catch (err) {
-            setNotification({ type: 'error', message: err.response?.data?.message || 'Failed to load customers. Please refresh.' });
+            if (mine === latestFetch.current) setNotification({ type: 'error', message: err.response?.data?.message || 'Failed to load customers. Please refresh.' });
         } finally {
-            setListLoading(false);
+            if (mine === latestFetch.current) setListLoading(false);
         }
     }, []);
 
@@ -54,18 +64,24 @@ const SalesCredit = () => {
         return () => clearTimeout(timer);
     }, [search, fetchCustomers]);
 
+    // No pages: every entry (newest first) is read 100 at a time into one scrolling table; only the newest request updates the screen.
+    const latestLedgerFetch = useRef(0);
     const fetchLedger = useCallback(async () => {
         if (!selected) return;
+        const mine = ++latestLedgerFetch.current;
         setLedgerLoading(true);
         try {
-            const res = await api.get(`/api/sales-credit/customers/${selected.id}/ledger`, { params: { page: ledgerPage, limit: PAGE_SIZE } });
-            setLedger(res.data);
+            const { first, rows } = await fetchAllPages(
+                (page) => api.get(`/api/sales-credit/customers/${selected.id}/ledger`, { params: { page, limit: LIST_FETCH_SIZE } }),
+                (data) => data.entries,
+            );
+            if (mine === latestLedgerFetch.current) setLedger({ ...first, entries: rows });
         } catch (err) {
-            setNotification({ type: 'error', message: err.response?.data?.message || 'Failed to load ledger. Please refresh.' });
+            if (mine === latestLedgerFetch.current) setNotification({ type: 'error', message: err.response?.data?.message || 'Failed to load ledger. Please refresh.' });
         } finally {
-            setLedgerLoading(false);
+            if (mine === latestLedgerFetch.current) setLedgerLoading(false);
         }
-    }, [selected, ledgerPage]);
+    }, [selected]);
 
     useEffect(() => { fetchLedger(); }, [fetchLedger]);
 
@@ -75,8 +91,7 @@ const SalesCredit = () => {
             .catch(() => setProducts([])); // products are optional on a credit
     }, []);
 
-    const openCustomer = (c) => { setSelected(c); setLedger(null); setLedgerPage(1); };
-    const closeCustomer = () => { setSelected(null); setLedger(null); setEntryType(null); fetchCustomers(search.trim()); };
+    const openCustomer = (c) => { setSelected(c); setLedger(null); };
 
     const openEntry = (type) => { setForm(EMPTY_FORM); setEntryType(type); };
     const closeEntry = () => { setEntryType(null); setForm(EMPTY_FORM); };
@@ -103,8 +118,8 @@ const SalesCredit = () => {
             await api.post(`/api/sales-credit/customers/${selected.id}/entries`, payload);
             setNotification({ type: 'success', message: entryType === 'PAYMENT' ? 'Payment recorded' : 'Credit recorded' });
             closeEntry();
-            setLedgerPage(1);
             fetchLedger();
+            fetchCustomers(search.trim()); // keep the list's balance current
         } catch (err) {
             setNotification({ type: 'error', message: err.response?.data?.message || 'Failed to save entry. Please try again.' });
         } finally {
@@ -116,115 +131,149 @@ const SalesCredit = () => {
 
     return (
         <div className="space-y-4">
-            <div>
-                <h1 className="text-2xl md:text-3xl font-bold text-gray-900">Customer Credit</h1>
-                <p className="text-sm text-gray-500 mt-1">Record payments you collect and credit you give. Entries cannot be changed once saved — ask an admin to correct a mistake.</p>
+            <div className="bg-slate-50/80 backdrop-blur-sm rounded-xl shadow-sm border border-slate-200 p-3 sm:p-4 md:p-6">
+                <h2 className="text-xl sm:text-2xl md:text-3xl font-extrabold text-gray-900 tracking-tight">Customer Credit</h2>
+                <p className="text-xs sm:text-sm text-gray-500 mt-1">Pick a customer to record a payment or credit. Entries cannot be changed once saved — ask an admin to correct a mistake.</p>
             </div>
 
-            {!selected && (
-                <>
-                    <div className="relative">
-                        <Search className="w-5 h-5 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" aria-hidden="true" />
-                        <input
-                            type="search" value={search} onChange={e => setSearch(e.target.value)}
-                            placeholder="Search customer by name" aria-label="Search customers"
-                            className="w-full pl-10 pr-3 py-2.5 border border-gray-300 rounded-lg shadow-sm"
-                        />
-                    </div>
-                    <div className="bg-white rounded-xl shadow-sm border border-gray-200 divide-y divide-gray-100">
-                        {listLoading && <InlineLoader message="Loading customers…" />}
-                        {!listLoading && customers.length === 0 && (
-                            <p className="px-6 py-8 text-center text-gray-500">{search.trim() ? 'No customers match your search' : 'No customers yet'}</p>
-                        )}
-                        {customers.map(c => (
-                            <button key={c.id} type="button" onClick={() => openCustomer(c)}
-                                className="w-full flex items-center justify-between gap-3 px-4 py-3 text-left hover:bg-gray-50">
-                                <span className="min-w-0">
-                                    <span className="block font-medium text-gray-900 truncate">{c.name}</span>
-                                    {c.mobile && <span className="block text-xs text-gray-500">{c.mobile}</span>}
-                                </span>
-                                <span className={`text-sm font-semibold whitespace-nowrap ${balanceTextClass(c.balance)}`}>{formatBalance(c.balance)}</span>
-                            </button>
-                        ))}
-                    </div>
-                </>
-            )}
-
-            {selected && (
-                <div className="space-y-4">
-                    <button type="button" onClick={closeCustomer} className="inline-flex items-center text-sm text-blue-700 hover:text-blue-900">
-                        <ArrowLeft className="w-4 h-4 mr-1" /> All customers
-                    </button>
-
-                    <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4 md:p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-                        <div>
-                            <h2 className="text-xl font-bold text-gray-900">{selected.name}</h2>
-                            {selected.mobile && (
-                                <p className="text-sm text-gray-600 mt-0.5">
-                                    <a href={`tel:${selected.mobile.replace(/[^\d+]/g, '')}`} className="text-blue-700 hover:underline">{selected.mobile}</a>
-                                </p>
+            <div className="flex flex-row gap-2 sm:gap-4 items-start">
+                {/* Left: customer list — same side-by-side layout as the admin page. */}
+                <aside aria-label="Customers" className={`${listCollapsed ? 'w-12 sm:w-14' : 'w-[44%] sm:w-72 xl:w-96'} shrink-0 lg:sticky lg:top-4`}>
+                    {listCollapsed && (
+                        <button type="button" onClick={() => setListCollapsed(false)} title="Expand customer list" aria-label="Expand customer list"
+                            className="flex w-12 h-12 sm:w-14 sm:h-14 items-center justify-center bg-white rounded-xl shadow-sm border border-gray-200 text-blue-700 hover:bg-blue-50">
+                            <PanelLeftOpen className="w-6 h-6" />
+                        </button>
+                    )}
+                    <div className={`${listCollapsed ? 'hidden' : 'flex'} bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden flex-col`}>
+                        <div className="p-2 sm:p-3 border-b border-gray-200">
+                            <div className="flex items-center gap-1 sm:gap-2">
+                                <div className="relative flex-1 min-w-0">
+                                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                                        <Search className="h-5 w-5 text-gray-400" aria-hidden="true" />
+                                    </div>
+                                    <input
+                                        type="search" value={search} onChange={e => setSearch(e.target.value)}
+                                        placeholder="Search customer by name" aria-label="Search customers"
+                                        className="block w-full pl-9 sm:pl-10 pr-2 sm:pr-3 py-2 text-sm sm:text-base border border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500"
+                                    />
+                                </div>
+                                <button type="button" onClick={() => setListCollapsed(true)} title="Collapse customer list" aria-label="Collapse customer list"
+                                    className="shrink-0 flex p-2 rounded-lg border border-gray-300 text-gray-600 hover:bg-gray-50">
+                                    <PanelLeftClose className="w-5 h-5" />
+                                </button>
+                            </div>
+                        </div>
+                        <ul className="divide-y divide-gray-100 overflow-y-auto overscroll-contain min-h-[18rem] max-h-[70vh]" aria-label="Customer list">
+                            {listLoading && <li><InlineLoader message="Loading customers…" /></li>}
+                            {!listLoading && customers.length === 0 && (
+                                <li className="px-6 py-8 text-center text-gray-500">{search.trim() ? 'No customers match your search' : 'No customers yet'}</li>
                             )}
-                            <p className="text-sm text-gray-500 mt-1 flex items-center gap-1">
-                                <Wallet className="w-4 h-4" aria-hidden="true" /> {balance < 0 ? 'Advance held' : 'Balance owed'}
-                            </p>
-                            <p className={`text-2xl font-bold ${balanceTextClass(balance)}`} data-testid="balance">{formatBalance(balance)}</p>
-                        </div>
-                        <div className="flex flex-wrap gap-2">
-                            <button type="button" onClick={() => openEntry('PAYMENT')} disabled={!ledger}
-                                className="inline-flex items-center px-4 py-2 bg-green-600 text-white rounded-md hover:bg-green-700 disabled:opacity-50">
-                                <Plus className="w-5 h-5 mr-2" /> Record Payment
-                            </button>
-                            <button type="button" onClick={() => openEntry('CREDIT_GIVEN')} disabled={!ledger}
-                                className="inline-flex items-center px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50">
-                                <Plus className="w-5 h-5 mr-2" /> Add Credit
-                            </button>
-                        </div>
+                            {customers.map(c => {
+                                const isOpen = selected?.id === c.id;
+                                return (
+                                    <li key={c.id}>
+                                        <button type="button" onClick={() => openCustomer(c)} aria-current={isOpen ? 'true' : undefined}
+                                            className={`w-full flex flex-col items-start sm:flex-row sm:items-center gap-1 sm:gap-3 px-2 sm:px-4 py-2 sm:py-3 text-left border-l-4 ${isOpen ? 'bg-blue-50 border-blue-600' : 'border-transparent hover:bg-gray-50'}`}>
+                                            <span aria-hidden="true" className={`shrink-0 w-9 h-9 rounded-full hidden sm:flex items-center justify-center text-xs font-bold ${balanceAvatarClass(c.balance)}`}>
+                                                {c.name.trim().slice(0, 2).toUpperCase()}
+                                            </span>
+                                            <span className="min-w-0 w-full sm:w-auto sm:flex-1">
+                                                <span className="block font-semibold text-gray-900 truncate">{c.name}</span>
+                                                {c.mobile && <span className="block text-xs sm:text-sm text-gray-500 truncate">{c.mobile}</span>}
+                                            </span>
+                                            <span className={`shrink-0 text-sm font-bold sm:text-right ${balanceTextClass(c.balance)}`}>{formatBalance(c.balance)}</span>
+                                        </button>
+                                    </li>
+                                );
+                            })}
+                        </ul>
                     </div>
+                </aside>
 
-                    <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-x-auto">
-                        <table className="min-w-full divide-y divide-gray-200">
-                            <thead className="bg-blue-50 border-b border-blue-100">
-                                <tr>
-                                    {['Date', 'Type', 'Products', 'Note', 'Added By'].map(h => (
-                                        <th key={h} className="px-4 py-3 text-left text-sm font-bold text-blue-800 uppercase tracking-wide">{h}</th>
-                                    ))}
-                                    <th className="px-4 py-3 text-right text-sm font-bold text-blue-800 uppercase tracking-wide">Amount</th>
-                                    <th className="px-4 py-3 text-right text-sm font-bold text-blue-800 uppercase tracking-wide">Balance</th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y divide-gray-200">
-                                {ledgerLoading && !ledger && <tr><td colSpan="7"><InlineLoader message="Loading ledger…" /></td></tr>}
-                                {ledger && ledger.entries.length === 0 && (
-                                    <tr><td colSpan="7" className="px-6 py-8 text-center text-gray-500">No entries yet</td></tr>
-                                )}
-                                {ledger?.entries.map(e => (
-                                    <tr key={e.id} className={e.is_reversed || e.type === 'REVERSAL' ? 'bg-gray-50 text-gray-400' : ''}>
-                                        <td className="px-4 py-3 text-sm whitespace-nowrap">{formatShortDate(e.entry_date)}</td>
-                                        <td className="px-4 py-3 text-sm whitespace-nowrap">
-                                            {TYPE_LABELS[e.type]}
-                                            {e.payment_mode && <span className="ml-1 text-xs text-gray-500">({e.payment_mode})</span>}
-                                        </td>
-                                        <td className="px-4 py-3 text-sm">
-                                            {e.products?.length > 0 ? e.products.map(p => (
-                                                <span key={p.id} className="mr-1 px-2 py-0.5 text-xs font-medium rounded-full bg-blue-100 text-blue-800 whitespace-nowrap">
-                                                    {p.name}{p.quantity != null && ` × ${p.quantity}${p.unit ? ` ${p.unit}` : ''}`}
-                                                </span>
-                                            )) : '—'}
-                                        </td>
-                                        <td className="px-4 py-3 text-sm whitespace-pre-wrap break-words max-w-xs">{e.note || '—'}</td>
-                                        <td className="px-4 py-3 text-sm whitespace-nowrap">{e.created_by_name || '—'}</td>
-                                        <td className={`px-4 py-3 text-sm text-right font-medium whitespace-nowrap ${e.signed_amount > 0 ? 'text-red-600' : 'text-green-600'}`}>
-                                            {e.signed_amount > 0 ? '+' : '−'}{formatRupees(e.amount)}
-                                        </td>
-                                        <td className="px-4 py-3 text-sm text-right font-semibold whitespace-nowrap">{formatBalance(e.running_balance)}</td>
+                {/* Right: the open customer — balance, Record Payment / Add Credit and the read-only ledger. */}
+                <section aria-label="Customer ledger" className="min-w-0 flex-1">
+                    {!selected ? (
+                        <div className="bg-white rounded-xl shadow-sm border border-dashed border-gray-300 p-10 text-center text-gray-500">
+                            <Users className="w-10 h-10 mx-auto mb-3 text-gray-300" />
+                            <p className="font-semibold text-gray-700">Select a customer</p>
+                            <p className="text-sm mt-1">Their balance, payments and credit will appear here.</p>
+                        </div>
+                    ) : (
+                        <div className="space-y-4">
+                            <div className="bg-slate-50/80 rounded-xl shadow-sm border border-slate-200 p-4 md:p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                                <div>
+                                    <h2 className="text-xl sm:text-2xl font-extrabold text-gray-900 tracking-tight break-words">{selected.name}</h2>
+                                    {selected.mobile && (
+                                        <p className="text-sm text-gray-600 mt-0.5">
+                                            <a href={`tel:${selected.mobile.replace(/[^\d+]/g, '')}`} className="text-blue-700 hover:underline">{selected.mobile}</a>
+                                        </p>
+                                    )}
+                                </div>
+                                <div className="sm:text-right">
+                                    <p className="text-sm text-gray-500 flex items-center gap-1 sm:justify-end">
+                                        <Wallet className="w-4 h-4" aria-hidden="true" /> {balance < 0 ? 'Advance held' : 'Balance owed'}
+                                    </p>
+                                    <p className={`text-2xl sm:text-3xl font-extrabold break-words ${balanceTextClass(balance)}`} data-testid="balance">{formatBalance(balance)}</p>
+                                </div>
+                            </div>
+
+                            <div className="flex flex-col sm:flex-row gap-3">
+                                <button type="button" onClick={() => openEntry('PAYMENT')} disabled={!ledger}
+                                    className="flex items-center justify-center whitespace-nowrap px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:opacity-50">
+                                    <Wallet className="w-5 h-5 mr-2" /> Record Payment
+                                </button>
+                                <button type="button" onClick={() => openEntry('CREDIT_GIVEN')} disabled={!ledger}
+                                    className="flex items-center justify-center whitespace-nowrap px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50">
+                                    <Plus className="w-5 h-5 mr-2" /> Add Credit
+                                </button>
+                            </div>
+
+                        <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-auto overscroll-contain max-h-[70vh]" aria-label="Ledger entries" tabIndex={0}>
+                            <table className="min-w-full divide-y divide-gray-200">
+                                <thead className="bg-blue-50 border-b border-blue-100 sticky top-0 z-10">
+                                    <tr>
+                                        {['Date', 'Type', 'Products', 'Note', 'Added By'].map(h => (
+                                            <th key={h} className="px-4 py-3 text-left text-sm font-bold text-blue-800 uppercase tracking-wide">{h}</th>
+                                        ))}
+                                        <th className="px-4 py-3 text-right text-sm font-bold text-blue-800 uppercase tracking-wide">Amount</th>
+                                        <th className="px-4 py-3 text-right text-sm font-bold text-blue-800 uppercase tracking-wide">Balance</th>
                                     </tr>
-                                ))}
-                            </tbody>
-                        </table>
-                    </div>
-                    <Pagination pagination={ledger?.pagination} onPageChange={setLedgerPage} noun="entries" />
-                </div>
-            )}
+                                </thead>
+                                <tbody className="divide-y divide-gray-200">
+                                    {ledgerLoading && !ledger && <tr><td colSpan="7"><InlineLoader message="Loading ledger…" /></td></tr>}
+                                    {ledger && ledger.entries.length === 0 && (
+                                        <tr><td colSpan="7" className="px-6 py-8 text-center text-gray-500">No entries yet</td></tr>
+                                    )}
+                                    {ledger?.entries.map(e => (
+                                        <tr key={e.id} className={e.is_reversed || e.type === 'REVERSAL' ? 'bg-gray-50 text-gray-400' : ''}>
+                                            <td className="px-4 py-3 text-sm whitespace-nowrap">{formatShortDate(e.entry_date)}</td>
+                                            <td className="px-4 py-3 text-sm whitespace-nowrap">
+                                                {TYPE_LABELS[e.type]}
+                                                {e.payment_mode && <span className="ml-1 text-xs text-gray-500">({e.payment_mode})</span>}
+                                            </td>
+                                            <td className="px-4 py-3 text-sm">
+                                                {e.products?.length > 0 ? e.products.map(p => (
+                                                    <span key={p.id} className="mr-1 px-2 py-0.5 text-xs font-medium rounded-full bg-blue-100 text-blue-800 whitespace-nowrap">
+                                                        {p.name}{p.quantity != null && ` × ${p.quantity}${p.unit ? ` ${p.unit}` : ''}`}
+                                                    </span>
+                                                )) : '—'}
+                                            </td>
+                                            <td className="px-4 py-3 text-sm whitespace-pre-wrap break-words max-w-xs">{e.note || '—'}</td>
+                                            <td className="px-4 py-3 text-sm whitespace-nowrap">{e.created_by_name || '—'}</td>
+                                            <td className={`px-4 py-3 text-sm text-right font-medium whitespace-nowrap ${e.signed_amount > 0 ? 'text-red-600' : 'text-green-600'}`}>
+                                                {e.signed_amount > 0 ? '+' : '−'}{formatRupees(e.amount)}
+                                            </td>
+                                            <td className="px-4 py-3 text-sm text-right font-semibold whitespace-nowrap">{formatBalance(e.running_balance)}</td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
+                        </div>
+                    )}
+                </section>
+            </div>
 
             {entryType && (
                 <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
