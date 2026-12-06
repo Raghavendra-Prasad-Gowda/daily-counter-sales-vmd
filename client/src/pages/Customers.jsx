@@ -40,27 +40,32 @@ const SortableCustomerItem = ({ customer, reorder, position, total, onMove, chil
     const style = { transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.5 : 1 };
     const moveBtn = 'p-1 rounded border border-gray-300 text-gray-600 hover:bg-gray-100 disabled:opacity-30 disabled:hover:bg-transparent';
     return (
-        <li ref={setNodeRef} style={style} className={`flex items-stretch bg-white ${isDragging ? 'ring-2 ring-blue-500 relative z-10' : ''}`}>
+        <li ref={setNodeRef} style={style} className={`flex flex-col bg-white ${isDragging ? 'ring-2 ring-blue-500 relative z-10' : ''}`}>
+            <div className="flex items-stretch">
+                {reorder && (
+                    <button
+                        type="button"
+                        {...attributes}
+                        {...listeners}
+                        aria-label={`Reorder ${customer.name}`}
+                        title="Drag to reorder"
+                        className="shrink-0 px-1 sm:px-2 flex items-center cursor-grab active:cursor-grabbing text-gray-400 hover:text-gray-600 hover:bg-gray-100"
+                        style={{ touchAction: 'none' }}
+                    >
+                        <GripVertical className="w-4 h-4" />
+                    </button>
+                )}
+                <div className="min-w-0 flex-1">{children}</div>
+            </div>
             {reorder && (
-                <button
-                    type="button"
-                    {...attributes}
-                    {...listeners}
-                    aria-label={`Reorder ${customer.name}`}
-                    title="Drag to reorder"
-                    className="shrink-0 px-1 sm:px-2 flex items-center cursor-grab active:cursor-grabbing text-gray-400 hover:text-gray-600 hover:bg-gray-100"
-                    style={{ touchAction: 'none' }}
-                >
-                    <GripVertical className="w-4 h-4" />
-                </button>
-            )}
-            <div className="min-w-0 flex-1">{children}</div>
-            {reorder && (
-                <div className="shrink-0 flex flex-col sm:flex-row items-center justify-center gap-1 px-1 sm:px-2">
-                    <span className="hidden sm:block text-xs font-semibold text-gray-400 w-7 text-right" aria-hidden="true">{position}</span>
-                    <button type="button" className={moveBtn} disabled={position === 1} onClick={() => onMove(customer.id, 'top')} aria-label={`Move ${customer.name} to top`} title="Move to top"><ChevronsUp className="w-4 h-4" /></button>
-                    <button type="button" className={moveBtn} disabled={position === 1} onClick={() => onMove(customer.id, 'up')} aria-label={`Move ${customer.name} up`} title="Move up"><ChevronUp className="w-4 h-4" /></button>
-                    <button type="button" className={moveBtn} disabled={position === total} onClick={() => onMove(customer.id, 'down')} aria-label={`Move ${customer.name} down`} title="Move down"><ChevronDown className="w-4 h-4" /></button>
+                // Under the row (not beside it) so the customer's name keeps its full width in the narrow list.
+                <div className="flex items-center justify-between gap-2 px-2 sm:px-3 pb-2 -mt-1">
+                    <span className="text-xs font-semibold text-gray-500">No. {position}</span>
+                    <div className="flex items-center gap-1">
+                        <button type="button" className={moveBtn} disabled={position === 1} onClick={() => onMove(customer.id, 'top')} aria-label={`Move ${customer.name} to top`} title="Move to top"><ChevronsUp className="w-4 h-4" /></button>
+                        <button type="button" className={moveBtn} disabled={position === 1} onClick={() => onMove(customer.id, 'up')} aria-label={`Move ${customer.name} up`} title="Move up"><ChevronUp className="w-4 h-4" /></button>
+                        <button type="button" className={moveBtn} disabled={position === total} onClick={() => onMove(customer.id, 'down')} aria-label={`Move ${customer.name} down`} title="Move down"><ChevronDown className="w-4 h-4" /></button>
+                    </div>
                 </div>
             )}
         </li>
@@ -502,7 +507,7 @@ const Customers = () => {
                             {reorderMode ? reorderList.length : (pagination?.total ?? 0)} customers · {pendingCount} pending · {advanceCount} advance
                         </div>
                     </div>
-                    {!listCollapsed && <div className={`mt-3 ${reorderMode ? 'opacity-50' : ''}`} inert={reorderMode}><Pagination pagination={pagination} onPageChange={setPage} noun="customers" /></div>}
+                    {!listCollapsed && !reorderMode && <div className="mt-3"><Pagination pagination={pagination} onPageChange={setPage} noun="customers" /></div>}
                 </aside>
 
                 {/* Right: the open customer — balance, Record Payment / Add Credit and the ledger. */}
