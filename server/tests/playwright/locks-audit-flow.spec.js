@@ -106,6 +106,26 @@ test.describe('shift locks', () => {
     expect(db.shiftLocks[0]).toMatchObject({ shift_id: 1, is_locked: true, credit_locked: true });
   });
 
+  test('a day lock blocks a salesperson even when their own shift is open; admin is not blocked', async ({ request }) => {
+    db.dayLocks.push({ id: 1, date: new Date(D), is_locked: true, locked_by: 1, locked_at: new Date() });
+    const data = { date: D, items: [{ product_id: 1, stock_received: 5, night_stock: 0 }] };
+    const res = await request.post('/api/inventory/daily', { headers: sales(10), data });
+    expect(res.status()).toBe(403);
+    expect((await res.json()).message).toMatch(/locked by admin/i);
+    expect(db.inventory.filter((r) => r.created_by === 10)).toHaveLength(0);
+    expect((await request.post('/api/inventory/daily', { headers: adminAuth(), data })).status()).toBe(200);
+  });
+
+  test('a salesperson cannot save or finalize stock for a future date', async ({ request }) => {
+    const data = { date: indiaDate(1), finalize: true, items: [{ product_id: 1, stock_received: 5, night_stock: 0 }] };
+    const res = await request.post('/api/inventory/daily', { headers: sales(10), data });
+    expect(res.status()).toBe(400);
+    expect((await res.json()).message).toMatch(/future date/i);
+    expect(db.shiftLocks).toHaveLength(0);
+    // today is still fine
+    expect((await request.post('/api/inventory/daily', { headers: sales(10), data: { ...data, date: indiaDate(0), finalize: false } })).status()).toBe(200);
+  });
+
   test('unlocking a shift that was never locked records an unlocked row', async ({ request }) => {
     const res = await request.delete(`/api/inventory/lock/shift-lock/${D}/3`, { headers: adminAuth() });
     expect(res.status()).toBe(200);

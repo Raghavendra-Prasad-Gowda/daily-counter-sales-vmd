@@ -215,11 +215,19 @@ describe('DailyInventory — salesperson', () => {
     expect(form.props).toMatchObject({ date: '2026-04-03', userShift: morning, prevShiftFinalized: true, shiftLocked: false });
   });
 
+  it('tells a salesperson when stock is editable again but customer credit is still locked', async () => {
+    asSales(morning);
+    shiftLocks = [shiftLock(morning, { is_locked: false, credit_locked: true }), shiftLock(midday)];
+    mount();
+    expect(await screen.findByText(/Customer credit is locked for your shift/)).toBeInTheDocument();
+    await waitFor(() => expect(form.props.shiftLocked).toBe(false));
+  });
+
   it('shows the submitted banner and marks the form locked once their shift is finalized', async () => {
     asSales(morning);
     shiftLocks = [shiftLock(morning, { is_locked: true, locked_at: '2026-04-03T03:00:00Z' }), shiftLock(midday)];
     mount();
-    expect(await screen.findByText(/Your shift has been submitted and locked/)).toBeInTheDocument();
+    expect(await screen.findByText(/Your shift has been submitted — stock entries are locked/)).toBeInTheDocument();
     expect(screen.getByText(/Submitted at/)).toBeInTheDocument();
     await waitFor(() => expect(form.props.shiftLocked).toBe(true));
   });

@@ -100,6 +100,19 @@ describe('SalesCredit — customer list', () => {
     await waitFor(() => expect(api.get).toHaveBeenCalledWith('/api/sales-credit/customers', { params: { search: 'ash', limit: 100, page: 1 } }));
   });
 
+  it('explains that credit entries are closed when the day is locked', async () => {
+    api.get.mockImplementation((url) => (url.startsWith('/api/inventory/lock/') && !url.includes('shift-lock')
+      ? resolved({ is_locked: true }) : route(url)));
+    render(<SalesCredit />);
+    expect(await screen.findByText(/Customer credit is locked for your shift today/)).toBeInTheDocument();
+  });
+
+  it('shows no lock banner when nothing is locked', async () => {
+    render(<SalesCredit />);
+    await screen.findByRole('button', { name: /Ravi Kumar/ });
+    expect(screen.queryByText(/Customer credit is locked/)).not.toBeInTheDocument();
+  });
+
   it('shows an empty state', async () => {
     api.get.mockImplementation((url) => route(url, { customers: [] }));
     render(<SalesCredit />);

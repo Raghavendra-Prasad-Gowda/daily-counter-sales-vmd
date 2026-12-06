@@ -255,7 +255,7 @@ const DailyInventory = () => {
                 <div className="bg-orange-50 border border-orange-200 text-orange-700 px-4 py-2 rounded-lg flex items-center gap-2">
                     <CheckCircle className="w-4 h-4" />
                     <span className="font-medium">
-                        Your shift has been submitted and locked.
+                        Your shift has been submitted — stock entries are locked.
                         {myShiftLock?.locked_at && (
                             <span className="ml-2 text-sm font-normal">
                                 Submitted at {new Date(myShiftLock.locked_at).toLocaleTimeString()}
@@ -263,6 +263,14 @@ const DailyInventory = () => {
                         )}
                         <span className="ml-2 text-sm font-normal">Contact admin if you need to edit.</span>
                     </span>
+                </div>
+            )}
+
+            {/* Salesperson: stock editable again but customer credit still locked by admin */}
+            {!isAdmin && myShiftLock && !myShiftIsLocked && myShiftLock.credit_locked && (
+                <div className="bg-orange-50 border border-orange-200 text-orange-700 px-4 py-2 rounded-lg flex items-center gap-2">
+                    <Lock className="w-4 h-4" />
+                    <span className="font-medium">Customer credit is locked for your shift. Contact admin to unlock it.</span>
                 </div>
             )}
 
