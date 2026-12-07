@@ -42,7 +42,7 @@ const SortableCustomerItem = ({ customer, reorder, position, total, onMove, chil
     }
     // Reorder mode: each customer is a card in a grid (many visible at once); "No. N" and the move buttons sit at the bottom of the card.
     return (
-        <li ref={setNodeRef} style={style} className={`flex flex-col bg-white border border-gray-200 rounded-lg shadow-sm overflow-hidden ${isDragging ? 'ring-2 ring-blue-500 relative z-10' : ''}`}>
+        <li ref={setNodeRef} style={style} className={`flex flex-col min-h-[7rem] bg-white border border-gray-200 rounded-lg shadow-sm ${isDragging ? 'ring-2 ring-blue-500 relative z-10' : ''}`}>
             <div className="flex items-stretch flex-1">
                 <button
                     type="button"
@@ -50,14 +50,14 @@ const SortableCustomerItem = ({ customer, reorder, position, total, onMove, chil
                     {...listeners}
                     aria-label={`Reorder ${customer.name}`}
                     title="Drag to reorder"
-                    className="shrink-0 px-1.5 flex items-center cursor-grab active:cursor-grabbing text-gray-400 hover:text-gray-600 hover:bg-gray-100"
+                    className="shrink-0 px-1.5 flex items-center rounded-tl-lg cursor-grab active:cursor-grabbing text-gray-400 hover:text-gray-600 hover:bg-gray-100"
                     style={{ touchAction: 'none' }}
                 >
                     <GripVertical className="w-5 h-5" />
                 </button>
                 <div className="min-w-0 flex-1">{children}</div>
             </div>
-            <div className="flex items-center justify-between gap-1 px-2 py-1.5 bg-gray-50 border-t border-gray-200">
+            <div className="flex items-center justify-between gap-1 px-2 py-1.5 bg-gray-50 border-t border-gray-200 rounded-b-lg">
                 <span className="text-xs font-bold text-gray-600">No. {position}</span>
                 <div className="flex items-center gap-1">
                     <button type="button" className={moveBtn} disabled={position === 1} onClick={() => onMove(customer.id, 'top')} aria-label={`Move ${customer.name} to top`} title="Move to top"><ChevronsUp className="w-5 h-5" /></button>
@@ -451,7 +451,7 @@ const Customers = () => {
                             )}
                         </div>
 
-                        <ul className={reorderMode ? 'grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-2 p-2 bg-gray-50 overflow-y-auto overscroll-contain min-h-[18rem] max-h-[80vh]' : 'divide-y divide-gray-100 overflow-y-auto overscroll-contain min-h-[18rem] max-h-[70vh]'} aria-label="Customer list">
+                        <ul className={reorderMode ? 'grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 auto-rows-max content-start gap-2 p-2 bg-gray-50 overflow-y-auto overscroll-contain min-h-[18rem] max-h-[80vh]' : 'divide-y divide-gray-100 overflow-y-auto overscroll-contain min-h-[18rem] max-h-[70vh]'} aria-label="Customer list">
                             {loading && (
                                 <li className="col-span-full"><InlineLoader message="Loading customers…" /></li>
                             )}
