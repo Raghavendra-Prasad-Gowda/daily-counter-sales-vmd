@@ -1,9 +1,9 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../api/axios';
-import { Plus, Search, Trash2, RotateCcw, CalendarDays, PanelLeftClose, PanelLeftOpen, Users, GripVertical, ChevronUp, ChevronDown, ChevronsUp } from 'lucide-react';
+import { Plus, Search, Trash2, RotateCcw, CalendarDays, ChevronsLeft, ChevronsRight, Users, GripVertical, ChevronUp, ChevronDown, ChevronsUp } from 'lucide-react';
 import { DndContext, closestCenter, PointerSensor, KeyboardSensor, useSensor, useSensors } from '@dnd-kit/core';
-import { SortableContext, arrayMove, useSortable, rectSortingStrategy, sortableKeyboardCoordinates } from '@dnd-kit/sortable';
+import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy, sortableKeyboardCoordinates } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import Notification from '../components/Notification';
 import InlineLoader from '../components/InlineLoader';
@@ -40,30 +40,26 @@ const SortableCustomerItem = ({ customer, reorder, position, total, onMove, chil
     if (!reorder) {
         return <li ref={setNodeRef} style={style} className="flex items-stretch bg-white"><div className="min-w-0 flex-1">{children}</div></li>;
     }
-    // Reorder mode: each customer is a card in a grid (many visible at once); "No. N" and the move buttons sit at the bottom of the card.
+    // Reorder mode: a plain row per customer — grip handle, name / mobile / balance, then "No. N" and the move buttons on the right.
     return (
-        <li ref={setNodeRef} style={style} className={`flex flex-col min-h-[7rem] bg-white border border-gray-200 rounded-lg shadow-sm ${isDragging ? 'ring-2 ring-blue-500 relative z-10' : ''}`}>
-            <div className="flex items-stretch flex-1">
-                <button
-                    type="button"
-                    {...attributes}
-                    {...listeners}
-                    aria-label={`Reorder ${customer.name}`}
-                    title="Drag to reorder"
-                    className="shrink-0 px-1.5 flex items-center rounded-tl-lg cursor-grab active:cursor-grabbing text-gray-400 hover:text-gray-600 hover:bg-gray-100"
-                    style={{ touchAction: 'none' }}
-                >
-                    <GripVertical className="w-5 h-5" />
-                </button>
-                <div className="min-w-0 flex-1">{children}</div>
-            </div>
-            <div className="flex items-center justify-between gap-1 px-2 py-1.5 bg-gray-50 border-t border-gray-200 rounded-b-lg">
-                <span className="text-xs font-bold text-gray-600">No. {position}</span>
-                <div className="flex items-center gap-1">
-                    <button type="button" className={moveBtn} disabled={position === 1} onClick={() => onMove(customer.id, 'top')} aria-label={`Move ${customer.name} to top`} title="Move to top"><ChevronsUp className="w-5 h-5" /></button>
-                    <button type="button" className={moveBtn} disabled={position === 1} onClick={() => onMove(customer.id, 'up')} aria-label={`Move ${customer.name} up`} title="Move up"><ChevronUp className="w-5 h-5" /></button>
-                    <button type="button" className={moveBtn} disabled={position === total} onClick={() => onMove(customer.id, 'down')} aria-label={`Move ${customer.name} down`} title="Move down"><ChevronDown className="w-5 h-5" /></button>
-                </div>
+        <li ref={setNodeRef} style={style} className={`flex items-stretch bg-white ${isDragging ? 'ring-2 ring-blue-500 relative z-10' : ''}`}>
+            <button
+                type="button"
+                {...attributes}
+                {...listeners}
+                aria-label={`Reorder ${customer.name}`}
+                title="Drag to reorder"
+                className="shrink-0 px-2 flex items-center cursor-grab active:cursor-grabbing text-gray-400 hover:text-gray-600 hover:bg-gray-100"
+                style={{ touchAction: 'none' }}
+            >
+                <GripVertical className="w-5 h-5" />
+            </button>
+            <div className="min-w-0 flex-1">{children}</div>
+            <div className="shrink-0 flex items-center gap-1 pr-2">
+                <span className="text-xs font-bold text-gray-600 w-12 text-right pr-1">No. {position}</span>
+                <button type="button" className={moveBtn} disabled={position === 1} onClick={() => onMove(customer.id, 'top')} aria-label={`Move ${customer.name} to top`} title="Move to top"><ChevronsUp className="w-5 h-5" /></button>
+                <button type="button" className={moveBtn} disabled={position === 1} onClick={() => onMove(customer.id, 'up')} aria-label={`Move ${customer.name} up`} title="Move up"><ChevronUp className="w-5 h-5" /></button>
+                <button type="button" className={moveBtn} disabled={position === total} onClick={() => onMove(customer.id, 'down')} aria-label={`Move ${customer.name} down`} title="Move down"><ChevronDown className="w-5 h-5" /></button>
             </div>
         </li>
     );
@@ -366,9 +362,9 @@ const Customers = () => {
                             onClick={() => setListCollapsed(false)}
                             title="Expand customer list"
                             aria-label="Expand customer list"
-                            className="flex w-12 h-12 sm:w-14 sm:h-14 items-center justify-center bg-white rounded-xl shadow-sm border border-gray-200 text-blue-700 hover:bg-blue-50"
+                            className="flex w-12 sm:w-14 min-h-[12rem] py-4 flex-col items-center justify-center gap-3 bg-slate-700 rounded-xl shadow-sm text-white hover:bg-slate-800"
                         >
-                            <PanelLeftOpen className="w-6 h-6" />
+                            <ChevronsRight className="w-6 h-6" /><span className="text-[11px] font-semibold tracking-wide [writing-mode:vertical-rl]">Customers</span>
                         </button>
                     )}
                     <div className={`${listCollapsed ? 'hidden' : 'flex'} bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden flex-col`}>
@@ -394,9 +390,9 @@ const Customers = () => {
                                     disabled={reorderMode}
                                     title="Collapse customer list"
                                     aria-label="Collapse customer list"
-                                    className="shrink-0 flex p-2 rounded-lg border border-gray-300 text-gray-600 hover:bg-gray-50"
+                                    className="shrink-0 inline-flex items-center gap-1 px-2.5 py-2 rounded-lg bg-slate-700 text-white shadow-sm hover:bg-slate-800 disabled:opacity-50"
                                 >
-                                    <PanelLeftClose className="w-5 h-5" />
+                                    <ChevronsLeft className="w-5 h-5" /><span className="text-sm font-semibold">Hide</span>
                                 </button>
                             </div>
                             <div className={`flex flex-wrap gap-1 sm:gap-2 ${reorderMode ? 'opacity-50' : ''}`} role="group" aria-label="Filter by balance" inert={reorderMode}>
@@ -428,7 +424,7 @@ const Customers = () => {
                                         type="button"
                                         onClick={startReorder}
                                         disabled={loading || customers.length < 2}
-                                        className="inline-flex items-center px-2 sm:px-3 py-1 text-xs sm:text-sm font-semibold rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50"
+                                        className="w-full inline-flex items-center justify-center px-3 py-2 text-sm font-semibold rounded-lg bg-indigo-600 text-white shadow-sm hover:bg-indigo-700 disabled:opacity-50"
                                     >
                                         <GripVertical className="w-4 h-4 mr-1" aria-hidden="true" /> Reorder customers
                                     </button>
@@ -451,7 +447,7 @@ const Customers = () => {
                             )}
                         </div>
 
-                        <ul className={reorderMode ? 'grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 auto-rows-max content-start gap-2 p-2 bg-gray-50 overflow-y-auto overscroll-contain min-h-[18rem] max-h-[80vh]' : 'divide-y divide-gray-100 overflow-y-auto overscroll-contain min-h-[18rem] max-h-[70vh]'} aria-label="Customer list">
+                        <ul className={reorderMode ? 'divide-y divide-gray-200 overflow-y-auto overscroll-contain min-h-[18rem] max-h-[80vh]' : 'divide-y divide-gray-100 overflow-y-auto overscroll-contain min-h-[18rem] max-h-[70vh]'} aria-label="Customer list">
                             {loading && (
                                 <li className="col-span-full"><InlineLoader message="Loading customers…" /></li>
                             )}
@@ -460,7 +456,7 @@ const Customers = () => {
                             )}
                             {rows.length > 0 && (
                             <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
-                            <SortableContext items={rows.map(c => c.id)} strategy={rectSortingStrategy}>
+                            <SortableContext items={rows.map(c => c.id)} strategy={verticalListSortingStrategy}>
                             {rows.map((c, index) => {
                                 const isOpen = current?.id === c.id;
                                 return (
@@ -470,7 +466,7 @@ const Customers = () => {
                                             onClick={() => openCustomer(c)}
                                             disabled={reorderMode}
                                             aria-current={isOpen ? 'true' : undefined}
-                                            className={`w-full flex flex-col items-start ${reorderMode ? 'gap-0.5 px-2 py-2' : 'sm:flex-row sm:items-center gap-1 sm:gap-3 px-2 sm:px-4 py-2 sm:py-3'} text-left border-l-4 ${isOpen ? 'bg-blue-50 border-blue-600' : 'border-transparent hover:bg-gray-50'} ${c.is_active ? '' : 'text-gray-400'}`}
+                                            className={`w-full flex flex-col items-start ${reorderMode ? 'gap-0.5 px-2 py-2.5' : 'sm:flex-row sm:items-center gap-1 sm:gap-3 px-2 sm:px-4 py-2 sm:py-3'} text-left border-l-4 ${isOpen ? 'bg-blue-50 border-blue-600' : 'border-transparent hover:bg-gray-50'} ${c.is_active ? '' : 'text-gray-400'}`}
                                         >
                                             <span aria-hidden="true" className={`shrink-0 w-9 h-9 rounded-full ${reorderMode ? 'hidden' : 'hidden sm:flex'} items-center justify-center text-xs font-bold ${balanceAvatarClass(c.balance)}`}>
                                                 {c.name.trim().slice(0, 2).toUpperCase()}
