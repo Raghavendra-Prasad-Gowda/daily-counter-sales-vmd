@@ -246,14 +246,14 @@ const CustomerLedgerPanel = ({ customerId: id, onChanged }) => {
                 <table className="min-w-full divide-y divide-gray-200">
                     <thead className="bg-blue-50 border-b border-blue-100 sticky top-0 z-10">
                         <tr>
-                            <th className="px-4 py-3 text-left text-sm font-bold text-blue-800 uppercase tracking-wide">Date</th>
-                            <th className="px-4 py-3 text-left text-sm font-bold text-blue-800 uppercase tracking-wide">Type</th>
-                            <th className="px-4 py-3 text-left text-sm font-bold text-blue-800 uppercase tracking-wide">Products</th>
-                            <th className="px-4 py-3 text-left text-sm font-bold text-blue-800 uppercase tracking-wide">Note</th>
-                            <th className="px-4 py-3 text-left text-sm font-bold text-blue-800 uppercase tracking-wide">Added By</th>
-                            <th className="px-4 py-3 text-right text-sm font-bold text-blue-800 uppercase tracking-wide">Amount</th>
-                            <th className="px-4 py-3 text-right text-sm font-bold text-blue-800 uppercase tracking-wide">Balance</th>
-                            <th className="px-4 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide">Action</th>
+                            <th className="px-1.5 xl:px-4 py-3 text-left text-xs xl:text-sm font-bold text-blue-800 uppercase tracking-wide">Date</th>
+                            <th className="px-1.5 xl:px-4 py-3 text-left text-xs xl:text-sm font-bold text-blue-800 uppercase tracking-wide">Type</th>
+                            <th className="px-1.5 xl:px-4 py-3 text-left text-xs xl:text-sm font-bold text-blue-800 uppercase tracking-wide">Products</th>
+                            <th className="px-1.5 xl:px-4 py-3 text-left text-xs xl:text-sm font-bold text-blue-800 uppercase tracking-wide">Note</th>
+                            <th className="px-1.5 xl:px-4 py-3 text-left text-xs xl:text-sm font-bold text-blue-800 uppercase tracking-wide">Added By</th>
+                            <th className="px-1.5 xl:px-4 py-3 text-right text-xs xl:text-sm font-bold text-blue-800 uppercase tracking-wide">Amount</th>
+                            <th className="px-1.5 xl:px-4 py-3 text-right text-xs xl:text-sm font-bold text-blue-800 uppercase tracking-wide">Balance</th>
+                            <th className="px-1.5 xl:px-4 py-3 text-center text-xs xl:text-sm font-bold text-blue-800 uppercase tracking-wide">Action</th>
                         </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-200">
@@ -265,15 +265,15 @@ const CustomerLedgerPanel = ({ customerId: id, onChanged }) => {
                         )}
                         {history.map((e) => (
                             <tr key={e.id} className={e.is_reversed || e.type === 'REVERSAL' ? 'bg-gray-50 text-gray-400' : 'hover:bg-gray-50'}>
-                                <td className="px-4 py-3 text-sm whitespace-nowrap">{formatShortDate(e.entry_date)}</td>
-                                <td className="px-4 py-3 text-sm whitespace-nowrap">
+                                <td className="px-1.5 xl:px-4 py-3 text-xs xl:text-sm whitespace-nowrap">{formatShortDate(e.entry_date)}</td>
+                                <td className="px-1.5 xl:px-4 py-3 text-xs xl:text-sm xl:whitespace-nowrap">
                                     {TYPE_LABELS[e.type]}
                                     {e.payment_mode && <span className="ml-1 text-xs text-gray-500">({e.payment_mode})</span>}
                                     {e.is_reversed && <span className="ml-2 text-xs font-semibold text-amber-600">Reversed</span>}
                                 </td>
-                                <td className="px-4 py-3 text-sm">
+                                <td className="px-1.5 xl:px-4 py-3 text-xs xl:text-sm">
                                     {e.products?.length > 0 ? (
-                                        <div className="flex flex-wrap gap-1 min-w-[8rem]">
+                                        <div className="flex flex-col items-start gap-1 min-w-[5rem] xl:min-w-[8rem]">
                                             {e.products.map(p => (
                                                 <span key={p.id} className="px-2 py-0.5 text-xs font-medium rounded-full bg-blue-100 text-blue-800 whitespace-nowrap">
                                                     {p.name}{p.quantity != null && <span className="font-semibold"> × {p.quantity}{p.unit ? ` ${p.unit}` : ''}</span>}
@@ -282,17 +282,17 @@ const CustomerLedgerPanel = ({ customerId: id, onChanged }) => {
                                         </div>
                                     ) : '—'}
                                 </td>
-                                <td className="px-4 py-3 text-sm whitespace-pre-wrap break-words max-w-xs">{e.note || '—'}</td>
-                                <td className="px-4 py-3 text-sm whitespace-nowrap">
+                                <td className="px-1.5 xl:px-4 py-3 text-xs xl:text-sm whitespace-pre-wrap break-words max-w-[10rem] xl:max-w-xs">{e.note || '—'}</td>
+                                <td className="px-1.5 xl:px-4 py-3 text-xs xl:text-sm xl:whitespace-nowrap">
                                     {e.created_by_name ? (
                                         <span className="px-2 py-0.5 text-xs font-medium rounded-full bg-purple-100 text-purple-800">{e.created_by_name}</span>
                                     ) : '—'}
                                 </td>
-                                <td className={`px-4 py-3 text-sm text-right font-medium whitespace-nowrap ${e.signed_amount > 0 ? 'text-red-600' : 'text-green-600'}`}>
+                                <td className={`px-1.5 xl:px-4 py-3 text-xs xl:text-sm text-right font-medium whitespace-nowrap ${e.signed_amount > 0 ? 'text-red-600' : 'text-green-600'}`}>
                                     {e.signed_amount > 0 ? '+' : '−'}{formatRupees(e.amount)}
                                 </td>
-                                <td className={`px-4 py-3 text-sm text-right font-semibold whitespace-nowrap ${e.running_balance < 0 ? 'text-purple-600' : ''}`}>{formatBalance(e.running_balance)}</td>
-                                <td className="px-4 py-3 text-center">
+                                <td className={`px-1.5 xl:px-4 py-3 text-xs xl:text-sm text-right font-semibold whitespace-nowrap ${e.running_balance < 0 ? 'text-purple-600' : ''}`}>{formatBalance(e.running_balance)}</td>
+                                <td className="px-1.5 xl:px-4 py-3 text-center">
                                     {canAdd && !e.is_reversed && e.type !== 'REVERSAL' && (
                                         <div className="flex items-center justify-center gap-3">
                                             <button onClick={() => openEditModal(e)} className="text-blue-600 hover:text-blue-800" title="Edit entry" aria-label="Edit entry">

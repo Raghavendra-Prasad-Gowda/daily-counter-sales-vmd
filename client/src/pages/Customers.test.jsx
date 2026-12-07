@@ -880,7 +880,7 @@ describe('Customers — reorder', () => {
   });
 });
 
-describe('Customers — reorder card grid', () => {
+describe('Customers — reorder rows', () => {
   const startReordering = async () => {
     mount();
     await screen.findByText('Ravi Kumar');
@@ -888,19 +888,13 @@ describe('Customers — reorder card grid', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Start reordering' }));
     await screen.findByRole('button', { name: 'Reorder Ravi Kumar' });
   };
-  const card = (name) => screen.getByRole('button', { name: `Reorder ${name}` }).closest('li');
+  const row = (name) => screen.getByRole('button', { name: `Reorder ${name}` }).closest('li');
 
-  it('is a plain divided list normally and a scrolling card grid while reordering', async () => {
-    mount();
-    await screen.findByText('Ravi Kumar');
-    expect(screen.getByRole('list', { name: 'Customer list' }).className).not.toMatch(/grid/);
-    fireEvent.click(screen.getByRole('button', { name: /Reorder customers/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Start reordering' }));
-    await screen.findByRole('button', { name: 'Reorder Ravi Kumar' });
+  it('is a single-column scrolling list of rows (no grid) while reordering', async () => {
+    await startReordering();
     const list = screen.getByRole('list', { name: 'Customer list' });
-    expect(list.className).toMatch(/grid-cols-2/);
-    expect(list.className).toMatch(/md:grid-cols-3/);
-    expect(list.className).toMatch(/xl:grid-cols-4/);
+    expect(list.className).not.toMatch(/grid/);
+    expect(list.className).toMatch(/divide-y/);
     expect(list.className).toMatch(/overflow-y-auto/);
     expect(list.className).toMatch(/max-h-\[80vh\]/);
   });
@@ -911,31 +905,24 @@ describe('Customers — reorder card grid', () => {
     expect(document.querySelector('section[aria-label="Customer ledger"]').className).toMatch(/\bhidden\b/);
   });
 
-  it('puts "No. N" and the three move buttons in the bottom bar of each card', async () => {
+  it('puts "No. N" and the three move buttons on the right of each row', async () => {
     await startReordering();
-    const li = card('Ravi Kumar');
-    const bar = within(li).getByText('No. 1').parentElement;
-    expect(within(bar).getByRole('button', { name: 'Move Ravi Kumar to top' })).toBeInTheDocument();
-    expect(within(bar).getByRole('button', { name: 'Move Ravi Kumar up' })).toBeInTheDocument();
-    expect(within(bar).getByRole('button', { name: 'Move Ravi Kumar down' })).toBeInTheDocument();
-    expect(bar.className).toMatch(/border-t/); // below the name, not beside it
+    const li = row('Ravi Kumar');
+    const controls = within(li).getByText('No. 1').parentElement;
+    expect(within(controls).getByRole('button', { name: 'Move Ravi Kumar to top' })).toBeInTheDocument();
+    expect(within(controls).getByRole('button', { name: 'Move Ravi Kumar up' })).toBeInTheDocument();
+    expect(within(controls).getByRole('button', { name: 'Move Ravi Kumar down' })).toBeInTheDocument();
   });
 
-  it('the numbers follow the cards when one is moved, and the initials badge is not shown', async () => {
+  it('the numbers follow the rows when one is moved, and the initials badge is not shown', async () => {
     await startReordering();
-    expect(within(card('Ravi Kumar')).getByText('RA')).toHaveClass('hidden');
+    expect(within(row('Ravi Kumar')).getByText('RA')).toHaveClass('hidden');
     fireEvent.click(screen.getByRole('button', { name: 'Move Ravi Kumar down' }));
-    expect(within(card('Ravi Kumar')).getByText('No. 2')).toBeInTheDocument();
+    expect(within(row('Ravi Kumar')).getByText('No. 2')).toBeInTheDocument();
     const items = screen.getAllByRole('listitem');
     expect(within(items[0]).getByText('No. 1')).toBeInTheDocument();
-    expect(items[0]).not.toBe(card('Ravi Kumar'));
+    expect(items[0]).not.toBe(row('Ravi Kumar'));
     expect(items.every((li, i) => within(li).queryByText(`No. ${i + 1}`))).toBe(true);
-  });
-
-  it('the loading and empty rows span the whole grid', async () => {
-    serve(() => listResponse([], 0, pageOf(1, 0, 25)));
-    mount();
-    expect(await screen.findByText('No customers found')).toHaveClass('col-span-full');
   });
 });
 
