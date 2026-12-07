@@ -200,6 +200,9 @@ const Customers = () => {
 
     const openCustomer = (customer) => {
         setSelected(customer);
+        // Below xl (iPad, phone) the ledger needs the width: fold the list into its rail once a customer is open.
+        // The expand button brings it back; picking another customer folds it again.
+        if (typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 1279px)').matches) setListCollapsed(true);
     };
 
     // The row in the list is fresher than the copy captured when it was clicked (balance, deleted flag).
