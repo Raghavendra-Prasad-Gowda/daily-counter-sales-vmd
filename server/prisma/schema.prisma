@@ -133,6 +133,8 @@ model ShiftLock {
   date       DateTime  @db.Date
   shift_id   Int
   is_locked  Boolean   @default(false)
+  // Separate lock for customer credit entries (salesperson); is_locked covers stock entries only
+  credit_locked Boolean @default(false)
   locked_by  Int?
   locked_at  DateTime?
   created_at DateTime  @default(now())

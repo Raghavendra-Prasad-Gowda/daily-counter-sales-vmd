@@ -15,6 +15,24 @@ const parseDateAndShiftId = (date, shiftId) => {
     return { targetDate, shiftIdNum };
 };
 
+const LOCK_SCOPES = ['stock', 'credit', 'both'];
+
+/**
+ * Reads ?scope=stock|credit|both (default both). `stock` = the salesperson's stock entries,
+ * `credit` = their customer credit entries; each can be locked / unlocked on its own.
+ */
+const parseScope = (query) => {
+    const scope = query.scope ?? 'both';
+    if (!LOCK_SCOPES.includes(scope)) throw new AppError("Invalid scope. Use 'stock', 'credit' or 'both'", 400);
+    return scope;
+};
+
+/** Lock columns touched by a scope, all set to `value`. */
+const scopeFlags = (scope, value) => ({
+    ...(scope !== 'credit' && { is_locked: value }),
+    ...(scope !== 'stock' && { credit_locked: value })
+});
+
 /**
  * GET /api/inventory/shift-lock/:date
  * Returns lock status for every shift on the given date.
@@ -44,6 +62,7 @@ const getShiftLockStatus = asyncHandler(async (req, res) => {
             display_order: shift.display_order,
             is_last_shift: shift.is_last_shift,
             is_locked: lock?.is_locked ?? false,
+            credit_locked: lock?.credit_locked ?? false,
             locked_at: lock?.locked_at ?? null,
             locked_by: lock?.locker ? { id: lock.locker.id, username: lock.locker.username } : null
         };
@@ -59,19 +78,23 @@ const getShiftLockStatus = asyncHandler(async (req, res) => {
 const unlockShift = asyncHandler(async (req, res) => {
     const { date, shiftId } = req.params;
     const { targetDate, shiftIdNum } = parseDateAndShiftId(date, shiftId);
+    const scope = parseScope(req.query);
+    const flags = scopeFlags(scope, false);
 
     const lock = await prisma.shiftLock.upsert({
         where: { date_shift_id: { date: targetDate, shift_id: shiftIdNum } },
         update: {
-            is_locked: false,
+            ...flags,
             locked_by: req.user.id,
-            locked_at: null,
+            ...(scope !== 'credit' && { locked_at: null }),
             updated_at: new Date()
         },
         create: {
             date: targetDate,
             shift_id: shiftIdNum,
             is_locked: false,
+            credit_locked: false,
+            ...flags,
             locked_by: req.user.id
         }
     });
@@ -81,13 +104,14 @@ const unlockShift = asyncHandler(async (req, res) => {
         action: AUDIT_ACTIONS.SHIFT_UNLOCKED,
         tableName: 'shift_locks',
         recordId: lock.id,
-        newValues: { date, shift_id: shiftIdNum },
+        newValues: { date, shift_id: shiftIdNum, scope },
         ipAddress: req.ip
     });
 
     void notifySlack(SLACK_EVENTS.SHIFT_UNLOCKED, {
         date,
         shiftId: shiftIdNum,
+        scope,
         userId: req.user.id
     });
 
@@ -101,21 +125,25 @@ const unlockShift = asyncHandler(async (req, res) => {
 const lockShift = asyncHandler(async (req, res) => {
     const { date, shiftId } = req.params;
     const { targetDate, shiftIdNum } = parseDateAndShiftId(date, shiftId);
+    const scope = parseScope(req.query);
+    const flags = scopeFlags(scope, true);
 
     const lock = await prisma.shiftLock.upsert({
         where: { date_shift_id: { date: targetDate, shift_id: shiftIdNum } },
         update: {
-            is_locked: true,
+            ...flags,
             locked_by: req.user.id,
-            locked_at: new Date(),
+            ...(scope !== 'credit' && { locked_at: new Date() }),
             updated_at: new Date()
         },
         create: {
             date: targetDate,
             shift_id: shiftIdNum,
-            is_locked: true,
+            is_locked: false,
+            credit_locked: false,
+            ...flags,
             locked_by: req.user.id,
-            locked_at: new Date()
+            ...(scope !== 'credit' && { locked_at: new Date() })
         }
     });
 
@@ -124,7 +152,7 @@ const lockShift = asyncHandler(async (req, res) => {
         action: AUDIT_ACTIONS.SHIFT_LOCKED,
         tableName: 'shift_locks',
         recordId: lock.id,
-        newValues: { date, shift_id: shiftIdNum },
+        newValues: { date, shift_id: shiftIdNum, scope },
         ipAddress: req.ip
     });
 

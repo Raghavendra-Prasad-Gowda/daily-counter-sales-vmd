@@ -6,7 +6,8 @@ import InlineLoader from '../components/InlineLoader';
 import ProductPicker from '../components/ProductPicker';
 import { formatRupees, PAYMENT_MODES } from '../utils/constants';
 import { balanceTextClass, balanceAvatarClass, formatBalance } from '../utils/balance';
-import { formatShortDate } from '../utils/dateUtils';
+import { formatShortDate, getIndiaDate } from '../utils/dateUtils';
+import { useAuth } from '../context/AuthContext';
 import { fetchAllPages } from '../utils/fetchAllPages';
 
 const LIST_FETCH_SIZE = 100; // the server's largest page; the whole list is read in pages of this size and shown in one scrolling list
@@ -23,6 +24,9 @@ const toPayloadProducts = (items) => items.map(({ id, quantity }) => (
 // credit given. There is no edit, delete or add-customer here — the server does not offer them either;
 // an admin corrects mistakes. Entries are always dated today by the server.
 const SalesCredit = () => {
+    const shiftId = useAuth()?.user?.shift?.id ?? null;
+    // Credit entries stop once this shift's credit lock is on (or the whole day is locked); the server enforces it, this only explains it.
+    const [creditLocked, setCreditLocked] = useState(false);
     const [search, setSearch] = useState('');
     const [customers, setCustomers] = useState([]);
     const [listLoading, setListLoading] = useState(true);
@@ -37,6 +41,17 @@ const SalesCredit = () => {
     const [entryType, setEntryType] = useState(null); // 'PAYMENT' | 'CREDIT_GIVEN' | null
     const [form, setForm] = useState(EMPTY_FORM);
     const [submitting, setSubmitting] = useState(false);
+
+    useEffect(() => {
+        const today = getIndiaDate();
+        // Status is informational (the server still refuses a locked save), so one failing lookup must not hide the other.
+        const read = (url) => api.get(url).then((res) => res?.data).catch(() => null);
+        Promise.all([read(`/api/inventory/lock/shift-lock/${today}`), read(`/api/inventory/lock/${today}`)])
+            .then(([shiftLocks, dayLock]) => {
+                const mine = Array.isArray(shiftLocks) ? shiftLocks.find(sl => sl.shift_id === shiftId) : null;
+                setCreditLocked(Boolean(mine?.credit_locked) || Boolean(dayLock?.is_locked));
+            });
+    }, [shiftId]);
 
     // No pages: every matching customer is read (100 at a time) into one scrolling list. Only the newest request updates the screen.
     const latestFetch = useRef(0);
@@ -135,6 +150,12 @@ const SalesCredit = () => {
                 <h2 className="text-xl sm:text-2xl md:text-3xl font-extrabold text-gray-900 tracking-tight">Customer Credit</h2>
                 <p className="text-xs sm:text-sm text-gray-500 mt-1">Pick a customer to record a payment or credit. Entries cannot be changed once saved — ask an admin to correct a mistake.</p>
             </div>
+
+            {creditLocked && (
+                <div role="status" className="bg-red-50 border border-red-200 text-red-700 px-4 py-2 rounded-lg text-sm font-medium">
+                    Customer credit is locked for your shift today. You can view customers and ledgers, but cannot record new entries — contact admin to unlock.
+                </div>
+            )}
 
             <div className="flex flex-row gap-2 sm:gap-4 items-start">
                 {/* Left: customer list — same side-by-side layout as the admin page. */}

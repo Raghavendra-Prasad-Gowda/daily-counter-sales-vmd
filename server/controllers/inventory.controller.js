@@ -6,6 +6,7 @@ const { schemas, validate, parseDateParam } = require('../utils/validate');
 const { SYSTEM_USER_ID, DB_TRANSACTION_TIMEOUT_MS } = require('../utils/constants');
 const { createAuditLog, AUDIT_ACTIONS } = require('../utils/auditLog');
 const { notifySlack, SLACK_EVENTS } = require('../utils/slack');
+const { getIndiaDate } = require('../services/customerLedgerService');
 
 /**
  * Maps a shift's display_order to the DB stock column it "owns".
@@ -189,19 +190,23 @@ const upsertInventory = asyncHandler(async (req, res) => {
     const shift = userRecord?.shift ?? null;
 
     if (req.user.role !== 'admin') {
+        // Salespersons can never record stock for a future date
+        if (date > getIndiaDate()) {
+            throw new AppError('You cannot enter inventory for a future date.', 400);
+        }
+        // The whole-day lock applies to every salesperson, whether or not their own shift is open
+        const dayLock = await prisma.inventoryLock.findUnique({
+            where: { date: inventoryDate }
+        });
+        if (dayLock?.is_locked) {
+            throw new AppError('This inventory sheet has been locked by admin and cannot be edited.', 403);
+        }
         if (shift) {
             const shiftLock = await prisma.shiftLock.findUnique({
                 where: { date_shift_id: { date: inventoryDate, shift_id: shift.id } }
             });
             if (shiftLock?.is_locked) {
                 throw new AppError('Your shift has been finalized and locked. Contact admin to unlock.', 403);
-            }
-        } else {
-            const lock = await prisma.inventoryLock.findUnique({
-                where: { date: inventoryDate }
-            });
-            if (lock?.is_locked) {
-                throw new AppError('This inventory sheet has been locked by admin and cannot be edited.', 403);
             }
         }
     }
@@ -291,6 +296,7 @@ const upsertInventory = asyncHandler(async (req, res) => {
                 where: { date_shift_id: { date: inventoryDate, shift_id: shift.id } },
                 update: {
                     is_locked: true,
+                    credit_locked: true,
                     locked_by: userId,
                     locked_at: new Date(),
                     updated_at: new Date()
@@ -299,6 +305,7 @@ const upsertInventory = asyncHandler(async (req, res) => {
                     date: inventoryDate,
                     shift_id: shift.id,
                     is_locked: true,
+                    credit_locked: true,
                     locked_by: userId,
                     locked_at: new Date()
                 }

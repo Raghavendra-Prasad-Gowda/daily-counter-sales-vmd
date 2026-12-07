@@ -123,51 +123,37 @@ const DailyInventory = () => {
         }
     };
 
-    // ── Per-shift unlock (admin only) ────────────────────────────────────────
-    const handleUnlockShift = (shiftId, shiftName) => {
+    // ── Per-shift lock / unlock (admin only) — stock entries and customer credit are separate locks ──
+    const SCOPE_LABEL = { stock: 'stock entries', credit: 'customer credit' };
+    const SCOPE_EFFECT = {
+        stock: 'edit and re-submit their stock entries',
+        credit: 'record customer credit and payments'
+    };
+
+    const handleShiftLockChange = (shiftId, shiftName, scope, lock) => {
+        const label = SCOPE_LABEL[scope];
         setConfirmation({
             isOpen: true,
-            title: `Unlock ${shiftName} Shift`,
-            message: `Unlock the ${shiftName} shift so the salesperson can re-edit and re-submit their inventory?`,
-            action: () => confirmShiftUnlock(shiftId),
-            isDanger: false,
-            confirmText: 'Yes, Unlock Shift'
+            title: `${lock ? 'Lock' : 'Unlock'} ${shiftName} — ${label.replace(/^./, c => c.toUpperCase())}`,
+            message: lock
+                ? `Lock ${label} for the ${shiftName} shift? The salesperson will no longer be able to ${SCOPE_EFFECT[scope]}.`
+                : `Unlock ${label} for the ${shiftName} shift so the salesperson can ${SCOPE_EFFECT[scope]}? Their other lock is not changed.`,
+            action: () => confirmShiftLockChange(shiftId, scope, lock),
+            isDanger: lock,
+            confirmText: `Yes, ${lock ? 'Lock' : 'Unlock'} ${scope === 'stock' ? 'Stock' : 'Credit'}`
         });
     };
 
-    const handleLockShift = (shiftId, shiftName) => {
-        setConfirmation({
-            isOpen: true,
-            title: `Lock ${shiftName} Shift`,
-            message: `Manually lock the ${shiftName} shift? The salesperson will no longer be able to edit their entries.`,
-            action: () => confirmShiftLock(shiftId),
-            isDanger: true,
-            confirmText: 'Yes, Lock Shift'
-        });
-    };
-
-    const confirmShiftUnlock = async (shiftId) => {
+    const confirmShiftLockChange = async (shiftId, scope, lock) => {
         setLoading(true);
+        const url = `/api/inventory/lock/shift-lock/${selectedDate}/${shiftId}?scope=${scope}`;
         try {
-            await api.delete(`/api/inventory/lock/shift-lock/${selectedDate}/${shiftId}`);
-            setNotification({ type: 'success', message: 'Shift unlocked successfully' });
+            if (lock) await api.post(url);
+            else await api.delete(url);
+            setNotification({ type: 'success', message: `${SCOPE_LABEL[scope].replace(/^./, c => c.toUpperCase())} ${lock ? 'locked' : 'unlocked'} successfully` });
             await fetchLockStatus(null);
         } catch (error) {
-            setNotification({ type: 'error', message: 'Failed to unlock shift' });
-        } finally {
-            setLoading(false);
-            setConfirmation({ ...confirmation, isOpen: false });
-        }
-    };
-
-    const confirmShiftLock = async (shiftId) => {
-        setLoading(true);
-        try {
-            await api.post(`/api/inventory/lock/shift-lock/${selectedDate}/${shiftId}`);
-            setNotification({ type: 'success', message: 'Shift locked successfully' });
-            await fetchLockStatus(null);
-        } catch (error) {
-            setNotification({ type: 'error', message: 'Failed to lock shift' });
+            setNotification({ type: 'error', message: `Failed to ${lock ? 'lock' : 'unlock'} ${SCOPE_LABEL[scope]}` });
         } finally {
             setLoading(false);
             setConfirmation({ ...confirmation, isOpen: false });
@@ -269,7 +255,7 @@ const DailyInventory = () => {
                 <div className="bg-orange-50 border border-orange-200 text-orange-700 px-4 py-2 rounded-lg flex items-center gap-2">
                     <CheckCircle className="w-4 h-4" />
                     <span className="font-medium">
-                        Your shift has been submitted and locked.
+                        Your shift has been submitted — stock entries are locked.
                         {myShiftLock?.locked_at && (
                             <span className="ml-2 text-sm font-normal">
                                 Submitted at {new Date(myShiftLock.locked_at).toLocaleTimeString()}
@@ -277,6 +263,14 @@ const DailyInventory = () => {
                         )}
                         <span className="ml-2 text-sm font-normal">Contact admin if you need to edit.</span>
                     </span>
+                </div>
+            )}
+
+            {/* Salesperson: stock editable again but customer credit still locked by admin */}
+            {!isAdmin && myShiftLock && !myShiftIsLocked && myShiftLock.credit_locked && (
+                <div className="bg-orange-50 border border-orange-200 text-orange-700 px-4 py-2 rounded-lg flex items-center gap-2">
+                    <Lock className="w-4 h-4" />
+                    <span className="font-medium">Customer credit is locked for your shift. Contact admin to unlock it.</span>
                 </div>
             )}
 
@@ -369,24 +363,27 @@ const DailyInventory = () => {
                                     <p className="text-xs text-gray-500 mb-3">Not yet submitted</p>
                                 )}
 
-                                <div className="flex gap-2">
-                                    {sl.is_locked ? (
-                                        <button
-                                            onClick={() => handleUnlockShift(sl.shift_id, sl.shift_name)}
-                                            disabled={loading}
-                                            className="text-xs px-3 py-1.5 bg-orange-100 text-orange-700 hover:bg-orange-200 rounded-lg font-medium disabled:opacity-50 flex items-center gap-1"
-                                        >
-                                            <Unlock className="w-3 h-3" /> Unlock
-                                        </button>
-                                    ) : (
-                                        <button
-                                            onClick={() => handleLockShift(sl.shift_id, sl.shift_name)}
-                                            disabled={loading}
-                                            className="text-xs px-3 py-1.5 bg-blue-100 text-blue-700 hover:bg-blue-200 rounded-lg font-medium disabled:opacity-50 flex items-center gap-1"
-                                        >
-                                            <Lock className="w-3 h-3" /> Lock
-                                        </button>
-                                    )}
+                                <div className="space-y-2">
+                                    {[
+                                        { scope: 'stock', title: 'Stock entries', locked: sl.is_locked },
+                                        { scope: 'credit', title: 'Customer credit', locked: sl.credit_locked }
+                                    ].map(({ scope, title, locked }) => (
+                                        <div key={scope} className="flex items-center justify-between gap-2">
+                                            <span className={`text-xs font-medium ${locked ? 'text-red-700' : 'text-gray-600'}`}>
+                                                {title}: {locked ? 'Locked' : 'Open'}
+                                            </span>
+                                            <button
+                                                onClick={() => handleShiftLockChange(sl.shift_id, sl.shift_name, scope, !locked)}
+                                                disabled={loading}
+                                                aria-label={`${locked ? 'Unlock' : 'Lock'} ${title} for ${sl.shift_name}`}
+                                                className={`text-xs px-3 py-1.5 rounded-lg font-medium disabled:opacity-50 flex items-center gap-1 ${locked
+                                                    ? 'bg-orange-100 text-orange-700 hover:bg-orange-200'
+                                                    : 'bg-blue-100 text-blue-700 hover:bg-blue-200'}`}
+                                            >
+                                                {locked ? <><Unlock className="w-3 h-3" /> Unlock</> : <><Lock className="w-3 h-3" /> Lock</>}
+                                            </button>
+                                        </div>
+                                    ))}
                                 </div>
                             </div>
                         ))}

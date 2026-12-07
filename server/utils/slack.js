@@ -542,7 +542,9 @@ function buildCard(event, data) {
                 fieldsBlock([
                     ['\uD83D\uDCC5 Date',        formatDate(data.date)],
                     ['\uD83D\uDC64 Unlocked by', actor],
-                    ['\u26A0\uFE0F Effect',       'Salesperson can re-enter data for this shift']
+                    ['\u26A0\uFE0F Effect',       data.scope === 'credit' ? 'Salesperson can record customer credit for this shift'
+                        : data.scope === 'stock' ? 'Salesperson can re-enter stock for this shift'
+                        : 'Salesperson can re-enter data for this shift']
                 ])
             ], `Shift Unlocked \u2014 ${data.shiftName} on ${data.date}`);
 
