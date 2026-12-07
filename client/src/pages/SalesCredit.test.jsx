@@ -11,6 +11,8 @@ const api = mockApi();
 vi.mock('../api/axios', () => ({ default: api }));
 
 const { default: SalesCredit } = await import('./SalesCredit');
+const { getIndiaDate } = await import('../utils/dateUtils');
+const TODAY = getIndiaDate();
 
 const CUSTOMERS = [{ id: 7, name: 'Ravi Kumar', mobile: '98765 43210', balance: 700 }, { id: 8, name: 'Asha', mobile: null, balance: 0 }];
 const PRODUCTS = [{ id: 10, name: 'Milk 500ml', unit: 'Packets' }];
@@ -205,7 +207,7 @@ describe('SalesCredit — excess payment', () => {
     fireEvent.change(fieldByLabel(form, 'Amount'), { target: { value: '700' } });
     expect(screen.queryByText(/saved as advance/)).not.toBeInTheDocument();
     fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/sales-credit/customers/7/entries', { type: 'PAYMENT', amount: 700, payment_mode: 'CASH' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/sales-credit/customers/7/entries', { entry_date: TODAY, type: 'PAYMENT', amount: 700, payment_mode: 'CASH' }));
   });
 
   it('a payment above what is owed shows the advance notice and sends allow_excess', async () => {
@@ -213,7 +215,7 @@ describe('SalesCredit — excess payment', () => {
     fireEvent.change(fieldByLabel(form, 'Amount'), { target: { value: '1000' } });
     expect(screen.getByText('₹300.00 is more than the ₹700.00 owed. The extra ₹300.00 will be saved as advance.')).toBeInTheDocument();
     fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/sales-credit/customers/7/entries', { type: 'PAYMENT', amount: 1000, payment_mode: 'CASH', allow_excess: true }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/sales-credit/customers/7/entries', { entry_date: TODAY, type: 'PAYMENT', amount: 1000, payment_mode: 'CASH', allow_excess: true }));
   });
 
   it('when nothing is owed the whole payment is an advance', async () => {
@@ -242,7 +244,7 @@ describe('SalesCredit — excess payment', () => {
 });
 
 describe('SalesCredit — recording entries', () => {
-  it('records a payment: sends type, amount and mode — never a date', async () => {
+  it('records a payment: sends type, amount, mode and the date (today by default)', async () => {
     await openRavi();
     fireEvent.click(screen.getByRole('button', { name: /Record Payment/ }));
     const form = modalForm('Record Payment');
@@ -251,7 +253,7 @@ describe('SalesCredit — recording entries', () => {
     expect(fieldByLabel(form, 'Amount')).toHaveValue(700);
     fireEvent.change(fieldByLabel(form, 'Payment mode'), { target: { value: 'UPI' } });
     fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/sales-credit/customers/7/entries', { type: 'PAYMENT', amount: 700, payment_mode: 'UPI' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/sales-credit/customers/7/entries', { entry_date: TODAY, type: 'PAYMENT', amount: 700, payment_mode: 'UPI' }));
     expect(await screen.findByText('Payment recorded')).toBeInTheDocument();
   });
 
@@ -262,7 +264,7 @@ describe('SalesCredit — recording entries', () => {
     fireEvent.change(fieldByLabel(form, 'Amount'), { target: { value: '120.5' } });
     fireEvent.change(fieldByLabel(form, 'Note'), { target: { value: ' Milk ' } });
     fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/sales-credit/customers/7/entries', { type: 'CREDIT_GIVEN', amount: 120.5, note: 'Milk' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/sales-credit/customers/7/entries', { entry_date: TODAY, type: 'CREDIT_GIVEN', amount: 120.5, note: 'Milk' }));
     expect(await screen.findByText('Credit recorded')).toBeInTheDocument();
   });
 
@@ -275,6 +277,37 @@ describe('SalesCredit — recording entries', () => {
     fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('Payment exceeds the amount owed by this customer')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Record Payment' })).toBeInTheDocument();
+  });
+
+  it('lets the salesperson pick an earlier date, and never a future one', async () => {
+    await openRavi();
+    fireEvent.click(screen.getByRole('button', { name: /Add Credit/ }));
+    const form = modalForm('Add Credit');
+    const date = fieldByLabel(form, 'Date');
+    expect(date).toHaveValue(TODAY);
+    expect(date).toHaveAttribute('max', TODAY);
+    fireEvent.change(date, { target: { value: '2026-03-02' } });
+    fireEvent.change(fieldByLabel(form, 'Amount'), { target: { value: '50' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/sales-credit/customers/7/entries', { entry_date: '2026-03-02', type: 'CREDIT_GIVEN', amount: 50 }));
+  });
+
+  it('is read-only when credit is locked: both entry buttons are disabled and no form can open', async () => {
+    api.get.mockImplementation((url) => (url.startsWith('/api/inventory/lock/') && !url.includes('shift-lock')
+      ? resolved({ is_locked: true }) : route(url)));
+    render(<SalesCredit />);
+    fireEvent.click(await screen.findByRole('button', { name: /Ravi Kumar/ }));
+    await screen.findByTestId('balance');
+    await screen.findByText(/Customer credit is locked for your shift today/);
+    const pay = screen.getByRole('button', { name: /Record Payment/ });
+    const credit = screen.getByRole('button', { name: /Add Credit/ });
+    expect(pay).toBeDisabled();
+    expect(credit).toBeDisabled();
+    fireEvent.click(pay);
+    fireEvent.click(credit);
+    expect(screen.queryByRole('heading', { name: 'Record Payment' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Add Credit' })).not.toBeInTheDocument();
+    expect(api.post).not.toHaveBeenCalled();
   });
 
   it('cancel closes the form without saving', async () => {

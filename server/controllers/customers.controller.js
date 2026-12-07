@@ -377,6 +377,49 @@ const getCustomerReport = asyncHandler(async (req, res) => {
     });
 });
 
+/**
+ * Customer statement (admin): one customer's ledger between two dates — opening balance (everything before
+ * "from"), each entry in the range with its running balance, and the closing balance. Not paged: a statement
+ * is read and printed as a whole. Opening, credit, payment and old reversal rows are all included, since each
+ * moves the balance.
+ */
+const getCustomerStatement = asyncHandler(async (req, res) => {
+    const id = parseId(req.params.id, 'Customer ID');
+    const today = getIndiaDate();
+    const from = reportDate(req.query.from, today, 'From date');
+    const to = reportDate(req.query.to, today, 'To date');
+    if (from > to) throw new AppError('From date cannot be after To date', 400);
+    if (to > today) throw new AppError('Date cannot be in the future', 400);
+
+    const customer = await prisma.customer.findUnique({ where: { id } });
+    if (!customer) throw new AppError('Customer not found', 404);
+
+    const all = await prisma.customerLedgerEntry.findMany({ where: { customer_id: id }, include: ENTRY_INCLUDE });
+    const reversedIds = new Set(all.filter(e => e.reverses_entry_id).map(e => e.reverses_entry_id));
+    const withBalance = withRunningBalance(all);
+    const fromDay = toDbDate(from).getTime();
+    const toDay = toDbDate(to).getTime();
+    const before = withBalance.filter(e => new Date(e.entry_date).getTime() < fromDay);
+    const inRange = withBalance.filter(e => { const t = new Date(e.entry_date).getTime(); return t >= fromDay && t <= toDay; });
+
+    let credit = 0;
+    let received = 0;
+    inRange.forEach((e) => {
+        const paise = toPaise(e.signed_amount);
+        if (paise >= 0) credit += paise; else received += -paise;
+    });
+
+    res.status(200).json({
+        customer: { id: customer.id, name: customer.name, mobile: customer.mobile, is_active: customer.is_active },
+        from,
+        to,
+        opening_balance: sumBalance(before),
+        entries: inRange.map(e => formatEntry(e, reversedIds)),
+        totals: { credit_given: fromPaise(credit), received: fromPaise(received), entries: inRange.length },
+        closing_balance: sumBalance([...before, ...inRange])
+    });
+});
+
 const createCustomer = asyncHandler(async (req, res) => {
     const data = validate(schemas.createCustomer, req, res);
     if (!data) return;
@@ -706,6 +749,7 @@ module.exports = {
     getCustomers,
     getDailySummary,
     getCustomerReport,
+    getCustomerStatement,
     createCustomer,
     reorderCustomers,
     updateCustomer,

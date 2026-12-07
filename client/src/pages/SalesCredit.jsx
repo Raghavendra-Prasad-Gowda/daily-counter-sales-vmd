@@ -12,7 +12,7 @@ import { fetchAllPages } from '../utils/fetchAllPages';
 
 const LIST_FETCH_SIZE = 100; // the server's largest page; the whole list is read in pages of this size and shown in one scrolling list
 const SEARCH_DEBOUNCE_MS = 300;
-const EMPTY_FORM = { amount: '', payment_mode: 'CASH', note: '', products: [] };
+const emptyForm = () => ({ amount: '', entry_date: getIndiaDate(), payment_mode: 'CASH', note: '', products: [] });
 
 const TYPE_LABELS = { OPENING: 'Opening balance', CREDIT_GIVEN: 'Credit given', PAYMENT: 'Payment received', REVERSAL: 'Reversal' };
 
@@ -22,7 +22,7 @@ const toPayloadProducts = (items) => items.map(({ id, quantity }) => (
 
 // Salesperson view of customer credit: find a customer, read the ledger, record a payment collected or a
 // credit given. There is no edit, delete or add-customer here — the server does not offer them either;
-// an admin corrects mistakes. Entries are always dated today by the server.
+// an admin corrects mistakes. Entries default to today; the salesperson may pick an earlier date (never a future one). When the shift's credit is locked, everything here is read-only.
 const SalesCredit = () => {
     const shiftId = useAuth()?.user?.shift?.id ?? null;
     // Credit entries stop once this shift's credit lock is on (or the whole day is locked); the server enforces it, this only explains it.
@@ -39,7 +39,7 @@ const SalesCredit = () => {
 
     const [products, setProducts] = useState([]);
     const [entryType, setEntryType] = useState(null); // 'PAYMENT' | 'CREDIT_GIVEN' | null
-    const [form, setForm] = useState(EMPTY_FORM);
+    const [form, setForm] = useState(emptyForm);
     const [submitting, setSubmitting] = useState(false);
 
     useEffect(() => {
@@ -108,8 +108,8 @@ const SalesCredit = () => {
 
     const openCustomer = (c) => { setSelected(c); setLedger(null); };
 
-    const openEntry = (type) => { setForm(EMPTY_FORM); setEntryType(type); };
-    const closeEntry = () => { setEntryType(null); setForm(EMPTY_FORM); };
+    const openEntry = (type) => { if (creditLocked) return; setForm(emptyForm()); setEntryType(type); };
+    const closeEntry = () => { setEntryType(null); setForm(emptyForm()); };
 
     const balance = ledger?.balance ?? 0;
     const owed = Math.max(balance, 0);
@@ -122,7 +122,7 @@ const SalesCredit = () => {
         if (submitting) return;
         setSubmitting(true);
         try {
-            const payload = { type: entryType, amount: Number(form.amount) };
+            const payload = { type: entryType, amount: Number(form.amount), entry_date: form.entry_date };
             if (form.note.trim()) payload.note = form.note.trim();
             if (entryType === 'PAYMENT') {
                 payload.payment_mode = form.payment_mode;
@@ -153,7 +153,7 @@ const SalesCredit = () => {
 
             {creditLocked && (
                 <div role="status" className="bg-red-50 border border-red-200 text-red-700 px-4 py-2 rounded-lg text-sm font-medium">
-                    Customer credit is locked for your shift today. You can view customers and ledgers, but cannot record new entries — contact admin to unlock.
+                    Customer credit is locked for your shift today. Everything here is read-only: you can view customers and ledgers, but cannot record payments or credit — contact admin to unlock.
                 </div>
             )}
 
@@ -240,12 +240,12 @@ const SalesCredit = () => {
                             </div>
 
                             <div className="flex flex-col sm:flex-row gap-3">
-                                <button type="button" onClick={() => openEntry('PAYMENT')} disabled={!ledger}
-                                    className="flex items-center justify-center whitespace-nowrap px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:opacity-50">
+                                <button type="button" onClick={() => openEntry('PAYMENT')} disabled={!ledger || creditLocked}
+                                    className="flex items-center justify-center whitespace-nowrap px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:opacity-50 disabled:cursor-not-allowed">
                                     <Wallet className="w-5 h-5 mr-2" /> Record Payment
                                 </button>
-                                <button type="button" onClick={() => openEntry('CREDIT_GIVEN')} disabled={!ledger}
-                                    className="flex items-center justify-center whitespace-nowrap px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50">
+                                <button type="button" onClick={() => openEntry('CREDIT_GIVEN')} disabled={!ledger || creditLocked}
+                                    className="flex items-center justify-center whitespace-nowrap px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed">
                                     <Plus className="w-5 h-5 mr-2" /> Add Credit
                                 </button>
                             </div>
@@ -305,6 +305,14 @@ const SalesCredit = () => {
                             {entryType === 'PAYMENT' && ` — ${balance < 0 ? `advance held ${formatRupees(-balance)}` : owed > 0 ? `owes ${formatRupees(owed)}` : 'owes nothing'}`}
                         </p>
                         <form onSubmit={handleSubmit} className="space-y-4">
+                            <div>
+                                <label htmlFor="sales-entry-date" className="block text-sm font-medium text-gray-700">Date</label>
+                                <input
+                                    id="sales-entry-date" type="date" max={getIndiaDate()}
+                                    value={form.entry_date} onChange={e => setForm({ ...form, entry_date: e.target.value })}
+                                    className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2" required
+                                />
+                            </div>
                             <div>
                                 <label className="block text-sm font-medium text-gray-700">Amount (₹)</label>
                                 <input

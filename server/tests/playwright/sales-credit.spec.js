@@ -210,10 +210,24 @@ test.describe('POST /api/sales-credit/customers/:id/entries', () => {
     expect((await post(request, 1, { type: 'PAYMENT', amount: 5, payment_mode: 'CASH', allow_excess: 'yes' })).status()).toBe(400);
   });
 
-  test('a salesperson cannot choose the date (no backdating)', async ({ request }) => {
+  test('a salesperson can pick an earlier entry date; it is stored with that date', async ({ request }) => {
     const res = await post(request, 1, { type: 'CREDIT_GIVEN', amount: 10, entry_date: '2026-01-01' });
-    expect(res.status()).toBe(400);
+    expect(res.status()).toBe(201);
+    expect(await res.json()).toMatchObject({ entry_date: '2026-01-01' });
+    expect(entries).toHaveLength(2);
+  });
+
+  test('a future or malformed entry date is refused and nothing is stored', async ({ request }) => {
+    for (const entry_date of ['2999-01-01', 'yesterday', '2026-02-30']) {
+      expect((await post(request, 1, { type: 'CREDIT_GIVEN', amount: 10, entry_date })).status(), entry_date).toBe(400);
+    }
     expect(entries).toHaveLength(1);
+  });
+
+  test('the lock is checked for the chosen date, not just today', async ({ request }) => {
+    shiftLocks.push({ date: dbDate('2026-01-01'), shift_id: 2, is_locked: true, credit_locked: true });
+    expect((await post(request, 1, { type: 'CREDIT_GIVEN', amount: 10, entry_date: '2026-01-01' })).status()).toBe(403);
+    expect((await post(request, 1, { type: 'CREDIT_GIVEN', amount: 10, entry_date: '2026-01-02' })).status()).toBe(201);
   });
 
   test('unknown fields are rejected, not ignored', async ({ request }) => {
