@@ -200,9 +200,6 @@ const Customers = () => {
 
     const openCustomer = (customer) => {
         setSelected(customer);
-        // Below xl (iPad, phone) the ledger needs the width: fold the list into its rail once a customer is open.
-        // The expand button brings it back; picking another customer folds it again.
-        if (typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 1279px)').matches) setListCollapsed(true);
     };
 
     // The row in the list is fresher than the copy captured when it was clicked (balance, deleted flag).
@@ -427,7 +424,7 @@ const Customers = () => {
                                         type="button"
                                         onClick={startReorder}
                                         disabled={loading || customers.length < 2}
-                                        className="inline-flex items-center px-2 sm:px-3 py-1 text-xs sm:text-sm font-semibold rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50"
+                                        className="w-full inline-flex items-center justify-center px-3 py-2 text-sm font-semibold rounded-lg bg-indigo-600 text-white shadow-sm hover:bg-indigo-700 disabled:opacity-50"
                                     >
                                         <GripVertical className="w-4 h-4 mr-1" aria-hidden="true" /> Reorder customers
                                     </button>

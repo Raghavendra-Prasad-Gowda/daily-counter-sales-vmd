@@ -211,32 +211,6 @@ describe('Customers — split view', () => {
   });
 });
 
-describe('Customers — list folds away on tablet widths', () => {
-  const setNarrow = (matches) => { window.matchMedia = vi.fn().mockReturnValue({ matches }); };
-  afterEach(() => { delete window.matchMedia; });
-
-  it('below xl, opening a customer folds the list into its rail so the ledger gets the width', async () => {
-    setNarrow(true);
-    mount();
-    await screen.findByText('Ravi Kumar');
-    expect(screen.queryByRole('button', { name: 'Expand customer list' })).not.toBeInTheDocument();
-    openRow('Ravi Kumar');
-    expect(await screen.findByRole('button', { name: 'Expand customer list' })).toBeInTheDocument();
-    expect(window.matchMedia).toHaveBeenCalledWith('(max-width: 1279px)');
-    expect(screen.getByRole('complementary', { name: 'Customers' })).toHaveClass('sm:w-14');
-    expect(await screen.findByRole('button', { name: /record payment/i })).toBeInTheDocument();
-  });
-
-  it('on a wide screen the list stays open when a customer is opened', async () => {
-    setNarrow(false);
-    mount();
-    await screen.findByText('Ravi Kumar');
-    openRow('Ravi Kumar');
-    expect(await screen.findByRole('button', { name: /record payment/i })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Expand customer list' })).not.toBeInTheDocument();
-  });
-});
-
 describe('Customers — Pending / Cleared filter', () => {
   const lastParams = () => api.get.mock.calls.filter(([u]) => u === '/api/customers').at(-1)[1].params;
 
