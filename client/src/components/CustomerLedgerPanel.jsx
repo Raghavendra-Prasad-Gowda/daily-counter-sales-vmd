@@ -273,7 +273,7 @@ const CustomerLedgerPanel = ({ customerId: id, onChanged }) => {
                                 </td>
                                 <td className="px-1.5 xl:px-4 py-3 text-xs xl:text-sm">
                                     {e.products?.length > 0 ? (
-                                        <div className="flex flex-wrap gap-1 min-w-[5rem] xl:min-w-[8rem]">
+                                        <div className="flex flex-col items-start gap-1 min-w-[5rem] xl:min-w-[8rem]">
                                             {e.products.map(p => (
                                                 <span key={p.id} className="px-2 py-0.5 text-xs font-medium rounded-full bg-blue-100 text-blue-800 whitespace-nowrap">
                                                     {p.name}{p.quantity != null && <span className="font-semibold"> × {p.quantity}{p.unit ? ` ${p.unit}` : ''}</span>}

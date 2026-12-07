@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import api from '../api/axios';
-import { Plus, Search, Wallet, PanelLeftClose, PanelLeftOpen, Users } from 'lucide-react';
+import { Plus, Search, Wallet, ChevronsLeft, ChevronsRight, Users } from 'lucide-react';
 import Notification from '../components/Notification';
 import InlineLoader from '../components/InlineLoader';
 import ProductPicker from '../components/ProductPicker';
@@ -162,8 +162,8 @@ const SalesCredit = () => {
                 <aside aria-label="Customers" className={`${listCollapsed ? 'w-12 sm:w-14' : 'w-[44%] sm:w-72 xl:w-96'} shrink-0 lg:sticky lg:top-4`}>
                     {listCollapsed && (
                         <button type="button" onClick={() => setListCollapsed(false)} title="Expand customer list" aria-label="Expand customer list"
-                            className="flex w-12 h-12 sm:w-14 sm:h-14 items-center justify-center bg-white rounded-xl shadow-sm border border-gray-200 text-blue-700 hover:bg-blue-50">
-                            <PanelLeftOpen className="w-6 h-6" />
+                            className="flex w-12 sm:w-14 min-h-[12rem] py-4 flex-col items-center justify-center gap-3 bg-slate-700 rounded-xl shadow-sm text-white hover:bg-slate-800">
+                            <ChevronsRight className="w-6 h-6" /><span className="text-[11px] font-semibold tracking-wide [writing-mode:vertical-rl]">Customers</span>
                         </button>
                     )}
                     <div className={`${listCollapsed ? 'hidden' : 'flex'} bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden flex-col`}>
@@ -180,8 +180,8 @@ const SalesCredit = () => {
                                     />
                                 </div>
                                 <button type="button" onClick={() => setListCollapsed(true)} title="Collapse customer list" aria-label="Collapse customer list"
-                                    className="shrink-0 flex p-2 rounded-lg border border-gray-300 text-gray-600 hover:bg-gray-50">
-                                    <PanelLeftClose className="w-5 h-5" />
+                                    className="shrink-0 inline-flex items-center gap-1 px-2.5 py-2 rounded-lg bg-slate-700 text-white shadow-sm hover:bg-slate-800 disabled:opacity-50">
+                                    <ChevronsLeft className="w-5 h-5" /><span className="text-sm font-semibold">Hide</span>
                                 </button>
                             </div>
                         </div>
