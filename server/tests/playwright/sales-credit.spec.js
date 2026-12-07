@@ -282,10 +282,10 @@ test.describe('locks', () => {
   const body = { type: 'PAYMENT', amount: 100, payment_mode: 'CASH' };
 
   test('refused once the salesperson\'s shift is finalized for today, and nothing is stored', async ({ request }) => {
-    shiftLocks.push({ date: dbDate(TODAY), shift_id: 2, is_locked: true });
+    shiftLocks.push({ date: dbDate(TODAY), shift_id: 2, is_locked: true, credit_locked: true });
     const res = await post(request, 1, body);
     expect(res.status()).toBe(403);
-    expect((await res.json()).message).toMatch(/shift has been finalized/i);
+    expect((await res.json()).message).toMatch(/shift has been finalized and customer credit is locked/i);
     expect(entries).toHaveLength(1);
   });
 
@@ -298,8 +298,15 @@ test.describe('locks', () => {
   });
 
   test('another shift being locked does not block this salesperson', async ({ request }) => {
-    shiftLocks.push({ date: dbDate(TODAY), shift_id: 1, is_locked: true });
+    shiftLocks.push({ date: dbDate(TODAY), shift_id: 1, is_locked: true, credit_locked: true });
     expect((await post(request, 1, body)).status()).toBe(201);
+  });
+
+  test('only the credit lock blocks customer credit; a stock-only lock does not', async ({ request }) => {
+    shiftLocks.push({ date: dbDate(TODAY), shift_id: 2, is_locked: true, credit_locked: false });
+    expect((await post(request, 1, body)).status()).toBe(201);
+    shiftLocks[0] = { date: dbDate(TODAY), shift_id: 2, is_locked: false, credit_locked: true };
+    expect((await post(request, 1, { ...body, amount: 102 })).status()).toBe(403);
   });
 
   test('an unlocked record (is_locked false) does not block', async ({ request }) => {
@@ -310,14 +317,14 @@ test.describe('locks', () => {
 
   test('a salesperson with no shift is only held by the day lock', async ({ request }) => {
     userRow = { role: 'salesperson', is_active: true, shift_id: null };
-    shiftLocks.push({ date: dbDate(TODAY), shift_id: 2, is_locked: true });
+    shiftLocks.push({ date: dbDate(TODAY), shift_id: 2, is_locked: true, credit_locked: true });
     expect((await post(request, 1, body)).status()).toBe(201);
     dayLocks.push({ date: dbDate(TODAY), is_locked: true });
     expect((await post(request, 1, { ...body, amount: 101 })).status()).toBe(403);
   });
 
   test('reading customers and the ledger still works when locked', async ({ request }) => {
-    shiftLocks.push({ date: dbDate(TODAY), shift_id: 2, is_locked: true });
+    shiftLocks.push({ date: dbDate(TODAY), shift_id: 2, is_locked: true, credit_locked: true });
     dayLocks.push({ date: dbDate(TODAY), is_locked: true });
     expect((await request.get('/api/sales-credit/customers', { headers: asSales() })).status()).toBe(200);
     expect((await request.get('/api/sales-credit/customers/1/ledger', { headers: asSales() })).status()).toBe(200);
