@@ -102,12 +102,11 @@ const createEntry = asyncHandler(async (req, res) => {
 });
 
 /**
- * Read-only daily summary: the same figures as the admin Daily Summary, but only active customers and no
- * "added by" names (who recorded an entry is an admin detail).
+ * Read-only daily summary: the same figures as the admin Daily Summary (including who added the entries),
+ * but only active customers.
  */
 const getDailySummary = asyncHandler(async (req, res) => {
-    const summary = await loadDailySummary(req.query, { activeOnly: true });
-    res.status(200).json({ ...summary, rows: summary.rows.map(({ added_by, ...row }) => row) }); // eslint-disable-line no-unused-vars
+    res.status(200).json(await loadDailySummary(req.query, { activeOnly: true }));
 });
 
 module.exports = { getCustomers, getCustomerLedger, createEntry, getDailySummary };

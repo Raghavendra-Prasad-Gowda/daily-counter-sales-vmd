@@ -15,7 +15,7 @@ const { default: SalesDailySummary } = await import('./SalesDailySummary');
 
 const summary = (over = {}) => ({
   date: '2026-10-16',
-  rows: [{ customer_id: 2, name: 'A Anil', mobile: '9000000001', credit_given: 320, recovered: 200, balance_owed: 620, products: [{ id: 1, name: 'Milk', unit: 'Packets', quantity: 8 }], payment_modes: ['UPI'] }],
+  rows: [{ customer_id: 2, name: 'A Anil', mobile: '9000000001', credit_given: 320, recovered: 200, balance_owed: 620, products: [{ id: 1, name: 'Milk', unit: 'Packets', quantity: 8 }], payment_modes: ['UPI'], added_by: ['admin'] }],
   totals: { credit_given: 320, recovered: 200, balance_owed: 620 },
   total_outstanding: 1570,
   ...over,
@@ -39,7 +39,7 @@ describe('SalesDailySummary', () => {
     expect(screen.getByRole('link', { name: /Back to customer credit/ })).toHaveAttribute('href', '/sales-credit');
   });
 
-  it('has no ledger column or links and no "Added by", in any view', async () => {
+  it('has no ledger column or links, and shows who added entries in the views', async () => {
     mount();
     await screen.findByText('A Anil');
     expect(screen.queryByRole('link', { name: /Open ledger/ })).not.toBeInTheDocument();
@@ -47,9 +47,9 @@ describe('SalesDailySummary', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Credit given' }));
     await waitFor(() => expect(api.get).toHaveBeenLastCalledWith('/api/sales-credit/daily-summary', { params: { date: '2026-10-16', page: 1, limit: 25, view: 'credit' } }));
     expect(await screen.findByText('Milk × 8 Packets')).toBeInTheDocument();
-    expect(screen.queryByText('Added by')).not.toBeInTheDocument();
+    expect(screen.getByText('Added by')).toBeInTheDocument();
+    expect(screen.getByText('admin')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Recovered' }));
     expect(await screen.findByText('UPI')).toBeInTheDocument();
-    expect(screen.queryByText('Added by')).not.toBeInTheDocument();
   });
 });

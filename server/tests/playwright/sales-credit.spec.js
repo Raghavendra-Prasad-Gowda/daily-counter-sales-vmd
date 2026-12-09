@@ -213,12 +213,11 @@ test.describe('GET /api/sales-credit/daily-summary', () => {
     expect(body.total_outstanding).toBe(600);
   });
 
-  test('the credit and recovery views add products and payment modes but never who added them', async ({ request }) => {
+  test('the credit and recovery views add products / payment modes and who added the entries', async ({ request }) => {
     const credit = await (await summary(request, `?date=${DAY}&view=credit`)).json();
-    expect(credit.rows).toEqual([{ customer_id: 1, name: 'Ramesh', mobile: '9000000001', credit_given: 300, recovered: 200, balance_owed: 600, products: [] }]);
+    expect(credit.rows).toEqual([{ customer_id: 1, name: 'Ramesh', mobile: '9000000001', credit_given: 300, recovered: 200, balance_owed: 600, products: [], added_by: ['admin'] }]);
     const recovery = await (await summary(request, `?date=${DAY}&view=recovery`)).json();
-    expect(recovery.rows.map((r) => r.payment_modes)).toEqual([['UPI'], ['UPI']]);
-    expect(JSON.stringify(recovery)).not.toContain('added_by');
+    expect(recovery.rows.map((r) => [r.payment_modes, r.added_by])).toEqual([[['UPI'], ['admin']], [['UPI'], ['admin']]]);
   });
 
   test('rejects a bad date, a future date and a bad view', async ({ request }) => {

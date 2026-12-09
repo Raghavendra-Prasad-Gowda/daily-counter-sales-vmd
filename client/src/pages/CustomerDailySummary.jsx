@@ -77,8 +77,8 @@ const CustomerDailySummary = ({ endpoint = '/api/customers/daily-summary', backT
     const changeView = (value) => { setView(value); setPage(1); };
     const isCredit = view === 'credit';
     const isRecovery = view === 'recovery';
-    // A salesperson sees no "Added by" and no per-customer ledger link (their ledger lives on the Customer Credit page).
-    const columns = (view && !salesperson ? 6 : 5) - (salesperson ? 1 : 0);
+    // A salesperson sees no per-customer ledger link (read-only; their ledger lives on the Customer Credit page).
+    const columns = (view ? 6 : 5) - (salesperson ? 1 : 0);
 
     const { rows, totals, total_outstanding: totalOutstanding, total_advance: totalAdvance, pagination } = summary;
 
@@ -151,7 +151,7 @@ const CustomerDailySummary = ({ endpoint = '/api/customers/daily-summary', backT
                             {!isCredit && <th className={`${HEAD} text-right`}>{labels.recovered}</th>}
                             {isCredit && <th className={`${HEAD} text-left`}>Products</th>}
                             {isRecovery && <th className={`${HEAD} text-left`}>Mode</th>}
-                            {view && !salesperson && <th className={`${HEAD} text-left`}>Added by</th>}
+                            {view && <th className={`${HEAD} text-left`}>Added by</th>}
                             <th className={`${HEAD} text-right`}>{labels.owes}</th>
                             {!salesperson && <th className="px-2 sm:px-4 py-3 text-center text-xs font-bold text-blue-800 uppercase tracking-wide align-bottom"><span className="sr-only sm:not-sr-only">Ledger</span></th>}
                         </tr>
@@ -197,7 +197,7 @@ const CustomerDailySummary = ({ endpoint = '/api/customers/daily-summary', backT
                                         {(r.payment_modes || []).map(m => MODE_LABELS[m] || m).join(', ') || '—'}
                                     </td>
                                 )}
-                                {view && !salesperson && (
+                                {view && (
                                     <td className="px-3 md:px-6 py-3 sm:py-4 text-xs sm:text-sm whitespace-nowrap">
                                         {(r.added_by || []).length === 0 ? <span className="text-gray-400">—</span> : r.added_by.map(n => (
                                             <span key={n} className="mr-1 px-2 py-0.5 rounded-full bg-purple-100 text-purple-800 text-[11px] sm:text-xs">{n}</span>
@@ -224,7 +224,7 @@ const CustomerDailySummary = ({ endpoint = '/api/customers/daily-summary', backT
                                 </th>
                                 {!isRecovery && <td className={`${CELL} py-3 font-bold text-red-600`}>{formatRupees(totals.credit_given)}</td>}
                                 {!isCredit && <td className={`${CELL} py-3 font-bold text-green-600`}>{formatRupees(totals.recovered)}</td>}
-                                {view && <td colSpan={salesperson ? 1 : 2} />}
+                                {view && <td colSpan="2" />}
                                 <td className={`${CELL} py-3 font-bold text-gray-900`}>{formatRupees(totals.balance_owed)}</td>
                                 {!salesperson && <td />}
                             </tr>
