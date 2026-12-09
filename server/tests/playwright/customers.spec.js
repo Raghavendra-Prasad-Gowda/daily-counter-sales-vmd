@@ -634,6 +634,58 @@ test.describe('GET /api/customers/report', () => {
   });
 });
 
+// ─── Customer statement ───────────────────────────────────────────────────────
+
+test.describe('GET /api/customers/:id/statement', () => {
+  const statement = async (request, qs = '', id = 1) => request.get(`/api/customers/${id}/statement${qs}`, { headers: asAdmin() });
+
+  test.beforeEach(async ({ request }) => {
+    await createCustomer(request, { name: 'A Anil', mobile: '9000000001' });
+    await addEntry(request, 1, { type: 'CREDIT_GIVEN', amount: 500, entry_date: '2026-10-10' });
+    await addEntry(request, 1, { type: 'PAYMENT', amount: 100, payment_mode: 'CASH', entry_date: '2026-10-12' });
+    await addEntry(request, 1, { type: 'CREDIT_GIVEN', amount: 50, entry_date: '2026-10-15' });
+    await addEntry(request, 1, { type: 'PAYMENT', amount: 200, payment_mode: 'UPI', entry_date: '2026-10-16' });
+  });
+
+  test('carries the opening balance in, lists the range with running balances, and closes correctly', async ({ request }) => {
+    const res = await statement(request, '?from=2026-10-12&to=2026-10-15');
+    expect(res.status()).toBe(200);
+    const body = await res.json();
+    expect(body).toMatchObject({ from: '2026-10-12', to: '2026-10-15', opening_balance: 500, closing_balance: 450 });
+    expect(body.customer).toMatchObject({ id: 1, name: 'A Anil' });
+    expect(body.entries.map((e) => [e.entry_date, e.type, e.amount, e.running_balance])).toEqual([
+      ['2026-10-12', 'PAYMENT', 100, 400],
+      ['2026-10-15', 'CREDIT_GIVEN', 50, 450],
+    ]);
+    expect(body.totals).toEqual({ credit_given: 50, received: 100, entries: 2 });
+  });
+
+  test('a range before any entry has a zero opening balance; an empty range keeps the balance flat', async ({ request }) => {
+    const early = await (await statement(request, '?from=2026-09-01&to=2026-10-10')).json();
+    expect(early).toMatchObject({ opening_balance: 0, closing_balance: 500 });
+    const quiet = await (await statement(request, '?from=2026-10-13&to=2026-10-14')).json();
+    expect(quiet).toMatchObject({ opening_balance: 400, closing_balance: 400, entries: [], totals: { credit_given: 0, received: 0, entries: 0 } });
+  });
+
+  test('defaults to today', async ({ request }) => {
+    const body = await (await statement(request)).json();
+    expect(body).toMatchObject({ from: TODAY, to: TODAY, opening_balance: 250, closing_balance: 250 });
+  });
+
+  test('rejects bad dates, a reversed or future range and a bad id; unknown customer is 404', async ({ request }) => {
+    for (const qs of ['?from=abc', '?to=2026-02-30', '?from=2026-10-17&to=2026-10-10', '?to=2999-01-01']) {
+      expect((await statement(request, qs)).status(), qs).toBe(400);
+    }
+    expect((await statement(request, '', 'abc')).status()).toBe(400);
+    expect((await statement(request, '', 999)).status()).toBe(404);
+  });
+
+  test('is admin only', async ({ request }) => {
+    expect((await request.get('/api/customers/1/statement', { headers: { Authorization: `Bearer ${makeSalespersonToken()}` } })).status()).toBe(403);
+    expect((await request.get('/api/customers/1/statement')).status()).toBe(403);
+  });
+});
+
 // ─── Daily summary ────────────────────────────────────────────────────────────
 
 test.describe('GET /api/customers/daily-summary', () => {

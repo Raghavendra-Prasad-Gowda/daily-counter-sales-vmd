@@ -216,12 +216,13 @@ const schemas = {
         }
     }),
 
-    // Salesperson entry: no entry_date (always today). A payment above what is owed is only accepted with
+    // Salesperson entry: entry_date is optional (defaults to today; never in the future). A payment above what is owed is only accepted with
     // allow_excess: true (the extra is kept as an advance), like the admin form. .strict() turns any extra
     // field into a clear 400 instead of silently ignoring it.
     salesCreateLedgerEntry: z.object({
         type: z.enum(['CREDIT_GIVEN', 'PAYMENT'], { errorMap: () => ({ message: 'Type must be CREDIT_GIVEN or PAYMENT' }) }),
         amount: moneyAmount,
+        entry_date: dateString.optional(),
         payment_mode: z.enum(PAYMENT_MODES, { errorMap: () => ({ message: 'Payment mode must be CASH, UPI or BANK' }) }).optional(),
         note: z.string().trim().max(2000, 'Note cannot exceed 2000 characters').optional(),
         products: productItems.optional(),

@@ -17,6 +17,7 @@ const entryLimiter = rateLimit({
 });
 
 router.get('/customers', [verifyToken, isSalesperson], controller.getCustomers);
+router.get('/daily-summary', [verifyToken, isSalesperson], controller.getDailySummary);
 router.get('/customers/:id/ledger', [verifyToken, isSalesperson], controller.getCustomerLedger);
 router.post('/customers/:id/entries', [verifyToken, isSalesperson, entryLimiter], controller.createEntry);
 
