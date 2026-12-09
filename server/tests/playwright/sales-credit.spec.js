@@ -224,10 +224,14 @@ test.describe('POST /api/sales-credit/customers/:id/entries', () => {
     expect(entries).toHaveLength(1);
   });
 
-  test('the lock is checked for the chosen date, not just today', async ({ request }) => {
+  test('a past date is never lock-checked, but today still is', async ({ request }) => {
+    shiftLocks.push({ date: dbDate(TODAY), shift_id: 2, is_locked: true, credit_locked: true });
+    dayLocks.push({ date: dbDate('2026-01-01'), is_locked: true });
     shiftLocks.push({ date: dbDate('2026-01-01'), shift_id: 2, is_locked: true, credit_locked: true });
-    expect((await post(request, 1, { type: 'CREDIT_GIVEN', amount: 10, entry_date: '2026-01-01' })).status()).toBe(403);
-    expect((await post(request, 1, { type: 'CREDIT_GIVEN', amount: 10, entry_date: '2026-01-02' })).status()).toBe(201);
+    expect((await post(request, 1, { type: 'CREDIT_GIVEN', amount: 10, entry_date: '2026-01-01' })).status()).toBe(201);
+    expect((await post(request, 1, { type: 'PAYMENT', amount: 5, payment_mode: 'CASH', entry_date: '2026-01-02' })).status()).toBe(201);
+    expect((await post(request, 1, { type: 'CREDIT_GIVEN', amount: 10, entry_date: TODAY })).status()).toBe(403);
+    expect((await post(request, 1, { type: 'CREDIT_GIVEN', amount: 11 })).status()).toBe(403);
   });
 
   test('unknown fields are rejected, not ignored', async ({ request }) => {

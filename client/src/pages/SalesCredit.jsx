@@ -6,13 +6,13 @@ import InlineLoader from '../components/InlineLoader';
 import ProductPicker from '../components/ProductPicker';
 import { formatRupees, PAYMENT_MODES } from '../utils/constants';
 import { balanceTextClass, balanceAvatarClass, formatBalance } from '../utils/balance';
-import { formatShortDate, getIndiaDate } from '../utils/dateUtils';
+import { formatShortDate, getIndiaDate, getYesterday } from '../utils/dateUtils';
 import { useAuth } from '../context/AuthContext';
 import { fetchAllPages } from '../utils/fetchAllPages';
 
 const LIST_FETCH_SIZE = 100; // the server's largest page; the whole list is read in pages of this size and shown in one scrolling list
 const SEARCH_DEBOUNCE_MS = 300;
-const emptyForm = () => ({ amount: '', entry_date: getIndiaDate(), payment_mode: 'CASH', note: '', products: [] });
+const emptyForm = (locked = false) => ({ amount: '', entry_date: locked ? getYesterday() : getIndiaDate(), payment_mode: 'CASH', note: '', products: [] });
 
 const TYPE_LABELS = { OPENING: 'Opening balance', CREDIT_GIVEN: 'Credit given', PAYMENT: 'Payment received', REVERSAL: 'Reversal' };
 
@@ -22,7 +22,7 @@ const toPayloadProducts = (items) => items.map(({ id, quantity }) => (
 
 // Salesperson view of customer credit: find a customer, read the ledger, record a payment collected or a
 // credit given. There is no edit, delete or add-customer here — the server does not offer them either;
-// an admin corrects mistakes. Entries default to today; the salesperson may pick an earlier date (never a future one). When the shift's credit is locked, everything here is read-only.
+// an admin corrects mistakes. Entries default to today; the salesperson may pick an earlier date (never a future one). When today's credit is locked, only past dates can be recorded.
 const SalesCredit = () => {
     const shiftId = useAuth()?.user?.shift?.id ?? null;
     // Credit entries stop once this shift's credit lock is on (or the whole day is locked); the server enforces it, this only explains it.
@@ -108,7 +108,8 @@ const SalesCredit = () => {
 
     const openCustomer = (c) => { setSelected(c); setLedger(null); };
 
-    const openEntry = (type) => { if (creditLocked) return; setForm(emptyForm()); setEntryType(type); };
+    // When today's credit is locked only past dates can be recorded (the server skips the lock for them), so the form opens on yesterday.
+    const openEntry = (type) => { setForm(emptyForm(creditLocked)); setEntryType(type); };
     const closeEntry = () => { setEntryType(null); setForm(emptyForm()); };
 
     const balance = ledger?.balance ?? 0;
@@ -153,7 +154,7 @@ const SalesCredit = () => {
 
             {creditLocked && (
                 <div role="status" className="bg-red-50 border border-red-200 text-red-700 px-4 py-2 rounded-lg text-sm font-medium">
-                    Customer credit is locked for your shift today. Everything here is read-only: you can view customers and ledgers, but cannot record payments or credit — contact admin to unlock.
+                    Customer credit is locked for your shift today. Today's entries are read-only — you can only add entries for past dates. Contact admin to unlock today.
                 </div>
             )}
 
@@ -240,12 +241,12 @@ const SalesCredit = () => {
                             </div>
 
                             <div className="flex flex-col sm:flex-row gap-3">
-                                <button type="button" onClick={() => openEntry('PAYMENT')} disabled={!ledger || creditLocked}
-                                    className="flex items-center justify-center whitespace-nowrap px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:opacity-50 disabled:cursor-not-allowed">
+                                <button type="button" onClick={() => openEntry('PAYMENT')} disabled={!ledger}
+                                    className="flex items-center justify-center whitespace-nowrap px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:opacity-50">
                                     <Wallet className="w-5 h-5 mr-2" /> Record Payment
                                 </button>
-                                <button type="button" onClick={() => openEntry('CREDIT_GIVEN')} disabled={!ledger || creditLocked}
-                                    className="flex items-center justify-center whitespace-nowrap px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed">
+                                <button type="button" onClick={() => openEntry('CREDIT_GIVEN')} disabled={!ledger}
+                                    className="flex items-center justify-center whitespace-nowrap px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50">
                                     <Plus className="w-5 h-5 mr-2" /> Add Credit
                                 </button>
                             </div>
@@ -308,7 +309,7 @@ const SalesCredit = () => {
                             <div>
                                 <label htmlFor="sales-entry-date" className="block text-sm font-medium text-gray-700">Date</label>
                                 <input
-                                    id="sales-entry-date" type="date" max={getIndiaDate()}
+                                    id="sales-entry-date" type="date" max={creditLocked ? getYesterday() : getIndiaDate()}
                                     value={form.entry_date} onChange={e => setForm({ ...form, entry_date: e.target.value })}
                                     className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2" required
                                 />

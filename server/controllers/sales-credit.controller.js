@@ -4,7 +4,7 @@
  * A deliberately narrow surface next to the admin-only customers controller:
  *   - customers: id, name, mobile and balance only (no creator, no deleted customers)
  *   - ledger: read-only
- *   - entries: create only — dated today unless the salesperson picks an earlier date (never a future one), a payment above what is owed is kept as an advance only when confirmed (allow_excess), refused once their shift or the day is locked, and an identical
+ *   - entries: create only — dated today unless the salesperson picks an earlier date (never a future one); locks apply to today's entries only, past dates are open, a payment above what is owed is kept as an advance only when confirmed (allow_excess), refused once their shift or the day is locked, and an identical
  *     entry repeated within a minute is refused. There is no edit or delete; admins correct mistakes.
  * Customers can never be created or changed from here.
  */
@@ -81,7 +81,8 @@ const createEntry = asyncHandler(async (req, res) => {
     const today = getIndiaDate();
     const entryDate = data.entry_date || today;
     if (entryDate > today) throw new AppError('Entry date cannot be in the future', 400);
-    await assertEntriesOpen(req.user.shift_id, entryDate);
+    // Past dates are never lock-checked (back-filling a missed entry); only today's books can be closed on the salesperson.
+    if (entryDate === today) await assertEntriesOpen(req.user.shift_id, entryDate);
 
     const entry = await prisma.$transaction(
         (tx) => recordLedgerEntry(tx, {
