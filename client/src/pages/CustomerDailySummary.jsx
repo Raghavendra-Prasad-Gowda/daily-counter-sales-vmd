@@ -101,8 +101,8 @@ const CustomerDailySummary = ({ endpoint = '/api/customers/daily-summary', backT
                             type="date"
                             max={today}
                             value={date}
-                            // An emptied picker would send no date; keep the last valid one instead.
-                            onChange={(e) => { if (e.target.value) { setDate(e.target.value); setPage(1); } }}
+                            // An emptied picker would send no date, and `max` does not stop a typed future date; keep the last valid one instead.
+                            onChange={(e) => { if (e.target.value && e.target.value <= today) { setDate(e.target.value); setPage(1); } }}
                             className="mt-1 block border border-gray-300 rounded-md shadow-sm p-2 text-sm bg-white"
                         />
                     </div>

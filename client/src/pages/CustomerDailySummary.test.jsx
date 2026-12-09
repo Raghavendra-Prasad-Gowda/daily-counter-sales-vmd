@@ -329,6 +329,16 @@ describe('CustomerDailySummary', () => {
     expect(api.get.mock.calls.length).toBe(calls);
   });
 
+  it('does not accept a future date, even when typed', async () => {
+    mount();
+    await screen.findByText('A Anil');
+    const calls = api.get.mock.calls.length;
+    expect(screen.getByLabelText('Date')).toHaveAttribute('max', TODAY);
+    fireEvent.change(screen.getByLabelText('Date'), { target: { value: '2026-10-17' } });
+    expect(screen.getByLabelText('Date')).toHaveValue(TODAY);
+    expect(api.get.mock.calls.length).toBe(calls);
+  });
+
   it('shows the server message and an empty table when loading fails', async () => {
     api.get.mockImplementation(() => rejected('Date cannot be in the future'));
     mount();
