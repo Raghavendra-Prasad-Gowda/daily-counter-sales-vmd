@@ -167,6 +167,70 @@ test.describe('GET /api/sales-credit/customers/:id/ledger', () => {
   });
 });
 
+test.describe('GET /api/sales-credit/daily-summary', () => {
+  const DAY = '2026-10-15';
+  const summary = async (request, qs = '', headers = asSales()) => request.get(`/api/sales-credit/daily-summary${qs}`, { headers });
+
+  test.beforeEach(() => {
+    const m = ctx.mockPrisma;
+    const e = (id, customer_id, type, amt, d, extra = {}) => ({
+      id, customer_id, type, signed_amount: type === 'PAYMENT' ? -amt : amt, payment_mode: type === 'PAYMENT' ? 'UPI' : null, note: null,
+      entry_date: dbDate(d), reverses_entry_id: null, created_by: 1, created_at: new Date(), products: [], creator: { username: 'admin' }, ...extra,
+    });
+    entries = [
+      e(1, 1, 'CREDIT_GIVEN', 500, '2026-10-10'),
+      e(2, 1, 'CREDIT_GIVEN', 300, DAY),
+      e(3, 1, 'PAYMENT', 200, DAY),
+      e(4, 1, 'CREDIT_GIVEN', 50, '2026-10-16'), // after the day
+      e(5, 3, 'CREDIT_GIVEN', 90, DAY), // deleted customer
+      e(6, 2, 'PAYMENT', 40, DAY),
+    ];
+    const day = (d) => d.getTime();
+    m.customerLedgerEntry.findMany.mockImplementation(async ({ where }) => {
+      if (where.reverses_entry_id) return [];
+      return entries.filter((x) => day(x.entry_date) === day(where.entry_date) && where.type.in.includes(x.type)
+        && (!where.customer || customers.find((c) => c.id === x.customer_id).is_active === where.customer.is_active));
+    });
+    m.customer.findMany.mockImplementation(async ({ where }) => customers.filter((c) => where.id.in.includes(c.id)).map(({ id, name, mobile }) => ({ id, name, mobile })));
+    m.customerLedgerEntry.groupBy.mockImplementation(async ({ where }) => {
+      const sums = {};
+      entries.filter((x) => day(x.entry_date) <= where.entry_date.lte.getTime()
+        && (where.customer_id ? where.customer_id.in.includes(x.customer_id) : customers.find((c) => c.id === x.customer_id).is_active))
+        .forEach((x) => { sums[x.customer_id] = (sums[x.customer_id] || 0) + Number(x.signed_amount); });
+      return Object.entries(sums).map(([cid, sum]) => ({ customer_id: Number(cid), _sum: { signed_amount: sum } }));
+    });
+  });
+
+  test('lists active customers with that day\'s credit, recovery and balance, and leaves out deleted customers', async ({ request }) => {
+    const res = await summary(request, `?date=${DAY}`);
+    expect(res.status()).toBe(200);
+    const body = await res.json();
+    expect(body.rows).toEqual([
+      { customer_id: 1, name: 'Ramesh', mobile: '9000000001', credit_given: 300, recovered: 200, balance_owed: 600 },
+      { customer_id: 2, name: 'Suresh', mobile: '9000000002', credit_given: 0, recovered: 40, balance_owed: 0 - 40 },
+    ]);
+    expect(body.totals).toMatchObject({ credit_given: 300, recovered: 240 });
+    expect(body.total_outstanding).toBe(600);
+  });
+
+  test('the credit and recovery views add products and payment modes but never who added them', async ({ request }) => {
+    const credit = await (await summary(request, `?date=${DAY}&view=credit`)).json();
+    expect(credit.rows).toEqual([{ customer_id: 1, name: 'Ramesh', mobile: '9000000001', credit_given: 300, recovered: 200, balance_owed: 600, products: [] }]);
+    const recovery = await (await summary(request, `?date=${DAY}&view=recovery`)).json();
+    expect(recovery.rows.map((r) => r.payment_modes)).toEqual([['UPI'], ['UPI']]);
+    expect(JSON.stringify(recovery)).not.toContain('added_by');
+  });
+
+  test('rejects a bad date, a future date and a bad view', async ({ request }) => {
+    for (const qs of ['?date=abc', '?date=2999-01-01', '?view=bogus']) expect((await summary(request, qs)).status(), qs).toBe(400);
+  });
+
+  test('is for salespersons only', async ({ request }) => {
+    expect((await summary(request, '', { Authorization: `Bearer ${makeAdminToken()}` })).status()).toBe(403);
+    expect((await request.get('/api/sales-credit/daily-summary')).status()).toBe(403);
+  });
+});
+
 test.describe('POST /api/sales-credit/customers/:id/entries', () => {
   test('records a payment dated today, attributed to the salesperson and audited', async ({ request }) => {
     const res = await post(request, 1, { type: 'PAYMENT', amount: 200, payment_mode: 'CASH' });

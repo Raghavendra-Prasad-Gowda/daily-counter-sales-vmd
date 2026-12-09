@@ -56,6 +56,7 @@ const ROUTES = [
   ['DELETE', '/api/customers/1/entries/1', 'admin'],
   // salesperson customer credit (salesperson only)
   ['GET', '/api/sales-credit/customers', 'sales'],
+  ['GET', '/api/sales-credit/daily-summary', 'sales'],
   ['GET', '/api/sales-credit/customers/1/ledger', 'sales'],
   ['POST', '/api/sales-credit/customers/1/entries', 'sales'],
   // inventory

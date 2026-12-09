@@ -17,6 +17,7 @@ const { DB_TRANSACTION_TIMEOUT_MS } = require('../utils/constants');
 const { parsePaging, buildPagination } = require('../utils/pagination');
 const { toPaise, fromPaise } = require('../utils/customerLedger');
 const { getIndiaDate, toDbDate, formatEntry, recordLedgerEntry, loadLedgerView } = require('../services/customerLedgerService');
+const { loadDailySummary } = require('../services/dailySummaryService');
 
 const DUPLICATE_WINDOW_MS = 60 * 1000;
 const MAX_SEARCH_LENGTH = 100;
@@ -100,4 +101,13 @@ const createEntry = asyncHandler(async (req, res) => {
     res.status(201).json(formatEntry(entry));
 });
 
-module.exports = { getCustomers, getCustomerLedger, createEntry };
+/**
+ * Read-only daily summary: the same figures as the admin Daily Summary, but only active customers and no
+ * "added by" names (who recorded an entry is an admin detail).
+ */
+const getDailySummary = asyncHandler(async (req, res) => {
+    const summary = await loadDailySummary(req.query, { activeOnly: true });
+    res.status(200).json({ ...summary, rows: summary.rows.map(({ added_by, ...row }) => row) }); // eslint-disable-line no-unused-vars
+});
+
+module.exports = { getCustomers, getCustomerLedger, createEntry, getDailySummary };

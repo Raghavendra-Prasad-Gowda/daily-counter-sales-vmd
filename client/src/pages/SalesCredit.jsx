@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { Link } from 'react-router-dom';
 import api from '../api/axios';
-import { Plus, Search, Wallet, ChevronsLeft, ChevronsRight, Users } from 'lucide-react';
+import { Plus, Search, Wallet, ChevronsLeft, ChevronsRight, Users, CalendarDays } from 'lucide-react';
 import Notification from '../components/Notification';
 import InlineLoader from '../components/InlineLoader';
 import ProductPicker from '../components/ProductPicker';
@@ -159,9 +160,15 @@ const SalesCredit = () => {
 
     return (
         <div className="space-y-4">
-            <div className="bg-slate-50/80 backdrop-blur-sm rounded-xl shadow-sm border border-slate-200 p-3 sm:p-4 md:p-6">
-                <h2 className="text-xl sm:text-2xl md:text-3xl font-extrabold text-gray-900 tracking-tight">Customer Credit</h2>
-                <p className="text-xs sm:text-sm text-gray-500 mt-1">Pick a customer to record a payment or credit. Entries cannot be changed once saved — ask an admin to correct a mistake.</p>
+            <div className="bg-slate-50/80 backdrop-blur-sm rounded-xl shadow-sm border border-slate-200 p-3 sm:p-4 md:p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div>
+                    <h2 className="text-xl sm:text-2xl md:text-3xl font-extrabold text-gray-900 tracking-tight">Customer Credit</h2>
+                    <p className="text-xs sm:text-sm text-gray-500 mt-1">Pick a customer to record a payment or credit. Entries cannot be changed once saved — ask an admin to correct a mistake.</p>
+                </div>
+                <Link to="/sales-credit/daily-summary"
+                    className="flex items-center justify-center whitespace-nowrap text-sm sm:text-base px-4 py-2 bg-white text-blue-700 border border-blue-200 rounded-lg hover:bg-blue-50">
+                    <CalendarDays className="w-4 h-4 sm:w-5 sm:h-5 mr-2" /> Daily Summary
+                </Link>
             </div>
 
             {creditLocked && (
