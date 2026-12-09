@@ -11,7 +11,7 @@ const api = mockApi();
 vi.mock('../api/axios', () => ({ default: api }));
 
 const { default: SalesCredit } = await import('./SalesCredit');
-const { getIndiaDate, getYesterday } = await import('../utils/dateUtils');
+const { getIndiaDate } = await import('../utils/dateUtils');
 const TODAY = getIndiaDate();
 
 const CUSTOMERS = [{ id: 7, name: 'Ravi Kumar', mobile: '98765 43210', balance: 700 }, { id: 8, name: 'Asha', mobile: null, balance: 0 }];
@@ -292,24 +292,40 @@ describe('SalesCredit — recording entries', () => {
     await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/sales-credit/customers/7/entries', { entry_date: '2026-03-02', type: 'CREDIT_GIVEN', amount: 50 }));
   });
 
-  it('when today is locked, entries open on yesterday and only past dates can be picked', async () => {
+  it('is read-only when today is locked: both entry buttons are disabled and no form can open', async () => {
     api.get.mockImplementation((url) => (url.startsWith('/api/inventory/lock/') && !url.includes('shift-lock')
       ? resolved({ is_locked: true }) : route(url)));
     render(<SalesCredit />);
     fireEvent.click(await screen.findByRole('button', { name: /Ravi Kumar/ }));
     await screen.findByTestId('balance');
-    await screen.findByText(/you can only add entries for past dates/);
+    await screen.findByText(/Customer credit is locked for your shift today/);
+    const pay = screen.getByRole('button', { name: /Record Payment/ });
     const credit = screen.getByRole('button', { name: /Add Credit/ });
-    expect(credit).toBeEnabled();
-    expect(screen.getByRole('button', { name: /Record Payment/ })).toBeEnabled();
+    expect(pay).toBeDisabled();
+    expect(credit).toBeDisabled();
+    fireEvent.click(pay);
     fireEvent.click(credit);
+    expect(screen.queryByRole('heading', { name: 'Record Payment' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Add Credit' })).not.toBeInTheDocument();
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it('a locked past date shows a warning and blocks Save; an open date saves', async () => {
+    api.get.mockImplementation((url) => (url === '/api/inventory/lock/2026-03-01' ? resolved({ is_locked: true }) : route(url)));
+    await openRavi();
+    fireEvent.click(screen.getByRole('button', { name: /Add Credit/ }));
     const form = modalForm('Add Credit');
-    const date = fieldByLabel(form, 'Date');
-    expect(date).toHaveValue(getYesterday());
-    expect(date).toHaveAttribute('max', getYesterday());
+    fireEvent.change(fieldByLabel(form, 'Date'), { target: { value: '2026-03-01' } });
     fireEvent.change(fieldByLabel(form, 'Amount'), { target: { value: '50' } });
+    expect(await screen.findByText(/This date is locked/)).toBeInTheDocument();
+    expect(within(form).getByRole('button', { name: 'Save' })).toBeDisabled();
+    fireEvent.submit(form);
+    expect(api.post).not.toHaveBeenCalled();
+    fireEvent.change(fieldByLabel(form, 'Date'), { target: { value: '2026-03-02' } });
+    await waitFor(() => expect(within(form).getByRole('button', { name: 'Save' })).toBeEnabled());
+    expect(screen.queryByText(/This date is locked/)).not.toBeInTheDocument();
     fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/sales-credit/customers/7/entries', { entry_date: getYesterday(), type: 'CREDIT_GIVEN', amount: 50 }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/sales-credit/customers/7/entries', { entry_date: '2026-03-02', type: 'CREDIT_GIVEN', amount: 50 }));
   });
 
   it('cancel closes the form without saving', async () => {

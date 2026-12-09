@@ -4,7 +4,7 @@
  * A deliberately narrow surface next to the admin-only customers controller:
  *   - customers: id, name, mobile and balance only (no creator, no deleted customers)
  *   - ledger: read-only
- *   - entries: create only — dated today unless the salesperson picks an earlier date (never a future one); locks apply to today's entries only, past dates are open, a payment above what is owed is kept as an advance only when confirmed (allow_excess), refused once their shift or the day is locked, and an identical
+ *   - entries: create only — dated today unless the salesperson picks an earlier date (never a future one); refused when that date is locked (admin or auto-lock), a payment above what is owed is kept as an advance only when confirmed (allow_excess), refused once their shift or the day is locked, and an identical
  *     entry repeated within a minute is refused. There is no edit or delete; admins correct mistakes.
  * Customers can never be created or changed from here.
  */
@@ -29,10 +29,10 @@ const assertEntriesOpen = async (shiftId, date) => {
     const day = toDbDate(date);
     if (shiftId) {
         const shiftLock = await prisma.shiftLock.findUnique({ where: { date_shift_id: { date: day, shift_id: shiftId } } });
-        if (shiftLock?.credit_locked) throw new AppError('Your shift has been finalized and customer credit is locked. Contact admin to record more entries.', 403);
+        if (shiftLock?.credit_locked) throw new AppError('Your shift has been finalized and customer credit is locked for this date. Contact admin to record more entries.', 403);
     }
     const dayLock = await prisma.inventoryLock.findUnique({ where: { date: day } });
-    if (dayLock?.is_locked) throw new AppError('Today has been locked by admin. Contact admin to record more entries.', 403);
+    if (dayLock?.is_locked) throw new AppError('This date has been locked by admin or the auto-lock. Contact admin to record more entries.', 403);
 };
 
 const getCustomers = asyncHandler(async (req, res) => {
@@ -81,8 +81,7 @@ const createEntry = asyncHandler(async (req, res) => {
     const today = getIndiaDate();
     const entryDate = data.entry_date || today;
     if (entryDate > today) throw new AppError('Entry date cannot be in the future', 400);
-    // Past dates are never lock-checked (back-filling a missed entry); only today's books can be closed on the salesperson.
-    if (entryDate === today) await assertEntriesOpen(req.user.shift_id, entryDate);
+    await assertEntriesOpen(req.user.shift_id, entryDate); // the chosen date's lock, whether set by admin or by the auto-lock
 
     const entry = await prisma.$transaction(
         (tx) => recordLedgerEntry(tx, {
