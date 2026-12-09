@@ -5,12 +5,15 @@
 import React from 'react';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { MemoryRouter } from 'react-router-dom';
 import { mockApi, resolved, rejected, fieldByLabel } from '../test/helpers';
 
 const api = mockApi();
 vi.mock('../api/axios', () => ({ default: api }));
 
 const { default: SalesCredit } = await import('./SalesCredit');
+const { getIndiaDate } = await import('../utils/dateUtils');
+const TODAY = getIndiaDate();
 
 const CUSTOMERS = [{ id: 7, name: 'Ravi Kumar', mobile: '98765 43210', balance: 700 }, { id: 8, name: 'Asha', mobile: null, balance: 0 }];
 const PRODUCTS = [{ id: 10, name: 'Milk 500ml', unit: 'Packets' }];
@@ -32,7 +35,7 @@ const route = (url, { ledger = LEDGER, customers = CUSTOMERS } = {}) => {
 };
 
 const openRavi = async () => {
-  render(<SalesCredit />);
+  render(<MemoryRouter><SalesCredit /></MemoryRouter>);
   fireEvent.click(await screen.findByRole('button', { name: /Ravi Kumar/ }));
   await screen.findByTestId('balance');
   await waitFor(() => expect(screen.getByRole('button', { name: /Record Payment/ })).toBeEnabled());
@@ -47,14 +50,14 @@ beforeEach(() => {
 
 describe('SalesCredit — customer list', () => {
   it('lists customers with their balance and offers no add / edit / delete customer controls', async () => {
-    render(<SalesCredit />);
+    render(<MemoryRouter><SalesCredit /></MemoryRouter>);
     expect(await screen.findByText('Ravi Kumar')).toBeInTheDocument();
     expect(screen.getByText('₹700.00')).toBeInTheDocument();
     expect(screen.queryByText(/add new customer|delete customer|restore/i)).not.toBeInTheDocument();
   });
 
   it('shows each customer\'s mobile number, and nothing for a customer without one', async () => {
-    render(<SalesCredit />);
+    render(<MemoryRouter><SalesCredit /></MemoryRouter>);
     await screen.findByText('Ravi Kumar');
     expect(screen.getByText('98765 43210')).toBeInTheDocument();
     expect(screen.getAllByText(/\d{5} \d{5}/)).toHaveLength(1);
@@ -69,7 +72,7 @@ describe('SalesCredit — customer list', () => {
       }
       return route(url);
     });
-    render(<SalesCredit />);
+    render(<MemoryRouter><SalesCredit /></MemoryRouter>);
     expect(await screen.findByText('Person 230')).toBeInTheDocument();
     expect(screen.getByRole('list', { name: 'Customer list' })).toHaveClass('overflow-y-auto');
     expect(screen.getAllByRole('listitem')).toHaveLength(230);
@@ -85,7 +88,7 @@ describe('SalesCredit — customer list', () => {
       }
       return route(url);
     });
-    render(<SalesCredit />);
+    render(<MemoryRouter><SalesCredit /></MemoryRouter>);
     fireEvent.click(await screen.findByRole('button', { name: /Ravi Kumar/ }));
     expect(await screen.findByText('row 230')).toBeInTheDocument();
     expect(api.get.mock.calls.filter(([u]) => u.endsWith('/ledger')).map(([, c]) => c.params.page)).toEqual([1, 2, 3]);
@@ -94,34 +97,34 @@ describe('SalesCredit — customer list', () => {
   });
 
   it('searches on the server after a pause', async () => {
-    render(<SalesCredit />);
+    render(<MemoryRouter><SalesCredit /></MemoryRouter>);
     await screen.findByText('Ravi Kumar');
     fireEvent.change(screen.getByLabelText('Search customers'), { target: { value: 'ash' } });
     await waitFor(() => expect(api.get).toHaveBeenCalledWith('/api/sales-credit/customers', { params: { search: 'ash', limit: 100, page: 1 } }));
   });
 
-  it('explains that credit entries are closed when the day is locked', async () => {
+  it('explains that entries for today are closed when the day is locked', async () => {
     api.get.mockImplementation((url) => (url.startsWith('/api/inventory/lock/') && !url.includes('shift-lock')
       ? resolved({ is_locked: true }) : route(url)));
-    render(<SalesCredit />);
+    render(<MemoryRouter><SalesCredit /></MemoryRouter>);
     expect(await screen.findByText(/Customer credit is locked for your shift today/)).toBeInTheDocument();
   });
 
   it('shows no lock banner when nothing is locked', async () => {
-    render(<SalesCredit />);
+    render(<MemoryRouter><SalesCredit /></MemoryRouter>);
     await screen.findByRole('button', { name: /Ravi Kumar/ });
     expect(screen.queryByText(/Customer credit is locked/)).not.toBeInTheDocument();
   });
 
   it('shows an empty state', async () => {
     api.get.mockImplementation((url) => route(url, { customers: [] }));
-    render(<SalesCredit />);
+    render(<MemoryRouter><SalesCredit /></MemoryRouter>);
     expect(await screen.findByText('No customers yet')).toBeInTheDocument();
   });
 
   it('shows the server message when the list fails', async () => {
     api.get.mockImplementation((url) => (url === '/api/sales-credit/customers' ? rejected('Require Salesperson Role!', 403) : route(url)));
-    render(<SalesCredit />);
+    render(<MemoryRouter><SalesCredit /></MemoryRouter>);
     expect(await screen.findByText('Require Salesperson Role!')).toBeInTheDocument();
   });
 });
@@ -162,7 +165,7 @@ describe('SalesCredit — ledger', () => {
   });
 
   it('asks to select a customer before anything is open, so a payment cannot land on the wrong person', async () => {
-    render(<SalesCredit />);
+    render(<MemoryRouter><SalesCredit /></MemoryRouter>);
     expect(await screen.findByText('Select a customer')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Record Payment/ })).not.toBeInTheDocument();
   });
@@ -177,7 +180,7 @@ describe('SalesCredit — ledger', () => {
   });
 
   it('collapses and expands the customer list', async () => {
-    render(<SalesCredit />);
+    render(<MemoryRouter><SalesCredit /></MemoryRouter>);
     await screen.findByText('Ravi Kumar');
     fireEvent.click(screen.getByRole('button', { name: 'Collapse customer list' }));
     expect(screen.getByRole('button', { name: 'Expand customer list' })).toBeInTheDocument();
@@ -187,7 +190,7 @@ describe('SalesCredit — ledger', () => {
 
   it('shows the server message when the ledger fails to load', async () => {
     api.get.mockImplementation((url) => (url.endsWith('/ledger') ? rejected('Customer not found', 404) : route(url)));
-    render(<SalesCredit />);
+    render(<MemoryRouter><SalesCredit /></MemoryRouter>);
     fireEvent.click(await screen.findByRole('button', { name: /Ravi Kumar/ }));
     expect(await screen.findByText('Customer not found')).toBeInTheDocument();
   });
@@ -205,7 +208,7 @@ describe('SalesCredit — excess payment', () => {
     fireEvent.change(fieldByLabel(form, 'Amount'), { target: { value: '700' } });
     expect(screen.queryByText(/saved as advance/)).not.toBeInTheDocument();
     fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/sales-credit/customers/7/entries', { type: 'PAYMENT', amount: 700, payment_mode: 'CASH' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/sales-credit/customers/7/entries', { entry_date: TODAY, type: 'PAYMENT', amount: 700, payment_mode: 'CASH' }));
   });
 
   it('a payment above what is owed shows the advance notice and sends allow_excess', async () => {
@@ -213,7 +216,7 @@ describe('SalesCredit — excess payment', () => {
     fireEvent.change(fieldByLabel(form, 'Amount'), { target: { value: '1000' } });
     expect(screen.getByText('₹300.00 is more than the ₹700.00 owed. The extra ₹300.00 will be saved as advance.')).toBeInTheDocument();
     fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/sales-credit/customers/7/entries', { type: 'PAYMENT', amount: 1000, payment_mode: 'CASH', allow_excess: true }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/sales-credit/customers/7/entries', { entry_date: TODAY, type: 'PAYMENT', amount: 1000, payment_mode: 'CASH', allow_excess: true }));
   });
 
   it('when nothing is owed the whole payment is an advance', async () => {
@@ -242,7 +245,7 @@ describe('SalesCredit — excess payment', () => {
 });
 
 describe('SalesCredit — recording entries', () => {
-  it('records a payment: sends type, amount and mode — never a date', async () => {
+  it('records a payment: sends type, amount, mode and the date (today by default)', async () => {
     await openRavi();
     fireEvent.click(screen.getByRole('button', { name: /Record Payment/ }));
     const form = modalForm('Record Payment');
@@ -251,7 +254,7 @@ describe('SalesCredit — recording entries', () => {
     expect(fieldByLabel(form, 'Amount')).toHaveValue(700);
     fireEvent.change(fieldByLabel(form, 'Payment mode'), { target: { value: 'UPI' } });
     fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/sales-credit/customers/7/entries', { type: 'PAYMENT', amount: 700, payment_mode: 'UPI' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/sales-credit/customers/7/entries', { entry_date: TODAY, type: 'PAYMENT', amount: 700, payment_mode: 'UPI' }));
     expect(await screen.findByText('Payment recorded')).toBeInTheDocument();
   });
 
@@ -262,7 +265,7 @@ describe('SalesCredit — recording entries', () => {
     fireEvent.change(fieldByLabel(form, 'Amount'), { target: { value: '120.5' } });
     fireEvent.change(fieldByLabel(form, 'Note'), { target: { value: ' Milk ' } });
     fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/sales-credit/customers/7/entries', { type: 'CREDIT_GIVEN', amount: 120.5, note: 'Milk' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/sales-credit/customers/7/entries', { entry_date: TODAY, type: 'CREDIT_GIVEN', amount: 120.5, note: 'Milk' }));
     expect(await screen.findByText('Credit recorded')).toBeInTheDocument();
   });
 
@@ -275,6 +278,55 @@ describe('SalesCredit — recording entries', () => {
     fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('Payment exceeds the amount owed by this customer')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Record Payment' })).toBeInTheDocument();
+  });
+
+  it('lets the salesperson pick an earlier date, and never a future one', async () => {
+    await openRavi();
+    fireEvent.click(screen.getByRole('button', { name: /Add Credit/ }));
+    const form = modalForm('Add Credit');
+    const date = fieldByLabel(form, 'Date');
+    expect(date).toHaveValue(TODAY);
+    expect(date).toHaveAttribute('max', TODAY);
+    fireEvent.change(date, { target: { value: '2026-03-02' } });
+    fireEvent.change(fieldByLabel(form, 'Amount'), { target: { value: '50' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/sales-credit/customers/7/entries', { entry_date: '2026-03-02', type: 'CREDIT_GIVEN', amount: 50 }));
+  });
+
+  it('is read-only when today is locked: both entry buttons are disabled and no form can open', async () => {
+    api.get.mockImplementation((url) => (url.startsWith('/api/inventory/lock/') && !url.includes('shift-lock')
+      ? resolved({ is_locked: true }) : route(url)));
+    render(<MemoryRouter><SalesCredit /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole('button', { name: /Ravi Kumar/ }));
+    await screen.findByTestId('balance');
+    await screen.findByText(/Customer credit is locked for your shift today/);
+    const pay = screen.getByRole('button', { name: /Record Payment/ });
+    const credit = screen.getByRole('button', { name: /Add Credit/ });
+    expect(pay).toBeDisabled();
+    expect(credit).toBeDisabled();
+    fireEvent.click(pay);
+    fireEvent.click(credit);
+    expect(screen.queryByRole('heading', { name: 'Record Payment' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Add Credit' })).not.toBeInTheDocument();
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it('a locked past date shows a warning and blocks Save; an open date saves', async () => {
+    api.get.mockImplementation((url) => (url === '/api/inventory/lock/2026-03-01' ? resolved({ is_locked: true }) : route(url)));
+    await openRavi();
+    fireEvent.click(screen.getByRole('button', { name: /Add Credit/ }));
+    const form = modalForm('Add Credit');
+    fireEvent.change(fieldByLabel(form, 'Date'), { target: { value: '2026-03-01' } });
+    fireEvent.change(fieldByLabel(form, 'Amount'), { target: { value: '50' } });
+    expect(await screen.findByText(/This date is locked/)).toBeInTheDocument();
+    expect(within(form).getByRole('button', { name: 'Save' })).toBeDisabled();
+    fireEvent.submit(form);
+    expect(api.post).not.toHaveBeenCalled();
+    fireEvent.change(fieldByLabel(form, 'Date'), { target: { value: '2026-03-02' } });
+    await waitFor(() => expect(within(form).getByRole('button', { name: 'Save' })).toBeEnabled());
+    expect(screen.queryByText(/This date is locked/)).not.toBeInTheDocument();
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/sales-credit/customers/7/entries', { entry_date: '2026-03-02', type: 'CREDIT_GIVEN', amount: 50 }));
   });
 
   it('cancel closes the form without saving', async () => {
@@ -298,5 +350,10 @@ describe('SalesCredit — recording entries', () => {
     expect(within(form).getByRole('button', { name: 'Save' })).toBeDisabled();
     finish({ data: {} });
     await waitFor(() => expect(screen.queryByRole('heading', { name: 'Record Payment' })).not.toBeInTheDocument());
+  });
+
+  it('links to the salesperson Daily Summary', async () => {
+    render(<MemoryRouter><SalesCredit /></MemoryRouter>);
+    expect(await screen.findByRole('link', { name: /Daily Summary/ })).toHaveAttribute('href', '/sales-credit/daily-summary');
   });
 });

@@ -21,6 +21,7 @@ import AuditLogs from './pages/AuditLogs';
 import Customers from './pages/Customers';
 import CustomerLedger from './pages/CustomerLedger';
 import CustomerDailySummary from './pages/CustomerDailySummary';
+import SalesDailySummary from './pages/SalesDailySummary';
 import SalesCredit from './pages/SalesCredit';
 
 
@@ -125,6 +126,11 @@ function App() {
               <AdminRoute>
                 <CustomerLedger />
               </AdminRoute>
+            } />
+            <Route path="sales-credit/daily-summary" element={
+              <SalespersonRoute>
+                <SalesDailySummary />
+              </SalespersonRoute>
             } />
             <Route path="sales-credit" element={
               <SalespersonRoute>

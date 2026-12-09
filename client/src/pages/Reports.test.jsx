@@ -249,4 +249,10 @@ describe('Reports — salesperson report', () => {
     fireEvent.click(screen.getByRole('button', { name: /counter sales report/i }));
     expect(await screen.findByText('Period Summary')).toBeInTheDocument();
   });
+
+  it('offers a Customer Statement tab that asks for a customer', async () => {
+    mount();
+    fireEvent.click(screen.getByRole('button', { name: /customer statement/i }));
+    expect(await screen.findByText('Select a customer to see their statement.')).toBeInTheDocument();
+  });
 });

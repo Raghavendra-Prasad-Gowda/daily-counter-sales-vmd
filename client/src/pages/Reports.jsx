@@ -1,12 +1,13 @@
 import React, { useState, useEffect, useRef } from 'react';
 import api from '../api/axios';
 import {
-    Calendar, Printer, BarChart3, Users, User, AlertCircle, Wallet
+    Calendar, Printer, BarChart3, Users, User, AlertCircle, Wallet, FileText
 } from 'lucide-react';
 import clsx from 'clsx';
 import Notification from '../components/Notification';
 import DateRangePicker from '../components/DateRangePicker';
 import CustomerCreditReport from '../components/CustomerCreditReport';
+import CustomerStatementReport from '../components/CustomerStatementReport';
 import { getIndiaDate, getYesterday } from '../utils/dateUtils';
 
 const fmt = (v) => {
@@ -669,7 +670,8 @@ const SalespersonReport = () => {
 const TABS = [
     { id: 'counter', label: 'Counter Sales Report', icon: BarChart3, description: 'Total sold & sales across all shifts for any date range' },
     { id: 'salesperson', label: 'Salesperson Report', icon: Users, description: 'Individual salesperson sales, earnings & profit' },
-    { id: 'customerCredit', label: 'Customer Credit Report', icon: Wallet, description: 'Credit given to customers and amounts recovered, by who added it' }
+    { id: 'customerCredit', label: 'Customer Credit Report', icon: Wallet, description: 'Credit given to customers and amounts recovered, by who added it' },
+    { id: 'customerStatement', label: 'Customer Statement', icon: FileText, description: 'One customer\'s ledger for a date range, with running balance' }
 ];
 
 const Reports = () => {
@@ -685,7 +687,7 @@ const Reports = () => {
 
             {/* Tab Switcher */}
             <div className="no-print">
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                     {TABS.map(tab => {
                         const Icon = tab.icon;
                         const active = activeTab === tab.id;
@@ -723,6 +725,7 @@ const Reports = () => {
             {activeTab === 'counter' && <CounterSalesReport />}
             {activeTab === 'salesperson' && <SalespersonReport />}
             {activeTab === 'customerCredit' && <CustomerCreditReport />}
+            {activeTab === 'customerStatement' && <CustomerStatementReport />}
         </div>
     );
 };

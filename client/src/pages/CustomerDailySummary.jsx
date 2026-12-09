@@ -35,7 +35,7 @@ const CELL = 'px-3 md:px-6 py-3 sm:py-4 text-xs sm:text-sm text-right whitespace
  * Admin-only daily view: for one day (today by default) how much credit was given to and recovered
  * from each customer who had activity, and what each of them owes as of the end of that day.
  */
-const CustomerDailySummary = () => {
+const CustomerDailySummary = ({ endpoint = '/api/customers/daily-summary', backTo = '/customers', backLabel = 'Back to customers', salesperson = false }) => {
     const today = getIndiaDate();
     const [date, setDate] = useState(today);
     const [page, setPage] = useState(1);
@@ -49,7 +49,7 @@ const CustomerDailySummary = () => {
         try {
             const params = { date, page, limit: PAGE_SIZE };
             if (view) params.view = view;
-            const res = await api.get('/api/customers/daily-summary', { params });
+            const res = await api.get(endpoint, { params });
             setSummary({ ...EMPTY_SUMMARY, ...res.data });
             // The server clamps a page past the end (e.g. after switching to a shorter day); follow it.
             if (res.data.pagination && res.data.pagination.page !== page) setPage(res.data.pagination.page);
@@ -59,7 +59,7 @@ const CustomerDailySummary = () => {
         } finally {
             setLoading(false);
         }
-    }, [date, page, view]);
+    }, [endpoint, date, page, view]);
 
     useEffect(() => {
         fetchSummary();
@@ -77,14 +77,15 @@ const CustomerDailySummary = () => {
     const changeView = (value) => { setView(value); setPage(1); };
     const isCredit = view === 'credit';
     const isRecovery = view === 'recovery';
-    const columns = view ? 6 : 5;
+    // A salesperson sees no per-customer ledger link (read-only; their ledger lives on the Customer Credit page).
+    const columns = (view ? 6 : 5) - (salesperson ? 1 : 0);
 
     const { rows, totals, total_outstanding: totalOutstanding, total_advance: totalAdvance, pagination } = summary;
 
     return (
         <div className="space-y-6">
-            <Link to="/customers" className="inline-flex items-center text-sm text-blue-600 hover:text-blue-800">
-                <ArrowLeft className="w-4 h-4 mr-1" /> Back to customers
+            <Link to={backTo} className="inline-flex items-center text-sm text-blue-600 hover:text-blue-800">
+                <ArrowLeft className="w-4 h-4 mr-1" /> {backLabel}
             </Link>
 
             <div className="bg-slate-50/80 rounded-xl shadow-sm border border-slate-200 p-4 md:p-6 flex flex-col sm:flex-row gap-4 sm:justify-between sm:items-end">
@@ -152,7 +153,7 @@ const CustomerDailySummary = () => {
                             {isRecovery && <th className={`${HEAD} text-left`}>Mode</th>}
                             {view && <th className={`${HEAD} text-left`}>Added by</th>}
                             <th className={`${HEAD} text-right`}>{labels.owes}</th>
-                            <th className="px-2 sm:px-4 py-3 text-center text-xs font-bold text-blue-800 uppercase tracking-wide align-bottom"><span className="sr-only sm:not-sr-only">Ledger</span></th>
+                            {!salesperson && <th className="px-2 sm:px-4 py-3 text-center text-xs font-bold text-blue-800 uppercase tracking-wide align-bottom"><span className="sr-only sm:not-sr-only">Ledger</span></th>}
                         </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-200">
@@ -206,12 +207,12 @@ const CustomerDailySummary = () => {
                                 <td className={`${CELL} font-semibold ${balanceTextClass(r.balance_owed)}`}>
                                     {formatBalance(r.balance_owed)}
                                 </td>
-                                <td className="px-2 sm:px-4 py-3 sm:py-4 text-center">
+                                {!salesperson && <td className="px-2 sm:px-4 py-3 sm:py-4 text-center">
                                     <Link to={`/customers/${r.customer_id}`} className="inline-flex text-blue-600 hover:text-blue-900"
                                         title={`Open ledger for ${r.name}`} aria-label={`Open ledger for ${r.name}`}>
                                         <BookOpen className="w-4 h-4 sm:w-5 sm:h-5" />
                                     </Link>
-                                </td>
+                                </td>}
                             </tr>
                         ))}
                     </tbody>
@@ -225,7 +226,7 @@ const CustomerDailySummary = () => {
                                 {!isCredit && <td className={`${CELL} py-3 font-bold text-green-600`}>{formatRupees(totals.recovered)}</td>}
                                 {view && <td colSpan="2" />}
                                 <td className={`${CELL} py-3 font-bold text-gray-900`}>{formatRupees(totals.balance_owed)}</td>
-                                <td />
+                                {!salesperson && <td />}
                             </tr>
                         </tfoot>
                     )}
