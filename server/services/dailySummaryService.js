@@ -33,8 +33,12 @@ const mergeProducts = (entries) => {
 };
 const distinct = (values) => [...new Set(values.filter(Boolean))];
 
-/** `activeOnly` leaves deleted customers out (salespersons never see them). Returns the response body. */
-const loadDailySummary = async (query, { activeOnly = false } = {}) => {
+/**
+ * `activeOnly` leaves deleted customers out (salespersons never see them).
+ * `createdBy` (a user id) limits the day's credit / recovery figures to entries that user recorded.
+ * Balances stay the customer's real balance. Returns the response body.
+ */
+const loadDailySummary = async (query, { activeOnly = false, createdBy = null } = {}) => {
     const today = getIndiaDate();
     const raw = query.date;
     if (raw !== undefined && (typeof raw !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(raw))) {
@@ -52,7 +56,8 @@ const loadDailySummary = async (query, { activeOnly = false } = {}) => {
         where: {
             entry_date: day,
             type: { in: [LEDGER_TYPES.CREDIT_GIVEN, LEDGER_TYPES.PAYMENT] },
-            ...(activeOnly && { customer: { is_active: true } })
+            ...(activeOnly && { customer: { is_active: true } }),
+            ...(createdBy != null && { created_by: createdBy })
         },
         include: ENTRY_INCLUDE
     });
