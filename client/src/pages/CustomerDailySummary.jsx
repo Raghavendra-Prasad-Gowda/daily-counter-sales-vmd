@@ -108,8 +108,15 @@ const CustomerDailySummary = ({ endpoint = '/api/customers/daily-summary', backT
                             type="date"
                             max={today}
                             value={date}
-                            // An emptied picker would send no date; keep the last valid one instead.
-                            onChange={(e) => { if (e.target.value) { setDate(e.target.value); setPage(1); } }}
+                            // An emptied picker would send no date; keep the last valid one instead. `max` is not
+                            // enforced by every browser (iPad Safari), so a future date becomes today here.
+                            onChange={(e) => {
+                                const value = e.target.value;
+                                if (!value) return;
+                                if (value > today) setNotification({ type: 'info', message: "Future dates can't be selected. Showing today instead." });
+                                setDate(value > today ? today : value);
+                                setPage(1);
+                            }}
                             className="mt-1 block border border-gray-300 rounded-md shadow-sm p-2 text-sm bg-white"
                         />
                     </div>

@@ -121,6 +121,18 @@ describe('CustomerCreditAggregate', () => {
     await waitFor(() => expect(api.get).toHaveBeenLastCalledWith(expect.any(String), { params: { date: TODAY } }));
   });
 
+  it('a future date (iPad Safari ignores max) becomes today with a note, and is never requested', async () => {
+    mount();
+    await screen.findByText('Ramesh');
+    fireEvent.change(screen.getByLabelText('Date'), { target: { value: '2026-10-15' } });
+    await waitFor(() => expect(api.get).toHaveBeenLastCalledWith('/api/customers/daily-summary/by-salesperson', { params: { date: '2026-10-15' } }));
+    fireEvent.change(screen.getByLabelText('Date'), { target: { value: '2026-10-20' } });
+    expect(screen.getByLabelText('Date')).toHaveValue(TODAY);
+    expect(await screen.findByText("Future dates can't be selected. Showing today instead.")).toBeInTheDocument();
+    await waitFor(() => expect(api.get).toHaveBeenLastCalledWith('/api/customers/daily-summary/by-salesperson', { params: { date: TODAY } }));
+    expect(api.get.mock.calls.some((c) => c[1]?.params?.date === '2026-10-20')).toBe(false);
+  });
+
   it('shows an empty state on a quiet day, with zero tiles and no footer', async () => {
     api.get.mockImplementation(() => resolved(data({
       rows: [], columns: [col('11', 'ravi', 'Morning', 0, 0, 1 - 1)],
