@@ -218,4 +218,13 @@ describe('CustomerCreditAggregate', () => {
       expect(within(body()).queryByText('Ramesh')).not.toBeInTheDocument();
     });
   });
+
+  it('a long day scrolls inside the table card with headings and totals kept in view', async () => {
+    mount();
+    await screen.findByText('Ramesh');
+    expect(screen.getByTestId('aggregate-scroll')).toHaveClass('overflow-auto', 'max-h-[70vh]');
+    const [head, , foot] = within(table()).getAllByRole('rowgroup');
+    expect(head).toHaveClass('sticky', 'top-0');
+    expect(foot).toHaveClass('sticky', 'bottom-0');
+  });
 });

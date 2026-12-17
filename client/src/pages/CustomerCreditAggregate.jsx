@@ -135,11 +135,12 @@ const CustomerCreditAggregate = () => {
             </div>
 
             {/* ── Customer × salesperson table ── */}
-            <div className="relative bg-white rounded-xl shadow-sm border border-gray-200 overflow-x-auto">
+            {/* Scrolls inside its own card both ways: headings stay on top, the totals row at the bottom, the Customer column on the left. */}
+            <div data-testid="aggregate-scroll" className="relative bg-white rounded-xl shadow-sm border border-gray-200 overflow-auto max-h-[70vh]">
                 <table className="min-w-full" aria-label="Credit by customer and salesperson">
-                    <thead className="bg-blue-50 text-blue-800">
+                    <thead className="bg-blue-50 text-blue-800 sticky top-0 z-20">
                         <tr>
-                            <th rowSpan={2} className="px-3 py-2 text-left text-xs font-bold uppercase tracking-wide sticky left-0 bg-blue-50 z-10 border-b border-blue-200 align-bottom">Customer</th>
+                            <th rowSpan={2} className="px-3 py-2 text-left text-xs font-bold uppercase tracking-wide sticky left-0 bg-blue-50 z-30 border-b border-blue-200 align-bottom">Customer</th>
                             {columns.map(c => (
                                 <th key={c.key} colSpan={2} className={`px-2 pt-2 text-center text-xs font-bold ${GROUP}`}>
                                     {c.name}{c.shift_name && <span className="block text-[10px] font-medium text-blue-600">{c.shift_name}</span>}
@@ -200,9 +201,9 @@ const CustomerCreditAggregate = () => {
                         ))}
                     </tbody>
                     {!loading && rows.length > 0 && (
-                        <tfoot className="bg-gray-50 border-t-2 border-gray-200">
+                        <tfoot className="bg-gray-50 border-t-2 border-gray-200 sticky bottom-0 z-20">
                             <tr>
-                                <th scope="row" className="px-3 py-3 text-left text-xs sm:text-sm font-bold text-gray-700 whitespace-nowrap sticky left-0 bg-gray-50 z-10">
+                                <th scope="row" className="px-3 py-3 text-left text-xs sm:text-sm font-bold text-gray-700 whitespace-nowrap sticky left-0 bg-gray-50 z-30">
                                     Total ({totals.customers} {totals.customers === 1 ? 'customer' : 'customers'})
                                 </th>
                                 {columns.map(c => [
