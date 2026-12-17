@@ -61,6 +61,19 @@ const mount = () => render(<Reports />);
 const lastReportUrl = () => api.get.mock.calls.map((c) => c[0]).filter((u) => u.startsWith('/api/reports')).at(-1);
 const dateInputs = (container) => container.querySelectorAll('input[type="date"]');
 
+
+// A request that stays open until resolve() is called, and rejects like axios when its signal aborts.
+const pending = () => {
+  const calls = [];
+  const get = (url, opts = {}) => new Promise((resolve, reject) => {
+    const call = { url, resolve: (data) => resolve({ data }) };
+    opts.signal?.addEventListener('abort', () => reject(Object.assign(new Error('canceled'), { name: 'CanceledError' })));
+    calls.push(call);
+  });
+  return { calls, get };
+};
+const loadingShown = () => screen.queryByText('Loading report…') !== null;
+
 describe('Reports — counter sales report', () => {
   it('defaults to yesterday (India) as a single day', async () => {
     const { container } = mount();
@@ -145,6 +158,29 @@ describe('Reports — counter sales report', () => {
     expect(await screen.findByText('Failed to load report.')).toBeInTheDocument();
   });
 
+  it('keeps loading until the newest range answers; the cancelled one changes nothing', async () => {
+    const req = pending();
+    api.get.mockImplementation(req.get);
+    const { container } = mount();
+    await waitFor(() => expect(req.calls).toHaveLength(1));
+    expect(loadingShown()).toBe(true);
+    fireEvent.change(dateInputs(container)[0], { target: { value: '2026-03-31' } });
+    await waitFor(() => expect(req.calls).toHaveLength(2)); // first request aborted, second sent
+    await new Promise((r) => setTimeout(r, 0));
+    expect(loadingShown()).toBe(true);                      // the aborted answer did not end loading
+    expect(screen.queryByText('Failed to load report.')).not.toBeInTheDocument();
+    req.calls[1].resolve(counterReport({ days: 3 }));
+    expect(await screen.findByText('3 days')).toBeInTheDocument();
+    expect(loadingShown()).toBe(false);
+  });
+
+  it('a failed load ends the loading state as well as showing the error', async () => {
+    api.get.mockImplementation(() => rejected('x', 500));
+    mount();
+    expect(await screen.findByText('Failed to load report.')).toBeInTheDocument();
+    expect(loadingShown()).toBe(false);
+  });
+
   it('does not report cancelled requests as errors', async () => {
     api.get.mockImplementation(() => Promise.reject(Object.assign(new Error('c'), { name: 'CanceledError' })));
     mount();
@@ -221,6 +257,32 @@ describe('Reports — salesperson report', () => {
     api.get.mockImplementation((url) => (url === '/api/users' ? resolved(users) : rejected('x', 500)));
     await open();
     expect(await screen.findByText('Failed to load report.')).toBeInTheDocument();
+  });
+
+  it('switching salesperson mid-load keeps loading until the new report answers', async () => {
+    const req = pending();
+    api.get.mockImplementation((url, opts) => {
+      if (url === '/api/users') return resolved(users);
+      return url.startsWith('/api/reports/salespersons') ? req.get(url, opts) : resolved(counterReport());
+    });
+    const { container } = await open();
+    await waitFor(() => expect(req.calls).toHaveLength(1));
+    expect(loadingShown()).toBe(true);
+    fireEvent.change(container.querySelector('select'), { target: { value: '11' } });
+    await waitFor(() => expect(req.calls).toHaveLength(2));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(loadingShown()).toBe(true);
+    expect(screen.queryByText('Failed to load report.')).not.toBeInTheDocument();
+    req.calls[1].resolve(spReport());
+    expect(await screen.findByText('No sales data for sam.')).toBeInTheDocument();
+    expect(loadingShown()).toBe(false);
+  });
+
+  it('shows no loading state before a salesperson is selected', async () => {
+    api.get.mockImplementation((url) => (url === '/api/users' ? resolved([users[0]]) : resolved(spReport())));
+    await open();
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith('/api/users'));
+    expect(loadingShown()).toBe(false);
   });
 
   it('does nothing until a salesperson exists', async () => {
