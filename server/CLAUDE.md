@@ -510,6 +510,8 @@ Log files rotate at 5 MB, keep 5 files max:
 
 Coverage gate (`.c8rc.json`): lines/statements ≥ 95 %, functions ≥ 90 %, branches ≥ 80 %. Current: ~99.5 % lines.
 
+`package.json` `overrides` pins `c8` → `test-exclude`'s `glob` (^15.0.5) and `minimatch` (^11.0.13) to patched versions (npm audit advisories; `npm audit fix --force` would downgrade c8 to 9). Remove the override once a c8 release ships those versions itself.
+
 Tests run the real Express app **in-process against a mocked Prisma client** — no database needed. Two styles:
 
 | Style | Files | Purpose |
