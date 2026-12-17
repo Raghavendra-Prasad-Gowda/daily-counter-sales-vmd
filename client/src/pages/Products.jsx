@@ -7,7 +7,6 @@ import ConfirmationModal from '../components/ConfirmationModal';
 const Products = () => {
     const [products, setProducts] = useState([]);
     const [categories, setCategories] = useState([]);
-    const [loading, setLoading] = useState(true);
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [editingProduct, setEditingProduct] = useState(null);
     const [notification, setNotification] = useState(null);
@@ -27,19 +26,8 @@ const Products = () => {
         try {
             const res = await api.get('/api/products');
             setProducts(res.data);
-        } catch (error) {
+        } catch {
             setNotification({ type: 'error', message: 'Failed to load products. Please refresh.' });
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    const fetchCategories = async () => {
-        try {
-            const res = await api.get('/api/categories');
-            setCategories(res.data.filter(c => c.is_active));
-        } catch (error) {
-            setNotification({ type: 'error', message: 'Failed to load categories.' });
         }
     };
 
@@ -59,8 +47,7 @@ const Products = () => {
                 if (error.name !== 'CanceledError' && error.name !== 'AbortError') {
                             setNotification({ type: 'error', message: 'Failed to load data. Please refresh.' });
                 }
-            })
-            .finally(() => setLoading(false));
+            });
 
         return () => controller.abort();
     }, []);
@@ -123,7 +110,7 @@ const Products = () => {
             await api.delete(`/api/products/${id}`);
             setNotification({ type: 'success', message: 'Product archived successfully' });
             fetchProducts();
-        } catch (error) {
+        } catch {
             setNotification({ type: 'error', message: 'Failed to delete product' });
         } finally {
             setSubmitting(false);

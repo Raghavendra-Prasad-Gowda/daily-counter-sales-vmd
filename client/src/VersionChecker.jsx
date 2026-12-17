@@ -53,6 +53,7 @@ const VersionChecker = () => {
             clearInterval(interval);
             document.removeEventListener('visibilitychange', handleVisibilityChange);
         };
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- mount-only: one interval and listener for the app's lifetime
     }, []);
 
     if (!newVersionAvailable) return null;

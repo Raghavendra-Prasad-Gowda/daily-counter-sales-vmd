@@ -60,7 +60,7 @@ const Settings = () => {
                 username: response.data.username,
                 mobile: response.data.mobile
             });
-        } catch (error) {
+        } catch {
             setNotification({ type: 'error', message: 'Failed to load profile. Please refresh.' });
         }
     };

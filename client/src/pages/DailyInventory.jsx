@@ -43,6 +43,7 @@ const DailyInventory = () => {
         const controller = new AbortController();
         fetchLockStatus(controller.signal);
         return () => controller.abort();
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- refetch per date; fetchLockStatus is recreated each render
     }, [selectedDate]);
 
     // Warn before closing/refreshing with unsaved changes
@@ -77,6 +78,7 @@ const DailyInventory = () => {
             }
         }
         prevShiftLocksRef.current = shiftLocks;
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- compare lock changes only; the user does not change within a session
     }, [shiftLocks]);
 
     // Poll shift lock status every 60 s for non-first-shift salespersons
@@ -85,6 +87,7 @@ const DailyInventory = () => {
         if (!user?.shift || user.shift.display_order <= 1) return;
         const interval = setInterval(() => fetchLockStatus(null), 60000);
         return () => clearInterval(interval);
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- restart polling per date only; fetchLockStatus is recreated each render
     }, [selectedDate]);
 
     // ── Day-level lock toggle (admin only) ───────────────────────────────────
@@ -115,7 +118,7 @@ const DailyInventory = () => {
                 setNotification({ type: 'success', message: 'Sheet locked successfully' });
             }
             await fetchLockStatus(null);
-        } catch (error) {
+        } catch {
             setNotification({ type: 'error', message: 'Failed to toggle lock status' });
         } finally {
             setLoading(false);
@@ -152,7 +155,7 @@ const DailyInventory = () => {
             else await api.delete(url);
             setNotification({ type: 'success', message: `${SCOPE_LABEL[scope].replace(/^./, c => c.toUpperCase())} ${lock ? 'locked' : 'unlocked'} successfully` });
             await fetchLockStatus(null);
-        } catch (error) {
+        } catch {
             setNotification({ type: 'error', message: `Failed to ${lock ? 'lock' : 'unlock'} ${SCOPE_LABEL[scope]}` });
         } finally {
             setLoading(false);

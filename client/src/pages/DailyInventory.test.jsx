@@ -3,7 +3,7 @@
  * InventoryForm is stubbed (own suite); it records the props the page passes.
  */
 import React from 'react';
-import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mockApi, resolved, rejected } from '../test/helpers';
 
