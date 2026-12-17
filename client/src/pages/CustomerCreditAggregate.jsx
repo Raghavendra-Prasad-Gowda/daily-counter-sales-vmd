@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../api/axios';
-import { ArrowLeft, BookOpen } from 'lucide-react';
+import { ArrowLeft, BookOpen, Search, X } from 'lucide-react';
 import Notification from '../components/Notification';
 import InlineLoader from '../components/InlineLoader';
 import { formatRupees } from '../utils/constants';
@@ -30,6 +30,7 @@ const CustomerCreditAggregate = () => {
     const [date, setDate] = useState(today);
     const [data, setData] = useState(EMPTY);
     const [loading, setLoading] = useState(true);
+    const [search, setSearch] = useState('');
     const [notification, setNotification] = useState(null);
     const latest = useRef(0);
 
@@ -54,6 +55,11 @@ const CustomerCreditAggregate = () => {
     const owesLabel = isToday ? 'Owes till now' : `Owes till ${formatShortDate(date)}`;
     const { columns, rows, totals, total_outstanding: totalOutstanding, total_advance: totalAdvance } = data;
     const span = 1 + (columns.length + 1) * 2 + 2;
+    // Every row of the day is already loaded, so search filters them here (name or mobile).
+    const term = search.trim().toLowerCase();
+    const shown = term
+        ? rows.filter(r => r.name.toLowerCase().includes(term) || (r.mobile || '').toLowerCase().includes(term))
+        : rows;
 
     return (
         <div className="space-y-6">
@@ -109,12 +115,32 @@ const CustomerCreditAggregate = () => {
                 </div>
             </section>
 
+            {/* ── Search (filters the loaded rows; the totals stay for the whole day) ── */}
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                <div className="relative w-full sm:max-w-sm">
+                    <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
+                    <input type="search" value={search} onChange={(e) => setSearch(e.target.value)}
+                        aria-label="Search customers" placeholder="Search customer name or mobile"
+                        className="w-full border border-gray-300 rounded-md pl-9 pr-9 py-2 text-sm bg-white focus:ring-blue-500 focus:border-blue-500" />
+                    {search && (
+                        <button type="button" onClick={() => setSearch('')} aria-label="Clear search"
+                            className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-gray-400 hover:text-gray-600">
+                            <X className="w-4 h-4" />
+                        </button>
+                    )}
+                </div>
+                {term && !loading && (
+                    <p className="text-sm text-gray-500" role="status">{shown.length} of {rows.length} customers match</p>
+                )}
+            </div>
+
             {/* ── Customer × salesperson table ── */}
-            <div className="relative bg-white rounded-xl shadow-sm border border-gray-200 overflow-x-auto">
+            {/* Scrolls inside its own card both ways: headings stay on top, the totals row at the bottom, the Customer column on the left. */}
+            <div data-testid="aggregate-scroll" className="relative bg-white rounded-xl shadow-sm border border-gray-200 overflow-auto max-h-[70vh]">
                 <table className="min-w-full" aria-label="Credit by customer and salesperson">
-                    <thead className="bg-blue-50 text-blue-800">
+                    <thead className="bg-blue-50 text-blue-800 sticky top-0 z-20">
                         <tr>
-                            <th rowSpan={2} className="px-3 py-2 text-left text-xs font-bold uppercase tracking-wide sticky left-0 bg-blue-50 z-10 border-b border-blue-200 align-bottom">Customer</th>
+                            <th rowSpan={2} className="px-3 py-2 text-left text-xs font-bold uppercase tracking-wide sticky left-0 bg-blue-50 z-30 border-b border-blue-200 align-bottom">Customer</th>
                             {columns.map(c => (
                                 <th key={c.key} colSpan={2} className={`px-2 pt-2 text-center text-xs font-bold ${GROUP}`}>
                                     {c.name}{c.shift_name && <span className="block text-[10px] font-medium text-blue-600">{c.shift_name}</span>}
@@ -136,7 +162,10 @@ const CustomerCreditAggregate = () => {
                         {!loading && rows.length === 0 && (
                             <tr><td colSpan={span} className="px-6 py-8 text-center text-gray-500">No credit given or payments collected on this day</td></tr>
                         )}
-                        {!loading && rows.map(r => (
+                        {!loading && rows.length > 0 && shown.length === 0 && (
+                            <tr><td colSpan={span} className="px-6 py-8 text-center text-gray-500">No customer matches “{search.trim()}”</td></tr>
+                        )}
+                        {!loading && shown.map(r => (
                             <tr key={r.customer_id} className="hover:bg-gray-50">
                                 <td className="px-3 py-2 sm:py-3 text-xs sm:text-sm sticky left-0 bg-white z-10 align-top">
                                     <div className="font-medium text-gray-900 whitespace-nowrap">{r.name}</div>
@@ -172,9 +201,9 @@ const CustomerCreditAggregate = () => {
                         ))}
                     </tbody>
                     {!loading && rows.length > 0 && (
-                        <tfoot className="bg-gray-50 border-t-2 border-gray-200">
+                        <tfoot className="bg-gray-50 border-t-2 border-gray-200 sticky bottom-0 z-20">
                             <tr>
-                                <th scope="row" className="px-3 py-3 text-left text-xs sm:text-sm font-bold text-gray-700 whitespace-nowrap sticky left-0 bg-gray-50 z-10">
+                                <th scope="row" className="px-3 py-3 text-left text-xs sm:text-sm font-bold text-gray-700 whitespace-nowrap sticky left-0 bg-gray-50 z-30">
                                     Total ({totals.customers} {totals.customers === 1 ? 'customer' : 'customers'})
                                 </th>
                                 {columns.map(c => [
@@ -183,7 +212,8 @@ const CustomerCreditAggregate = () => {
                                 ])}
                                 <td className={`${NUM} ${GROUP} font-extrabold text-red-700 bg-indigo-50`}>{formatRupees(totals.credit_given)}</td>
                                 <td className={`${NUM} font-extrabold text-green-700 bg-indigo-50`}>{formatRupees(totals.recovered)}</td>
-                                <td className={`${NUM} ${GROUP} font-bold text-gray-900`}>{formatRupees(totals.balance_owed)}</td>
+                                {/* No total for Owes till: balances are cumulative and advances are kept apart, so a sum reads wrongly. */}
+                                <td className={`${NUM} ${GROUP}`} />
                                 <td />
                             </tr>
                         </tfoot>

@@ -45,6 +45,12 @@ const parseSummaryDate = (query) => {
     return { date, day: toDbDate(date) };
 };
 
+// Customers in the order the admin set on the customer credit page (display_order), then by name —
+// the same order GET /api/customers uses. A customer with no position yet goes last.
+const byAdminOrder = (a, b) =>
+    (a.display_order ?? Number.MAX_SAFE_INTEGER) - (b.display_order ?? Number.MAX_SAFE_INTEGER)
+    || a.name.localeCompare(b.name);
+
 /**
  * `activeOnly` leaves deleted customers out (salespersons never see them).
  * `createdBy` (a user id) limits the day's credit / recovery figures to entries that user recorded.
@@ -85,7 +91,7 @@ const loadDailySummary = async (query, { activeOnly = false, createdBy = null } 
 
     const ids = [...byCustomer.keys()];
     const [customers, balances, activeBalances] = await Promise.all([
-        ids.length ? prisma.customer.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, mobile: true } }) : [],
+        ids.length ? prisma.customer.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, mobile: true, display_order: true } }) : [],
         ids.length
             ? prisma.customerLedgerEntry.groupBy({
                 by: ['customer_id'],
@@ -108,9 +114,11 @@ const loadDailySummary = async (query, { activeOnly = false, createdBy = null } 
             mobile: c.mobile,
             credit_given: fromPaise(byCustomer.get(c.id).credit),
             recovered: fromPaise(byCustomer.get(c.id).recovered),
-            balance_owed: fromPaise(balanceById.get(c.id) || 0)
+            balance_owed: fromPaise(balanceById.get(c.id) || 0),
+            display_order: c.display_order
         }))
-        .sort((a, b) => a.name.localeCompare(b.name));
+        .sort(byAdminOrder)
+        .map(({ display_order: _order, ...row }) => row);
 
     // The credit / recovery views list only customers with that kind of entry and add what the person needs
     // to check it: the products and who gave the credit, or the payment mode and who took the payment.
@@ -170,7 +178,7 @@ const loadDailySummaryBySalesperson = async (query) => {
             where: { entry_date: day, type: { in: [LEDGER_TYPES.CREDIT_GIVEN, LEDGER_TYPES.PAYMENT] } },
             include: {
                 products: ENTRY_INCLUDE.products,
-                customer: { select: { id: true, name: true, mobile: true } },
+                customer: { select: { id: true, name: true, mobile: true, display_order: true } },
                 creator: { select: { id: true, username: true, role: true, is_active: true, shift: { select: { name: true, display_order: true } } } }
             }
         }),
@@ -236,9 +244,11 @@ const loadDailySummaryBySalesperson = async (query) => {
             cells: Object.fromEntries([...cells.entries()].map(([k, c]) => [k, cellOut(c)])),
             credit_given: fromPaise(total.credit),
             recovered: fromPaise(total.recovered),
-            balance_owed: fromPaise(balanceById.get(customer.id) || 0)
+            balance_owed: fromPaise(balanceById.get(customer.id) || 0),
+            display_order: customer.display_order
         }))
-        .sort((a, b) => a.name.localeCompare(b.name));
+        .sort(byAdminOrder)
+        .map(({ display_order: _order, ...row }) => row);
 
     const totalOf = (key) => fromPaise([...columnTotals.values()].reduce((a, c) => a + c[key], 0));
     const activeSums = activeBalances.map(b => toPaise(b._sum.signed_amount || 0));
