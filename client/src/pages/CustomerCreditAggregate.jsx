@@ -212,7 +212,8 @@ const CustomerCreditAggregate = () => {
                                 ])}
                                 <td className={`${NUM} ${GROUP} font-extrabold text-red-700 bg-indigo-50`}>{formatRupees(totals.credit_given)}</td>
                                 <td className={`${NUM} font-extrabold text-green-700 bg-indigo-50`}>{formatRupees(totals.recovered)}</td>
-                                <td className={`${NUM} ${GROUP} font-bold text-gray-900`}>{formatRupees(totals.balance_owed)}</td>
+                                {/* No total for Owes till: balances are cumulative and advances are kept apart, so a sum reads wrongly. */}
+                                <td className={`${NUM} ${GROUP}`} />
                                 <td />
                             </tr>
                         </tfoot>

@@ -95,7 +95,7 @@ describe('CustomerCreditAggregate', () => {
     const foot = rows[4];
     expect(within(foot).getByText('Total (2 customers)')).toBeInTheDocument();
     expect(within(foot).getByText('₹380.00')).toBeInTheDocument();
-    expect(within(foot).getByText('₹600.00')).toBeInTheDocument();
+    expect(within(foot).queryByText('₹600.00')).not.toBeInTheDocument(); // no total under Owes till
   });
 
   it('links back to the customer list and shows an unknown payment mode as sent', async () => {
