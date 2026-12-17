@@ -700,6 +700,8 @@ test.describe('GET /api/customers/daily-summary', () => {
     const A = customers.find((c) => c.name === 'A Anil').id;
     const B = customers.find((c) => c.name === 'B Bhanu').id;
     const C = customers.find((c) => c.name === 'C Chitra').id;
+    // The admin's customer order (drag and drop): A, B, C — the summary lists rows in this order.
+    [A, B, C].forEach((id, i) => { customers.find((c) => c.id === id).display_order = i + 1; });
     const post = (id, body) => addEntry(request, id, body);
     await post(A, { type: 'CREDIT_GIVEN', amount: 500, entry_date: '2026-10-10' });
     await post(A, { type: 'CREDIT_GIVEN', amount: 300, entry_date: DAY });
@@ -778,7 +780,16 @@ test.describe('GET /api/customers/daily-summary', () => {
     expect((await res.json()).message).toMatch(/credit.*recovery/);
   });
 
-  test('rows are sorted by name', async ({ request }) => {
+  test('rows follow the customer order the admin set, not the name', async ({ request }) => {
+    expect((await summary(request, `?date=${DAY}`)).rows.map((r) => r.name)).toEqual(['A Anil', 'B Bhanu']);
+    customers.find((c) => c.name === 'B Bhanu').display_order = 0; // admin moved Bhanu to the top
+    const body = await summary(request, `?date=${DAY}`);
+    expect(body.rows.map((r) => r.name)).toEqual(['B Bhanu', 'A Anil']);
+    expect(body.rows[0]).not.toHaveProperty('display_order');
+  });
+
+  test('customers with the same position (or none) fall back to name order', async ({ request }) => {
+    customers.forEach((c) => { delete c.display_order; });
     expect((await summary(request, `?date=${DAY}`)).rows.map((r) => r.name)).toEqual(['A Anil', 'B Bhanu']);
   });
 

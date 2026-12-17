@@ -143,6 +143,20 @@ test.describe(`GET ${URL}`, () => {
     expect(body.columns.map((c) => c.name)).toEqual(['suresh', 'kumar', 'old', 'ravi', 'Admin']);
   });
 
+  test('rows follow the customer order the admin set, then name; unplaced customers last', async ({ request }) => {
+    Object.assign(customers[3], { display_order: 1 }); // Gita
+    Object.assign(customers[1], { display_order: 2 }); // Ramesh
+    delete customers[2].display_order;                 // Anil: no position yet
+    try {
+      const body = await (await request.get(`${URL}?date=${DAY}`, { headers: asAdmin() })).json();
+      expect(body.rows.map((r) => r.name)).toEqual(['Gita', 'Ramesh', 'Anil']);
+      expect(body.rows[0]).not.toHaveProperty('display_order'); // used to sort only, not returned
+    } finally {
+      delete customers[3].display_order;
+      delete customers[1].display_order;
+    }
+  });
+
   test('defaults to today and rejects bad or future dates', async ({ request }) => {
     const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
     expect((await (await request.get(URL, { headers: asAdmin() })).json()).date).toBe(today);

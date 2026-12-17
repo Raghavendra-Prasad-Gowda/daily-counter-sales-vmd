@@ -174,4 +174,48 @@ describe('CustomerCreditAggregate', () => {
     expect(screen.queryByText('old failure')).not.toBeInTheDocument();
     expect(screen.getByText('Ramesh')).toBeInTheDocument();
   });
+
+  describe('search', () => {
+    const body = () => within(table()).getAllByRole('rowgroup')[1];
+    const search = () => screen.getByRole('searchbox', { name: 'Search customers' });
+
+    it('filters the rows by name or mobile, without a new request; the day totals stay', async () => {
+      mount();
+      await screen.findByText('Ramesh');
+      fireEvent.change(search(), { target: { value: '  rAm ' } });
+      expect(within(body()).getByText('Ramesh')).toBeInTheDocument();
+      expect(within(body()).queryByText('Anil')).not.toBeInTheDocument();
+      expect(screen.getByText('1 of 2 customers match')).toBeInTheDocument();
+      expect(screen.getByRole('rowheader', { name: 'Total (2 customers)' })).toBeInTheDocument(); // whole day
+
+      fireEvent.change(search(), { target: { value: '9000000002' } }); // Anil's mobile; Ramesh has none
+      expect(within(body()).getByText('Anil')).toBeInTheDocument();
+      expect(within(body()).queryByText('Ramesh')).not.toBeInTheDocument();
+      expect(api.get).toHaveBeenCalledTimes(1);
+    });
+
+    it('shows a no-match message and clears with the X button', async () => {
+      mount();
+      await screen.findByText('Ramesh');
+      fireEvent.change(search(), { target: { value: 'zz' } });
+      expect(screen.getByText('No customer matches “zz”')).toBeInTheDocument();
+      expect(screen.getByText('0 of 2 customers match')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
+      expect(search()).toHaveValue('');
+      expect(within(body()).getByText('Anil')).toBeInTheDocument();
+      expect(within(body()).getByText('Ramesh')).toBeInTheDocument();
+      expect(screen.queryByText(/customers match/)).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Clear search' })).not.toBeInTheDocument();
+    });
+
+    it('keeps the search when the date changes', async () => {
+      mount();
+      await screen.findByText('Ramesh');
+      fireEvent.change(search(), { target: { value: 'anil' } });
+      fireEvent.change(screen.getByLabelText('Date'), { target: { value: '2026-10-15' } });
+      await waitFor(() => expect(api.get).toHaveBeenCalledTimes(2));
+      await screen.findByText('1 of 2 customers match');
+      expect(within(body()).queryByText('Ramesh')).not.toBeInTheDocument();
+    });
+  });
 });
