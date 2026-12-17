@@ -52,9 +52,17 @@ describe('Layout — navigation by role', () => {
   it('admin sees every admin page including Customer Credit, but not Audit Logs', () => {
     mount();
     const nav = labels();
-    ['Dashboard', 'Daily Sales Counter', 'Aggregated Sales', 'Sales Breakdown', 'Products', 'Categories', 'Rate Sheet', 'Reports', 'Customer Credit', 'Users', 'Settings']
+    ['Dashboard', 'Daily Sales Counter', 'Aggregated Sales', 'Aggregated Credit', 'Sales Breakdown', 'Products', 'Categories', 'Rate Sheet', 'Reports', 'Customer Credit', 'Users', 'Settings']
       .forEach((l) => expect(nav).toContain(l));
     expect(nav).not.toContain('Audit Logs');
+  });
+
+  it('Aggregated Credit is its own admin item, right below Aggregated Sales', () => {
+    mount();
+    const nav = labels();
+    expect(nav.indexOf('Aggregated Credit')).toBe(nav.indexOf('Aggregated Sales') + 1);
+    expect(screen.getAllByRole('link', { name: 'Aggregated Credit' })[0])
+      .toHaveAttribute('href', '/customers/daily-summary/salespersons');
   });
 
   it('super admin additionally sees Audit Logs', () => {

@@ -18,7 +18,8 @@ import {
     User as UserIcon,
     LayoutList,
     ShieldCheck,
-    Wallet
+    Wallet,
+    HandCoins
 } from 'lucide-react';
 import { useState } from 'react';
 import clsx from 'clsx';
@@ -47,6 +48,7 @@ const Layout = () => {
         { path: '/', label: 'Dashboard', icon: LayoutDashboard, roles: ['admin', 'user', 'salesperson'] },
         { path: '/inventory', label: 'Daily Sales Counter', icon: ClipboardList, roles: ['admin', 'user', 'salesperson'] },
         { path: '/aggregated', label: 'Aggregated Sales', icon: BarChart3, roles: ['admin'] },
+        { path: '/customers/daily-summary/salespersons', label: 'Aggregated Credit', icon: HandCoins, roles: ['admin'] },
         { path: '/breakdown', label: 'Sales Breakdown', icon: LayoutList, roles: ['admin'] },
         { path: '/products', label: 'Products', icon: Package, roles: ['admin'] },
         { path: '/categories', label: 'Categories', icon: FolderTree, roles: ['admin'] },
