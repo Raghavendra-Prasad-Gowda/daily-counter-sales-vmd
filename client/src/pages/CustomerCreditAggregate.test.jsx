@@ -98,6 +98,16 @@ describe('CustomerCreditAggregate', () => {
     expect(within(foot).getByText('₹600.00')).toBeInTheDocument();
   });
 
+  it('links back to the customer list and shows an unknown payment mode as sent', async () => {
+    const rows = data().rows;
+    rows[1].cells[12].payment_modes = ['UPI', 'CHEQUE'];
+    api.get.mockImplementation(() => resolved(data({ rows })));
+    mount();
+    await screen.findByText('Ramesh');
+    expect(screen.getByRole('link', { name: /Back to customers/ })).toHaveAttribute('href', '/customers');
+    expect(screen.getByText('UPI, CHEQUE')).toBeInTheDocument();
+  });
+
   it('changing the date reloads, names that day and offers Today', async () => {
     mount();
     await screen.findByText('Ramesh');

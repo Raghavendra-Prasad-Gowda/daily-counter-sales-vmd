@@ -106,6 +106,27 @@ test.describe(`GET ${URL}`, () => {
     expect(body.total_advance).toBe(0);
   });
 
+  test('several entries by the same person for one customer add up in one cell; an advance is reported', async ({ request }) => {
+    entries.push(
+      e(9, 1, 'CREDIT_GIVEN', 100.25, users.ravi, DAY, { products: [{ product_id: 7, quantity: 2, product: { name: 'Milk', unit: 'Packet' } }] }),
+      e(10, 3, 'PAYMENT', 500, users.kumar, DAY, { payment_mode: 'BANK' }),
+      e(11, 3, 'PAYMENT', 30, users.kumar, DAY, { payment_mode: 'UPI' }),
+    );
+    const body = await (await request.get(`${URL}?date=${DAY}`, { headers: asAdmin() })).json();
+    // Ramesh / ravi: 300 + 100.25 = 400.25; Milk 4 + 2 = 6 packets
+    expect(body.rows.find((r) => r.customer_id === 1).cells[11]).toEqual({
+      credit_given: 400.25, recovered: 0, products: [{ id: 7, name: 'Milk', unit: 'Packet', quantity: 6 }], payment_modes: [],
+    });
+    // Gita: credit 80 (old) − 500 − 30 (kumar) = −450 → advance
+    const gita = body.rows.find((r) => r.customer_id === 3);
+    expect(gita.cells[13]).toMatchObject({ credit_given: 0, recovered: 530, payment_modes: ['BANK', 'UPI'] });
+    expect(gita.balance_owed).toBe(-450);
+    expect(body.columns.find((c) => c.key === '13')).toMatchObject({ credit_given: 150.5, recovered: 530, customers: 2 });
+    // credit 530.50 + 100.25 = 630.75; collected 250 + 530 = 780; owed 800.75 (Ramesh 500 + 300 + 100.25 − 200 = 700.25, Anil 100.50)
+    expect(body.totals).toEqual({ credit_given: 630.75, recovered: 780, customers: 3, balance_owed: 800.75, advance_held: 450 });
+    expect(body.total_advance).toBe(450);
+  });
+
   test('a quiet day still lists every active salesperson and Admin with zeros', async ({ request }) => {
     const body = await (await request.get(`${URL}?date=2026-10-02`, { headers: asAdmin() })).json();
     expect(body.rows).toEqual([]);
