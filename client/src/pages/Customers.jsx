@@ -338,6 +338,13 @@ const Customers = () => {
                             <CalendarDays className="w-4 h-4 sm:w-5 sm:h-5 mr-1 sm:mr-2" />
                             Daily Summary
                         </Link>
+                        <Link
+                            to="/customers/daily-summary/salespersons"
+                            className="flex-1 sm:flex-none flex items-center justify-center whitespace-nowrap text-sm sm:text-base px-3 sm:px-4 py-2 bg-white text-indigo-700 border border-indigo-200 rounded-lg hover:bg-indigo-50 transition-colors"
+                        >
+                            <Users className="w-4 h-4 sm:w-5 sm:h-5 mr-1 sm:mr-2" />
+                            Aggregated Credit
+                        </Link>
                         <button
                             onClick={() => { setFormData(EMPTY_FORM); setTakenNames([]); setIsModalOpen(true); }}
                             disabled={reorderMode}

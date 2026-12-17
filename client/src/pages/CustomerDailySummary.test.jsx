@@ -63,6 +63,12 @@ describe('CustomerDailySummary', () => {
     expect(screen.queryByText(/Advance held/)).not.toBeInTheDocument();
   });
 
+  it('links admins to the by-salesperson view', async () => {
+    mount();
+    await screen.findByText('A Anil');
+    expect(screen.getByRole('link', { name: /View by salesperson/ })).toHaveAttribute('href', '/customers/daily-summary/salespersons');
+  });
+
   it('loads today (India date) by default and says so', async () => {
     mount();
     expect(await screen.findByText('A Anil')).toBeInTheDocument();

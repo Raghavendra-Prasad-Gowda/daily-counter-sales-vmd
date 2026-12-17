@@ -17,6 +17,7 @@ vi.mock('./pages/Login', () => stub('Login'));
 vi.mock('./pages/Dashboard', () => stub('Dashboard'));
 vi.mock('./pages/DailyInventory', () => stub('DailyInventory'));
 vi.mock('./pages/AggregatedInventory', () => stub('AggregatedInventory'));
+vi.mock('./pages/CustomerCreditAggregate', () => stub('CustomerCreditAggregate'));
 vi.mock('./pages/SalespersonBreakdown', () => stub('SalespersonBreakdown'));
 vi.mock('./pages/Products', () => stub('Products'));
 vi.mock('./pages/Categories', () => stub('Categories'));
@@ -57,6 +58,7 @@ const ADMIN_ONLY = [
   ['/customers', 'Customers'],
   ['/customers/7', 'CustomerLedger'],
   ['/customers/daily-summary', 'CustomerDailySummary'], // must not be swallowed by /customers/:id
+  ['/customers/daily-summary/salespersons', 'CustomerCreditAggregate'],
 ];
 
 beforeEach(() => { vi.clearAllMocks(); });
