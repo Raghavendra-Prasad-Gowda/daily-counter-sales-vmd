@@ -175,7 +175,7 @@ test.describe('GET /api/sales-credit/daily-summary', () => {
     const m = ctx.mockPrisma;
     const e = (id, customer_id, type, amt, d, extra = {}) => ({
       id, customer_id, type, signed_amount: type === 'PAYMENT' ? -amt : amt, payment_mode: type === 'PAYMENT' ? 'UPI' : null, note: null,
-      entry_date: dbDate(d), reverses_entry_id: null, created_by: 1, created_at: new Date(), products: [], creator: { username: 'admin' }, ...extra,
+      entry_date: dbDate(d), reverses_entry_id: null, created_by: currentUserId, created_at: new Date(), products: [], creator: { username: 'admin' }, ...extra,
     });
     entries = [
       e(1, 1, 'CREDIT_GIVEN', 500, '2026-10-10'),
@@ -184,11 +184,13 @@ test.describe('GET /api/sales-credit/daily-summary', () => {
       e(4, 1, 'CREDIT_GIVEN', 50, '2026-10-16'), // after the day
       e(5, 3, 'CREDIT_GIVEN', 90, DAY), // deleted customer
       e(6, 2, 'PAYMENT', 40, DAY),
+      e(7, 2, 'CREDIT_GIVEN', 70, DAY, { created_by: 1 }), // another user's entry: never in this salesperson's summary
     ];
     const day = (d) => d.getTime();
     m.customerLedgerEntry.findMany.mockImplementation(async ({ where }) => {
       if (where.reverses_entry_id) return [];
       return entries.filter((x) => day(x.entry_date) === day(where.entry_date) && where.type.in.includes(x.type)
+        && (where.created_by === undefined || x.created_by === where.created_by)
         && (!where.customer || customers.find((c) => c.id === x.customer_id).is_active === where.customer.is_active));
     });
     m.customer.findMany.mockImplementation(async ({ where }) => customers.filter((c) => where.id.in.includes(c.id)).map(({ id, name, mobile }) => ({ id, name, mobile })));
@@ -201,16 +203,27 @@ test.describe('GET /api/sales-credit/daily-summary', () => {
     });
   });
 
+  test('shows only the entries the calling salesperson recorded (not another user\'s), with the customer\'s real balance', async ({ request }) => {
+    const body = await (await summary(request, `?date=${DAY}`)).json();
+    expect(body.rows.find((r) => r.customer_id === 2)).toMatchObject({ credit_given: 0, recovered: 40, balance_owed: 30 }); // 70 credit by another user still counts in the balance
+    expect(body.totals.credit_given).toBe(300);
+    // a salesperson with no entries of their own sees an empty day
+    currentUserId = 999;
+    const other = await (await summary(request, `?date=${DAY}`)).json();
+    expect(other.rows).toEqual([]);
+    expect(other.totals).toMatchObject({ credit_given: 0, recovered: 0 });
+  });
+
   test('lists active customers with that day\'s credit, recovery and balance, and leaves out deleted customers', async ({ request }) => {
     const res = await summary(request, `?date=${DAY}`);
     expect(res.status()).toBe(200);
     const body = await res.json();
     expect(body.rows).toEqual([
       { customer_id: 1, name: 'Ramesh', mobile: '9000000001', credit_given: 300, recovered: 200, balance_owed: 600 },
-      { customer_id: 2, name: 'Suresh', mobile: '9000000002', credit_given: 0, recovered: 40, balance_owed: 0 - 40 },
+      { customer_id: 2, name: 'Suresh', mobile: '9000000002', credit_given: 0, recovered: 40, balance_owed: 30 },
     ]);
     expect(body.totals).toMatchObject({ credit_given: 300, recovered: 240 });
-    expect(body.total_outstanding).toBe(600);
+    expect(body.total_outstanding).toBe(630); // real balances: Ramesh 600 + Suresh 30 (incl. another user's credit)
   });
 
   test('the credit and recovery views add products / payment modes and who added the entries', async ({ request }) => {

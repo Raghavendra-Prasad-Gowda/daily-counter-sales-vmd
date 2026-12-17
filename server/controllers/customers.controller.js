@@ -25,7 +25,7 @@ const { parsePaging, buildPagination } = require('../utils/pagination');
 const { parseLedgerFilters, applyLedgerFilters, buildFilterOptions } = require('../utils/ledgerFilters');
 const { toPaise, fromPaise, withRunningBalance, sumBalance, ledgerFloor } = require('../utils/customerLedger');
 
-const { loadDailySummary } = require('../services/dailySummaryService');
+const { loadDailySummary, loadDailySummaryBySalesperson } = require('../services/dailySummaryService');
 const {
     getIndiaDate, toDbDate, toDateString, ENTRY_INCLUDE, assertActiveProducts, productItemsFrom,
     linkRows, productLinks, formatEntry, lockCustomer, recordLedgerEntry, loadLedgerView
@@ -173,6 +173,11 @@ const getCustomers = asyncHandler(async (req, res) => {
 
 const getDailySummary = asyncHandler(async (req, res) => {
     res.status(200).json(await loadDailySummary(req.query));
+});
+
+/** One day's customer credit split by salesperson (plus an Admin column), like the aggregated sales screen. */
+const getDailySummaryBySalesperson = asyncHandler(async (req, res) => {
+    res.status(200).json(await loadDailySummaryBySalesperson(req.query));
 });
 
 const STRICT_DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -633,6 +638,7 @@ const deleteLedgerEntry = asyncHandler(async (req, res) => {
 module.exports = {
     getCustomers,
     getDailySummary,
+    getDailySummaryBySalesperson,
     getCustomerReport,
     getCustomerStatement,
     createCustomer,

@@ -6,7 +6,6 @@ import ConfirmationModal from '../components/ConfirmationModal';
 
 const Categories = () => {
     const [categories, setCategories] = useState([]);
-    const [loading, setLoading] = useState(true);
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [editingCategory, setEditingCategory] = useState(null);
     const [formData, setFormData] = useState({ name: '', description: '' });
@@ -24,8 +23,6 @@ const Categories = () => {
         } catch (error) {
             console.error(error);
             setNotification({ type: 'error', message: 'Failed to load categories. Please refresh.' });
-        } finally {
-            setLoading(false);
         }
     };
 
@@ -38,8 +35,7 @@ const Categories = () => {
                 if (error.name !== 'CanceledError' && error.name !== 'AbortError') {
                     setNotification({ type: 'error', message: 'Failed to load categories. Please refresh.' });
                 }
-            })
-            .finally(() => setLoading(false));
+            });
 
         return () => controller.abort();
     }, []);

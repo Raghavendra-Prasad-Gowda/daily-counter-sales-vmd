@@ -102,11 +102,11 @@ const createEntry = asyncHandler(async (req, res) => {
 });
 
 /**
- * Read-only daily summary: the same figures as the admin Daily Summary (including who added the entries),
- * but only active customers.
+ * Read-only daily summary in the admin Daily Summary's shape, but only active customers and only the
+ * credit / payment entries the calling salesperson recorded.
  */
 const getDailySummary = asyncHandler(async (req, res) => {
-    res.status(200).json(await loadDailySummary(req.query, { activeOnly: true }));
+    res.status(200).json(await loadDailySummary(req.query, { activeOnly: true, createdBy: req.user.id }));
 });
 
 module.exports = { getCustomers, getCustomerLedger, createEntry, getDailySummary };

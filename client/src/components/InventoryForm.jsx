@@ -1,11 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { useAuth } from '../context/AuthContext';
 import api from '../api/axios';
 import {
     Save, AlertCircle, CheckCircle, ChevronDown, ChevronRight, ChevronsDown, ChevronsUp,
     GripVertical, IndianRupee, TrendingUp, Lock
 } from 'lucide-react';
-import clsx from 'clsx';
 import { SortableCategoryHeader, SortableProductRow } from './SortableComponents';
 import {
     DndContext,
@@ -36,12 +34,9 @@ const InventoryForm = ({
     showLayoutSaveButton = false,
     renderActionsInBar = false,
     dailyTotal = 0,
-    aggregatedProfit = 0,
     readOnly = false,
     onDirtyChange = () => { }
 }) => {
-    const { user } = useAuth();
-
     const [products, setProducts] = useState([]);
     const [inventory, setInventory] = useState({});
     const [openingStocks, setOpeningStocks] = useState({});
@@ -146,6 +141,7 @@ const InventoryForm = ({
         };
 
         fetchData();
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- reload only when the date or view changes, not on parent callback identity
     }, [date, isAggregated]);
 
     // Initialize category order
@@ -176,6 +172,7 @@ const InventoryForm = ({
                 setCollapsedCategories(initial);
             }
         }
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- seed order/collapse from products only; reading the current values must not re-run it
     }, [products]);
 
     const handleInputChange = (productId, field, value) => {
@@ -304,6 +301,7 @@ const InventoryForm = ({
             });
             onTotalCalculated({ amount: total, profit });
         }
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- calculateRow/onTotalCalculated are recreated each render; the listed inputs are what changes the total
     }, [inventory, products, rates, loading, openingStocks, hasRouteReturn]);
 
     const handleDragEnd = (event) => {
@@ -352,7 +350,7 @@ const InventoryForm = ({
             ]);
             if (onSaveLayout) onSaveLayout();
             return { success: true };
-        } catch (error) {
+        } catch {
             setError('Failed to save layout order');
             setTimeout(() => setError(''), 3000);
             return { success: false };
@@ -378,9 +376,6 @@ const InventoryForm = ({
         acc[category].products.push(product);
         return acc;
     }, {});
-
-    let grandTotalAmount = 0;
-    let grandTotalProfit = 0;
 
     const hasNegativeValues = !isAggregated && products.some(p => {
         const d = inventory[p.id] || {};
@@ -660,9 +655,6 @@ const InventoryForm = ({
                                                 <SortableContext items={categoryProducts.map(p => `prod-${p.id}`)} strategy={verticalListSortingStrategy}>
                                                     {categoryProducts.map(product => {
                                                         const data = inventory[product.id] || {};
-                                                        const { totalCost, totalProfit } = calculateRow(product.id, data);
-                                                        grandTotalAmount += totalCost;
-                                                        grandTotalProfit += totalProfit;
                                                         return (
                                                             <SortableProductRow
                                                                 key={product.id}

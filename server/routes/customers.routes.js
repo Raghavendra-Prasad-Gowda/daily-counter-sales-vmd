@@ -6,6 +6,7 @@ const { verifyToken, isAdmin } = require('../middleware/auth.middleware');
 // Customer credit ledger is admin-only — enforced at route level.
 router.get('/', [verifyToken, isAdmin], controller.getCustomers);
 router.get('/daily-summary', [verifyToken, isAdmin], controller.getDailySummary);
+router.get('/daily-summary/by-salesperson', [verifyToken, isAdmin], controller.getDailySummaryBySalesperson);
 router.get('/report', [verifyToken, isAdmin], controller.getCustomerReport);
 router.post('/', [verifyToken, isAdmin], controller.createCustomer);
 router.patch('/reorder', [verifyToken, isAdmin], controller.reorderCustomers);
