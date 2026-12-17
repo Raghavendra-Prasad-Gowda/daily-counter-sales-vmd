@@ -248,6 +248,7 @@ describe('Customers — daily summary link', () => {
     mount();
     await screen.findByText('Ravi Kumar');
     expect(screen.getByRole('link', { name: /daily summary/i })).toHaveAttribute('href', '/customers/daily-summary');
+    expect(screen.getByRole('link', { name: /aggregated credit/i })).toHaveAttribute('href', '/customers/daily-summary/salespersons');
     expect(screen.getByRole('button', { name: /add customer/i })).toBeInTheDocument();
   });
 });

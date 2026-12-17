@@ -13,7 +13,6 @@ const Rates = () => {
     const isAdmin = user?.role === 'admin' || user?.isSuperAdmin;
     const [rates, setRates] = useState([]);
     const [products, setProducts] = useState([]);
-    const [loading, setLoading] = useState(true);
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [editingRate, setEditingRate] = useState(null);
     const [notification, setNotification] = useState(null);
@@ -37,10 +36,8 @@ const Rates = () => {
             ]);
             setRates(ratesRes.data);
             setProducts(productsRes.data);
-        } catch (error) {
+        } catch {
             setNotification({ type: 'error', message: 'Failed to load rates. Please refresh.' });
-        } finally {
-            setLoading(false);
         }
     };
 
@@ -113,7 +110,7 @@ const Rates = () => {
             await api.delete(`/api/rates/${id}`);
             setNotification({ type: 'success', message: 'Rate deleted successfully' });
             fetchRates();
-        } catch (error) {
+        } catch {
             setNotification({ type: 'error', message: 'Failed to delete rate' });
         } finally {
             setSubmitting(false);

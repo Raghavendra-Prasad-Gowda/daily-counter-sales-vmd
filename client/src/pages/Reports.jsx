@@ -8,7 +8,7 @@ import Notification from '../components/Notification';
 import DateRangePicker from '../components/DateRangePicker';
 import CustomerCreditReport from '../components/CustomerCreditReport';
 import CustomerStatementReport from '../components/CustomerStatementReport';
-import { getIndiaDate, getYesterday } from '../utils/dateUtils';
+import { getYesterday } from '../utils/dateUtils';
 
 const fmt = (v) => {
     if (v === null || v === undefined) return '—';
@@ -267,20 +267,24 @@ const CounterSalesReport = () => {
     const [fromDate, setFromDate] = useState(yesterday);
     const [toDate, setToDate] = useState(yesterday);
     const [data, setData] = useState(null);
-    const [loading, setLoading] = useState(false);
+    // Key of the request whose answer is on screen; loading while it differs
+    // from the current one (derived, so the effect never sets state synchronously).
+    const [loadedKey, setLoadedKey] = useState(null);
     const [notification, setNotification] = useState(null);
     const abortRef = useRef(null);
 
     const isSingleDay = fromDate === toDate;
     const dateLabel = buildDateLabel(fromDate, toDate);
+    const requestKey = `${fromDate}|${toDate}`;
+    const loading = loadedKey !== requestKey;
 
     useEffect(() => {
         if (abortRef.current) abortRef.current.abort();
         const ctrl = new AbortController();
         abortRef.current = ctrl;
-        setLoading(true);
+        const key = `${fromDate}|${toDate}`;
 
-        const url = isSingleDay
+        const url = fromDate === toDate
             ? `/api/reports/daily/${fromDate}`
             : `/api/reports/daily/${fromDate}/${toDate}`;
 
@@ -292,7 +296,7 @@ const CounterSalesReport = () => {
                     setNotification({ type: 'error', message: 'Failed to load report.' });
                 }
             })
-            .finally(() => setLoading(false));
+            .finally(() => { if (!ctrl.signal.aborted) setLoadedKey(key); });
 
         return () => ctrl.abort();
     }, [fromDate, toDate]);
@@ -464,7 +468,7 @@ const SalespersonReport = () => {
     const [users, setUsers] = useState([]);
     const [selectedUserId, setSelectedUserId] = useState('');
     const [data, setData] = useState(null);
-    const [loading, setLoading] = useState(false);
+    const [loadedKey, setLoadedKey] = useState(null);
     const [notification, setNotification] = useState(null);
     const abortRef = useRef(null);
 
@@ -481,13 +485,15 @@ const SalespersonReport = () => {
     const isSingleDay = fromDate === toDate;
     const dateLabel = buildDateLabel(fromDate, toDate);
     const selectedUser = users.find(u => String(u.id) === selectedUserId);
+    const requestKey = `${fromDate}|${toDate}|${selectedUserId}`;
+    const loading = Boolean(selectedUserId) && loadedKey !== requestKey;
 
     useEffect(() => {
         if (!selectedUserId) return;
         if (abortRef.current) abortRef.current.abort();
         const ctrl = new AbortController();
         abortRef.current = ctrl;
-        setLoading(true);
+        const key = `${fromDate}|${toDate}|${selectedUserId}`;
 
         api.get(`/api/reports/salespersons/${fromDate}/${toDate}`, { signal: ctrl.signal })
             .then(res => setData(res.data))
@@ -497,7 +503,7 @@ const SalespersonReport = () => {
                     setNotification({ type: 'error', message: 'Failed to load report.' });
                 }
             })
-            .finally(() => setLoading(false));
+            .finally(() => { if (!ctrl.signal.aborted) setLoadedKey(key); });
 
         return () => ctrl.abort();
     }, [fromDate, toDate, selectedUserId]);

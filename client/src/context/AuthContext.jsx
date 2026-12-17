@@ -1,35 +1,29 @@
-import { createContext, useState, useEffect, useContext } from 'react';
+import { createContext, useState, useContext } from 'react';
 import api from '../api/axios';
 
 const AuthContext = createContext(null);
 
-export const AuthProvider = ({ children }) => {
-    const [user, setUser] = useState(null);
-    const [loading, setLoading] = useState(true);
+// Check token expiry before restoring — expired tokens cause silent 401s.
+const restoreSession = () => {
+    const token = localStorage.getItem('token');
+    const savedUser = localStorage.getItem('user');
+    if (!token || !savedUser) return null;
+    try {
+        const payload = JSON.parse(atob(token.split('.')[1]));
+        if (payload.exp * 1000 >= Date.now()) return JSON.parse(savedUser);
+    } catch {
+        // Malformed token — cleared below
+    }
+    localStorage.removeItem('token');
+    localStorage.removeItem('user');
+    return null;
+};
 
-    useEffect(() => {
-        // Restore session from localStorage on page reload.
-        // Check token expiry before restoring — expired tokens cause silent 401s.
-        const token = localStorage.getItem('token');
-        const savedUser = localStorage.getItem('user');
-        if (token && savedUser) {
-            try {
-                const payload = JSON.parse(atob(token.split('.')[1]));
-                const isExpired = payload.exp * 1000 < Date.now();
-                if (isExpired) {
-                    localStorage.removeItem('token');
-                    localStorage.removeItem('user');
-                } else {
-                    setUser(JSON.parse(savedUser));
-                }
-            } catch {
-                // Malformed token — clear it
-                localStorage.removeItem('token');
-                localStorage.removeItem('user');
-            }
-        }
-        setLoading(false);
-    }, []);
+export const AuthProvider = ({ children }) => {
+    // Restore the session from localStorage synchronously on first render, so
+    // no effect has to set state. Expired or malformed tokens are cleared.
+    const [user, setUser] = useState(restoreSession);
+    const loading = false;
 
     // Shared by login() and the MFA steps below — all end at "credentials are
     // now fully proven" and a real session.
@@ -133,4 +127,6 @@ export const AuthProvider = ({ children }) => {
     );
 };
 
+// The hook lives beside its provider on purpose (imported and mocked app-wide).
+// eslint-disable-next-line react-refresh/only-export-components
 export const useAuth = () => useContext(AuthContext);

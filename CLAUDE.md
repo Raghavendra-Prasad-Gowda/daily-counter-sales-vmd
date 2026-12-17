@@ -463,6 +463,7 @@ Supabase (PostgreSQL)
 | `client/src/components/InventoryForm.jsx` | Core stock entry form |
 | `client/src/pages/Customers.jsx` | Customer Credit split view: collapsible customer list (search, All/Pending/Cleared) + the open customer's ledger |
 | `client/src/components/CustomerLedgerPanel.jsx` | One customer's balance, Record Payment / Add Credit and ledger — used by the split view and `/customers/:id` |
+| `client/src/pages/CustomerCreditAggregate.jsx` | Admin Aggregated Credit: one day's customer credit split by salesperson (+ Admin) with totals; data from `GET /api/customers/daily-summary/by-salesperson` (`server/services/dailySummaryService.js`) |
 | `client/src/pages/SalesCredit.jsx` | Salesperson view at `/sales-credit`: customer list, read-only ledger, Record Payment / Add Credit |
 | `client/src/utils/balance.js` | Customer balance presentation: owed red / settled green / advance (excess payment) purple, `formatBalance()` |
 

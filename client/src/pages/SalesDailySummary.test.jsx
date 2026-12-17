@@ -37,6 +37,7 @@ describe('SalesDailySummary', () => {
     expect(await screen.findByText('A Anil')).toBeInTheDocument();
     expect(api.get).toHaveBeenCalledWith('/api/sales-credit/daily-summary', { params: { date: '2026-10-16', page: 1, limit: 25 } });
     expect(screen.getByRole('link', { name: /Back to customer credit/ })).toHaveAttribute('href', '/sales-credit');
+    expect(screen.queryByRole('link', { name: /View by salesperson/ })).not.toBeInTheDocument();
   });
 
   it('has no ledger column or links, and shows who added entries in the views', async () => {

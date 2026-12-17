@@ -84,9 +84,16 @@ const CustomerDailySummary = ({ endpoint = '/api/customers/daily-summary', backT
 
     return (
         <div className="space-y-6">
-            <Link to={backTo} className="inline-flex items-center text-sm text-blue-600 hover:text-blue-800">
-                <ArrowLeft className="w-4 h-4 mr-1" /> {backLabel}
-            </Link>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <Link to={backTo} className="inline-flex items-center text-sm text-blue-600 hover:text-blue-800">
+                    <ArrowLeft className="w-4 h-4 mr-1" /> {backLabel}
+                </Link>
+                {!salesperson && (
+                    <Link to="/customers/daily-summary/salespersons" className="text-sm font-medium text-indigo-700 hover:text-indigo-900">
+                        View by salesperson →
+                    </Link>
+                )}
+            </div>
 
             <div className="bg-slate-50/80 rounded-xl shadow-sm border border-slate-200 p-4 md:p-6 flex flex-col sm:flex-row gap-4 sm:justify-between sm:items-end">
                 <div>

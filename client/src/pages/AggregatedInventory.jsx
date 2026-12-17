@@ -96,7 +96,17 @@ const AggregatedInventory = () => {
         try {
             const res = await api.get(`/api/inventory/daily/${date}/aggregate`);
             setShiftMeta(res.data.shifts || []);
-            setProducts(res.data.products || []);
+            const loaded = res.data.products || [];
+            setProducts(loaded);
+            // Initial collapse state is set with the data (first category open, rest collapsed), not in a
+            // later effect, so an early Expand / Collapse click can never be overwritten by it.
+            if (loaded.length > 0) {
+                const cats = [...new Set(loaded.map(p => p.category || 'Uncategorised'))];
+                setCollapsedCategories(prev => {
+                    if (Object.keys(prev).length > 0) return prev;
+                    return Object.fromEntries(cats.map((cat, i) => [cat, i !== 0]));
+                });
+            }
         } catch (err) {
             setError(err.response?.data?.message || 'Failed to load aggregated inventory.');
             setShiftMeta([]);
@@ -109,19 +119,6 @@ const AggregatedInventory = () => {
     useEffect(() => {
         fetchData(selectedDate);
     }, [selectedDate, fetchData]);
-
-    // Initialise collapse state when products first load (first category open, rest collapsed)
-    useEffect(() => {
-        if (products.length > 0) {
-            const cats = [...new Set(products.map(p => p.category || 'Uncategorised'))];
-            setCollapsedCategories(prev => {
-                if (Object.keys(prev).length > 0) return prev;
-                const init = {};
-                cats.forEach((cat, i) => { init[cat] = i !== 0; });
-                return init;
-            });
-        }
-    }, [products]);
 
     const toggleCategory = (cat) =>
         setCollapsedCategories(prev => ({ ...prev, [cat]: !prev[cat] }));

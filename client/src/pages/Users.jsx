@@ -9,7 +9,6 @@ const Users = () => {
     const { user: currentUser } = useAuth();
     const [users, setUsers] = useState([]);
     const [shifts, setShifts] = useState([]);
-    const [loading, setLoading] = useState(true);
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [isResetModalOpen, setIsResetModalOpen] = useState(false);
     const [editingUser, setEditingUser] = useState(null);
@@ -81,8 +80,7 @@ const Users = () => {
                 if (error.name !== 'CanceledError' && error.name !== 'AbortError') {
                             setNotification({ type: 'error', message: error.response?.data?.message || 'Failed to fetch data' });
                 }
-            })
-            .finally(() => setLoading(false));
+            });
 
         return () => controller.abort();
     }, []);
