@@ -70,6 +70,9 @@ restart a local backend to reset the limiter.
 - A non-numeric quantity (`"abc"`) is silently stored as `0` instead of answering 400.
 - An unknown `product_id` answers 400 with the unrelated message "Cannot delete: this record has associated data".
 
+The mocked suite has 1,123 tests and this suite 159, so this is not a full conversion: see [COVERAGE.md](COVERAGE.md) for what
+is covered, partly covered, still missing and kept mocked by design.
+
 ## Adding a spec
 
 1. New `tests/<area>.spec.ts`, importing `test`/`expect` from `../src/fixtures`.
