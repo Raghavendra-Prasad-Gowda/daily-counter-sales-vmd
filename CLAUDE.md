@@ -456,7 +456,8 @@ Supabase (PostgreSQL)
 | `server/utils/ledgerFilters.js` | Ledger column filters: `parseLedgerFilters()`, `applyLedgerFilters()`, `buildFilterOptions()` |
 | `server/utils/customerLedger.js` | Pure ledger helpers: running balance, non-negative check (integer paise) |
 | `.github/workflows/` | CI/CD: `pr-checks` → `auto-merge-develop` → `staging-pipeline` (deploy wait, API + UI automation, release PR) → `production-verify`; runbook in `docs/release-pipeline.md` |
-| `server/automation-api/`, `client/automation-ui/` | Black-box Playwright suites against deployed environments (starter: health checks). Not the unit suites |
+| `server/automation-api/` | Realtime API suite (Playwright + TypeScript) against the deployed backend and its real database; see its `README.md`. New endpoint behaviour gets a spec here as well as in `server/tests/playwright` |
+| `client/automation-ui/` | Black-box UI suite (Playwright + TypeScript) against the deployed frontend (starter: login screen renders). Not the Vitest suite |
 | `client/src/App.jsx` | Route tree, `ProtectedRoute`, `AdminRoute` |
 | `client/src/context/AuthContext.jsx` | Global auth state, `useAuth()` hook |
 | `client/src/api/axios.js` | Shared Axios instance with JWT interceptors |

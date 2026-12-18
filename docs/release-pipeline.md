@@ -44,7 +44,11 @@ Adding tests later = adding `*.spec.ts` files to the two automation folders. Tag
    not trigger other workflows. Create an App with **Pull requests**, **Contents** and **Workflows** read & write,
    install it on this repo, and add secrets `RELEASE_BOT_APP_ID` and `RELEASE_BOT_PRIVATE_KEY`. Without it,
    auto-merge starts `staging-pipeline` itself, but the release PR will not run `pr-checks`.
-5. **GitHub Environment `staging`** (Settings → Environments). Secret `VERCEL_AUTOMATION_BYPASS_SECRET` (Vercel project
+5. **GitHub Environment `staging`** (Settings → Environments). Secrets `E2E_ADMIN_USERNAME` / `E2E_ADMIN_PASSWORD`
+   (an **admin without MFA** on the testing app, dedicated to automation; the API suite creates its own throwaway
+   salesperson) and optionally `E2E_SUPERADMIN_USERNAME` / `E2E_SUPERADMIN_PASSWORD` (a super admin without MFA).
+   Without the admin secrets every authenticated API scenario skips; once they exist set the repository variable
+   `E2E_STRICT=true` so a missing prerequisite fails the run. Also `VERCEL_AUTOMATION_BYPASS_SECRET` (Vercel project
    `daily-counter-sales-vmd-testing` → Settings → Deployment Protection → Protection Bypass for Automation; the
    projects currently have Vercel SSO protection on). Optional secret `SLACK_WEBHOOK_URL` (repo or `staging`):
    one card per suite on every staging run.
