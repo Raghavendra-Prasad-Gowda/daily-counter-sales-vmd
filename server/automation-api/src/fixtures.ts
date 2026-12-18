@@ -10,6 +10,8 @@ export { expect };
 
 type Undo = () => Promise<unknown>;
 
+let shiftUsersFailure: Error | null = null;
+
 export interface Factories {
   /** Throwaway category (E2E-named); soft-deleted afterwards (the API never hard-deletes categories). */
   category(overrides?: Record<string, unknown>): Promise<any>;
@@ -74,11 +76,13 @@ export const test = base.extend<Fixtures, WorkerFixtures>({
   shiftUsers: [
     async ({}, use) => {
       const run = readState();
-      if (!run.adminToken) return use(null);
+      // Only the full-day scenarios use these, and they need a super admin too: do not spend logins otherwise.
+      if (!run.adminToken || !run.superToken) return use(null);
       const admin = await Api.create(run.adminToken);
       const shifts = ((await admin.get('/api/shifts')).body as any[]).slice().sort((a, b) => a.display_order - b.display_order);
       if (shifts.length < 3) return use(null);
       const created: number[] = [];
+      const apis: Api[] = [];
       const make = async (shiftId: number, label: string) => {
         const username = `E2E-${label}-${run.runId}-${crypto.randomBytes(2).toString('hex')}`;
         const password = `E2e-${run.runId}-Pw1`;
@@ -87,15 +91,33 @@ export const test = base.extend<Fixtures, WorkerFixtures>({
         created.push(((await admin.get('/api/users')).body as any[]).find((u) => u.username === username).id);
         const login = await Api.login(username, password);
         if (login.status !== 200) throw new Error(`${label} salesperson login failed (${login.status})`);
-        return Api.create(login.body.accessToken);
+        const api = await Api.create(login.body.accessToken);
+        apis.push(api);
+        return api;
       };
-      const midday = await make(shifts[1].id, 'mid');
-      const evening = await make(shifts[shifts.length - 1].id, 'eve');
+      const cleanup = async () => {
+        for (const api of apis) await api.dispose();
+        for (const id of created) await removeSalesperson(run.adminToken!, id);
+        await admin.dispose();
+      };
+      // A failure (for example the login limit) must not leave users behind, and must not be retried for every scenario:
+      // each retry would spend more of the 20 logins per hour.
+      if (shiftUsersFailure) {
+        await admin.dispose();
+        throw shiftUsersFailure;
+      }
+      let midday: Api;
+      let evening: Api;
+      try {
+        midday = await make(shifts[1].id, 'mid');
+        evening = await make(shifts[shifts.length - 1].id, 'eve');
+      } catch (e) {
+        shiftUsersFailure = e as Error;
+        await cleanup();
+        throw e;
+      }
       await use({ midday, evening, shifts: { morning: shifts[0].id, midday: shifts[1].id, evening: shifts[shifts.length - 1].id } });
-      await midday.dispose();
-      await evening.dispose();
-      for (const id of created) await removeSalesperson(run.adminToken, id);
-      await admin.dispose();
+      await cleanup();
     },
     { scope: 'worker' },
   ],

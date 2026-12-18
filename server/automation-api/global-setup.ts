@@ -9,7 +9,7 @@ import { removeSalesperson } from './global-teardown';
  */
 export default async function globalSetup(): Promise<void> {
   const runId = Date.now().toString(36);
-  const state: RunState = { runId, adminToken: null, adminIsSuper: false, superToken: null, salesToken: null, salesperson: null };
+  const state: RunState = { runId, adminToken: null, adminIsSuper: false, superToken: null, salesToken: null, salesperson: null, adminLogin: null, salesLogin: null };
 
   if (hasAdmin()) {
     const login = await Api.login(env.adminUsername, env.adminPassword);
@@ -19,6 +19,7 @@ export default async function globalSetup(): Promise<void> {
     }
     state.adminToken = login.body.accessToken;
     state.adminIsSuper = Boolean(login.body.isSuperAdmin);
+    state.adminLogin = { body: login.body, setCookie: login.headers['set-cookie'] ?? '' };
 
     const admin = await Api.create(state.adminToken);
     const shifts = await admin.get('/api/shifts');
@@ -37,9 +38,13 @@ export default async function globalSetup(): Promise<void> {
       throw new Error(`Throwaway salesperson login failed (${sales.status})`);
     }
     state.salesToken = sales.body.accessToken;
+    state.salesLogin = { body: sales.body, setCookie: sales.headers['set-cookie'] ?? '' };
   }
 
-  if (hasSuperAdmin()) {
+  if (hasSuperAdmin() && state.adminIsSuper && env.superUsername === env.adminUsername && env.superPassword === env.adminPassword) {
+    // The same account: do not spend another login.
+    state.superToken = state.adminToken;
+  } else if (hasSuperAdmin()) {
     const login = await Api.login(env.superUsername, env.superPassword);
     if (login.status !== 200 || !login.body?.isSuperAdmin) {
       // Setup is failing, so teardown will not run: do not leave the throwaway salesperson behind.

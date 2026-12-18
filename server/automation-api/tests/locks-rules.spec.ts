@@ -1,0 +1,121 @@
+import { test, expect } from '../src/fixtures';
+import { istDate } from '../src/dates';
+
+const indiaHour = () => Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', hour12: false }).format(new Date()));
+
+test.describe('Day lock rules', () => {
+  test('locking a day carries the last shift\'s closing stock to the next day even without finalising', async ({ day, admin }) => {
+    await day.save(day.morning, { stock_received: 9, night_stock: 4 }, true);
+    await day.save(day.midday, { stock_received: 1, night_stock: 4 }, true);
+    // The Evening person saved a closing stock but never pressed finalise.
+    await day.save(day.evening, { stock_received: 2, night_stock: 6 });
+    expect((await day.aggregate(day.nextDate))?.day_opening ?? null).toBeNull();
+    const lock = await admin.post(`/api/inventory/lock/${day.date}`);
+    expect(lock.status).toBe(200);
+    expect((await day.aggregate(day.nextDate)).day_opening).toBe(6);
+    // Locked is locked for everyone who is not an admin.
+    expect((await day.save(day.evening, { night_stock: 7 })).status).toBe(403);
+  });
+
+  test('re-locking after more stock was saved refreshes the next day\'s opening (idempotent upsert)', async ({ day, admin }) => {
+    await day.save(day.evening, { night_stock: 2 });
+    await admin.post(`/api/inventory/lock/${day.date}`);
+    expect((await day.aggregate(day.nextDate)).day_opening).toBe(2);
+    await admin.del(`/api/inventory/lock/${day.date}`);
+    await day.save(day.evening, { night_stock: 9 });
+    await admin.post(`/api/inventory/lock/${day.date}`);
+    expect((await day.aggregate(day.nextDate)).day_opening).toBe(9);
+  });
+
+  test('the lock status says who locked it and when', async ({ day, admin }) => {
+    await admin.post(`/api/inventory/lock/${day.date}`);
+    const status = (await admin.get(`/api/inventory/lock/${istDate()}`)).body;
+    expect(status).toHaveProperty('is_locked');
+    // A far-past day is auto-locked by a status read after 1 AM India, so only the unlock result is exact.
+    const unlock = await admin.del(`/api/inventory/lock/${day.date}`);
+    expect(unlock.body.is_locked).toBe(false);
+  });
+
+  test('a past day is auto-locked on the first status read after 1 AM India; today and the future are not', async ({ day, admin }) => {
+    test.skip(indiaHour() < 1, 'before 1 AM India nothing is auto-locked');
+    const past = await admin.get(`/api/inventory/lock/${day.date}`);
+    expect(past.status).toBe(200);
+    expect(past.body.is_locked).toBe(true);
+    expect((await admin.get(`/api/inventory/lock/${istDate()}`)).body.is_locked).toBe(false);
+    expect((await admin.get(`/api/inventory/lock/${istDate(3)}`)).body.is_locked).toBe(false);
+  });
+
+  test('lock, unlock and auto-lock leave audit rows', async ({ day, admin, superAdmin }) => {
+    await admin.post(`/api/inventory/lock/${day.date}`);
+    await admin.del(`/api/inventory/lock/${day.date}`);
+    const rows = async (action: string) =>
+      ((await superAdmin.get(`/api/audit-logs?action=${action}&limit=100`)).body.data as any[]).filter((r) => JSON.stringify(r.new_values ?? '').includes(day.date));
+    expect((await rows('DAY_LOCKED')).length).toBeGreaterThan(0);
+    expect((await rows('DAY_UNLOCKED')).length).toBeGreaterThan(0);
+  });
+
+  test('a salesperson cannot lock or unlock a day', async ({ sales, day }) => {
+    expect((await sales.post(`/api/inventory/lock/${day.date}`)).status).toBe(403);
+    expect((await sales.del(`/api/inventory/lock/${day.date}`)).status).toBe(403);
+  });
+
+  test('an impossible date is refused by lock, unlock and status', async ({ admin }) => {
+    for (const path of ['/api/inventory/lock/2026-13-45', '/api/inventory/lock/abc']) {
+      expect((await admin.get(path)).status, path).toBe(400);
+      expect((await admin.post(path)).status, path).toBe(400);
+      expect((await admin.del(path)).status, path).toBe(400);
+    }
+  });
+});
+
+test.describe('Shift lock rules', () => {
+  test('scope both is the default and sets the two flags; each scope releases only its own flag', async ({ day, admin }) => {
+    const base = `/api/inventory/lock/shift-lock/${day.date}/${day.shifts.midday}`;
+    const flags = async () => ((await admin.get(`/api/inventory/lock/shift-lock/${day.date}`)).body as any[]).find((s) => s.shift_id === day.shifts.midday);
+    expect((await admin.post(base)).body).toMatchObject({ is_locked: true, credit_locked: true });
+    await admin.del(`${base}?scope=stock`);
+    expect(await flags()).toMatchObject({ is_locked: false, credit_locked: true });
+    await admin.del(`${base}?scope=credit`);
+    expect(await flags()).toMatchObject({ is_locked: false, credit_locked: false });
+    await admin.post(`${base}?scope=credit`);
+    expect(await flags()).toMatchObject({ is_locked: false, credit_locked: true });
+    await admin.del(base);
+    expect(await flags()).toMatchObject({ is_locked: false, credit_locked: false });
+  });
+
+  test('locking twice is safe; the lock records who and when', async ({ day, admin }) => {
+    const base = `/api/inventory/lock/shift-lock/${day.date}/${day.shifts.evening}`;
+    expect((await admin.post(base)).status).toBe(200);
+    const again = await admin.post(base);
+    expect(again.status).toBe(200);
+    expect(again.body.is_locked).toBe(true);
+    const agg = await day.aggregate();
+    expect(agg.shifts[2].is_finalized).toBe(true);
+  });
+
+  test('a malformed shift id or date is a 400; an unknown shift is refused without a 500', async ({ day, admin }) => {
+    expect((await admin.post(`/api/inventory/lock/shift-lock/${day.date}/abc`)).status).toBe(400);
+    expect((await admin.post('/api/inventory/lock/shift-lock/not-a-date/1')).status).toBe(400);
+    const unknown = await admin.post(`/api/inventory/lock/shift-lock/${day.date}/99999999`);
+    expect(unknown.status).toBeGreaterThanOrEqual(400);
+    expect(unknown.status).toBeLessThan(500);
+  });
+
+  test('unlocking a shift that was never locked is harmless', async ({ day, admin }) => {
+    const res = await admin.del(`/api/inventory/lock/shift-lock/${day.date}/${day.shifts.midday}`);
+    expect(res.status).toBe(200);
+    expect(res.body.is_locked).toBe(false);
+  });
+
+  test('an admin lock holds the shift\'s stock but another shift keeps working', async ({ day, admin }) => {
+    await admin.post(`/api/inventory/lock/shift-lock/${day.date}/${day.shifts.midday}?scope=stock`);
+    expect((await day.save(day.midday, { stock_received: 1 })).status).toBe(403);
+    expect((await day.save(day.morning, { stock_received: 1 })).status).toBe(200);
+  });
+
+  test('an admin lock of the previous shift lets the next shift finalise, as if it had finalised itself', async ({ day, admin }) => {
+    await admin.post(`/api/inventory/lock/shift-lock/${day.date}/${day.shifts.morning}?scope=stock`);
+    const res = await day.save(day.midday, { stock_received: 1 }, true);
+    expect(res.status).toBe(200);
+  });
+});

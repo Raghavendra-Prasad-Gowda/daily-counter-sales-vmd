@@ -6,8 +6,8 @@ import { env } from '../src/env';
 test.describe('Authentication', () => {
   test('admin sign-in returns a token and a profile without secrets', async ({ run }) => {
     test.skip(!run.adminToken, 'E2E admin credentials are not configured');
-    const res = await Api.login(env.adminUsername, env.adminPassword);
-    expect(res.status).toBe(200);
+    // The answer global-setup got for this very sign-in (a second login would spend one of the 20 per hour).
+    const res = { status: 200, body: run.adminLogin!.body, headers: { 'set-cookie': run.adminLogin!.setCookie } };
     expect(res.body.accessToken).toEqual(expect.any(String));
     expect(res.body.role).toBe('admin');
     expect(res.body.username).toBe(env.adminUsername);

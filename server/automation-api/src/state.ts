@@ -9,6 +9,9 @@ export interface RunState {
   superToken: string | null;
   salesToken: string | null;
   salesperson: { id: number; username: string; shiftId: number } | null;
+  /** The sign-in answers global-setup already got, so scenarios can inspect them without spending more of the 20 logins/hour. */
+  adminLogin: { body: any; setCookie: string } | null;
+  salesLogin: { body: any; setCookie: string } | null;
 }
 
 export const STATE_FILE = path.join(__dirname, '..', '.auth', 'state.json');

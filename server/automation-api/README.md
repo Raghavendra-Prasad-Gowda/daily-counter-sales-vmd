@@ -62,6 +62,14 @@ restart a local backend to reset the limiter.
 | `locks.spec.ts` | day lock / unlock, shift stock/credit locks, scope validation; shift finalisation (`@shared-state`) |
 | `inventory-flow.spec.ts` | a whole day Morning → Midday → Evening on a far-past date of its own (needs a super admin): opening stock hand-off, finalisation chain, locks, per-shift columns, next-day propagation |
 | `customers.spec.ts` | customer CRUD rules, credit/payment ledger and running balance, advance, edit / delete / restore, statement, summaries |
+| `catalog-rules.spec.ts` | category / product / rate rules: limits, reorder, soft delete, rate history and effective-date lookups |
+| `reports-rules.spec.ts` | a full day worked out by hand through the daily, range and per-salesperson reports, plus date rules |
+| `accounts-rules.spec.ts` | who may create / edit / demote / reset whom, own profile and password, app settings, audit log content and filters |
+| `access-control-more.spec.ts` | the remaining routes in the guard tables, token handling |
+| `auth-rules.spec.ts` | cookie and token shape, sign-in and sign-out audit (reuses global-setup's sign-in) |
+| `inventory-logic.spec.ts` | two salespersons on one shift, unfinalised day view, multi-day range aggregate |
+| `locks-rules.spec.ts` | day lock propagation and auto-lock, shift lock scopes |
+| `sales-credit-rules.spec.ts` | salesperson list and ledger, entry rules, credit locks, own-entries summary |
 | `customers-rules.spec.ts` | customer credit rules: create/update/delete/restore, filters and paging, reorder, entry create/edit/delete limits, ledger filters, statement, report, daily summaries |
 | `sales-credit.spec.ts` | the salesperson's customer credit: entries, strict body, no edit/delete, own-entries summary, split by salesperson |
 | `reports.spec.ts` | daily and range reports, per-salesperson breakdown, profit hidden from salespersons |
@@ -72,13 +80,22 @@ restart a local backend to reset the limiter.
 - A non-numeric quantity (`"abc"`) is silently stored as `0` instead of answering 400.
 - An unknown `product_id` answers 400 with the unrelated message "Cannot delete: this record has associated data".
 
+### Login budget
+
+Login is limited to 20 requests per hour per IP, and failed ones count. One full run spends about 16 (global setup 3, the
+Midday and Evening salespersons 2, plain admin and demoted super admin 2, a second Morning salesperson 1, plus the sign-in
+checks in `auth`, `security`, `smoke` and `users`). New scenarios should reuse `run.adminLogin` / `run.salesLogin` or an
+existing token instead of signing in again. Scenarios that need a 21st request cannot be written here.
+
+The customer-credit entry limit (20 a minute per salesperson) is handled by `Api`: a 429 on a sales-credit POST waits and retries.
+
 ### What the full-day flow leaves behind
 
 `inventory-flow.spec.ts` works on a random date 10 to 100 years back, with its own product, so real days are never touched. It
 unlocks every shift and the day afterwards, but the API cannot delete stock: each run leaves the throwaway salespersons'
 stock rows, deactivated E2E users, and inert next-day opening rows (`opening_stock` null) on those old dates.
 
-The mocked suite has 1,123 tests and this suite 244 (240 in the gate), so this is not a full conversion: see [COVERAGE.md](COVERAGE.md) for what
+The mocked suite has 1,123 tests and this suite 372 (368 in the gate), so this is not a full conversion: see [COVERAGE.md](COVERAGE.md) for what
 is covered, partly covered, still missing and kept mocked by design.
 
 ## Adding a spec

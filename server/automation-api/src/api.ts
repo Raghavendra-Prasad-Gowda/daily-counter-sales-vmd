@@ -35,7 +35,13 @@ export class Api {
   async send(method: Method, path: string, data?: unknown, headers: Record<string, string> = {}): Promise<Res> {
     const h = { ...headers };
     if (this.token && !('Authorization' in h)) h.Authorization = `Bearer ${this.token}`;
-    const res = await this.ctx.fetch(path, { method, headers: h, data: data === undefined ? undefined : data });
+    let res = await this.ctx.fetch(path, { method, headers: h, data: data === undefined ? undefined : data });
+    // A salesperson may record 20 customer-credit entries a minute. A scenario that needs more simply waits for the
+    // window to reopen instead of failing; any other 429 (such as the login limit) is returned as it is.
+    for (let wait = 0; res.status() === 429 && method === 'POST' && path.includes('/sales-credit/') && wait < 14; wait++) {
+      await new Promise((r) => setTimeout(r, 5000));
+      res = await this.ctx.fetch(path, { method, headers: h, data: data === undefined ? undefined : data });
+    }
     const text = await res.text();
     let body: any = text;
     try {
