@@ -1,7 +1,7 @@
 # Coverage map: mocked specs → realtime specs
 
-`server/tests/playwright` has **1,123 tests in 38 files** (mocked Prisma, run on every PR). This suite has **224**
-(220 in the gate). It is **not** a one-to-one conversion: it covers the core of each area, so this file says, per
+`server/tests/playwright` has **1,123 tests in 38 files** (mocked Prisma, run on every PR). This suite has **244**
+(240 in the gate). It is **not** a one-to-one conversion: it covers the core of each area, so this file says, per
 mocked spec, what is covered and what is still missing.
 
 Keep it current: when a mocked spec is added, removed, or its tests move here, update the row in the same PR.
@@ -42,8 +42,8 @@ Keep it current: when a mocked spec is added, removed, or its tests move here, u
 | Mocked spec (tests) | Status | Realtime spec | Still missing |
 |---|---|---|---|
 | `inventory` (19) | 🟡 | `inventory` | Shift-aware reads for admin vs salesperson, aggregate/summary edge cases |
-| `inventory-flow` (30) | 🟡 | `inventory`, `locks` | **Full day Morning → Midday → Evening (11)**: needs a salesperson per shift and finalising, i.e. `@shared-state` |
-| `inventory-logic` (47) | ❌ | `inventory` (a few) | Computed values (opening, total, remaining, cost), persistence rules (22: per-shift columns, route return, 3 PM stock, night stock), aggregate shift chain (8), range maths |
+| `inventory-flow` (30) | ✅ | `inventory`, `locks`, `inventory-flow` | Done in batch 2 on an isolated far-past day (no `@shared-state` needed): full day, chain, locks, propagation. Not covered: Slack events, audit rows |
+| `inventory-logic` (47) | 🟡 | `inventory`, `inventory-flow` | Computed values, per-shift columns, route return, 3 PM stock, night stock, aggregate chain and range maths are covered for one product. Missing: several salespersons on one shift summed together, filtered-by-user chain, multi-day range sums |
 | `inventory-lock` (20), `locks-audit-flow` (25) | 🟡 | `locks` | Auto-lock behaviour, opening-stock propagation to the next day and its removal on unlock, locks on past dates |
 | `reports` (15), `reports-flow` (17), `reports-logic` (21) | 🟡 | `reports` | Aggregation maths across shifts and days (9 + 6), per-salesperson numbers (6), rate-per-date accuracy |
 
@@ -72,7 +72,7 @@ already asserts the core of it, and the ❌/🟡 rows above are the work left.
 ## Suggested order for the remaining work
 
 1. ~~`customers` gaps~~ — done (batch 1, `customers-rules.spec.ts`, 65 tests; found one defect, below).
-2. `inventory-logic` and the full-day flow: needs `@shared-state` plus one throwaway salesperson per shift.
+2. ~~`inventory-logic` and the full-day flow~~ — done (batch 2, `inventory-flow.spec.ts`, 20 tests, on an isolated far-past day, so it is in the gate; needs a super admin).
 3. Rates and catalog rules (update, delete, reorder, historical lookup).
 4. Reports maths on a controlled day.
 5. Auth/users rules, audit-log queries, remaining access-control rows.

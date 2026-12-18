@@ -3,6 +3,8 @@ import { test as base, expect } from '@playwright/test';
 import { Api } from './api';
 import { env } from './env';
 import { readState, type RunState } from './state';
+import { istDate } from './dates';
+import { removeSalesperson } from '../global-teardown';
 
 export { expect };
 
@@ -21,7 +23,32 @@ export interface Factories {
   name(label?: string): string;
 }
 
+/** One throwaway business day, isolated from real data: a far-past date, its own product and rate, one salesperson per shift. */
+export interface Day {
+  date: string;
+  nextDate: string;
+  product: any;
+  /** Salespersons on each shift of the day. `morning` is the run's throwaway salesperson. */
+  morning: Api;
+  midday: Api;
+  evening: Api;
+  shifts: { morning: number; midday: number; evening: number };
+  /** Save (or finalise) as one shift: only the fields given are sent for the product. */
+  save(who: Api, fields: Record<string, unknown>, finalize?: boolean): Promise<import('./api').Res>;
+  /** Opening, intake, ... of the day's product as one salesperson reads it back. */
+  read(who: Api): Promise<any>;
+  /** The day's product in the admin aggregate. */
+  aggregate(on?: string): Promise<any>;
+}
+
+interface WorkerFixtures {
+  /** Midday and Evening salespersons, created once per worker. Null when no admin credentials. */
+  shiftUsers: { midday: Api; evening: Api; shifts: { morning: number; midday: number; evening: number } } | null;
+}
+
 interface Fixtures {
+  /** A fresh far-past business day with its own product, rate and per-shift salespersons. Needs a super admin (backdated rate). */
+  day: Day;
   /** Anonymous: no token. */
   anon: Api;
   /** Admin (E2E_ADMIN_*). Skips the scenario when not configured, or fails it under E2E_STRICT. */
@@ -43,7 +70,36 @@ function need(ok: boolean, what: string, skip: (cond: boolean, reason: string) =
 }
 
 
-export const test = base.extend<Fixtures>({
+export const test = base.extend<Fixtures, WorkerFixtures>({
+  shiftUsers: [
+    async ({}, use) => {
+      const run = readState();
+      if (!run.adminToken) return use(null);
+      const admin = await Api.create(run.adminToken);
+      const shifts = ((await admin.get('/api/shifts')).body as any[]).slice().sort((a, b) => a.display_order - b.display_order);
+      if (shifts.length < 3) return use(null);
+      const created: number[] = [];
+      const make = async (shiftId: number, label: string) => {
+        const username = `E2E-${label}-${run.runId}-${crypto.randomBytes(2).toString('hex')}`;
+        const password = `E2e-${run.runId}-Pw1`;
+        const res = await admin.post('/api/auth/register', { username, password, role: 'salesperson', shift_id: shiftId });
+        if (res.status !== 201) throw new Error(`Could not create the ${label} salesperson (${res.status}): ${JSON.stringify(res.body)}`);
+        created.push(((await admin.get('/api/users')).body as any[]).find((u) => u.username === username).id);
+        const login = await Api.login(username, password);
+        if (login.status !== 200) throw new Error(`${label} salesperson login failed (${login.status})`);
+        return Api.create(login.body.accessToken);
+      };
+      const midday = await make(shifts[1].id, 'mid');
+      const evening = await make(shifts[shifts.length - 1].id, 'eve');
+      await use({ midday, evening, shifts: { morning: shifts[0].id, midday: shifts[1].id, evening: shifts[shifts.length - 1].id } });
+      await midday.dispose();
+      await evening.dispose();
+      for (const id of created) await removeSalesperson(run.adminToken, id);
+      await admin.dispose();
+    },
+    { scope: 'worker' },
+  ],
+
   run: async ({}, use) => {
     await use(readState());
   },
@@ -87,6 +143,43 @@ export const test = base.extend<Fixtures>({
       }
     }
     if (failures.length) testInfo.annotations.push({ type: 'cleanup-warning', description: failures.join(' | ') });
+  },
+
+  day: async ({ run, shiftUsers, make, onCleanup }, use, testInfo) => {
+    need(Boolean(run.superToken), 'E2E super admin credentials (a backdated rate is needed)', (c, r) => testInfo.skip(c, r));
+    need(Boolean(shiftUsers), 'E2E admin credentials and three shifts', (c, r) => testInfo.skip(c, r));
+    const users = shiftUsers!;
+    // 10 to 100 years back: no real user works there, and the date is not repeated run to run. Each test also owns its product,
+    // so stock left from an earlier run on the same date can never enter a sum.
+    const date = istDate(-(3650 + crypto.randomInt(0, 33000)));
+    const nextDate = new Date(Date.parse(`${date}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+    const sup = await Api.create(run.superToken);
+    const admin = await Api.create(run.adminToken);
+    const product = await make.product();
+    const rate = await sup.post('/api/rates', {
+      product_id: product.id,
+      purchase_price: 10,
+      selling_price: 15,
+      effective_date: new Date(Date.parse(`${date}T00:00:00Z`) - 5 * 86_400_000).toISOString().slice(0, 10),
+    });
+    expect(rate.status, JSON.stringify(rate.body)).toBe(201);
+
+    onCleanup(async () => {
+      // Unlock the shifts and the day (this also clears the next day's opening-stock rows the run created).
+      for (const id of Object.values(users.shifts)) await admin.del(`/api/inventory/lock/shift-lock/${date}/${id}`);
+      await admin.del(`/api/inventory/lock/${date}`);
+      await sup.dispose();
+      await admin.dispose();
+    });
+
+    const morning = await Api.create(run.salesToken);
+    onCleanup(() => morning.dispose());
+    const save = (who: Api, fields: Record<string, unknown>, finalize = false) =>
+      who.post('/api/inventory/daily', { date, items: [{ product_id: product.id, ...fields }], finalize });
+    const read = async (who: Api) => ((await who.get(`/api/inventory/daily/${date}`)).body as any[]).find((r) => r.product_id === product.id);
+    const aggregate = async (on = date) =>
+      ((await admin.get(`/api/inventory/daily/${on}/aggregate`)).body.products as any[]).find((p) => p.product_id === product.id);
+    await use({ date, nextDate, product, morning, midday: users.midday, evening: users.evening, shifts: users.shifts, save, read, aggregate });
   },
 
   make: async ({ run, onCleanup }, use, testInfo) => {

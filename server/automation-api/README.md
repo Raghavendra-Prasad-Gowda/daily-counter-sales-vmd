@@ -60,7 +60,9 @@ restart a local backend to reset the limiter.
 | `users.spec.ts` | create / update / reset password / delete users, audit log and MFA status (super admin), shifts, settings |
 | `inventory.spec.ts` | a salesperson's daily stock entry, upsert, server-side price, future date, validation; admin aggregate, range and shifts summary |
 | `locks.spec.ts` | day lock / unlock, shift stock/credit locks, scope validation; shift finalisation (`@shared-state`) |
+| `inventory-flow.spec.ts` | a whole day Morning → Midday → Evening on a far-past date of its own (needs a super admin): opening stock hand-off, finalisation chain, locks, per-shift columns, next-day propagation |
 | `customers.spec.ts` | customer CRUD rules, credit/payment ledger and running balance, advance, edit / delete / restore, statement, summaries |
+| `customers-rules.spec.ts` | customer credit rules: create/update/delete/restore, filters and paging, reorder, entry create/edit/delete limits, ledger filters, statement, report, daily summaries |
 | `sales-credit.spec.ts` | the salesperson's customer credit: entries, strict body, no edit/delete, own-entries summary, split by salesperson |
 | `reports.spec.ts` | daily and range reports, per-salesperson breakdown, profit hidden from salespersons |
 
@@ -70,7 +72,13 @@ restart a local backend to reset the limiter.
 - A non-numeric quantity (`"abc"`) is silently stored as `0` instead of answering 400.
 - An unknown `product_id` answers 400 with the unrelated message "Cannot delete: this record has associated data".
 
-The mocked suite has 1,123 tests and this suite 224 (220 in the gate), so this is not a full conversion: see [COVERAGE.md](COVERAGE.md) for what
+### What the full-day flow leaves behind
+
+`inventory-flow.spec.ts` works on a random date 10 to 100 years back, with its own product, so real days are never touched. It
+unlocks every shift and the day afterwards, but the API cannot delete stock: each run leaves the throwaway salespersons'
+stock rows, deactivated E2E users, and inert next-day opening rows (`opening_stock` null) on those old dates.
+
+The mocked suite has 1,123 tests and this suite 244 (240 in the gate), so this is not a full conversion: see [COVERAGE.md](COVERAGE.md) for what
 is covered, partly covered, still missing and kept mocked by design.
 
 ## Adding a spec
