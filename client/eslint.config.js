@@ -28,6 +28,11 @@ export default defineConfig([
     },
   },
   {
+    // Build config runs in Node (process.env for Vercel's commit SHA)
+    files: ['vite.config.js'],
+    languageOptions: { globals: { ...globals.node } },
+  },
+  {
     // Test files: Node globals (process, global) are available and helper modules may export non-components
     files: ['src/test/**/*.{js,jsx}', 'src/**/*.test.{js,jsx}'],
     languageOptions: { globals: { ...globals.browser, ...globals.node } },

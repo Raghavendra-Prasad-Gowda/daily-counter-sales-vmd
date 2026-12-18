@@ -1,0 +1,317 @@
+name: staging-pipeline
+
+# Runs after every merge to develop. Render and Vercel auto-deploy the testing apps on their own;
+# this pipeline waits for that deploy to finish, runs API then UI automation against it and,
+# when everything passes, marks the commit "Staging Verified" and opens/updates the
+# develop -> main release PR for a human to approve.
+
+on:
+  push:
+    branches: [develop]
+  workflow_dispatch:
+
+# A newer merge supersedes an older run - only the latest develop commit matters.
+concurrency:
+  group: staging-pipeline
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # Override with repository variables if the testing URLs ever change.
+  API_URL: ${{ vars.STAGING_API_URL || 'https://daily-counter-sales-vmd-testing.onrender.com' }}
+  WEB_URL: ${{ vars.STAGING_WEB_URL || 'https://daily-counter-sales-vmd-testing.vercel.app' }}
+  VERCEL_PROJECT: ${{ vars.STAGING_VERCEL_PROJECT || 'daily-counter-sales-vmd-testing' }}
+  # Pipeline dashboard on GitHub Pages (pipeline-dashboard.yml); linked from the Slack cards and the release PR.
+  DASHBOARD_URL: ${{ vars.DASHBOARD_URL || format('https://{0}.github.io/{1}/', github.repository_owner, github.event.repository.name) }}
+
+jobs:
+  wait-for-deploy:
+    name: wait-for-testing-deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      # Commit the backend is really running (== pushed SHA unless Render skipped the deploy).
+      backend_commit: ${{ steps.render.outputs.commit }}
+    permissions:
+      contents: read
+      deployments: read
+      statuses: write
+    steps:
+      - uses: actions/checkout@v7
+
+      # Blocks the release PR immediately: the previous "Staging Verified" belongs to an older SHA.
+      - name: Mark Staging Verified as pending
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api -X POST "repos/${{ github.repository }}/statuses/${{ github.sha }}" \
+            -f state=pending -f context="Staging Verified" \
+            -f description="Waiting for deploy and automation" \
+            -f target_url="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+
+      - name: Wait for Render (backend)
+        id: render
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/wait-for-backend.sh "$API_URL" "${{ github.sha }}"
+
+      - name: Wait for Vercel (frontend)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERCEL_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+        run: .github/scripts/wait-for-vercel.sh "${{ github.repository }}" "${{ github.sha }}" "$VERCEL_PROJECT" "$WEB_URL"
+
+  api-e2e:
+    name: api-automation
+    needs: wait-for-deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Secrets for later, authenticated suites live in the "staging" environment.
+    environment: staging
+    defaults:
+      run:
+        working-directory: server/automation-api
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: server/automation-api/package-lock.json
+      - run: npm ci
+      - name: Run API tests
+        env:
+          CI: "true"
+          API_BASE_URL: ${{ env.API_URL }}
+          # The build /health must report: the commit Render runs, which is not the pushed SHA
+          # when the push changed nothing under server/ and Render skipped the deploy.
+          EXPECTED_COMMIT: ${{ needs.wait-for-deploy.outputs.backend_commit || github.sha }}
+        run: npm test
+      - name: Summarise tests
+        if: always()
+        env:
+          REPORT: test-results/results.json
+          TITLE: API automation
+        run: python3 ../../.github/scripts/ui-job-summary.py >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: api-e2e-report
+          path: |
+            server/automation-api/playwright-report
+            server/automation-api/test-results
+          if-no-files-found: ignore
+
+  ui-e2e:
+    name: ui-automation
+    needs: api-e2e
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: staging
+    defaults:
+      run:
+        working-directory: client/automation-ui
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: client/automation-ui/package-lock.json
+      - run: npm ci
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Run UI tests
+        env:
+          CI: "true"
+          WEB_BASE_URL: ${{ env.WEB_URL }}
+          # Lets the browser past Vercel Deployment Protection on the testing project.
+          VERCEL_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+        run: npm test
+      - name: Summarise tests
+        if: always()
+        env:
+          REPORT: test-results/results.json
+          TITLE: UI automation
+        run: python3 ../../.github/scripts/ui-job-summary.py >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ui-e2e-report
+          path: |
+            client/automation-ui/playwright-report
+            client/automation-ui/test-results
+          if-no-files-found: ignore
+
+  finalize:
+    name: report-staging-verified
+    needs: [wait-for-deploy, api-e2e, ui-e2e]
+    # Runs on failure too (so the status turns red), but not when this run was superseded.
+    if: ${{ always() && !cancelled() }}
+    runs-on: ubuntu-latest
+    # Same environment as the test jobs, so SLACK_WEBHOOK_URL works whether it is stored as a
+    # repository secret or as a secret of the "staging" environment.
+    environment: staging
+    permissions:
+      contents: read
+      statuses: write
+    env:
+      # Job-level so the Slack steps' `if` can see it (a step's own env is not visible to its `if`).
+      SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+    steps:
+      - name: Post Staging Verified status
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UI_RESULT: ${{ needs.ui-e2e.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ "$UI_RESULT" = "success" ]; then
+            state=success; desc="Deployed, API and UI automation passed"
+          else
+            state=failure; desc="Deploy or automation failed - see run"
+          fi
+          gh api -X POST "repos/${{ github.repository }}/statuses/${{ github.sha }}" \
+            -f state="$state" -f context="Staging Verified" \
+            -f description="$desc" -f target_url="$RUN_URL"
+      - uses: actions/checkout@v7
+        if: ${{ env.SLACK_WEBHOOK_URL != '' }}
+      # Missing when a job was cancelled or never ran; the card then says so.
+      - uses: actions/download-artifact@v8
+        if: ${{ env.SLACK_WEBHOOK_URL != '' }}
+        continue-on-error: true
+        with:
+          name: api-e2e-report
+          path: reports/api
+      - uses: actions/download-artifact@v8
+        if: ${{ env.SLACK_WEBHOOK_URL != '' }}
+        continue-on-error: true
+        with:
+          name: ui-e2e-report
+          path: reports/ui
+      # One card per suite, so the API and UI results (and their failures) each get their own message.
+      - name: Post API results to Slack
+        if: ${{ env.SLACK_WEBHOOK_URL != '' }}
+        env:
+          SUITE: api
+          REPORT: reports/api/test-results/results.json
+          RESULT: ${{ needs.api-e2e.result }}
+          TARGET_URL: ${{ env.API_URL }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          ACTOR: ${{ github.actor }}
+          COMMIT_SUBJECT: ${{ github.event.head_commit.message }}
+        run: .github/scripts/post-slack-card.sh
+      - name: Post UI results to Slack
+        if: ${{ env.SLACK_WEBHOOK_URL != '' }}
+        env:
+          SUITE: ui
+          REPORT: reports/ui/test-results/results.json
+          RESULT: ${{ needs.ui-e2e.result }}
+          TARGET_URL: ${{ env.WEB_URL }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          ACTOR: ${{ github.actor }}
+          COMMIT_SUBJECT: ${{ github.event.head_commit.message }}
+        run: .github/scripts/post-slack-card.sh
+
+  release-pr:
+    name: open-release-pr
+    needs: [ui-e2e, finalize]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      statuses: write
+    env:
+      # Job-level: the `secrets` context is not allowed in a step `if`, `env` is.
+      RELEASE_BOT_APP_ID: ${{ secrets.RELEASE_BOT_APP_ID }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      # A PR opened with the default GITHUB_TOKEN does not trigger other workflows, so pr-checks
+      # would never run on it. A GitHub App token does. Falls back to GITHUB_TOKEN if no app is set up.
+      - name: Create GitHub App token
+        id: app-token
+        if: ${{ env.RELEASE_BOT_APP_ID != '' }}
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ secrets.RELEASE_BOT_APP_ID }}
+          private-key: ${{ secrets.RELEASE_BOT_PRIVATE_KEY }}
+
+      # The release PR head is `release/next` = develop + main + a version bump. The bump lands in
+      # package.json BEFORE Render/Vercel build production, so the footer/health show the release
+      # number that production-verify then tags (Vercel's clone has no tags to read).
+      - name: Prepare release branch with version bump
+        id: prep
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
+        run: |
+          git fetch --tags --force origin
+          ahead=$(git rev-list --count origin/main..origin/develop)
+          if [ "$ahead" -eq 0 ]; then
+            echo "develop has nothing that main lacks - no release PR needed"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          next=$(.github/scripts/next-version.sh)
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B release/next "$GITHUB_SHA"
+          git merge --no-edit origin/main
+          for dir in server client; do
+            (cd "$dir" && npm version "$next" --no-git-tag-version --allow-same-version >/dev/null)
+          done
+          git add server/package.json server/package-lock.json client/package.json client/package-lock.json
+          git commit -m "chore(release): v$next" || echo "version already $next"
+          git push --force "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" release/next
+          sha=$(git rev-parse HEAD)
+          # The bump touches only package*.json; staging already verified the code of $GITHUB_SHA.
+          # Use the workflow's own GITHUB_TOKEN (job `statuses: write`): the release-bot App token
+          # only carries the permissions granted to the App, and may lack "Commit statuses".
+          GH_TOKEN="${{ github.token }}" gh api -X POST "repos/${{ github.repository }}/statuses/$sha" \
+            -f state=success -f context="Staging Verified" \
+            -f description="Verified on $GITHUB_SHA; release/next only adds the v$next version bump" \
+            -f target_url="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          echo "version=$next" >> "$GITHUB_OUTPUT"
+
+      - name: Open or update the release PR
+        if: ${{ steps.prep.outputs.skip != 'true' }}
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RELEASE_VERSION: ${{ steps.prep.outputs.version }}
+        run: |
+          ahead=$(git rev-list --count origin/main..origin/develop)
+
+          short="${GITHUB_SHA:0:7}"
+          {
+            echo "## Release candidate: develop -> main"
+            echo
+            echo "Staging is verified for \`$short\`: deployed to testing, API automation and UI automation passed."
+            echo
+            echo "- Run and reports: $RUN_URL"
+            echo "- Pipeline dashboard: $DASHBOARD_URL"
+            echo "- Release version: \`v$RELEASE_VERSION\` (bumped on \`release/next\`; production-verify tags the same number)"
+            echo "- Commits not yet on main: $ahead"
+            echo
+            echo "### Changes"
+            git log origin/main..origin/develop --format='- %s (%h)' | head -n 50
+            echo
+            echo "---"
+            echo "Merging this PR deploys to production. Use **Create a merge commit** (not squash) to keep develop and main aligned."
+          } > "$RUNNER_TEMP/release-body.md"
+
+          title="Release v$RELEASE_VERSION: develop -> main ($short)"
+          existing=$(gh pr list --base main --head release/next --state open --json number --jq '.[0].number // empty')
+          if [ -z "$existing" ]; then
+            gh pr create --base main --head release/next --title "$title" --body-file "$RUNNER_TEMP/release-body.md"
+          else
+            gh pr edit "$existing" --title "$title" --body-file "$RUNNER_TEMP/release-body.md"
+            echo "Updated release PR #$existing"
+          fi

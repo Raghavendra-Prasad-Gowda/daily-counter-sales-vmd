@@ -1,0 +1,117 @@
+name: production-verify-and-release
+
+# Runs after the release PR is merged into main. Render and Vercel auto-deploy production on
+# their own; this waits for that deploy, runs read-only smoke checks against it, then tags a
+# GitHub Release. Smoke scenarios must NEVER write data to production.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Version bump for the release tag
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+
+concurrency:
+  group: production-verify
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  API_URL: ${{ vars.PROD_API_URL || 'https://daily-counter-sales-vmd.onrender.com' }}
+  WEB_URL: ${{ vars.PROD_WEB_URL || 'https://vikas-milk-dairy.vercel.app' }}
+  VERCEL_PROJECT: ${{ vars.PROD_VERCEL_PROJECT || 'daily-counter-sales-vmd' }}
+
+jobs:
+  verify:
+    name: wait-for-deploy-and-smoke-test
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      deployments: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Wait for Render (backend)
+        id: render
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/wait-for-backend.sh "$API_URL" "${{ github.sha }}"
+
+      - name: Wait for Vercel (frontend)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/wait-for-vercel.sh "${{ github.repository }}" "${{ github.sha }}" "$VERCEL_PROJECT" "$WEB_URL"
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: server/automation-api/package-lock.json
+
+      # API only, and read-only: smoke checks must NEVER write data to production.
+      - name: Install API automation
+        working-directory: server/automation-api
+        run: npm ci
+
+      - name: Run @smoke API tests
+        working-directory: server/automation-api
+        env:
+          CI: "true"
+          API_BASE_URL: ${{ env.API_URL }}
+          EXPECTED_COMMIT: ${{ steps.render.outputs.commit || github.sha }}
+        run: npm test -- --grep @smoke
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: prod-smoke-report
+          path: |
+            server/automation-api/playwright-report
+            server/automation-api/test-results
+          if-no-files-found: ignore
+
+  release:
+    name: tag-release
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Create tag and GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUMP: ${{ inputs.bump || 'patch' }}
+        run: |
+          git fetch --tags --force
+
+          existing=$(git tag --points-at "$GITHUB_SHA" --list 'v[0-9]*.[0-9]*.[0-9]*' | head -n1)
+          if [ -n "$existing" ]; then
+            echo "$GITHUB_SHA is already released as $existing"
+            exit 0
+          fi
+
+          latest=$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n1)
+          # The release PR already bumped package.json (release/next), and that number is what the
+          # deployed build shows - tag exactly it. Only a hotfix/manual run without a bump falls back.
+          pkg="v$(node -p "require('./server/package.json').version")"
+          if [ -n "$(git tag --list "$pkg")" ]; then
+            next=$(BUMP="$BUMP" .github/scripts/next-version.sh)
+            next="v$next"
+            echo "::warning::package.json is $pkg (already tagged); tagging $next but the deployed build shows $pkg"
+          else
+            next="$pkg"
+          fi
+
+          echo "Releasing $next (previous: ${latest:-none})"
+          gh release create "$next" --target "$GITHUB_SHA" --title "$next" --generate-notes

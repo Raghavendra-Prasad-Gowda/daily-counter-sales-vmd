@@ -1,59 +1,165 @@
-name: PR Checks # CI: run tests on every pull request
+name: pr-checks
 
 on:
   pull_request:
-    branches:
-      - main
-      - develop
+    branches: [main, develop]
 
+# Release PRs (release/next -> main) skip every job: develop already passed these checks and
+# "Staging Verified". Skipped jobs count as passing for required checks.
 jobs:
-  test:
+  api-tests:
     name: Run API Tests
+    if: github.base_ref != 'main' || github.head_ref != 'release/next'
     runs-on: ubuntu-latest
-
+    defaults:
+      run:
+        working-directory: server
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: '22'
-          cache: 'npm'
+          node-version: 22
+          cache: npm
           cache-dependency-path: server/package-lock.json
-
-      - name: Install server dependencies
-        working-directory: server
-        run: npm ci
-
-      - name: Run Playwright API tests with coverage gate
-        working-directory: server
-        run: npm run test:coverage
+      - run: npm ci
+      # test:coverage runs the full mocked-Prisma suite under c8 and fails the job if coverage
+      # drops below the thresholds in the c8 config.
+      - run: npm run test:coverage
         env:
           NODE_ENV: test
           JWT_SECRET: test-secret-for-ci
 
   ui-tests:
     name: UI Tests + coverage gate (client)
+    if: github.base_ref != 'main' || github.head_ref != 'release/next'
     runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: 'npm'
-          cache-dependency-path: client/package-lock.json
-
-      - name: Install client dependencies
+    defaults:
+      run:
         working-directory: client
-        run: npm ci
-
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+      - run: npm ci
       # Runs every Vitest suite under v8 coverage and fails the job if coverage
       # drops below the thresholds in client/vite.config.js.
-      - name: Run UI tests with coverage gate
+      - run: npm run test:coverage
+
+  lint-client:
+    name: lint-client
+    if: github.base_ref != 'main' || github.head_ref != 'release/next'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
         working-directory: client
-        run: npm run test:coverage
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+
+  ui-build:
+    name: build-client
+    if: github.base_ref != 'main' || github.head_ref != 'release/next'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+      - run: npm ci
+      - run: npm run build
+
+  security-audit:
+    name: dependency-vulnerability-scan-${{ matrix.package }}
+    if: github.base_ref != 'main' || github.head_ref != 'release/next'
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        package: [server, client]
+    defaults:
+      run:
+        working-directory: ${{ matrix.package }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ${{ matrix.package }}/package-lock.json
+      - run: npm ci
+      # Fails the PR on any moderate-or-worse known vulnerability. A regression gate, not a backlog:
+      # Dependabot (.github/dependabot.yml) keeps deps current so this stays green.
+      - run: npm audit --audit-level=moderate
+
+  secret-scan:
+    name: secret-scan
+    if: github.base_ref != 'main' || github.head_ref != 'release/next'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      # Fails the PR if a commit it adds contains a committed credential (keys, tokens, passwords).
+      # Free for personal accounts; an organisation repo also needs a GITLEAKS_LICENSE secret.
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_LICENSE: ${{ secrets.GITLEAKS_LICENSE }}
+
+  dependency-review:
+    name: dependency-review
+    if: github.base_ref != 'main' || github.head_ref != 'release/next'
+    runs-on: ubuntu-latest
+    # Needs the dependency graph, which on a private repo needs GitHub Advanced Security. It is
+    # advisory here so it can never block auto-merge; remove this line once the repo supports it.
+    continue-on-error: true
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+      # Blocks a PR that ADDS a dependency with a known moderate+ vulnerability.
+      - uses: actions/dependency-review-action@v4
+        with:
+          fail-on-severity: moderate
+          comment-summary-in-pr: on-failure
+
+  automation-typecheck:
+    name: typecheck-automation-suites
+    if: github.base_ref != 'main' || github.head_ref != 'release/next'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            server/automation-api/package-lock.json
+            client/automation-ui/package-lock.json
+      # Catches a broken spec before it reaches the staging pipeline. The suites themselves need a
+      # deployed environment, so they only run in staging-pipeline.yml.
+      - run: npm ci
+        working-directory: server/automation-api
+      - run: npm run typecheck
+        working-directory: server/automation-api
+      - run: npm ci
+        working-directory: client/automation-ui
+      - run: npm run typecheck
+        working-directory: client/automation-ui
