@@ -51,6 +51,18 @@ const CustomerCreditAggregate = () => {
 
     useEffect(() => { fetchData(); }, [fetchData]);
 
+    // An emptied picker keeps the last date. `max` is not enforced by every browser (iPad Safari lets a
+    // future day through), so a future date is turned into today here instead of reaching the server.
+    const pickDate = (value) => {
+        if (!value) return;
+        if (value > today) {
+            setDate(today);
+            setNotification({ type: 'info', message: "Future dates can't be selected. Showing today instead." });
+            return;
+        }
+        setDate(value);
+    };
+
     const isToday = date === today;
     const owesLabel = isToday ? 'Owes till now' : `Owes till ${formatShortDate(date)}`;
     const { columns, rows, totals, total_outstanding: totalOutstanding, total_advance: totalAdvance } = data;
@@ -76,7 +88,7 @@ const CustomerCreditAggregate = () => {
                     <div>
                         <label htmlFor="aggregate-date" className="block text-xs font-semibold text-gray-600 uppercase tracking-wide">Date</label>
                         <input id="aggregate-date" type="date" max={today} value={date}
-                            onChange={(e) => { if (e.target.value) setDate(e.target.value); }}
+                            onChange={(e) => pickDate(e.target.value)}
                             className="mt-1 block border border-gray-300 rounded-md shadow-sm p-2 text-sm bg-white" />
                     </div>
                     {!isToday && (

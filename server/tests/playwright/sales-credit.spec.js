@@ -193,7 +193,7 @@ test.describe('GET /api/sales-credit/daily-summary', () => {
         && (where.created_by === undefined || x.created_by === where.created_by)
         && (!where.customer || customers.find((c) => c.id === x.customer_id).is_active === where.customer.is_active));
     });
-    m.customer.findMany.mockImplementation(async ({ where }) => customers.filter((c) => where.id.in.includes(c.id)).map(({ id, name, mobile }) => ({ id, name, mobile })));
+    m.customer.findMany.mockImplementation(async ({ where }) => customers.filter((c) => where.id.in.includes(c.id)).map(({ id, name, mobile, display_order }) => ({ id, name, mobile, display_order })));
     m.customerLedgerEntry.groupBy.mockImplementation(async ({ where }) => {
       const sums = {};
       entries.filter((x) => day(x.entry_date) <= where.entry_date.lte.getTime()
@@ -240,6 +240,15 @@ test.describe('GET /api/sales-credit/daily-summary', () => {
   test('is for salespersons only', async ({ request }) => {
     expect((await summary(request, '', { Authorization: `Bearer ${makeAdminToken()}` })).status()).toBe(403);
     expect((await request.get('/api/sales-credit/daily-summary')).status()).toBe(403);
+  });
+
+  test('rows follow the customer order the admin set, not the name', async ({ request }) => {
+    const names = async () => (await (await summary(request, `?date=${DAY}`)).json()).rows.map((r) => r.name);
+    expect(await names()).toEqual(['Ramesh', 'Suresh']); // display_order 1, 2
+    customers.find((c) => c.name === 'Suresh').display_order = 0; // admin moved Suresh to the top
+    const body = await (await summary(request, `?date=${DAY}`)).json();
+    expect(body.rows.map((r) => r.name)).toEqual(['Suresh', 'Ramesh']);
+    expect(body.rows[0]).not.toHaveProperty('display_order');
   });
 });
 

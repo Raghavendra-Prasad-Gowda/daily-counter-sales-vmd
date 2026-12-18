@@ -335,6 +335,18 @@ describe('CustomerDailySummary', () => {
     expect(api.get.mock.calls.length).toBe(calls);
   });
 
+  it('a future date (iPad Safari ignores max) becomes today with a note, and is never requested', async () => {
+    mount();
+    await screen.findByText('A Anil');
+    fireEvent.change(screen.getByLabelText('Date'), { target: { value: '2026-10-14' } });
+    await waitFor(() => expect(lastDate()).toBe('2026-10-14'));
+    fireEvent.change(screen.getByLabelText('Date'), { target: { value: '2026-10-20' } });
+    expect(screen.getByLabelText('Date')).toHaveValue(TODAY);
+    expect(await screen.findByText("Future dates can't be selected. Showing today instead.")).toBeInTheDocument();
+    await waitFor(() => expect(lastDate()).toBe(TODAY));
+    expect(api.get.mock.calls.some((c) => c[1]?.params?.date === '2026-10-20')).toBe(false);
+  });
+
   it('shows the server message and an empty table when loading fails', async () => {
     api.get.mockImplementation(() => rejected('Date cannot be in the future'));
     mount();

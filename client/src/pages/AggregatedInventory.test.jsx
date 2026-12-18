@@ -153,6 +153,22 @@ describe('AggregatedInventory — product table', () => {
     expect(screen.queryByText('Toned')).not.toBeInTheDocument();
   });
 
+  it('categories after the first start collapsed from the very first render (no brief expanded flash)', async () => {
+    // Regression: the collapse state used to be set in an effect after the products rendered, so the
+    // first paint showed every category open and an early Expand / Collapse click could be undone.
+    let curdEverShown = false;
+    const observer = new MutationObserver(() => {
+      if (document.body.textContent.includes('Set Curd')) curdEverShown = true;
+    });
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+    mount();
+    await screen.findByText('TOTALS');
+    await new Promise((r) => setTimeout(r, 0)); // let observer callbacks run
+    observer.disconnect();
+    expect(screen.getByText('Toned')).toBeInTheDocument(); // first category open
+    expect(curdEverShown).toBe(false);                     // Curd never rendered before a click
+  });
+
   it('the TOTALS row sums every product, including collapsed ones', async () => {
     mount();
     await screen.findByText('TOTALS');
