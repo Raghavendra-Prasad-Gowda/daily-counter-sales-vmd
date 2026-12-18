@@ -1,0 +1,51 @@
+version: 2
+updates:
+  # Server dependencies
+  - package-ecosystem: "npm"
+    directory: "/server"
+    schedule:
+      interval: "weekly"
+    target-branch: "develop"
+    open-pull-requests-limit: 10
+    groups:
+      # Bundle low-risk patch/minor bumps into one PR per week instead of
+      # opening a dozen individually — major bumps still get their own PR.
+      minor-and-patch:
+        update-types: ["minor", "patch"]
+
+  # Client dependencies
+  - package-ecosystem: "npm"
+    directory: "/client"
+    schedule:
+      interval: "weekly"
+    target-branch: "develop"
+    open-pull-requests-limit: 10
+    groups:
+      minor-and-patch:
+        update-types: ["minor", "patch"]
+
+  # Automation suites
+  - package-ecosystem: "npm"
+    directory: "/server/automation-api"
+    schedule:
+      interval: "weekly"
+    target-branch: "develop"
+    groups:
+      minor-and-patch:
+        update-types: ["minor", "patch"]
+
+  - package-ecosystem: "npm"
+    directory: "/client/automation-ui"
+    schedule:
+      interval: "weekly"
+    target-branch: "develop"
+    groups:
+      minor-and-patch:
+        update-types: ["minor", "patch"]
+
+  # GitHub Actions used in workflows
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    target-branch: "develop"

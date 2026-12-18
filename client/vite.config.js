@@ -28,6 +28,8 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     globals: true,
+    // automation-ui is a separate Playwright suite that runs against a deployed environment
+    exclude: ['**/node_modules/**', '**/dist/**', 'automation-ui/**'],
     setupFiles: ['./src/test/setup.js'],
     coverage: {
       provider: 'v8',
