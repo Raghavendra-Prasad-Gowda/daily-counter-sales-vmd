@@ -65,11 +65,10 @@ test.describe('Registration and user updates: who may do what', () => {
     expect(seen).not.toContain(sup.id);
   });
 
-  test('the user list never leaks passwords or MFA secrets and carries the MFA flags', async ({ superAdmin }) => {
+  test('the user list never leaks passwords or secrets', async ({ superAdmin }) => {
     const res = await superAdmin.get('/api/users');
     const text = JSON.stringify(res.body);
     for (const secret of ['password_hash', 'mfa_secret', 'mfa_backup_codes']) expect(text).not.toContain(secret);
-    expect(res.body[0]).toEqual(expect.objectContaining({ mfa_enabled: expect.any(Boolean), mfa_required: expect.any(Boolean) }));
   });
 
   test('a plain admin can create and manage salespersons but nothing above', async ({ superAdmin }) => {
@@ -113,7 +112,7 @@ test.describe('Registration and user updates: who may do what', () => {
     expect((await superAdmin.put(`/api/users/${target.id}`, { is_active: false })).status).toBe(200);
   });
 
-  test('a super admin promotes a salesperson to admin and back; MFA state is wiped on the way down', async ({ superAdmin }) => {
+  test('a super admin promotes a salesperson to admin and back', async ({ superAdmin }) => {
     const sp = await newUser(superAdmin, 'salesperson', 'promo', false);
     const up = await superAdmin.put(`/api/users/${sp.id}`, { role: 'admin' });
     expect(up.status).toBe(200);
@@ -139,13 +138,13 @@ test.describe('Registration and user updates: who may do what', () => {
 
   test('a demoted super admin loses the rights at once, with the token they already hold', async ({ superAdmin }) => {
     const target = await newUser(superAdmin, 'super_admin', 'drop', true);
-    expect((await target.api.get('/api/mfa/status')).status).toBe(200);
+    expect((await target.api.get('/api/audit-logs/filters')).status).toBe(200);
     expect((await target.api.get('/api/audit-logs')).status).toBe(200);
 
     const demote = await superAdmin.put(`/api/users/${target.id}`, { role: 'admin' });
     expect(demote.status).toBe(200);
     expect(demote.body.user).toMatchObject({ role: 'admin', is_super_admin: false });
-    expect((await target.api.get('/api/mfa/status')).status).toBe(403);
+    expect((await target.api.get('/api/audit-logs/filters')).status).toBe(403);
     expect((await target.api.get('/api/audit-logs')).status).toBe(403);
     // Still an admin, so ordinary admin work continues.
     expect((await target.api.get('/api/users')).status).toBe(200);

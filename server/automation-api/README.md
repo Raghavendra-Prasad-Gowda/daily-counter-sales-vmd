@@ -8,7 +8,7 @@ real Postgres, real tokens and real role guards. It is a separate package: the N
 |---|---|---|
 | Proves | code logic with a mocked Prisma | the deployed backend + real DB |
 | Runs | every PR (coverage gate) | after merge to `develop` (gate); `@smoke` after merge to `main` |
-| Owns | unit logic, rate-limit exhaustion, MFA flows, forged-token internals | endpoint behaviour: status codes, validation, role matrix, ledger balances, reports |
+| Owns | unit logic, rate-limit exhaustion, forged-token internals | endpoint behaviour: status codes, validation, role matrix, ledger balances, reports |
 
 ## Run it
 
@@ -57,7 +57,7 @@ restart a local backend to reset the limiter.
 | `access-control.spec.ts` | the endpoint × role matrix: 32 admin-only, 5 super-admin-only, 4 salesperson-only, 10 any-user reads |
 | `security.spec.ts` | forged / unsigned / expired tokens, no stack traces, CORS, SQL-looking input |
 | `catalog.spec.ts` | categories, products (default rate, cascade, soft delete), rates (purchase price hidden from salespersons, backdating) |
-| `users.spec.ts` | create / update / reset password / delete users, audit log and MFA status (super admin), shifts, settings |
+| `users.spec.ts` | create / update / reset password / delete users, audit log (super admin), shifts, settings |
 | `inventory.spec.ts` | a salesperson's daily stock entry, upsert, server-side price, future date, validation; admin aggregate, range and shifts summary |
 | `locks.spec.ts` | day lock / unlock, shift stock/credit locks, scope validation; shift finalisation (`@shared-state`) |
 | `inventory-flow.spec.ts` | a whole day Morning → Midday → Evening on a far-past date of its own (needs a super admin): opening stock hand-off, finalisation chain, locks, per-shift columns, next-day propagation |

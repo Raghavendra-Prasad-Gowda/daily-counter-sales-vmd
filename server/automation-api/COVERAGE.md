@@ -18,7 +18,7 @@ Keep it current: when a mocked spec is added, removed, or its tests move here, u
 | Mocked spec (tests) | Status | Realtime spec | Still missing |
 |---|---|---|---|
 | `access-control` (121) | ✅ | `access-control`, `access-control-more` | Every route in the API sits in a guard table here (admin / super admin / salesperson / any user), plus token handling. The mocked suite also fails when a route is added without a row; this one cannot see the route list of a deployed server |
-| `auth` (18) | ✅ | `auth`, `auth-rules`, `smoke` | Sign-in shape, cookie, token claims, sign-in / sign-out audit, failed logins, inactive account. MFA branches stay mocked. Login is limited to 20/hour, so there are few sign-in scenarios on purpose |
+| `auth` (18) | ✅ | `auth`, `auth-rules`, `smoke` | Sign-in shape, cookie, token claims, sign-in / sign-out audit, failed logins, inactive account. Login is limited to 20/hour, so there are few sign-in scenarios on purpose |
 | `accounts-flow` (36) | ✅ | `accounts-rules`, `users`, `auth` | Profile, password change, app settings, user create / update / reset / delete rules, audit trail |
 | `auth-users` (46) | ✅ | `accounts-rules`, `users` | Role matrix, super-admin protection, demotion (incl. live token re-check), delete protection, shift moves. Not covered: demoting the **root** super admin (its name is configuration of the target environment) |
 | `users` (19) | ✅ | `users`, `accounts-rules` | — |
@@ -28,7 +28,7 @@ Keep it current: when a mocked spec is added, removed, or its tests move here, u
 | `error-handling` (12) | 🟡 | `security`, `access-control-more` | No stack traces / SQL in errors is covered. The 6 "record vanishes between read and write" races stay mocked |
 | `health` (3), `shifts` (5) | ✅ | `smoke`, `users` | — |
 | `version` (7) | 🟡 | `smoke` | `/health` reports a version and commit. `detectVersion` / `versionLabel` stay mocked |
-| `mfa` (32) | 🔒 | `users` (status only), `access-control-more` | Enrolment, TOTP and backup-code login need live authenticator codes. Keep mocked |
+| `mfa` (32) | 🔒 | none | By decision there are no MFA tests in the realtime suite. Stays mocked |
 
 ## Catalog and rates
 

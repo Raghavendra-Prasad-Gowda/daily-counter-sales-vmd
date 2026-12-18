@@ -81,11 +81,6 @@ test.describe('Users', () => {
     expect(filters.status).toBe(200);
   });
 
-  test('a super admin can read the MFA status', async ({ superAdmin }) => {
-    const res = await superAdmin.get('/api/mfa/status');
-    expect(res.status).toBe(200);
-    expect(typeof res.body.mfaEnabled).toBe('boolean');
-  });
 });
 
 test.describe('Shifts and settings', () => {

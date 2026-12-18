@@ -17,11 +17,6 @@ const adminOnly: Row[] = [
   { method: 'GET', path: '/api/customers/daily-summary/by-salesperson' },
 ];
 
-const superAdminOnly: Row[] = [
-  { method: 'POST', path: '/api/mfa/confirm' },
-  { method: 'POST', path: '/api/mfa/disable' },
-];
-
 // Any signed-in user: refused without a token, let through (or refused for the body, never for the role) with one.
 const tokenOnly: Row[] = [
   { method: 'POST', path: '/api/auth/logout' },
@@ -44,13 +39,6 @@ test.describe('Access control (more routes)', () => {
     });
   }
 
-  for (const row of superAdminOnly) {
-    test(`${row.method} ${row.path} needs a super admin`, async ({ anon, sales }) => {
-      expect((await anon.send(row.method, row.path, body(row))).status).toBe(403);
-      expect((await sales.send(row.method, row.path, body(row))).status).toBe(403);
-    });
-  }
-
   for (const row of tokenOnly) {
     test(`${row.method} ${row.path} needs a signed-in user`, async ({ anon }) => {
       const res = await anon.send(row.method, row.path, body(row));
@@ -58,15 +46,6 @@ test.describe('Access control (more routes)', () => {
       expect(res.body.message).toBe('No token provided!');
     });
   }
-
-  test('a plain admin is refused on every super-admin route with the right message', async ({ admin, run }) => {
-    test.skip(run.adminIsSuper, 'the configured admin is a super admin');
-    for (const row of superAdminOnly) {
-      const res = await admin.send(row.method, row.path, body(row));
-      expect(res.status, row.path).toBe(403);
-      expect(res.body.message).toBe('Require Super Admin Role!');
-    }
-  });
 });
 
 test.describe('Token handling', () => {

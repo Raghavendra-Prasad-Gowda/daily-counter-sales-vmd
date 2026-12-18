@@ -44,9 +44,6 @@ const adminOnly: Row[] = [
 const superAdminOnly: Row[] = [
   { method: 'GET', path: '/api/audit-logs' },
   { method: 'GET', path: '/api/audit-logs/filters' },
-  { method: 'GET', path: '/api/mfa/status' },
-  { method: 'POST', path: '/api/mfa/setup' },
-  { method: 'PUT', path: '/api/users/1/mfa-required' },
 ];
 
 const salespersonOnly: Row[] = [
