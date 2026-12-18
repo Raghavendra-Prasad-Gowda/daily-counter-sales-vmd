@@ -455,6 +455,8 @@ Supabase (PostgreSQL)
 | `server/utils/pagination.js` | `parsePaging()` / `buildPagination()` — shared page/limit contract for list endpoints |
 | `server/utils/ledgerFilters.js` | Ledger column filters: `parseLedgerFilters()`, `applyLedgerFilters()`, `buildFilterOptions()` |
 | `server/utils/customerLedger.js` | Pure ledger helpers: running balance, non-negative check (integer paise) |
+| `.github/workflows/` | CI/CD: `pr-checks` → `auto-merge-develop` → `staging-pipeline` (deploy wait, API + UI automation, release PR) → `production-verify`; runbook in `docs/release-pipeline.md` |
+| `server/automation-api/`, `client/automation-ui/` | Black-box Playwright suites against deployed environments (starter: health checks). Not the unit suites |
 | `client/src/App.jsx` | Route tree, `ProtectedRoute`, `AdminRoute` |
 | `client/src/context/AuthContext.jsx` | Global auth state, `useAuth()` hook |
 | `client/src/api/axios.js` | Shared Axios instance with JWT interceptors |
@@ -481,6 +483,7 @@ Supabase (PostgreSQL)
 - **Test before pushing:** Run `npm test` in `server/` **and** `client/` and verify no failures.
 - **One branch, one PR.** If a branch already has an **open** PR into `develop`, push follow-up changes to that same branch so they land in that PR — do not open a second PR or a new branch for the same work. Only start a fresh branch from `origin/develop` (and open a new PR) once the earlier PR has been merged or closed; check for an open PR before pushing.
 - **Pull requests always target `develop` — never `main`.** Open the PR as soon as the branch is pushed; only the maintainer promotes `develop` → `main`.
+- **Auto-merge:** a PR into `develop` merges itself once every `pr-checks` job passes (add the `no-auto-merge` label to hold it). Merging to `develop` then runs `staging-pipeline`, which opens the `develop` → `main` release PR when API and UI automation pass. See `docs/release-pipeline.md`.
 - **Base branch:** Feature work targets `develop` (PRs into `main` come from `develop`). Branch from and merge `origin/develop` — `main` lacks the UI test job and coverage gates, so a branch cut from it will fail CI.
 
 ---
