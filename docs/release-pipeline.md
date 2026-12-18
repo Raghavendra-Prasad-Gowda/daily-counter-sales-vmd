@@ -18,7 +18,7 @@ deploy, then test it.
 
 | File | Purpose |
 |---|---|
-| `.github/workflows/pr-checks.yml` | PR gate: server tests + coverage, client tests + coverage, lint, build, `npm audit`, gitleaks, dependency review (advisory), automation typecheck |
+| `.github/workflows/pr-checks.yml` | PR gate: server tests + coverage, client tests + coverage, lint, build, `npm audit`, gitleaks, automation typecheck |
 | `.github/workflows/auto-merge-develop.yml` | Merges a PR into `develop` once every `pr-checks` job passed |
 | `.github/workflows/staging-pipeline.yml` | After a merge to `develop`: wait → API → UI → `Staging Verified` → release PR → Slack cards |
 | `.github/workflows/production-verify.yml` | After a merge to `main`: wait → `@smoke` → tag + GitHub Release |
@@ -58,8 +58,8 @@ Adding tests later = adding `*.spec.ts` files to the two automation folders. Tag
    The `/health` endpoint reports `commit`, which `wait-for-backend.sh` compares with the pushed SHA.
 8. **Dashboard** (optional): Settings → Pages → Source = GitHub Actions (needs a public repo or a plan with Pages),
    then run `pipeline-dashboard` once. Skip it and the workflow just fails harmlessly.
-9. **Code scanning / dependency graph** (optional): CodeQL and `dependency-review` need GitHub Code Security on a
-   private repo. `dependency-review` is advisory (`continue-on-error`) so it never blocks a merge.
+9. **Code scanning / dependency graph** (optional): CodeQL needs GitHub Code Security on a private repo. The
+   `dependency-review` job was left out for the same reason (`npm audit` covers known vulnerabilities).
 
 ## Daily flow
 
