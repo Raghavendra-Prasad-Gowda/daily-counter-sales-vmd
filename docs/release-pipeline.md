@@ -23,7 +23,7 @@ deploy, then test it.
 | `.github/workflows/staging-pipeline.yml` | After a merge to `develop`: wait → API → UI → `Staging Verified` → release PR → Slack cards |
 | `.github/workflows/production-verify.yml` | After a merge to `main`: wait → `@smoke` → tag + GitHub Release |
 | `.github/workflows/pipeline-dashboard.yml` | Publishes `dashboard/index.html` + fresh `data.json` to GitHub Pages (needs Pages) |
-| `.github/workflows/codeql.yml`, `labeler.yml` | CodeQL SAST (needs code scanning); PR labels from branch name / paths |
+| `.github/workflows/labeler.yml` | PR labels from branch name / paths |
 | `.github/scripts/` | `wait-for-backend.sh`, `wait-for-vercel.sh`, `next-version.sh`, Slack card + job summary + dashboard data builders |
 | `server/automation-api/` | Playwright API suite against the deployed backend (starter: `/health`) |
 | `client/automation-ui/` | Playwright UI suite against the deployed frontend (starter: login screen renders) |
@@ -58,8 +58,8 @@ Adding tests later = adding `*.spec.ts` files to the two automation folders. Tag
    The `/health` endpoint reports `commit`, which `wait-for-backend.sh` compares with the pushed SHA.
 8. **Dashboard** (optional): Settings → Pages → Source = GitHub Actions (needs a public repo or a plan with Pages),
    then run `pipeline-dashboard` once. Skip it and the workflow just fails harmlessly.
-9. **Code scanning / dependency graph** (optional): CodeQL needs GitHub Code Security on a private repo. The
-   `dependency-review` job was left out for the same reason (`npm audit` covers known vulnerabilities).
+9. **Code scanning / dependency graph** (optional): CodeQL and `dependency-review` were left out because they need GitHub Code Security on a private repo (copy
+   `codeql.yml` / the job from the dairy repo if you enable it). `npm audit` and gitleaks cover the same ground (`npm audit` covers known vulnerabilities).
 
 ## Daily flow
 
