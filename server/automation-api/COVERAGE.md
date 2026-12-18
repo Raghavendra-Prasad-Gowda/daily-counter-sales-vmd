@@ -1,7 +1,7 @@
 # Coverage map: mocked specs → realtime specs
 
-`server/tests/playwright` has **1,123 tests in 38 files** (mocked Prisma, run on every PR). This suite has **159**
-(156 in the gate). It is **not** a one-to-one conversion: it covers the core of each area, so this file says, per
+`server/tests/playwright` has **1,123 tests in 38 files** (mocked Prisma, run on every PR). This suite has **224**
+(220 in the gate). It is **not** a one-to-one conversion: it covers the core of each area, so this file says, per
 mocked spec, what is covered and what is still missing.
 
 Keep it current: when a mocked spec is added, removed, or its tests move here, update the row in the same PR.
@@ -51,7 +51,7 @@ Keep it current: when a mocked spec is added, removed, or its tests move here, u
 
 | Mocked spec (tests) | Status | Realtime spec | Still missing |
 |---|---|---|---|
-| `customers` (157) | 🟡 | `customers` | Pagination and search (14), ledger paging (4) and **column filters (8)**, report (8), statement (5, one covered), **daily-summary (19, three covered)**, entry create rules (19, ~6 covered), **edit/delete rules for payments (12) and credits/opening balance (16)**, created-by (5), reorder, mobile rules |
+| `customers` (157) | ✅ | `customers`, `customers-rules` | Done in batch 1: create/update/delete/restore rules, search, status and activity filters, paging, list totals, reorder, entry create/edit/delete rules (balance floor, `allow_excess`, products and quantities), ledger paging and column filters, statement, report, daily-summary (views, totals, advance), by-salesperson. Not covered: legacy `REVERSAL` rows and `OPENING` entries (cannot be created through the API), the audit rows written by edits and deletes |
 | `customer-credit-aggregate` (8) | 🟡 | `sales-credit` | Totals, empty days, inactive salespersons |
 | `sales-credit` (41) | 🟡 | `sales-credit` | Role guard rows, `daily-summary` rules (6), **locks (7): closed once the shift or day is locked** (needs `@shared-state`), entry validation edge cases. The rate limit stays mocked |
 | `ledger-filters` (15) | 🔒 | `customers` (API side: gap) | The pure helper stays mocked; the same filters over the API are in the `customers` gap above |
@@ -71,8 +71,14 @@ already asserts the core of it, and the ❌/🟡 rows above are the work left.
 
 ## Suggested order for the remaining work
 
-1. `customers` gaps (largest: 157 mocked tests, about 40 realtime assertions so far): edit/delete rules, daily-summary, filters, report, paging.
+1. ~~`customers` gaps~~ — done (batch 1, `customers-rules.spec.ts`, 65 tests; found one defect, below).
 2. `inventory-logic` and the full-day flow: needs `@shared-state` plus one throwaway salesperson per shift.
 3. Rates and catalog rules (update, delete, reorder, historical lookup).
 4. Reports maths on a controlled day.
 5. Auth/users rules, audit-log queries, remaining access-control rows.
+
+## Defects found while converting
+
+| Area | Behaviour | Test |
+|---|---|---|
+| `GET /api/customers/:id/ledger?from=2026-13-45` | An impossible calendar date in a ledger filter is a **500** (`RangeError: Invalid time value` in `utils/ledgerFilters.js` `parseDate`); statement, report and daily-summary answer 400 | `@known-defect` in `customers-rules.spec.ts` (excluded from the gate until fixed) |
