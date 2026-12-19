@@ -66,41 +66,9 @@ test.beforeEach(() => {
 // ─── GET /api/rates ──────────────────────────────────────────────────────────
 
 test.describe('GET /api/rates', () => {
-  test('admin sees current rates with purchase price and profit', async ({ request }) => {
-    const res = await request.get('/api/rates', { headers: adminAuth() });
-    expect(res.status()).toBe(200);
-    const rates = await res.json();
-    expect(rates.map((r) => r.id).sort()).toEqual([2, 3]);
-    expect(rates.find((r) => r.id === 2)).toMatchObject({ purchase_price: 44, selling_price: 55, profit: 11 });
-  });
 
-  test('salesperson never receives purchase price or profit (current rates)', async ({ request }) => {
-    const rates = await (await request.get('/api/rates', { headers: salesAuth() })).json();
-    expect(rates.length).toBeGreaterThan(0);
-    rates.forEach((r) => {
-      expect(r).not.toHaveProperty('purchase_price');
-      expect(r).not.toHaveProperty('profit');
-      expect(r).toHaveProperty('selling_price');
-    });
-  });
 
-  test('salesperson never receives purchase price on a historical (?date=) lookup', async ({ request }) => {
-    const rates = await (await request.get('/api/rates?date=2026-02-01', { headers: salesAuth() })).json();
-    expect(rates.length).toBeGreaterThan(0);
-    rates.forEach((r) => expect(r).not.toHaveProperty('purchase_price'));
-  });
 
-  test('?date= returns the rate in force on that date, one per product', async ({ request }) => {
-    const feb = await (await request.get('/api/rates?date=2026-02-01', { headers: adminAuth() })).json();
-    expect(feb.find((r) => r.product_id === 1)).toMatchObject({ id: 1, selling_price: 50 });
-    expect(feb).toHaveLength(2);
-
-    const apr = await (await request.get('/api/rates?date=2026-04-01', { headers: adminAuth() })).json();
-    expect(apr.find((r) => r.product_id === 1)).toMatchObject({ id: 2, selling_price: 55 });
-
-    const before = await (await request.get('/api/rates?date=2025-01-01', { headers: adminAuth() })).json();
-    expect(before).toEqual([]);
-  });
 
   test('?date= prefers the is_current rate, then the newest id, when two share a day', async ({ request }) => {
     db.rates.push({ id: 7, product_id: 2, selling_price: 33, purchase_price: 22, effective_date: new Date('2026-01-01'), is_current: false });
@@ -134,36 +102,9 @@ test.describe('POST /api/rates', () => {
     expect(db.rates.find((r) => r.id === 2).is_current).toBe(true);
   });
 
-  test('returns 404 for an unknown product', async ({ request }) => {
-    const res = await request.post('/api/rates', { headers: adminAuth(), data: body({ product_id: 99 }) });
-    expect(res.status()).toBe(404);
-  });
 
-  test('regular admin cannot backdate; super admin can', async ({ request }) => {
-    const past = body({ effective_date: dayOffset(-5) });
-    expect((await request.post('/api/rates', { headers: adminAuth(), data: past })).status()).toBe(403);
-    expect((await request.post('/api/rates', { headers: superAuth(), data: past })).status()).toBe(201);
-  });
 
-  test('regular admin can set a future effective date', async ({ request }) => {
-    const res = await request.post('/api/rates', { headers: adminAuth(), data: body({ effective_date: dayOffset(7) }) });
-    expect(res.status()).toBe(201);
-  });
 
-  test('rejects negative prices, bad dates and missing fields with 400', async ({ request }) => {
-    for (const bad of [
-      body({ selling_price: -1 }),
-      body({ purchase_price: -1 }),
-      body({ effective_date: '' }),
-      body({ effective_date: 'garbage' }),
-      body({ effective_date: '2026-02-31' }),
-      { product_id: 2 },
-      { ...body(), product_id: 'abc' },
-    ]) {
-      const res = await request.post('/api/rates', { headers: adminAuth(), data: bad });
-      expect(res.status(), JSON.stringify(bad)).toBe(400);
-    }
-  });
 });
 
 // ─── PUT /api/rates/:id ──────────────────────────────────────────────────────
@@ -211,12 +152,6 @@ test.describe('PUT /api/rates/:id', () => {
     expect(db.rates.find((r) => r.id === 1).is_current).toBe(true);
   });
 
-  test('returns 404 for an unknown rate and 400 for a bad id or body', async ({ request }) => {
-    expect((await request.put('/api/rates/99', { headers: adminAuth(), data: { selling_price: 1 } })).status()).toBe(404);
-    expect((await request.put('/api/rates/abc', { headers: adminAuth(), data: { selling_price: 1 } })).status()).toBe(400);
-    expect((await request.put('/api/rates/3', { headers: adminAuth(), data: { selling_price: -1 } })).status()).toBe(400);
-    expect((await request.put('/api/rates/3', { headers: adminAuth(), data: { effective_date: 'garbage' } })).status()).toBe(400);
-  });
 });
 
 // ─── DELETE /api/rates/:id ───────────────────────────────────────────────────
@@ -231,8 +166,4 @@ test.describe('DELETE /api/rates/:id', () => {
     expect(db.auditLogs.map((a) => a.action)).toContain('RATE_DEACTIVATED');
   });
 
-  test('returns 404 for an unknown rate and 400 for a bad id', async ({ request }) => {
-    expect((await request.delete('/api/rates/99', { headers: adminAuth() })).status()).toBe(404);
-    expect((await request.delete('/api/rates/abc', { headers: adminAuth() })).status()).toBe(400);
-  });
 });

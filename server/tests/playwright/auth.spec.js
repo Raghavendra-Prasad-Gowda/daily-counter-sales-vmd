@@ -26,65 +26,11 @@ test.describe('POST /api/auth/login', () => {
     shift: null,
   };
 
-  test('returns 200 with accessToken on valid credentials', async ({ request }) => {
-    ctx.mockPrisma.user.findUnique.mockResolvedValue(activeUser);
-    ctx.mockBcrypt.compare = async () => true;
-
-    const res = await request.post('/api/auth/login', {
-      data: { username: 'alice', password: 'correctpass' },
-    });
-
-    expect(res.status()).toBe(200);
-    const body = await res.json();
-    expect(body).toHaveProperty('accessToken');
-    expect(body).toHaveProperty('id', 10);
-    expect(body).toHaveProperty('role', 'admin');
-  });
-
-  test('returns 401 when user does not exist', async ({ request }) => {
-    ctx.mockPrisma.user.findUnique.mockResolvedValue(null);
-
-    const res = await request.post('/api/auth/login', {
-      data: { username: 'ghost', password: 'any' },
-    });
-
-    expect(res.status()).toBe(401);
-    const body = await res.json();
-    expect(body).toHaveProperty('message');
-  });
-
-  test('returns 401 when password is wrong', async ({ request }) => {
-    ctx.mockPrisma.user.findUnique.mockResolvedValue(activeUser);
-    ctx.mockBcrypt.compare = async () => false;
-
-    const res = await request.post('/api/auth/login', {
-      data: { username: 'alice', password: 'wrongpass' },
-    });
-
-    expect(res.status()).toBe(401);
-  });
-
-  test('returns 400 when username is missing', async ({ request }) => {
-    const res = await request.post('/api/auth/login', {
-      data: { password: 'somepassword' },
-    });
-
-    expect(res.status()).toBe(400);
-  });
 
 
-  test('returns 401 when account is inactive', async ({ request }) => {
-    ctx.mockPrisma.user.findUnique.mockResolvedValue({ ...activeUser, is_active: false });
-    ctx.mockBcrypt.compare = async () => true;
 
-    const res = await request.post('/api/auth/login', {
-      data: { username: 'alice', password: 'correctpass' },
-    });
 
-    expect(res.status()).toBe(401);
-    const body = await res.json();
-    expect(body.message).toMatch(/inactive/i);
-  });
+
 });
 
 // ─── POST /api/auth/register ──────────────────────────────────────────────────
@@ -93,44 +39,10 @@ test.describe('POST /api/auth/register', () => {
 
 
 
-  test('returns 201 when admin creates a new salesperson', async ({ request }) => {
-    ctx.mockPrisma.user.findUnique.mockResolvedValue(null);
-    ctx.mockPrisma.user.create.mockResolvedValue({ id: 5 });
-
-    const res = await request.post('/api/auth/register', {
-      headers: { Authorization: `Bearer ${makeAdminToken()}` },
-      data: { username: 'newuser', password: 'secret99', role: 'salesperson' },
-    });
-
-    expect(res.status()).toBe(201);
-  });
-
-  test('returns 400 when username already exists', async ({ request }) => {
-    ctx.mockPrisma.user.findUnique.mockResolvedValue({ id: 99 });
-
-    const res = await request.post('/api/auth/register', {
-      headers: { Authorization: `Bearer ${makeAdminToken()}` },
-      data: { username: 'existing', password: 'secret99', role: 'salesperson' },
-    });
-
-    expect(res.status()).toBe(400);
-    const body = await res.json();
-    expect(body.message).toMatch(/already exists/i);
-  });
 
 
 
-  test('returns 201 when super admin creates an admin user', async ({ request }) => {
-    ctx.mockPrisma.user.findUnique.mockResolvedValue(null);
-    ctx.mockPrisma.user.create.mockResolvedValue({ id: 6 });
 
-    const res = await request.post('/api/auth/register', {
-      headers: { Authorization: `Bearer ${makeSuperAdminToken()}` },
-      data: { username: 'newadmin', password: 'secret99', role: 'admin' },
-    });
-
-    expect(res.status()).toBe(201);
-  });
 });
 
 // ─── POST /api/auth/logout ────────────────────────────────────────────────────

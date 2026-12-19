@@ -134,12 +134,6 @@ test.describe('categories', () => {
     expect(actions()).toContain('CATEGORY_CREATED');
   });
 
-  test('POST rejects a duplicate name and invalid input', async ({ request }) => {
-    expect((await request.post('/api/categories', { headers: adminAuth(), data: { name: 'Milk' } })).status()).toBe(400);
-    expect((await request.post('/api/categories', { headers: adminAuth(), data: {} })).status()).toBe(400);
-    expect((await request.post('/api/categories', { headers: adminAuth(), data: { name: 'x'.repeat(256) } })).status()).toBe(400);
-    expect((await request.post('/api/categories', { headers: adminAuth(), data: { name: 'ok', description: 'x'.repeat(501) } })).status()).toBe(400);
-  });
 
   test('PUT edits name/description and audits before/after', async ({ request }) => {
     const res = await request.put('/api/categories/2', { headers: adminAuth(), data: { name: 'Curd & Dahi', description: 'New' } });
@@ -162,11 +156,6 @@ test.describe('categories', () => {
     expect(db.products.find((p) => p.id === 1).is_active).toBe(true);
   });
 
-  test('PUT duplicate name → 400, unknown id → 404, bad id → 400', async ({ request }) => {
-    expect((await request.put('/api/categories/2', { headers: adminAuth(), data: { name: 'Milk' } })).status()).toBe(400);
-    expect((await request.put('/api/categories/99', { headers: adminAuth(), data: { name: 'Z' } })).status()).toBe(404);
-    expect((await request.put('/api/categories/abc', { headers: adminAuth(), data: { name: 'Z' } })).status()).toBe(400);
-  });
 
   test('DELETE archives the category and cascades like a deactivation', async ({ request }) => {
     const res = await request.delete('/api/categories/1', { headers: adminAuth() });
@@ -177,10 +166,6 @@ test.describe('categories', () => {
     expect(actions()).toContain('CATEGORY_DELETED');
   });
 
-  test('DELETE unknown → 404, bad id → 400', async ({ request }) => {
-    expect((await request.delete('/api/categories/99', { headers: adminAuth() })).status()).toBe(404);
-    expect((await request.delete('/api/categories/abc', { headers: adminAuth() })).status()).toBe(400);
-  });
 
   test('PATCH /reorder applies the new order and audits; validates payload', async ({ request }) => {
     const res = await request.patch('/api/categories/reorder', {
@@ -201,22 +186,7 @@ test.describe('categories', () => {
 // ─── Products ────────────────────────────────────────────────────────────────
 
 test.describe('products', () => {
-  test('GET lists only active products by default; ?active=all includes archived', async ({ request }) => {
-    const active = await (await request.get('/api/products', { headers: salesAuth() })).json();
-    expect(active.map((p) => p.id)).toEqual([1, 2, 3]);
-    expect(active[0].category.name).toBe('Milk');
 
-    const all = await (await request.get('/api/products?active=all', { headers: salesAuth() })).json();
-    expect(all.map((p) => p.id)).toEqual([1, 2, 3, 4]);
-  });
-
-  test('GET /:id returns the product; 404 unknown; 400 bad id', async ({ request }) => {
-    const res = await request.get('/api/products/3', { headers: salesAuth() });
-    expect(res.status()).toBe(200);
-    expect((await res.json()).name).toBe('Curd Cup');
-    expect((await request.get('/api/products/99', { headers: salesAuth() })).status()).toBe(404);
-    expect((await request.get('/api/products/abc', { headers: salesAuth() })).status()).toBe(400);
-  });
 
   test('POST creates the product with a zero default rate and the next display order', async ({ request }) => {
     const res = await request.post('/api/products', { headers: adminAuth(), data: { name: 'Buttermilk', type: 'BM', unit: 'pkt', category_id: 1 } });
@@ -229,18 +199,7 @@ test.describe('products', () => {
     expect(actions()).toContain('PRODUCT_CREATED');
   });
 
-  test('POST without a category starts its own ordering', async ({ request }) => {
-    const res = await request.post('/api/products', { headers: adminAuth(), data: { name: 'Loose', unit: 'kg' } });
-    expect(res.status()).toBe(201);
-    expect((await res.json()).display_order).toBe(1);
-  });
 
-  test('POST duplicate name → 400, invalid body → 400', async ({ request }) => {
-    expect((await request.post('/api/products', { headers: adminAuth(), data: { name: 'Toned Milk', unit: 'pkt' } })).status()).toBe(400);
-    expect((await request.post('/api/products', { headers: adminAuth(), data: { name: 'No Unit' } })).status()).toBe(400);
-    expect((await request.post('/api/products', { headers: adminAuth(), data: { unit: 'pkt' } })).status()).toBe(400);
-    expect((await request.post('/api/products', { headers: adminAuth(), data: { name: 'X', unit: 'pkt', category_id: -1 } })).status()).toBe(400);
-  });
 
   test('PUT edits fields and category (including clearing it)', async ({ request }) => {
     const res = await request.put('/api/products/1', { headers: adminAuth(), data: { name: 'Toned Milk 1L', unit: 'ltr', category_id: 2 } });
@@ -259,11 +218,6 @@ test.describe('products', () => {
     expect(db.rates.find((r) => r.product_id === 2).is_current).toBe(true);
   });
 
-  test('PUT unknown → 404, bad id → 400, invalid body → 400', async ({ request }) => {
-    expect((await request.put('/api/products/99', { headers: adminAuth(), data: { name: 'x' } })).status()).toBe(404);
-    expect((await request.put('/api/products/abc', { headers: adminAuth(), data: { name: 'x' } })).status()).toBe(400);
-    expect((await request.put('/api/products/1', { headers: adminAuth(), data: { name: '' } })).status()).toBe(400);
-  });
 
   test('DELETE archives the product and its rates (soft delete)', async ({ request }) => {
     const res = await request.delete('/api/products/1', { headers: adminAuth() });
@@ -275,10 +229,6 @@ test.describe('products', () => {
     expect(actions()).toContain('PRODUCT_DELETED');
   });
 
-  test('DELETE unknown → 404, bad id → 400', async ({ request }) => {
-    expect((await request.delete('/api/products/99', { headers: adminAuth() })).status()).toBe(404);
-    expect((await request.delete('/api/products/abc', { headers: adminAuth() })).status()).toBe(400);
-  });
 
   test('PATCH /reorder applies the order and audits; validates payload', async ({ request }) => {
     const res = await request.patch('/api/products/reorder', {

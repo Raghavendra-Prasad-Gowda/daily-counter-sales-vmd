@@ -60,13 +60,6 @@ test.describe('global error handler', () => {
     expect((await res.json()).message).toMatch(/invalid json/i);
   });
 
-  test('an oversized body is a 413', async ({ request }) => {
-    const res = await request.post('/api/categories', {
-      headers: { ...adminAuth(), 'Content-Type': 'application/json' },
-      data: JSON.stringify({ name: 'x'.repeat(200 * 1024) }),
-    });
-    expect(res.status()).toBe(413);
-  });
 
   test('security headers are set (helmet)', async ({ request }) => {
     const res = await request.get('/');

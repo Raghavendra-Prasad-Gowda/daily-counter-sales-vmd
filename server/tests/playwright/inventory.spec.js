@@ -65,32 +65,5 @@ test.describe('POST /api/inventory/daily', () => {
 
 
 
-  test('salesperson can upsert inventory entries', async ({ request }) => {
-    ctx.mockPrisma.inventoryLock.findUnique.mockResolvedValue(null);
-    ctx.mockPrisma.$transaction.mockResolvedValue([]);
 
-    const res = await request.post('/api/inventory/daily', {
-      headers: { Authorization: `Bearer ${makeSalespersonToken()}` },
-      data: { date: '2025-01-01', items: [{ product_id: 1, stock_received: 10 }] },
-    });
-
-    expect(res.status()).not.toBe(403);
-  });
-
-  test('returns 403 when salesperson shift is locked', async ({ request }) => {
-    ctx.mockPrisma.user.findUnique.mockResolvedValue({
-      id: 2,
-      shift: { id: 1, display_order: 1, is_last_shift: false },
-    });
-    ctx.mockPrisma.shiftLock.findUnique.mockResolvedValue({ is_locked: true });
-
-    const res = await request.post('/api/inventory/daily', {
-      headers: { Authorization: `Bearer ${makeSalespersonToken()}` },
-      data: { date: '2025-01-01', items: [{ product_id: 1, stock_received: 10 }] },
-    });
-
-    expect(res.status()).toBe(403);
-    const body = await res.json();
-    expect(body.message).toMatch(/locked/i);
-  });
 });

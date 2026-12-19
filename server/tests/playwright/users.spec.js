@@ -18,17 +18,6 @@ const { test, ctx, makeAdminToken, makeSalespersonToken } = setupSuite();
 test.describe('GET /api/users', () => {
 
 
-  test('returns 200 with user list when admin requests', async ({ request }) => {
-    const users = [{ id: 2, username: 'bob', role: 'salesperson' }];
-    ctx.mockPrisma.user.findMany.mockResolvedValue(users);
-
-    const res = await request.get('/api/users', {
-      headers: { Authorization: `Bearer ${makeAdminToken()}` },
-    });
-
-    expect(res.status()).toBe(200);
-    expect(await res.json()).toEqual(users);
-  });
 });
 
 // ─── PUT /api/users/:id ───────────────────────────────────────────────────────
@@ -36,19 +25,6 @@ test.describe('GET /api/users', () => {
 test.describe('PUT /api/users/:id', () => {
 
 
-  test('returns 200 when admin updates a user', async ({ request }) => {
-    const updated = { id: 2, username: 'bob', is_active: false };
-    ctx.mockPrisma.user.findUnique.mockResolvedValue({ id: 2, is_super_admin: false, role: 'salesperson' });
-    ctx.mockPrisma.user.findFirst.mockResolvedValue(null);
-    ctx.mockPrisma.user.update.mockResolvedValue(updated);
-
-    const res = await request.put('/api/users/2', {
-      headers: { Authorization: `Bearer ${makeAdminToken()}` },
-      data: { is_active: false },
-    });
-
-    expect(res.status()).toBe(200);
-  });
 
 
 });
@@ -58,17 +34,6 @@ test.describe('PUT /api/users/:id', () => {
 test.describe('POST /api/users/:id/reset-password', () => {
 
 
-  test('returns 200 when admin resets a user password', async ({ request }) => {
-    ctx.mockPrisma.user.findUnique.mockResolvedValue({ is_super_admin: false });
-    ctx.mockPrisma.user.update.mockResolvedValue({ id: 2 });
-
-    const res = await request.post('/api/users/2/reset-password', {
-      headers: { Authorization: `Bearer ${makeAdminToken()}` },
-      data: { password: 'newpass123' },
-    });
-
-    expect(res.status()).toBe(200);
-  });
 
 
 });

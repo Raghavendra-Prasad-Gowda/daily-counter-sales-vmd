@@ -132,13 +132,6 @@ test.describe('shift locks', () => {
     expect(db.shiftLocks[0]).toMatchObject({ shift_id: 3, is_locked: false });
   });
 
-  test('rejects invalid dates and shift ids with 400', async ({ request }) => {
-    expect((await request.get('/api/inventory/lock/shift-lock/garbage', { headers: sales() })).status()).toBe(400);
-    expect((await request.post('/api/inventory/lock/shift-lock/garbage/1', { headers: adminAuth() })).status()).toBe(400);
-    expect((await request.post(`/api/inventory/lock/shift-lock/${D}/abc`, { headers: adminAuth() })).status()).toBe(400);
-    expect((await request.delete(`/api/inventory/lock/shift-lock/${D}/0`, { headers: adminAuth() })).status()).toBe(400);
-    expect((await request.delete('/api/inventory/lock/shift-lock/2026-13-45/1', { headers: adminAuth() })).status()).toBe(400);
-  });
 });
 
 // ─── Day lock status & auto-lock ─────────────────────────────────────────────
@@ -268,11 +261,6 @@ test.describe('GET /api/audit-logs', () => {
 // ─── Shifts & health ─────────────────────────────────────────────────────────
 
 test.describe('GET /api/shifts and /health', () => {
-  test('lists shifts in display order', async ({ request }) => {
-    const res = await request.get('/api/shifts', { headers: sales() });
-    expect(res.status()).toBe(200);
-    expect((await res.json()).map((s) => s.name)).toEqual(['Morning', 'Midday', 'Evening']);
-  });
 
   test('health is public and reports healthy when the DB answers, 503 when it does not', async ({ request }) => {
     ctx.mockPrisma.$queryRaw.mockResolvedValue([{ '?column?': 1 }]);

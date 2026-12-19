@@ -31,27 +31,7 @@ test.beforeEach(() => {
 
 test.describe('GET /api/categories', () => {
 
-  test('returns 200 with category list for an authenticated user', async ({ request }) => {
-    const categories = [{ id: 1, name: 'Dairy', is_active: true }];
-    ctx.mockPrisma.category.findMany.mockResolvedValue(categories);
 
-    const res = await request.get('/api/categories', {
-      headers: { Authorization: `Bearer ${makeSalespersonToken()}` },
-    });
-
-    expect(res.status()).toBe(200);
-    expect(await res.json()).toEqual(categories);
-  });
-
-  test('salesperson can access categories', async ({ request }) => {
-    ctx.mockPrisma.category.findMany.mockResolvedValue([]);
-
-    const res = await request.get('/api/categories', {
-      headers: { Authorization: `Bearer ${makeSalespersonToken()}` },
-    });
-
-    expect(res.status()).toBe(200);
-  });
 });
 
 // ─── POST /api/categories ─────────────────────────────────────────────────────
@@ -59,36 +39,8 @@ test.describe('GET /api/categories', () => {
 test.describe('POST /api/categories', () => {
 
 
-  test('returns 201 when admin creates a category', async ({ request }) => {
-    const created = { id: 3, name: 'Snacks', is_active: true };
-    ctx.mockPrisma.category.aggregate.mockResolvedValue({ _max: { display_order: 2 } });
-    ctx.mockPrisma.category.create.mockResolvedValue(created);
-
-    const res = await request.post('/api/categories', {
-      headers: { Authorization: `Bearer ${makeAdminToken()}` },
-      data: { name: 'Snacks' },
-    });
-
-    expect(res.status()).toBe(201);
-    const body = await res.json();
-    expect(body.name).toBe('Snacks');
-  });
 
 
-  test('returns 400 when category name already exists (P2002)', async ({ request }) => {
-    ctx.mockPrisma.category.aggregate.mockResolvedValue({ _max: { display_order: 0 } });
-    const dupError = Object.assign(new Error('Duplicate'), { code: 'P2002' });
-    ctx.mockPrisma.category.create.mockRejectedValue(dupError);
-
-    const res = await request.post('/api/categories', {
-      headers: { Authorization: `Bearer ${makeAdminToken()}` },
-      data: { name: 'Dairy' },
-    });
-
-    expect(res.status()).toBe(400);
-    const body = await res.json();
-    expect(body.message).toMatch(/already exists/i);
-  });
 });
 
 // ─── PUT /api/categories/:id ──────────────────────────────────────────────────

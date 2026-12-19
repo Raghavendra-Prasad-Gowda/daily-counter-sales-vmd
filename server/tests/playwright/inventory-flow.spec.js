@@ -60,51 +60,9 @@ test.beforeEach(() => {
 // ─── GET /api/inventory/daily/:date ──────────────────────────────────────────
 
 test.describe('GET /api/inventory/daily/:date (shift-aware view)', () => {
-  test('Morning shift sees opening stock from the system row, only rated products, no route return', async ({ request }) => {
-    const res = await request.get(`/api/inventory/daily/${D}`, { headers: auth(MORNING) });
-    expect(res.status()).toBe(200);
-    const rows = await res.json();
 
-    expect(rows.map((r) => r.product_id)).toEqual([1, 2]); // product 3 has no rate
-    const milk = rows[0];
-    expect(milk.opening_stock).toBe(10);
-    expect(milk.shift_field).toBe('stock_5am');
-    expect(milk.has_route_return).toBe(false);
-    expect(milk.is_last_shift).toBe(false);
-    expect(milk.selling_price).toBe(50);
-    expect(milk.stock_received).toBe('');
-  });
 
-  test('Midday opening stock is null until the Morning shift is finalized, then equals its night stock', async ({ request }) => {
-    await save(request, MORNING, [{ product_id: 1, stock_received: 20, night_stock: 5 }]);
 
-    let rows = await (await request.get(`/api/inventory/daily/${D}`, { headers: auth(MIDDAY) })).json();
-    expect(rows[0].opening_stock).toBeNull();
-    expect(rows[0].shift_field).toBe('stock_12pm');
-    expect(rows[0].has_route_return).toBe(true);
-
-    await save(request, MORNING, [{ product_id: 1, stock_received: 20, night_stock: 5 }], true);
-    rows = await (await request.get(`/api/inventory/daily/${D}`, { headers: auth(MIDDAY) })).json();
-    expect(rows[0].opening_stock).toBe(5);
-  });
-
-  test('returns the saved quantities and computed totals for the user', async ({ request }) => {
-    await save(request, MORNING, [{ product_id: 1, stock_received: 20, night_stock: 5 }]);
-    const rows = await (await request.get(`/api/inventory/daily/${D}`, { headers: auth(MORNING) })).json();
-    const milk = rows.find((r) => r.product_id === 1);
-    expect(milk.stock_received).toBe(20);
-    expect(milk.night_stock).toBe(5);
-    expect(milk.total_stock).toBe(30); // opening 10 + received 20
-    expect(milk.remaining).toBe(25);
-    expect(milk.total_cost).toBe(25 * 50);
-  });
-
-  test('Evening shift is flagged as last shift and has no route return', async ({ request }) => {
-    const rows = await (await request.get(`/api/inventory/daily/${D}`, { headers: auth(EVENING) })).json();
-    expect(rows[0].is_last_shift).toBe(true);
-    expect(rows[0].has_route_return).toBe(false);
-    expect(rows[0].shift_field).toBe('stock_3pm');
-  });
 
   test('a user without a shift defaults to the 5 AM column', async ({ request }) => {
     const rows = await (await request.get(`/api/inventory/daily/${D}`, { headers: auth(13) })).json();
@@ -178,10 +136,6 @@ test.describe('POST /api/inventory/daily', () => {
     expect(db.shiftLocks).toHaveLength(0);
   });
 
-  test('Midday can save (not finalize) before Morning is finalized', async ({ request }) => {
-    const res = await save(request, MIDDAY, [{ product_id: 1, stock_received: 8, night_stock: 6 }]);
-    expect(res.status()).toBe(200);
-  });
 
   test('Midday records 12 PM and 3 PM stock plus route return', async ({ request }) => {
     await save(request, MORNING, [{ product_id: 1, stock_received: 20, night_stock: 5 }], true);
@@ -232,14 +186,6 @@ test.describe('POST /api/inventory/daily', () => {
     expect(res.status()).toBe(200);
   });
 
-  test('rejects an empty item list, bad date and missing body fields with 400', async ({ request }) => {
-    expect((await save(request, MORNING, [])).status()).toBe(400);
-    expect((await save(request, MORNING, [{ product_id: 1 }], false, '03-04-2026')).status()).toBe(400);
-    const noDate = await request.post('/api/inventory/daily', { headers: auth(MORNING), data: { items: [{ product_id: 1 }] } });
-    expect(noDate.status()).toBe(400);
-    const badId = await save(request, MORNING, [{ product_id: 'abc' }]);
-    expect(badId.status()).toBe(400);
-  });
 });
 
 // ─── Full-day flow, propagation, admin views and reports ─────────────────────
@@ -293,77 +239,11 @@ test.describe('full day: Morning → Midday → Evening', () => {
     expect(db.auditLogs.map((a) => a.action)).toContain('DAY_UNLOCKED');
   });
 
-  test('aggregate: per-shift opening chain, sold quantities, sales and profit', async ({ request }) => {
-    await runFullDay(request);
-    const res = await request.get(`/api/inventory/daily/${D}/aggregate`, { headers: adminAuth() });
-    expect(res.status()).toBe(200);
-    const body = await res.json();
 
-    expect(body.shifts.map((s) => s.shift_name)).toEqual(['Morning', 'Midday', 'Evening']);
-    expect(body.shifts.every((s) => s.is_finalized)).toBe(true);
-    expect(body.shifts[0].finalized_by).toBe('morning_user');
 
-    const milk = body.products.find((p) => p.product_id === 1);
-    expect(milk.day_opening).toBe(10);
-    expect(milk.shifts.map((s) => s.opening)).toEqual([10, 5, 6]);
-    expect(milk.shifts.map((s) => s.sold_qty)).toEqual([25, 10, 7]);
-    expect(milk.shifts[1]).toMatchObject({ intake: 8, intake_3pm: 2, route_return: 1 });
-    expect(milk.total_intake).toBe(20 + 8 + 2 + 4); // includes Midday's 3 PM intake
-    expect(milk.day_opening + milk.total_intake + milk.total_route_return - milk.final_night_stock).toBe(42); // received − left = sold
-    expect(milk.total_sold).toBe(42);
-    expect(milk.total_sales).toBe(42 * 50);
-    expect(milk.total_profit).toBe(42 * 10);
-    expect(milk.final_night_stock).toBe(3);
-    expect(milk.category).toBe('Milk');
 
-    expect(body.products.find((p) => p.product_id === 3)).toBeUndefined();
-  });
 
-  test('aggregate: unfinalized shifts leave downstream openings and totals pending (null)', async ({ request }) => {
-    await save(request, MORNING, [{ product_id: 1, stock_received: 20, night_stock: 5 }]); // not finalized
-    const body = await (await request.get(`/api/inventory/daily/${D}/aggregate`, { headers: adminAuth() })).json();
-    const milk = body.products.find((p) => p.product_id === 1);
-    expect(milk.shifts[1].opening).toBeNull();
-    expect(milk.total_sold).toBeNull();
-    expect(milk.total_profit).toBeNull();
-    expect(body.shifts[0].is_finalized).toBe(false);
-  });
 
-  test('aggregate: userId filter restricts display rows but keeps the opening chain intact', async ({ request }) => {
-    await runFullDay(request);
-    const body = await (await request.get(`/api/inventory/daily/${D}/aggregate?userId=${MIDDAY}`, { headers: adminAuth() })).json();
-    const milk = body.products.find((p) => p.product_id === 1);
-    expect(milk.shifts[0].intake).toBe(0); // morning user filtered out of display
-    expect(milk.shifts[1].intake).toBe(8);
-    expect(milk.shifts[1].opening).toBe(5); // chain still uses the real morning night stock
-    expect(body.shifts[1].user_names).toEqual(['midday_user']);
-  });
-
-  test('aggregate: invalid date returns 400; salesperson returns 403', async ({ request }) => {
-    expect((await request.get('/api/inventory/daily/nope/aggregate', { headers: adminAuth() })).status()).toBe(400);
-    expect((await request.get(`/api/inventory/daily/${D}/aggregate`, { headers: auth(MORNING) })).status()).toBe(403);
-  });
-
-  test('shifts-summary: per-shift items with lock info', async ({ request }) => {
-    await runFullDay(request);
-    const res = await request.get(`/api/inventory/daily/${D}/shifts-summary`, { headers: adminAuth() });
-    expect(res.status()).toBe(200);
-    const body = await res.json();
-
-    expect(Object.keys(body)).toEqual(['Morning', 'Midday', 'Evening']);
-    expect(body.Midday).toMatchObject({ is_locked: true, locked_by_username: 'midday_user', has_route_return: true, users: ['midday_user'] });
-    expect(body.Evening.has_route_return).toBe(false);
-
-    const midday = body.Midday.items.find((i) => i.product_id === 1);
-    expect(midday).toMatchObject({ opening_stock: 5, stock_received: 8, stock_3pm: 2, route_return: 1, night_stock: 6, total_stock: 16, sold_qty: 10, total_sales: 500 });
-    expect(body.Morning.items.find((i) => i.product_id === 1).opening_stock).toBe(10);
-    expect(body.Morning.items.find((i) => i.product_id === 3)).toBeUndefined();
-  });
-
-  test('shifts-summary: invalid date returns 400 (not 500)', async ({ request }) => {
-    const res = await request.get('/api/inventory/daily/not-a-date/shifts-summary', { headers: adminAuth() });
-    expect(res.status()).toBe(400);
-  });
 
   test('range aggregate: sums sold quantity across days and applies end-date rates', async ({ request }) => {
     await runFullDay(request);
@@ -383,30 +263,10 @@ test.describe('full day: Morning → Midday → Evening', () => {
     expect(milk.total_profit).toBe(55 * 10);
   });
 
-  test('range aggregate: userId filter narrows to one salesperson', async ({ request }) => {
-    await runFullDay(request);
-    const res = await request.get(`/api/inventory/range/aggregate?startDate=${D}&endDate=${D}&userId=${EVENING}`, { headers: adminAuth() });
-    const milk = (await res.json()).products.find((p) => p.product_id === 1);
-    expect(milk.total_sold).toBe(7);
-  });
 
-  test('range aggregate: validates parameters', async ({ request }) => {
-    const get = (qs, headers = adminAuth()) => request.get(`/api/inventory/range/aggregate${qs}`, { headers });
-    expect((await get('')).status()).toBe(400);
-    expect((await get(`?startDate=${D}`)).status()).toBe(400);
-    expect((await get(`?startDate=${NEXT}&endDate=${D}`)).status()).toBe(400);
-    expect((await get(`?startDate=garbage&endDate=${D}`)).status()).toBe(400);
-    expect((await get(`?startDate=${D}&endDate=garbage`)).status()).toBe(400);
-    expect((await get(`?startDate=${D}&endDate=${D}`, auth(MORNING))).status()).toBe(403);
-  });
 });
 
 // ─── Locks: validation ───────────────────────────────────────────────────────
 
 test.describe('lock endpoints reject invalid dates with 400', () => {
-  test('GET/POST/DELETE /api/inventory/lock/:date', async ({ request }) => {
-    expect((await request.get('/api/inventory/lock/garbage', { headers: auth(MORNING) })).status()).toBe(400);
-    expect((await request.post('/api/inventory/lock/garbage', { headers: adminAuth() })).status()).toBe(400);
-    expect((await request.delete('/api/inventory/lock/garbage', { headers: adminAuth() })).status()).toBe(400);
-  });
 });

@@ -82,30 +82,7 @@ const actions = () => db.auditLogs.map((a) => a.action);
 // ─── POST /api/auth/login ────────────────────────────────────────────────────
 
 test.describe('POST /api/auth/login', () => {
-  test('issues a signed JWT, an httpOnly cookie and the user profile — never the hash', async ({ request }) => {
-    ctx.mockBcrypt.compare = async (plain, hash) => plain === 'secret123' && hash === 'stored_hash';
-    const res = await request.post('/api/auth/login', { data: { username: 'manager', password: 'secret123' } });
-    expect(res.status()).toBe(200);
 
-    const body = await res.json();
-    expect(body).toMatchObject({ id: 3, username: 'manager', role: 'admin', isSuperAdmin: false });
-    expect(JSON.stringify(body)).not.toContain('stored_hash');
-
-    const claims = jwt.verify(body.accessToken, 'test-secret-for-ci');
-    expect(claims).toMatchObject({ id: 3, role: 'admin', isSuperAdmin: false });
-    expect(claims.exp - claims.iat).toBe(7200);
-
-    const cookie = res.headers()['set-cookie'];
-    expect(cookie).toMatch(/token=/);
-    expect(cookie).toMatch(/HttpOnly/i);
-    expect(actions()).toContain('LOGIN');
-  });
-
-  test('returns the shift for a salesperson', async ({ request }) => {
-    ctx.mockBcrypt.compare = async () => true;
-    const body = await (await request.post('/api/auth/login', { data: { username: 'sales', password: 'x' } })).json();
-    expect(body.shift).toMatchObject({ id: 1, name: 'Morning', is_last_shift: false });
-  });
 
   test('unknown user and wrong password give the same 401 message and are audited', async ({ request }) => {
     ctx.mockBcrypt.compare = async () => false;
@@ -118,30 +95,12 @@ test.describe('POST /api/auth/login', () => {
     expect(db.auditLogs.every((a) => a.outcome === 'FAILURE')).toBe(true);
   });
 
-  test('an inactive account is refused with 401 even with the right password', async ({ request }) => {
-    ctx.mockBcrypt.compare = async () => true;
-    const res = await request.post('/api/auth/login', { data: { username: 'inactive', password: 'x' } });
-    expect(res.status()).toBe(401);
-    expect((await res.json()).message).toMatch(/inactive/i);
-    expect(res.headers()['set-cookie']).toBeUndefined();
-  });
 
-  test('requires username and password', async ({ request }) => {
-    expect((await request.post('/api/auth/login', { data: {} })).status()).toBe(400);
-    expect((await request.post('/api/auth/login', { data: { username: 'a' } })).status()).toBe(400);
-    expect((await request.post('/api/auth/login', { data: { password: 'a' } })).status()).toBe(400);
-  });
 });
 
 // ─── POST /api/auth/logout & register ────────────────────────────────────────
 
 test.describe('POST /api/auth/logout', () => {
-  test('clears the cookie and records the logout', async ({ request }) => {
-    const res = await request.post('/api/auth/logout', { headers: salesAuth() });
-    expect(res.status()).toBe(200);
-    expect(res.headers()['set-cookie']).toMatch(/token=;/);
-    expect(actions()).toContain('LOGOUT');
-  });
 });
 
 test.describe('POST /api/auth/register', () => {
@@ -162,27 +121,12 @@ test.describe('POST /api/auth/register', () => {
     expect((await request.post('/api/auth/register', { headers: superAuth(), data: body({ role: 'admin' }) })).status()).toBe(201);
   });
 
-  test('rejects duplicate usernames and weak input', async ({ request }) => {
-    expect((await request.post('/api/auth/register', { headers: adminAuth(), data: body({ username: 'sales' }) })).status()).toBe(400);
-    expect((await request.post('/api/auth/register', { headers: adminAuth(), data: body({ password: 'short' }) })).status()).toBe(400);
-    expect((await request.post('/api/auth/register', { headers: adminAuth(), data: body({ username: '' }) })).status()).toBe(400);
-    expect((await request.post('/api/auth/register', { headers: adminAuth(), data: body({ role: 'owner' }) })).status()).toBe(400);
-  });
 });
 
 // ─── /api/users ──────────────────────────────────────────────────────────────
 
 test.describe('GET /api/users', () => {
-  test('regular admin: excludes self and hides super admins', async ({ request }) => {
-    const users = await (await request.get('/api/users', { headers: { Authorization: `Bearer ${makeToken(3, 'admin', false)}` } })).json();
-    expect(users.map((u) => u.username).sort()).toEqual(['inactive', 'sales']);
-    users.forEach((u) => expect(u).not.toHaveProperty('password_hash'));
-  });
 
-  test('super admin sees other admins but not themself', async ({ request }) => {
-    const users = await (await request.get('/api/users', { headers: superAuth() })).json();
-    expect(users.map((u) => u.username).sort()).toEqual(['inactive', 'manager', 'sales']);
-  });
 });
 
 test.describe('PUT /api/users/:id', () => {
@@ -203,16 +147,7 @@ test.describe('PUT /api/users/:id', () => {
     expect(db.users.find((u) => u.id === 1).is_active).toBe(true);
   });
 
-  test('role changes: only super admin may promote; regular admin may only assign salesperson', async ({ request }) => {
-    expect((await request.put('/api/users/2', { headers: regularAdmin(), data: { role: 'admin' } })).status()).toBe(403);
-    expect((await request.put('/api/users/3', { headers: regularAdmin(), data: { role: 'salesperson' } })).status()).toBe(200);
-    expect((await request.put('/api/users/2', { headers: superAuth(), data: { role: 'admin' } })).status()).toBe(200);
-  });
 
-  test('rejects a username that belongs to someone else, allows keeping your own', async ({ request }) => {
-    expect((await request.put('/api/users/2', { headers: regularAdmin(), data: { username: 'manager' } })).status()).toBe(400);
-    expect((await request.put('/api/users/2', { headers: regularAdmin(), data: { username: 'sales' } })).status()).toBe(200);
-  });
 
   test('can deactivate and reactivate a user', async ({ request }) => {
     await request.put('/api/users/2', { headers: regularAdmin(), data: { is_active: false } });
@@ -221,12 +156,6 @@ test.describe('PUT /api/users/:id', () => {
     expect(db.users.find((u) => u.id === 2).is_active).toBe(true);
   });
 
-  test('404 for unknown user, 400 for a bad id or invalid body', async ({ request }) => {
-    expect((await request.put('/api/users/99', { headers: adminAuth(), data: { mobile: '1' } })).status()).toBe(404);
-    expect((await request.put('/api/users/abc', { headers: adminAuth(), data: {} })).status()).toBe(400);
-    expect((await request.put('/api/users/2', { headers: adminAuth(), data: { role: 'owner' } })).status()).toBe(400);
-    expect((await request.put('/api/users/2', { headers: adminAuth(), data: { mobile: 'x'.repeat(21) } })).status()).toBe(400);
-  });
 });
 
 test.describe('POST /api/users/:id/reset-password', () => {
@@ -247,16 +176,7 @@ test.describe('POST /api/users/:id/reset-password', () => {
     expect(actions()).not.toContain('PASSWORD_RESET');
   });
 
-  test('a super admin can reset any password', async ({ request }) => {
-    const res = await request.post('/api/users/3/reset-password', { headers: superAuth(), data: { password: 'brandnew123' } });
-    expect(res.status()).toBe(200);
-  });
 
-  test('404 for unknown user; 400 for short password or bad id', async ({ request }) => {
-    expect((await request.post('/api/users/99/reset-password', { headers: adminAuth(), data: { password: 'brandnew123' } })).status()).toBe(404);
-    expect((await request.post('/api/users/2/reset-password', { headers: adminAuth(), data: { password: 'short' } })).status()).toBe(400);
-    expect((await request.post('/api/users/abc/reset-password', { headers: adminAuth(), data: { password: 'brandnew123' } })).status()).toBe(400);
-  });
 });
 
 test.describe('DELETE /api/users/:id', () => {
@@ -284,20 +204,11 @@ test.describe('DELETE /api/users/:id', () => {
     expect(db.users.find((u) => u.id === 7)).toBeDefined();
   });
 
-  test('404 for unknown user, 400 for a bad id', async ({ request }) => {
-    expect((await request.delete('/api/users/99', { headers: adminAuth() })).status()).toBe(404);
-    expect((await request.delete('/api/users/abc', { headers: adminAuth() })).status()).toBe(400);
-  });
 });
 
 // ─── /api/settings ───────────────────────────────────────────────────────────
 
 test.describe('settings: profile', () => {
-  test('GET returns the profile without the password hash', async ({ request }) => {
-    const body = await (await request.get('/api/settings/profile', { headers: salesAuth() })).json();
-    expect(body.username).toBe('sales');
-    expect(JSON.stringify(body)).not.toContain('stored_hash');
-  });
 
   test('GET 404 when the token user no longer exists', async ({ request }) => {
     const res = await request.get('/api/settings/profile', { headers: { Authorization: `Bearer ${makeToken(999)}` } });
@@ -320,12 +231,6 @@ test.describe('settings: profile', () => {
     expect((await request.put('/api/settings/profile', { headers: salesAuth(), data: { username: 'sales' } })).status()).toBe(200);
   });
 
-  test('PUT: duplicate username (P2002) returns 400; invalid body returns 400', async ({ request }) => {
-    ctx.mockPrisma.user.update.mockRejectedValue(Object.assign(new Error('dup'), { code: 'P2002' }));
-    const dup = await request.put('/api/settings/profile', { headers: { Authorization: `Bearer ${makeToken(3, 'admin')}` }, data: { username: 'sales' } });
-    expect(dup.status()).toBe(400);
-    expect((await request.put('/api/settings/profile', { headers: adminAuth(), data: { mobile: 'x'.repeat(21) } })).status()).toBe(400);
-  });
 });
 
 test.describe('settings: change password', () => {
@@ -373,8 +278,4 @@ test.describe('settings: app settings', () => {
     expect(JSON.parse(db.auditLogs.find((a) => a.action === 'SETTINGS_UPDATED').new_values).keys_updated).toEqual(['greeting', 'limits', 'count']);
   });
 
-  test('PUT rejects a non-object body with 400', async ({ request }) => {
-    expect((await request.put('/api/settings/app', { headers: adminAuth(), data: [1, 2] })).status()).toBe(400);
-    expect((await request.put('/api/settings/app', { headers: adminAuth(), data: 'text' })).status()).toBe(400);
-  });
 });

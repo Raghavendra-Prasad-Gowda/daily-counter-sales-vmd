@@ -70,6 +70,7 @@ restart a local backend to reset the limiter.
 | `auth-rules.spec.ts` | cookie and token shape, sign-in and sign-out audit (reuses global-setup's sign-in) |
 | `inventory-logic.spec.ts` | two salespersons on one shift, unfinalised day view, multi-day range aggregate |
 | `locks-rules.spec.ts` | day lock propagation and auto-lock, shift lock scopes |
+| `regression-gaps.spec.ts` | edge cases moved from the mocked suite: report filters and negative sold quantities, rate and catalog id checks, malformed or oversized bodies, sign-out cookie |
 | `sales-credit-rules.spec.ts` | salesperson list and ledger, entry rules, credit locks, own-entries summary |
 | `customers-rules.spec.ts` | customer credit rules: create/update/delete/restore, filters and paging, reorder, entry create/edit/delete limits, ledger filters, statement, report, daily summaries |
 | `sales-credit.spec.ts` | the salesperson's customer credit: entries, strict body, no edit/delete, own-entries summary, split by salesperson |
@@ -96,7 +97,7 @@ The customer-credit entry limit (20 a minute per salesperson) is handled by `Api
 unlocks every shift and the day afterwards, but the API cannot delete stock: each run leaves the throwaway salespersons'
 stock rows, deactivated E2E users, and inert next-day opening rows (`opening_stock` null) on those old dates.
 
-The mocked suite has 1,123 tests and this suite 371 (370 in the gate), so this is not a full conversion: see [COVERAGE.md](COVERAGE.md) for what
+The mocked suite has 728 tests and this suite 387 (386 in the gate), so this is not a full conversion: see [COVERAGE.md](COVERAGE.md) for what
 is covered, partly covered, still missing and kept mocked by design.
 
 ## Adding a spec

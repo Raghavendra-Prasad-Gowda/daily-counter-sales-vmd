@@ -80,10 +80,6 @@ test.describe('PUT /api/settings/profile', () => {
     expect(updater.calls[0][0].data).toEqual({});
   });
 
-  test('validation errors are 400', async ({ request }) => {
-    expect((await put(request, { username: '' })).status()).toBe(400);
-    expect((await put(request, { mobile: '9'.repeat(21) })).status()).toBe(400);
-  });
 });
 
 // ─── Settings: password ───────────────────────────────────────────────────────
@@ -129,16 +125,6 @@ test.describe('POST /api/settings/change-password', () => {
 // ─── Settings: app settings ───────────────────────────────────────────────────
 
 test.describe('App settings', () => {
-  test('GET parses JSON values and falls back to the raw string', async ({ request }) => {
-    ctx.mockPrisma.appSettings.findMany.mockResolvedValue([
-      { setting_key: 'obj', setting_value: '{"a":1}' },
-      { setting_key: 'num', setting_value: '42' },
-      { setting_key: 'bool', setting_value: 'true' },
-      { setting_key: 'text', setting_value: 'hello world' },
-    ]);
-    const res = await request.get('/api/settings/app', as(makeSalespersonToken()));
-    expect(await res.json()).toEqual({ obj: { a: 1 }, num: 42, bool: true, text: 'hello world' });
-  });
 
   test('PUT upserts every key atomically, JSON-encoding objects and stringifying scalars', async ({ request }) => {
     const upserts = recorder(async () => ({}));
@@ -158,10 +144,6 @@ test.describe('App settings', () => {
     expect(JSON.parse(auditData().new_values).keys_updated.sort()).toEqual(['flag', 'limits', 'n', 'theme']);
   });
 
-  test('PUT is admin-only and rejects non-object bodies', async ({ request }) => {
-    expect((await request.put('/api/settings/app', { ...as(makeSalespersonToken()), data: { a: 1 } })).status()).toBe(403);
-    expect((await request.put('/api/settings/app', { ...as(makeAdminToken()), data: [1, 2] })).status()).toBe(400);
-  });
 });
 
 // ─── Audit logs ───────────────────────────────────────────────────────────────
@@ -224,11 +206,6 @@ test.describe('GET /api/audit-logs — query handling', () => {
     expect(data[1]).toMatchObject({ old_values: null, new_values: null });
   });
 
-  test('rejects malformed filters with 400', async ({ request }) => {
-    expect((await get(request, '?userId=abc')).status()).toBe(400);
-    expect((await get(request, '?startDate=nope')).status()).toBe(400);
-    expect((await get(request, '?endDate=nope')).status()).toBe(400);
-  });
 
   test('is restricted to super admins', async ({ request }) => {
     expect((await request.get('/api/audit-logs', as(makeAdminToken()))).status()).toBe(403);
@@ -252,20 +229,6 @@ test.describe('GET /api/audit-logs/filters', () => {
 // ─── Shift locks ──────────────────────────────────────────────────────────────
 
 test.describe('Shift lock endpoints', () => {
-  test('GET merges shifts with lock rows and exposes who locked', async ({ request }) => {
-    ctx.mockPrisma.shift.findMany.mockResolvedValue(ALL_SHIFTS);
-    ctx.mockPrisma.shiftLock.findMany.mockResolvedValue([
-      { shift_id: 2, is_locked: true, locked_at: new Date('2025-01-01T08:00:00Z'), locker: { id: 9, username: 'boss' } },
-      { shift_id: 3, is_locked: false, locked_at: null, locker: null },
-    ]);
-    const res = await request.get('/api/inventory/lock/shift-lock/2025-01-01', as(makeSalespersonToken()));
-    const body = await res.json();
-    expect(body.map((s) => [s.shift_name, s.is_locked])).toEqual([['Morning', false], ['Midday', true], ['Evening', false]]);
-    expect(body[0]).toMatchObject({ locked_at: null, locked_by: null, is_last_shift: false, display_order: 1 });
-    expect(body[1].locked_by).toEqual({ id: 9, username: 'boss' });
-    expect(body[1].locked_at).toBe('2025-01-01T08:00:00.000Z');
-    expect(body[2]).toMatchObject({ is_last_shift: true, locked_by: null });
-  });
 
   test('POST locks a shift and audits SHIFT_LOCKED', async ({ request }) => {
     const upsert = recorder(async () => ({ id: 5, is_locked: true }));
@@ -290,14 +253,6 @@ test.describe('Shift lock endpoints', () => {
     expect(auditData()).toMatchObject({ action: 'SHIFT_UNLOCKED' });
   });
 
-  test('invalid date / shift id → 400; salespeople cannot lock or unlock', async ({ request }) => {
-    for (const method of ['post', 'delete']) {
-      expect((await request[method]('/api/inventory/lock/shift-lock/bad-date/2', as(makeAdminToken()))).status()).toBe(400);
-      expect((await request[method]('/api/inventory/lock/shift-lock/2025-01-01/zero', as(makeAdminToken()))).status()).toBe(400);
-      expect((await request[method]('/api/inventory/lock/shift-lock/2025-01-01/0', as(makeAdminToken()))).status()).toBe(400);
-      expect((await request[method]('/api/inventory/lock/shift-lock/2025-01-01/2', as(makeSalespersonToken()))).status()).toBe(403);
-    }
-  });
 });
 
 // ─── Day lock / unlock ────────────────────────────────────────────────────────
@@ -357,10 +312,6 @@ test.describe('Day lock endpoints', () => {
     expect(auditData()).toMatchObject({ action: 'DAY_UNLOCKED' });
   });
 
-  test('lock/unlock are admin-only', async ({ request }) => {
-    expect((await request.post('/api/inventory/lock/2025-01-31', as(makeSalespersonToken()))).status()).toBe(403);
-    expect((await request.delete('/api/inventory/lock/2025-01-31', as(makeSalespersonToken()))).status()).toBe(403);
-  });
 });
 
 // ─── GET /api/inventory/lock/:date — auto-lock with a frozen clock ────────────

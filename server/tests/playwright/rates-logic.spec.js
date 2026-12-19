@@ -43,17 +43,6 @@ test.describe('GET /api/rates — current rates', () => {
     expect(finder.calls[0][0].where).toEqual({ is_current: true });
   });
 
-  test('salesperson never receives purchase_price or profit', async ({ request }) => {
-    ctx.mockPrisma.rateSheet.findMany.mockResolvedValue([row(1, 1, '2025-01-01', { is_current: true })]);
-
-    const res = await request.get('/api/rates', { headers: bearer(makeSalespersonToken()) });
-    const [r] = await res.json();
-
-    expect(r).not.toHaveProperty('purchase_price');
-    expect(r).not.toHaveProperty('profit');
-    expect(JSON.stringify(r)).not.toContain('40.00');
-    expect(r.selling_price).toBe('50.00');
-  });
 });
 
 test.describe('GET /api/rates?date= — historical lookup', () => {
@@ -136,12 +125,6 @@ test.describe('POST /api/rates — creation rules', () => {
     expect(JSON.parse(data.new_values)).toMatchObject({ product_id: 1, selling_price: '55', purchase_price: '40' });
   });
 
-  test('today is allowed for a regular admin', async ({ request }) => {
-    const today = new Date();
-    const iso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
-    const res = await post(request, { product_id: 1, purchase_price: 1, selling_price: 2, effective_date: iso });
-    expect(res.status()).toBe(201);
-  });
 
   test('a regular admin cannot backdate, and nothing is written', async ({ request }) => {
     const res = await post(request, { product_id: 1, purchase_price: 1, selling_price: 2, effective_date: '2020-01-01' });
@@ -150,14 +133,6 @@ test.describe('POST /api/rates — creation rules', () => {
     expect(audit.calls).toHaveLength(0);
   });
 
-  test('a super admin can backdate', async ({ request }) => {
-    const res = await post(
-      request,
-      { product_id: 1, purchase_price: 1, selling_price: 2, effective_date: '2020-01-01' },
-      makeSuperAdminToken(),
-    );
-    expect(res.status()).toBe(201);
-  });
 
   test('validation rejects negative/non-numeric prices and bad ids', async ({ request }) => {
     const base = { product_id: 1, purchase_price: 1, selling_price: 2, effective_date: '2099-01-01' };
@@ -265,12 +240,6 @@ test.describe('PUT /api/rates/:id — update rules', () => {
     expect(res.status()).toBe(500);
   });
 
-  test('rejects invalid ids and bodies with 400', async ({ request }) => {
-    expect((await put(request, 'abc', { selling_price: 1 })).status()).toBe(400);
-    expect((await put(request, 0, { selling_price: 1 })).status()).toBe(400);
-    expect((await put(request, 1, { selling_price: -5 })).status()).toBe(400);
-    expect((await put(request, 1, { is_current: 'yes' })).status()).toBe(400);
-  });
 });
 
 // ─── DELETE ───────────────────────────────────────────────────────────────────
