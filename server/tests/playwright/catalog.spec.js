@@ -148,6 +148,28 @@ test.describe('PUT /api/products/:id', () => {
     expect(txOps.rateSheet.updateMany.calls).toHaveLength(0);
   });
 
+  test('renaming to the name of another active product is 400 and writes nothing', async ({ request }) => {
+    const finder = recorder(async () => ({ id: 9 }));
+    ctx.mockPrisma.product.findFirst.mockImplementation(finder);
+    const res = await put(request, { name: 'Taken' });
+    expect(res.status()).toBe(400);
+    expect((await res.json()).message).toBe('A product with that name already exists');
+    expect(finder.calls[0][0].where).toMatchObject({ is_active: true, id: { not: 3 } });
+    expect(txOps.product.update.calls).toHaveLength(0);
+  });
+
+  test('the name is only checked when it changes or an inactive product is switched back on', async ({ request }) => {
+    const finder = recorder(async () => ({ id: 9 }));
+    ctx.mockPrisma.product.findFirst.mockImplementation(finder);
+    expect((await put(request, { name: 'Old' })).status()).toBe(200);
+    expect((await put(request, { unit: 'kg' })).status()).toBe(200);
+    expect(finder.calls).toHaveLength(0);
+
+    ctx.mockPrisma.product.findUnique.mockResolvedValue({ name: 'Old', type: null, unit: 'kg', category_id: 1, is_active: false });
+    expect((await put(request, { is_active: true })).status()).toBe(400);
+    expect(finder.calls[0][0].where.name).toMatchObject({ equals: 'Old' });
+  });
+
   test('category_id: omitted → unchanged, null → cleared, number → set', async ({ request }) => {
     await put(request, { name: 'a' });
     await put(request, { category_id: null });

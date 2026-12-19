@@ -530,7 +530,7 @@ test.describe('GET /api/customers/:id/ledger — column filters', () => {
   });
 
   test('rejects invalid filter values with 400', async ({ request }) => {
-    for (const qs of ['?type=BOGUS', '?from=2026-02-30', '?from=2026-04-01&to=2026-03-01', '?product_id=abc', '?created_by=0', '?min_amount=-1', '?min_amount=9&max_amount=1']) {
+    for (const qs of ['?type=BOGUS', '?from=2026-02-30', '?from=2026-13-45', '?from=2026-04-01&to=2026-03-01', '?product_id=abc', '?created_by=0', '?min_amount=-1', '?min_amount=9&max_amount=1']) {
       const res = await request.get(`/api/customers/1/ledger${qs}`, { headers: asAdmin() });
       expect(res.status(), qs).toBe(400);
     }

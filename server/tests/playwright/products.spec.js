@@ -9,6 +9,7 @@
 
 const { expect } = require('@playwright/test');
 const { setupSuite } = require('../helpers/test-setup');
+const { recorder } = require('../helpers/fixtures');
 
 const { test, ctx, makeAdminToken, makeSalespersonToken } = setupSuite();
 
@@ -160,6 +161,18 @@ test.describe('POST /api/products', () => {
     });
 
     expect(res.status()).toBe(400);
+  });
+
+  test('returns 400 before writing when an active product already has the name', async ({ request }) => {
+    const finder = recorder(async () => ({ id: 3 }));
+    ctx.mockPrisma.product.findFirst.mockImplementation(finder);
+    const res = await request.post('/api/products', {
+      headers: { Authorization: `Bearer ${makeAdminToken()}` },
+      data: { name: ' milk ', unit: 'Litres' },
+    });
+    expect(res.status()).toBe(400);
+    expect((await res.json()).message).toBe('A product with that name already exists');
+    expect(finder.calls[0][0].where).toMatchObject({ is_active: true, name: { equals: 'milk', mode: 'insensitive' } });
   });
 
   test('returns 400 when product name already exists (P2002)', async ({ request }) => {

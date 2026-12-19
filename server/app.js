@@ -10,6 +10,7 @@ if (!process.env.JWT_SECRET) {
 }
 
 const logger = require('./config/logger');
+const { limitFromEnv } = require('./utils/rateLimitConfig');
 const { appVersion } = require('./utils/version');
 const prisma = require('./lib/prisma');
 const { notifySlack, SLACK_EVENTS } = require('./utils/slack');
@@ -51,7 +52,8 @@ app.use('/api', limiter);
 // Stricter limit for auth routes
 const authLimiter = rateLimit({
     windowMs: 60 * 60 * 1000,
-    max: 20,
+    // 20/hour in production. Staging may raise it with LOGIN_RATE_LIMIT so repeated automation runs are not refused.
+    max: limitFromEnv('LOGIN_RATE_LIMIT', 20),
     message: { message: 'Too many login attempts, please try again after an hour' }
 });
 app.use('/api/auth/login', authLimiter);

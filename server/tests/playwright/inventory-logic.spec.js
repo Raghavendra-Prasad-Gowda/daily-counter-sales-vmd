@@ -201,6 +201,8 @@ test.describe('POST /api/inventory/daily — persistence rules', () => {
     nextDayUpserts = recorder(async () => ({}));
     auditCalls = recorder();
     txOptions = [];
+    // Every requested product exists; other reads of the product table keep the shared MILK fixture.
+    p.product.findMany.mockImplementation(async ({ where } = {}) => (where?.id?.in ? where.id.in.filter((id) => id <= 3).map((id) => ({ id })) : [MILK]));
 
     p.$transaction.mockImplementation(async (cb, opts) => {
       txOptions.push(opts);
@@ -251,10 +253,33 @@ test.describe('POST /api/inventory/daily — persistence rules', () => {
     expect(create).toMatchObject({ product_id: 1, stock_5am: 7.5, night_stock: 0, remaining: 7.5 });
   });
 
-  test('treats missing/garbage quantities as zero', async ({ request }) => {
-    await post(request, { date: '2025-01-01', items: [{ product_id: 1, stock_received: 'abc' }] });
+  test('treats missing and blank quantities as zero', async ({ request }) => {
+    await post(request, { date: '2025-01-01', items: [{ product_id: 1, stock_received: '', night_stock: '  ' }] });
     const [{ create }] = txUpserts.calls[0];
-    expect(create).toMatchObject({ stock_5am: 0, total_stock: 0, remaining: 0 });
+    expect(create).toMatchObject({ stock_5am: 0, night_stock: 0, total_stock: 0, remaining: 0 });
+  });
+
+  test('refuses negative, non-numeric and oversized quantities with 400 and writes nothing', async ({ request }) => {
+    for (const bad of [-1, '-5', 'abc', '1e3', '12abc', Number.NaN, 10000000, '10000000']) {
+      for (const field of ['stock_received', 'stock_3pm_received', 'route_return', 'night_stock']) {
+        const res = await post(request, { date: '2025-01-01', items: [{ product_id: 1, [field]: bad }] });
+        expect(res.status(), `${field}=${bad}`).toBe(400);
+      }
+    }
+    expect(txUpserts.calls).toHaveLength(0);
+  });
+
+  test('accepts zero, decimals and numeric strings at the edges', async ({ request }) => {
+    for (const ok of [0, '0', 0.5, '2.75', 9999999]) {
+      expect((await post(request, { date: '2025-01-01', items: [{ product_id: 1, stock_received: ok }] })).status(), String(ok)).toBe(200);
+    }
+  });
+
+  test('an unknown product is a 400 naming it, not a foreign-key error', async ({ request }) => {
+    const res = await post(request, { date: '2025-01-01', items: [{ product_id: 1, stock_received: 1 }, { product_id: 999, stock_received: 1 }] });
+    expect(res.status()).toBe(400);
+    expect((await res.json()).message).toBe('Unknown product: 999');
+    expect(txUpserts.calls).toHaveLength(0);
   });
 
   test('saves every item in the payload', async ({ request }) => {

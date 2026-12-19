@@ -147,11 +147,14 @@ test.describe('POST /api/inventory/daily', () => {
     expect(Number(rows[0].stock_5am)).toBe(22);
   });
 
-  test('blank or non-numeric quantities are stored as zero', async ({ request }) => {
-    await save(request, MORNING, [{ product_id: 1, stock_received: '', night_stock: 'abc' }]);
+  test('blank quantities are stored as zero; non-numeric or negative ones are refused', async ({ request }) => {
+    await save(request, MORNING, [{ product_id: 1, stock_received: '', night_stock: '' }]);
     const row = rowFor(MORNING, 1);
     expect(Number(row.stock_5am)).toBe(0);
     expect(Number(row.night_stock)).toBe(0);
+    expect((await save(request, MORNING, [{ product_id: 1, night_stock: 'abc' }])).status()).toBe(400);
+    expect((await save(request, MORNING, [{ product_id: 1, stock_received: -3 }])).status()).toBe(400);
+    expect(Number(rowFor(MORNING, 1).stock_5am)).toBe(0);
   });
 
   test('finalizing locks the shift, writes an audit record and blocks further edits', async ({ request }) => {
