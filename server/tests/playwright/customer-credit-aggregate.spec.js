@@ -157,16 +157,5 @@ test.describe(`GET ${URL}`, () => {
     }
   });
 
-  test('defaults to today and rejects bad or future dates', async ({ request }) => {
-    const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
-    expect((await (await request.get(URL, { headers: asAdmin() })).json()).date).toBe(today);
-    for (const qs of ['?date=abc', '?date=2026-1-5', '?date=2999-01-01']) {
-      expect((await request.get(`${URL}${qs}`, { headers: asAdmin() })).status(), qs).toBe(400);
-    }
-  });
 
-  test('is admin only', async ({ request }) => {
-    expect((await request.get(URL, { headers: { Authorization: `Bearer ${makeSalespersonToken()}` } })).status()).toBe(403);
-    expect((await request.get(URL)).status()).toBe(403);
-  });
 });

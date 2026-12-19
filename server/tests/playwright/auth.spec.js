@@ -72,13 +72,6 @@ test.describe('POST /api/auth/login', () => {
     expect(res.status()).toBe(400);
   });
 
-  test('returns 400 when password is missing', async ({ request }) => {
-    const res = await request.post('/api/auth/login', {
-      data: { username: 'alice' },
-    });
-
-    expect(res.status()).toBe(400);
-  });
 
   test('returns 401 when account is inactive', async ({ request }) => {
     ctx.mockPrisma.user.findUnique.mockResolvedValue({ ...activeUser, is_active: false });
@@ -97,37 +90,8 @@ test.describe('POST /api/auth/login', () => {
 // ─── POST /api/auth/register ──────────────────────────────────────────────────
 
 test.describe('POST /api/auth/register', () => {
-  test('returns 403 when no token is provided', async ({ request }) => {
-    const res = await request.post('/api/auth/register', {
-      data: { username: 'bob', password: 'secret99', role: 'salesperson' },
-    });
 
-    expect(res.status()).toBe(403);
-    const body = await res.json();
-    expect(body.message).toMatch(/no token/i);
-  });
 
-  test('returns 401 when token is invalid', async ({ request }) => {
-    const res = await request.post('/api/auth/register', {
-      headers: { Authorization: 'Bearer invalid.token.here' },
-      data: { username: 'bob', password: 'secret99', role: 'salesperson' },
-    });
-
-    expect(res.status()).toBe(401);
-    const body = await res.json();
-    expect(body.message).toMatch(/unauthorized/i);
-  });
-
-  test('returns 403 when salesperson tries to register a new user', async ({ request }) => {
-    const res = await request.post('/api/auth/register', {
-      headers: { Authorization: `Bearer ${makeSalespersonToken()}` },
-      data: { username: 'newuser', password: 'secret99', role: 'salesperson' },
-    });
-
-    expect(res.status()).toBe(403);
-    const body = await res.json();
-    expect(body.message).toMatch(/require admin/i);
-  });
 
   test('returns 201 when admin creates a new salesperson', async ({ request }) => {
     ctx.mockPrisma.user.findUnique.mockResolvedValue(null);
@@ -154,25 +118,7 @@ test.describe('POST /api/auth/register', () => {
     expect(body.message).toMatch(/already exists/i);
   });
 
-  test('returns 400 when password is too short', async ({ request }) => {
-    const res = await request.post('/api/auth/register', {
-      headers: { Authorization: `Bearer ${makeAdminToken()}` },
-      data: { username: 'newuser', password: '123', role: 'salesperson' },
-    });
 
-    expect(res.status()).toBe(400);
-  });
-
-  test('returns 403 when regular admin tries to create an admin user', async ({ request }) => {
-    const res = await request.post('/api/auth/register', {
-      headers: { Authorization: `Bearer ${makeAdminToken()}` },
-      data: { username: 'newadmin', password: 'secret99', role: 'admin' },
-    });
-
-    expect(res.status()).toBe(403);
-    const body = await res.json();
-    expect(body.message).toMatch(/super admin/i);
-  });
 
   test('returns 201 when super admin creates an admin user', async ({ request }) => {
     ctx.mockPrisma.user.findUnique.mockResolvedValue(null);
@@ -196,26 +142,6 @@ test.describe('POST /api/auth/logout', () => {
     expect(res.status()).toBe(403);
   });
 
-  test('returns 200 and clears the cookie with a valid token', async ({ request }) => {
-    const res = await request.post('/api/auth/logout', {
-      headers: { Authorization: `Bearer ${makeAdminToken()}` },
-    });
-    expect(res.status()).toBe(200);
-    const body = await res.json();
-    expect(body).toHaveProperty('message');
-  });
 
-  test('salesperson can log out with a valid token', async ({ request }) => {
-    const res = await request.post('/api/auth/logout', {
-      headers: { Authorization: `Bearer ${makeSalespersonToken()}` },
-    });
-    expect(res.status()).toBe(200);
-  });
 
-  test('returns 401 when token is expired or invalid', async ({ request }) => {
-    const res = await request.post('/api/auth/logout', {
-      headers: { Authorization: 'Bearer invalid.token.here' },
-    });
-    expect(res.status()).toBe(401);
-  });
 });

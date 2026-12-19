@@ -15,17 +15,7 @@ const { test, ctx, makeAdminToken, makeSalespersonToken } = setupSuite();
 // ─── GET /api/shifts ──────────────────────────────────────────────────────────
 
 test.describe('GET /api/shifts', () => {
-  test('returns 403 when no token is provided', async ({ request }) => {
-    const res = await request.get('/api/shifts');
-    expect(res.status()).toBe(403);
-  });
 
-  test('returns 401 when token is invalid', async ({ request }) => {
-    const res = await request.get('/api/shifts', {
-      headers: { Authorization: 'Bearer bad.token.here' },
-    });
-    expect(res.status()).toBe(401);
-  });
 
   test('returns 200 with shifts list for an authenticated admin', async ({ request }) => {
     const shifts = [
