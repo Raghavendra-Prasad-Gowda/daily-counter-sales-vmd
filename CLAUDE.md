@@ -396,6 +396,8 @@ npm run test:coverage          # same, with the coverage gate used in CI
 | `NODE_ENV` | Yes | `development` or `production` |
 | `ROOT_SUPER_ADMIN_USERNAME` | Yes | Super admin (admin + `is_super_admin`) seeded on startup |
 | `ROOT_SUPER_ADMIN_PASSWORD` | Yes | Min 8 chars; synced to the account on every startup |
+| `LOGIN_RATE_LIMIT` | No | Login attempts per hour per IP. Default 20. **Staging only** (e.g. `200`) so repeated automation runs are not refused; leave unset in production |
+| `SALES_CREDIT_RATE_LIMIT` | No | Salesperson credit entries per minute per user. Default 20. **Staging only** (e.g. `300`); leave unset in production |
 | `PORT` | No | Default: 5001 |
 
 ### Client (`client/.env`)
@@ -456,8 +458,10 @@ Supabase (PostgreSQL)
 | `server/utils/ledgerFilters.js` | Ledger column filters: `parseLedgerFilters()`, `applyLedgerFilters()`, `buildFilterOptions()` |
 | `server/utils/customerLedger.js` | Pure ledger helpers: running balance, non-negative check (integer paise) |
 | `.github/workflows/` | CI/CD: `pr-checks` → `auto-merge-develop` → `staging-pipeline` (deploy wait, API + UI automation, release PR) → `production-verify`; runbook in `docs/release-pipeline.md` |
-| `server/automation-api/` | Realtime API suite (Playwright + TypeScript) against the deployed backend and its real database; see its `README.md`. New endpoint behaviour gets a spec here as well as in `server/tests/playwright` |
-| `client/automation-ui/` | Black-box UI suite (Playwright + TypeScript) against the deployed frontend (starter: login screen renders). Not the Vitest suite |
+| `server/automation-api/` | Realtime API suite (Playwright + TypeScript) against the deployed backend and its real database; rules in its `CLAUDE.md`, usage in its `README.md`, mocked-spec map in `COVERAGE.md`. New endpoint behaviour gets a spec here as well as in `server/tests/playwright` |
+| `client/automation-ui/` | Black-box UI suite (Playwright + TypeScript) against the deployed frontend (starter: login screen renders); rules in its `CLAUDE.md`. Not the Vitest suite |
+| `docs/` | System documentation library (`docs/README.md`): product, architecture, domain, workflows, security, testing, CI/CD, contributing, glossary |
+| `server/utils/rateLimitConfig.js` | `limitFromEnv()`: reads a rate-limit ceiling from an env var, falling back to the production default on anything invalid |
 | `client/src/App.jsx` | Route tree, `ProtectedRoute`, `AdminRoute` |
 | `client/src/context/AuthContext.jsx` | Global auth state, `useAuth()` hook |
 | `client/src/api/axios.js` | Shared Axios instance with JWT interceptors |
@@ -503,7 +507,23 @@ A change is not finished until all of this is true. Run it yourself; do not rely
 4. **API contract changes** → update the route table in `server/CLAUDE.md`; UI/structure changes → `client/CLAUDE.md`; architecture/files → this file.
 5. **Schema changes** → add a new Prisma migration (never edit existing ones) and note that `npx prisma migrate deploy` + `npx prisma generate` are required.
 6. **Check CI on the PR** after pushing and fix failures before reporting done.
+7. **Live spec for new endpoint behaviour** in `server/automation-api` (rules: its `CLAUDE.md`), `npx tsc --noEmit` clean, and its `COVERAGE.md` row updated. The live suite runs only after merge, so a break turns `Staging Verified` red.
 
 ---
+
+---
+
+## 15. Live Automation Suites
+
+| Suite | Folder | Contract | Runs |
+|-------|--------|----------|------|
+| API | `server/automation-api/` | `server/automation-api/CLAUDE.md` | after a merge to `develop` (gate); `@smoke` after a merge to `main` |
+| UI | `client/automation-ui/` | `client/automation-ui/CLAUDE.md` | after the API suite passes, against staging only |
+
+Binding rules for both: everything a test creates is `E2E-` named and removed afterwards; never sign in per test (login is
+20/hour/IP); automation accounts must not use MFA (this system has no PINs and no account lock-out); read-only `@smoke`
+is the only thing that may touch production; configuration comes from environment variables only.
+
+Documentation library: `docs/README.md`.
 
 *This document is the engineering contract for this codebase. Keep it current whenever architecture changes.*

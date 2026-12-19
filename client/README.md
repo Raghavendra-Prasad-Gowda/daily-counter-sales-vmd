@@ -1,16 +1,47 @@
-# React + Vite
+# ⚛️ Client — React SPA
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+React 19 · Vite · Tailwind CSS · React Router v6 · Axios. Binding rules: [CLAUDE.md](CLAUDE.md). System docs:
+[../docs/README.md](../docs/README.md).
 
-Currently, two official plugins are available:
+## Run it
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) (or [oxc](https://oxc.rs) when used in [rolldown-vite](https://vite.dev/guide/rolldown)) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+```bash
+cd client
+npm install
+echo "VITE_API_URL=http://localhost:5001" > .env
+npm run dev                # http://localhost:5173
+```
 
-## React Compiler
+| Variable | Required | Purpose |
+|---|:---:|---|
+| `VITE_API_URL` | ✅ | Backend base URL. Without it the app falls back to `http://localhost:5001` |
+| `VITE_APP_VERSION` | | Overrides the version label |
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Scripts
 
-## Expanding the ESLint configuration
+| Command | Does |
+|---|---|
+| `npm run dev` | Dev server |
+| `npm test` | Vitest + React Testing Library (jsdom) |
+| `npm run test:coverage` | Same, with the coverage gate used in CI |
+| `npm run lint` | ESLint |
+| `npm run build` | Production build |
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+## Layout
+
+```
+client/
+├── src/App.jsx              # route tree, ProtectedRoute, AdminRoute
+├── src/context/             # AuthContext → useAuth()
+├── src/api/axios.js         # the one shared Axios instance (JWT interceptors, 90 s timeout)
+├── src/pages/ · components/ # route pages · reusable UI, each with a *.test.jsx
+├── src/utils/               # dateUtils.js (IST helpers), balance.js, constants.js
+└── automation-ui/           # live UI suite → README.md
+```
+
+## Rules that matter
+
+- Dates come from `utils/dateUtils.js`, never a bare `new Date()`.
+- API calls go through `api/axios.js`, never a new Axios instance.
+- Show `err.response?.data?.message`, falling back to a friendly message.
+- Non-admins never hold `purchase_price` in state.
