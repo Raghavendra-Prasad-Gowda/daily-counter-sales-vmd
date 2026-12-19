@@ -458,6 +458,45 @@ test.describe('Ledger entries: edit rules', () => {
   });
 });
 
+test.describe('Customer changes leave audit rows', () => {
+  const rows = async (superAdmin: any, action: string, recordId: number) =>
+    ((await superAdmin.get(`/api/audit-logs?action=${action}&limit=100`)).body.data as any[]).filter((r) => r.record_id === recordId);
+
+  test('editing and deleting an entry write LEDGER_ENTRY_UPDATED / _DELETED with the old and new values', async ({ admin, superAdmin, make }) => {
+    const customer = await make.customer();
+    const entry = await credit(admin, customer.id, { amount: 50 });
+    expect((await admin.put(`/api/customers/${customer.id}/entries/${entry.body.id}`, { amount: 80 })).status).toBe(200);
+
+    const updated = await rows(superAdmin, 'LEDGER_ENTRY_UPDATED', entry.body.id);
+    expect(updated).toHaveLength(1);
+    expect(updated[0]).toMatchObject({ table_name: 'customer_ledger_entries' });
+    expect(Number(updated[0].old_values.amount)).toBe(50);
+    expect(Number(updated[0].new_values.amount)).toBe(80);
+    expect(updated[0].new_values.customer_id).toBe(customer.id);
+
+    expect((await admin.del(`/api/customers/${customer.id}/entries/${entry.body.id}`)).status).toBe(200);
+    const deleted = await rows(superAdmin, 'LEDGER_ENTRY_DELETED', entry.body.id);
+    expect(deleted).toHaveLength(1);
+    expect(deleted[0].old_values.customer_id).toBe(customer.id);
+    expect(Number(deleted[0].old_values.amount)).toBe(80);
+  });
+
+  test('deleting and restoring a customer write CUSTOMER_DELETED / _RESTORED', async ({ admin, superAdmin, make }) => {
+    const customer = await make.customer();
+    expect((await admin.del(`/api/customers/${customer.id}`)).status).toBe(200);
+    expect(await rows(superAdmin, 'CUSTOMER_DELETED', customer.id)).toHaveLength(1);
+    expect((await admin.patch(`/api/customers/${customer.id}/restore`)).status).toBe(200);
+    expect(await rows(superAdmin, 'CUSTOMER_RESTORED', customer.id)).toHaveLength(1);
+  });
+
+  test('a refused edit writes no audit row', async ({ admin, superAdmin, make }) => {
+    const customer = await make.customer();
+    const entry = await credit(admin, customer.id, { amount: 20 });
+    expect((await admin.put(`/api/customers/${customer.id}/entries/${entry.body.id}`, { amount: -5 })).status).toBe(400);
+    expect(await rows(superAdmin, 'LEDGER_ENTRY_UPDATED', entry.body.id)).toHaveLength(0);
+  });
+});
+
 test.describe('Ledger entries: delete rules', () => {
   test('deleting a credit that a later payment depends on is refused; deleting the payment first works', async ({ admin, make }) => {
     const customer = await make.customer();
@@ -559,13 +598,13 @@ test.describe('Ledger: paging and column filters', () => {
   });
 });
 
-test.describe('Ledger filters: known defect', () => {
-  // An impossible calendar date (month 13) in the ledger's from/to filter throws inside the date parser and
-  // surfaces as a 500 instead of a 400. Statement, report and daily-summary already answer 400. Excluded from the gate.
-  test('@known-defect an impossible filter date is a 400, not a 500', async ({ admin, make }) => {
+test.describe('Ledger filters: impossible dates', () => {
+  test('an impossible filter date is a 400, not a 500', async ({ admin, make }) => {
     const customer = await make.customer();
-    const res = await admin.get(`/api/customers/${customer.id}/ledger?from=2026-13-45`);
-    expect(res.status).toBe(400);
+    for (const qs of ['from=2026-13-45', 'to=2026-00-10', 'from=2026-12-32']) {
+      const res = await admin.get(`/api/customers/${customer.id}/ledger?${qs}`);
+      expect(res.status, qs).toBe(400);
+    }
   });
 
   test('statement, report and daily-summary already refuse an impossible date with 400', async ({ admin, make }) => {

@@ -136,6 +136,22 @@ test.describe('Registration and user updates: who may do what', () => {
     expect((await superAdmin.get('/api/settings/profile')).body.is_super_admin).toBe(true);
   });
 
+  test('another super admin cannot demote the root super admin', async ({ superAdmin }) => {
+    const rootName = process.env.E2E_ROOT_SUPERADMIN_USERNAME;
+    test.skip(!rootName, "set E2E_ROOT_SUPERADMIN_USERNAME to the target environment's ROOT_SUPER_ADMIN_USERNAME");
+    const root = ((await superAdmin.get('/api/users')).body as any[]).find((u) => u.username === rootName);
+    test.skip(!root, 'the root super admin is not visible to this account');
+
+    // A throwaway super admin plays "another super admin", so this also works when the configured account is the root.
+    const other = await newUser(superAdmin, 'super_admin', 'root', true);
+    const res = await other.api.put(`/api/users/${root.id}`, { role: 'admin' });
+    expect(res.status).toBe(400);
+    expect(res.body.message).toBe('The root super admin account cannot be demoted.');
+    const after = ((await superAdmin.get('/api/users')).body as any[]).find((u) => u.id === root.id);
+    expect(after.is_super_admin).toBe(true);
+    await other.api.dispose();
+  });
+
   test('a demoted super admin loses the rights at once, with the token they already hold', async ({ superAdmin }) => {
     const target = await newUser(superAdmin, 'super_admin', 'drop', true);
     expect((await target.api.get('/api/audit-logs/filters')).status).toBe(200);
@@ -313,7 +329,8 @@ test.describe('Audit log', () => {
     for (const r of mine.data) expect(r.user_id).toBe(me.id);
     const table = (await superAdmin.get('/api/audit-logs?tableName=customers&limit=20')).body.data as any[];
     for (const r of table) expect(r.table_name).toBe('customers');
-    const today = istDate();
+    // The server reads these filters as UTC dates, so use the UTC day (it differs from the IST day for part of every night).
+    const today = new Date().toISOString().slice(0, 10);
     const dated = (await superAdmin.get(`/api/audit-logs?startDate=${today}&endDate=${today}&limit=5`)).body;
     expect(dated.pagination.total).toBeGreaterThan(0);
     const future = (await superAdmin.get(`/api/audit-logs?startDate=${istDate(30)}&limit=5`)).body;

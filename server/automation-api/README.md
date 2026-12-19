@@ -18,6 +18,7 @@ npm ci
 export API_BASE_URL=http://localhost:5001            # backend origin, no /api
 export E2E_ADMIN_USERNAME=... E2E_ADMIN_PASSWORD=... # an admin WITHOUT MFA
 export E2E_SUPERADMIN_USERNAME=... E2E_SUPERADMIN_PASSWORD=...   # optional: a super admin WITHOUT MFA
+export E2E_ROOT_SUPERADMIN_USERNAME=...                          # optional: the environment's ROOT_SUPER_ADMIN_USERNAME (enables the root-demotion test)
 
 npm test                                  # the staging gate
 npm test -- --grep @smoke                 # read-only, no credentials: what production runs
@@ -74,15 +75,15 @@ restart a local backend to reset the limiter.
 | `sales-credit.spec.ts` | the salesperson's customer credit: entries, strict body, no edit/delete, own-entries summary, split by salesperson |
 | `reports.spec.ts` | daily and range reports, per-salesperson breakdown, profit hidden from salespersons |
 
-### Known defects found while writing the suite
+### Defects found while writing the suite
 
-- `POST /api/inventory/daily` stores a **negative** quantity (`-3`) instead of answering 400.
-- A non-numeric quantity (`"abc"`) is silently stored as `0` instead of answering 400.
-- An unknown `product_id` answers 400 with the unrelated message "Cannot delete: this record has associated data".
+All were fixed in the server and their specs are in the gate (see `COVERAGE.md` → Defects found): the impossible ledger date
+(500), negative and non-numeric stock, the misleading unknown-product message, and duplicate product names. No
+`@known-defect` test remains.
 
 ### Login budget
 
-Login is limited to 20 requests per hour per IP, and failed ones count. One full run spends about 16 (global setup 3, the
+Login is limited to 20 requests per hour per IP, and failed ones count. One full run spends about 16 (17 with `E2E_ROOT_SUPERADMIN_USERNAME` set) (global setup 3, the
 Midday and Evening salespersons 2, plain admin and demoted super admin 2, a second Morning salesperson 1, plus the sign-in
 checks in `auth`, `security`, `smoke` and `users`). New scenarios should reuse `run.adminLogin` / `run.salesLogin` or an
 existing token instead of signing in again. Scenarios that need a 21st request cannot be written here.
@@ -95,7 +96,7 @@ The customer-credit entry limit (20 a minute per salesperson) is handled by `Api
 unlocks every shift and the day afterwards, but the API cannot delete stock: each run leaves the throwaway salespersons'
 stock rows, deactivated E2E users, and inert next-day opening rows (`opening_stock` null) on those old dates.
 
-The mocked suite has 1,123 tests and this suite 372 (368 in the gate), so this is not a full conversion: see [COVERAGE.md](COVERAGE.md) for what
+The mocked suite has 1,123 tests and this suite 371 (370 in the gate), so this is not a full conversion: see [COVERAGE.md](COVERAGE.md) for what
 is covered, partly covered, still missing and kept mocked by design.
 
 ## Adding a spec

@@ -118,6 +118,27 @@ test.describe('Products: rules', () => {
     expect(num(dated.find((r) => r.product_id === product.id).selling_price)).toBe(7);
   });
 
+  test('an active product name is unique, ignoring case and spaces; a deleted product frees its name', async ({ admin, make }) => {
+    const product = await make.product();
+    const clash = await admin.post('/api/products', { name: `  ${String(product.name).toUpperCase()}  `, unit: 'Liters' });
+    expect(clash.status).toBe(400);
+    expect(clash.body.message).toBe('A product with that name already exists');
+
+    const other = await make.product();
+    const rename = await admin.put(`/api/products/${other.id}`, { name: String(product.name).toLowerCase() });
+    expect(rename.status).toBe(400);
+    expect(rename.body.message).toBe('A product with that name already exists');
+    expect((await admin.put(`/api/products/${other.id}`, { name: other.name, unit: 'Kilograms' })).status).toBe(200);
+
+    expect((await admin.del(`/api/products/${product.id}`)).status).toBe(200);
+    const again = await admin.post('/api/products', { name: product.name, unit: 'Liters', category_id: product.category_id });
+    expect(again.status).toBe(201);
+    await admin.del(`/api/products/${again.body.id}`);
+    // The old product cannot come back while the new one holds the name, but the new one is gone now.
+    expect((await admin.put(`/api/products/${product.id}`, { is_active: true })).status).toBe(200);
+    await admin.del(`/api/products/${product.id}`);
+  });
+
   test('update and delete of an unknown product are 404', async ({ admin }) => {
     expect((await admin.put('/api/products/99999999', { name: 'x' })).status).toBe(404);
     expect((await admin.del('/api/products/99999999')).status).toBe(404);

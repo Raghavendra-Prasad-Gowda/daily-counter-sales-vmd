@@ -1,7 +1,7 @@
 # Coverage map: mocked specs → realtime specs
 
-`server/tests/playwright` has **1,123 tests in 38 files** (mocked Prisma, run on every PR). This suite has **372**
-(368 in the gate). It is **not** a one-to-one conversion: it covers the core of each area, so this file says, per
+`server/tests/playwright` has **1,123 tests in 38 files** (mocked Prisma, run on every PR). This suite has **371**
+(370 in the gate). It is **not** a one-to-one conversion: it covers the core of each area, so this file says, per
 mocked spec, what is covered and what is still missing.
 
 Keep it current: when a mocked spec is added, removed, or its tests move here, update the row in the same PR.
@@ -20,7 +20,7 @@ Keep it current: when a mocked spec is added, removed, or its tests move here, u
 | `access-control` (121) | ✅ | `access-control`, `access-control-more` | Every route in the API sits in a guard table here (admin / super admin / salesperson / any user), plus token handling. The mocked suite also fails when a route is added without a row; this one cannot see the route list of a deployed server |
 | `auth` (18) | ✅ | `auth`, `auth-rules`, `smoke` | Sign-in shape, cookie, token claims, sign-in / sign-out audit, failed logins, inactive account. Login is limited to 20/hour, so there are few sign-in scenarios on purpose |
 | `accounts-flow` (36) | ✅ | `accounts-rules`, `users`, `auth` | Profile, password change, app settings, user create / update / reset / delete rules, audit trail |
-| `auth-users` (46) | ✅ | `accounts-rules`, `users` | Role matrix, super-admin protection, demotion (incl. live token re-check), delete protection, shift moves. Not covered: demoting the **root** super admin (its name is configuration of the target environment) |
+| `auth-users` (46) | ✅ | `accounts-rules`, `users` | Role matrix, super-admin protection, demotion (incl. live token re-check), delete protection, shift moves. Demoting the **root** super admin runs when `E2E_ROOT_SUPERADMIN_USERNAME` is set (the name is configuration of the target environment) and skips otherwise |
 | `users` (19) | ✅ | `users`, `accounts-rules` | — |
 | `settings` (16) / `settings-audit-locks` (35) | ✅ | `accounts-rules`, `locks-rules`, `users` | Profile, password, app settings, audit rows, day lock / auto-lock rules. Auto-lock is time-dependent: the scenario skips itself before 1 AM India |
 | `audit-logs` (19) | ✅ | `accounts-rules` | Access, content of rows for customer / ledger / rate / user / shift events, filters, paging, filter options |
@@ -51,7 +51,7 @@ Keep it current: when a mocked spec is added, removed, or its tests move here, u
 
 | Mocked spec (tests) | Status | Realtime spec | Still missing |
 |---|---|---|---|
-| `customers` (157) | ✅ | `customers`, `customers-rules` | Done in batch 1: create/update/delete/restore rules, search, status and activity filters, paging, list totals, reorder, entry create/edit/delete rules (balance floor, `allow_excess`, products and quantities), ledger paging and column filters, statement, report, daily-summary (views, totals, advance), by-salesperson. Not covered: legacy `REVERSAL` rows and `OPENING` entries (cannot be created through the API), the audit rows written by edits and deletes |
+| `customers` (157) | ✅ | `customers`, `customers-rules` | Done in batch 1: create/update/delete/restore rules, search, status and activity filters, paging, list totals, reorder, entry create/edit/delete rules (balance floor, `allow_excess`, products and quantities), ledger paging and column filters, statement, report, daily-summary (views, totals, advance), by-salesperson. Audit rows for entry edit / delete and customer delete / restore are asserted. Not covered: legacy `REVERSAL` rows and `OPENING` entries (cannot be created through the API, so they stay mocked) |
 | `customer-credit-aggregate` (8) | ✅ | `customers-rules`, `sales-credit` | Split by salesperson, admin column, matching totals, date rules |
 | `sales-credit` (41) | ✅ | `sales-credit`, `sales-credit-rules` | List, ledger, entry rules, locks (day, credit shift lock, stock-only lock, finalised shift), duplicate 409, own-entries summary. The 20-entries-a-minute limit (429) stays mocked: the suite itself waits it out |
 | `ledger-filters` (15) | ✅ | `customers-rules` | The filters are exercised over the API; the pure helper stays mocked |
@@ -74,9 +74,11 @@ API behaviour; what is left in the 🟡 rows is stated in each row.
 All batches are done: customers, inventory (full day, logic), catalog and rates, reports, accounts / audit / settings, access control,
 sales credit and locks. New endpoint behaviour gets a spec here as well as in `server/tests/playwright`.
 
-## Defects found while converting
+## Defects found while converting (all fixed)
 
 | Area | Behaviour | Test |
 |---|---|---|
-| `GET /api/customers/:id/ledger?from=2026-13-45` | An impossible calendar date in a ledger filter is a **500** (`RangeError: Invalid time value` in `utils/ledgerFilters.js` `parseDate`); statement, report and daily-summary answer 400 | `@known-defect` in `customers-rules.spec.ts` (excluded from the gate until fixed) |
-| Product names | Two products can share a name: there is no unique constraint, so the `P2002` branch in `products.controller.js` is unreachable. The mocked suite asserts a 400 for it by faking the database error | none (documented only) |
+| `GET /api/customers/:id/ledger?from=2026-13-45` | An impossible calendar date in a ledger filter was a **500** | **Fixed** (`utils/ledgerFilters.js`); `customers-rules.spec.ts`, now in the gate |
+| `POST /api/inventory/daily` quantities | A negative quantity was stored; a non-numeric one was silently stored as 0 | **Fixed** (`stockQuantity` in `utils/validate.js`: blank or 0 to 9,999,999, else 400); `inventory.spec.ts`, now in the gate |
+| `POST /api/inventory/daily` product | An unknown `product_id` answered 400 "Cannot delete: this record has associated data" | **Fixed**: 400 `Unknown product: <ids>`; `inventory.spec.ts` |
+| Product names | Two products could share a name (no DB unique index, so the `P2002` branch was unreachable) | **Fixed** in the controller: active names are unique, trimmed and case-insensitive; `catalog-rules.spec.ts`. No migration: an index would fail on existing duplicates |

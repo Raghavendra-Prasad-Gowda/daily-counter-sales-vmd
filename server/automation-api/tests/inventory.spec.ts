@@ -69,18 +69,26 @@ test.describe('Daily stock entry (salesperson, first shift)', () => {
     expect(unknown.status).toBeLessThan(500);
   });
 
-  test('a negative quantity is refused @known-defect', async ({ sales, make }) => {
-    // The API stores -3 today. Remove the tag once it answers 400.
+  test('negative, non-numeric and oversized quantities are refused', async ({ sales, make }) => {
     const product = await make.product();
-    const res = await sales.post('/api/inventory/daily', { date: today, items: [{ product_id: product.id, stock_received: -3 }] });
-    expect(res.status).toBe(400);
+    for (const field of ['stock_received', 'stock_3pm_received', 'route_return', 'night_stock']) {
+      for (const bad of [-3, '-3', 'abc', 10000000]) {
+        const res = await sales.post('/api/inventory/daily', { date: today, items: [{ product_id: product.id, [field]: bad }] });
+        expect(res.status, `${field}=${bad}`).toBe(400);
+      }
+    }
   });
 
-  test('a non-numeric quantity is refused @known-defect', async ({ sales, make }) => {
-    // The API silently stores 0 today. Remove the tag once it answers 400.
+  test('blank quantities count as zero', async ({ sales, make }) => {
     const product = await make.product();
-    const res = await sales.post('/api/inventory/daily', { date: today, items: [{ product_id: product.id, stock_received: 'abc' }] });
+    const res = await sales.post('/api/inventory/daily', { date: today, items: [{ product_id: product.id, stock_received: '' }] });
+    expect(res.status).toBe(200);
+  });
+
+  test('an unknown product is a 400 that names it, not a "Cannot delete" error', async ({ sales }) => {
+    const res = await sales.post('/api/inventory/daily', { date: today, items: [{ product_id: 99999999, stock_received: 1 }] });
     expect(res.status).toBe(400);
+    expect(res.body.message).toBe('Unknown product: 99999999');
   });
 });
 
