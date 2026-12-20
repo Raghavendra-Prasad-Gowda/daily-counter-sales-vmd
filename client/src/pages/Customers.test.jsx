@@ -61,7 +61,9 @@ describe('Customers — list', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Loading customers…');
     finish();
     expect(await screen.findByText('Ravi Kumar')).toBeInTheDocument();
-    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    // Match the loader by its text: dnd-kit mounts its own hidden role="status" live region a moment later.
+    expect(screen.queryByRole('status', { name: /Loading customers/ })).not.toBeInTheDocument();
+    expect(screen.queryByText('Loading customers…')).not.toBeInTheDocument();
   });
 
   it('shows an empty state when there are no customers', async () => {
