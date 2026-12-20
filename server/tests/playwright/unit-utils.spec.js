@@ -207,6 +207,11 @@ test.describe('Zod schemas', () => {
     expect(ok('upsertInventory', { ...base, finalize: true })).toBe(true);
     expect(ok('upsertInventory', { date: '2025-01-01', items: [{ product_id: '12', stock_received: '', night_stock: '3.5', route_return: 1, stock_3pm_received: 2 }] })).toBe(true);
     expect(ok('upsertInventory', { ...base, items: [] })).toBe(false);
+    // Negative quantities are allowed; text and out-of-range values are not
+    expect(ok('upsertInventory', { ...base, items: [{ product_id: 1, night_stock: -3, route_return: '-2.5' }] })).toBe(true);
+    for (const bad of ['abc', '--3', 10000000, -10000000]) {
+      expect(ok('upsertInventory', { ...base, items: [{ product_id: 1, night_stock: bad }] })).toBe(false);
+    }
     expect(ok('upsertInventory', { ...base, date: '01-01-2025' })).toBe(false);
     expect(ok('upsertInventory', { ...base, items: [{ product_id: '1a' }] })).toBe(false);
     expect(ok('upsertInventory', { ...base, items: [{ product_id: 0 }] })).toBe(false);
