@@ -67,8 +67,9 @@ jobs:
     name: api-automation
     needs: wait-for-deploy
     runs-on: ubuntu-latest
-    # One worker against the Render free tier: ~5 s a test, 420 tests. 30 min cancelled a run at test 338.
-    timeout-minutes: 60
+    # One worker against the Render free tier: ~5 s a test, 424 tests. 30 min cancelled a run at test 338, and 60 min
+    # left too little room for cold starts and the credit rate-limit waits.
+    timeout-minutes: 90
     # Secrets for later, authenticated suites live in the "staging" environment.
     environment: staging
     defaults:
@@ -122,7 +123,9 @@ jobs:
   ui-e2e:
     name: ui-automation
     needs: api-e2e
-    runs-on: ubuntu-latest
+    # Pinned: ubuntu-latest moved to 26.04, where Playwright 1.63 refuses to install Chromium
+    # ("Playwright does not support chromium on ubuntu26.04-x64"). Move on once Playwright supports it.
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment: staging
     defaults:
