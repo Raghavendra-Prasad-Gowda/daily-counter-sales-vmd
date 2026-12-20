@@ -4,25 +4,25 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Daily Counter Sales Pipeline Dashboard</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%2032%2032%22%3E%20%3Crect%20width=%2232%22%20height=%2232%22%20rx=%227%22%20fill=%22%23065f46%22/%3E%20%3Crect%20x=%2210%22%20y=%2214%22%20width=%2212%22%20height=%2212%22%20rx=%222.5%22%20fill=%22white%22/%3E%20%3Crect%20x=%2212.5%22%20y=%2210%22%20width=%227%22%20height=%225%22%20rx=%221.5%22%20fill=%22white%22/%3E%20%3Crect%20x=%2213.5%22%20y=%227.5%22%20width=%225%22%20height=%223.5%22%20rx=%221.5%22%20fill=%22%236ee7b7%22/%3E%20%3Crect%20x=%2212%22%20y=%2216%22%20width=%222.5%22%20height=%226%22%20rx=%221.25%22%20fill=%22%23065f46%22%20opacity=%220.12%22/%3E%20%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%2032%2032%22%3E%20%3Crect%20width=%2232%22%20height=%2232%22%20rx=%227%22%20fill=%22%232C5282%22/%3E%20%3Crect%20x=%2210%22%20y=%2214%22%20width=%2212%22%20height=%2212%22%20rx=%222.5%22%20fill=%22white%22/%3E%20%3Crect%20x=%2212.5%22%20y=%2210%22%20width=%227%22%20height=%225%22%20rx=%221.5%22%20fill=%22white%22/%3E%20%3Crect%20x=%2213.5%22%20y=%227.5%22%20width=%225%22%20height=%223.5%22%20rx=%221.5%22%20fill=%22%236ee7b7%22/%3E%20%3Crect%20x=%2212%22%20y=%2216%22%20width=%222.5%22%20height=%226%22%20rx=%221.25%22%20fill=%22%232C5282%22%20opacity=%220.12%22/%3E%20%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
 <style>
 /* Layout: dark brand band on top, a pipeline flow strip overlapping it, then figures, chart and two-column queues. */
-/* Theme mirrors the app (client/tailwind.config.js, src/index.css): Inter, slate neutrals, emerald-700 primary,
-   the sidebar gradient #065f46 > #022c22, rounded-2xl cards. Dark mode is for visitors only; the app has none. */
+/* Theme mirrors the app (client/tailwind.config.js, src/index.css): Inter, slate neutrals, dairy blue (#2C5282 / #4A90E2) primary,
+   the header band gradient #2C5282 > #1A365D, rounded-2xl cards. Dark mode is for visitors only; the app has none. */
 :root{
   --bg:#f1f5f9;--panel:#ffffff;--ink:#0f172a;--muted:#64748b;--line:#e2e8f0;--soft:#f8fafc;
-  --band:#065f46;--band2:#022c22;--band-ink:#ecfdf5;--band-muted:#a7f3d0;
-  --accent:#047857;--ok:#047857;--ok-bg:#ecfdf5;--bad:#dc2626;--bad-bg:#fef2f2;--warn:#b45309;--warn-bg:#fffbeb;--idle:#64748b;--idle-bg:#f1f5f9;
+  --band:#2C5282;--band2:#1A365D;--band-ink:#ebf8ff;--band-muted:#bee3f8;
+  --accent:#2B6CB0;--ok:#047857;--ok-bg:#ecfdf5;--bad:#dc2626;--bad-bg:#fef2f2;--warn:#b45309;--warn-bg:#fffbeb;--idle:#64748b;--idle-bg:#f1f5f9;
   --mute:#cbd5e1;--shadow:0 1px 2px rgba(15,23,42,.05);
   --display:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--ui:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
 }
 @media (prefers-color-scheme:dark){:root{
   --bg:#0b1220;--panel:#111a2c;--ink:#f1f5f9;--muted:#94a3b8;--line:#1e293b;--soft:#0f172a;
-  --band:#065f46;--band2:#022c22;--band-ink:#ecfdf5;--band-muted:#86efac;
-  --accent:#34d399;--ok:#34d399;--ok-bg:#052e22;--bad:#f87171;--bad-bg:#3b1414;--warn:#fbbf24;--warn-bg:#3a2a08;--idle:#94a3b8;--idle-bg:#1e293b;
+  --band:#2C5282;--band2:#1A365D;--band-ink:#ebf8ff;--band-muted:#90cdf4;
+  --accent:#63B3ED;--ok:#34d399;--ok-bg:#052e22;--bad:#f87171;--bad-bg:#3b1414;--warn:#fbbf24;--warn-bg:#3a2a08;--idle:#94a3b8;--idle-bg:#1e293b;
   --mute:#475569;--shadow:0 1px 2px rgba(0,0,0,.4)}}
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}

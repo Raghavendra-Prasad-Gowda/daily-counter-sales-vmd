@@ -34,6 +34,19 @@ const customerMobile = z.string({ error: 'Mobile number is required' }) // zod 4
     .max(20, 'Mobile number cannot exceed 20 characters')
     .refine((v) => /^\+?[0-9 -]+$/.test(v) && /^\d{10,15}$/.test(v.replace(/[^0-9]/g, '')), 'Enter a valid mobile number (10–15 digits)');
 
+// A stock quantity on the daily sheet: a number or a numeric string of 0 or more, or blank (blank counts as 0).
+// Anything else (negative, text, NaN, too large for the Decimal(10,2) columns) is refused instead of being stored as 0.
+const MAX_STOCK_QUANTITY = 9999999;
+const stockQuantity = z.union([z.number(), z.string(), z.literal('')]).optional().superRefine((value, ctx) => {
+    if (value === undefined || value === '') return;
+    const text = typeof value === 'string' ? value.trim() : null;
+    if (text === '') return;
+    const n = text === null ? value : (/^\d*\.?\d+$/.test(text) ? Number(text) : NaN);
+    if (!Number.isFinite(n) || n < 0 || n > MAX_STOCK_QUANTITY) {
+        ctx.addIssue({ code: 'custom', message: `Stock quantities must be numbers from 0 to ${MAX_STOCK_QUANTITY}` });
+    }
+});
+
 const schemas = {
     login: z.object({
         username: z.string().min(1, 'Username is required'),
@@ -98,11 +111,11 @@ const schemas = {
                 z.string().regex(/^\d+$/, 'product_id must be numeric')
             ]),
             // Shift-based field: the user sends stock_received for their shift
-            stock_received: z.union([z.number(), z.string(), z.literal('')]).optional(),
+            stock_received: stockQuantity,
             // Midday shift also sends 3PM stock received (stored in stock_3pm column)
-            stock_3pm_received: z.union([z.number(), z.string(), z.literal('')]).optional(),
-            route_return: z.union([z.number(), z.string(), z.literal('')]).optional(),
-            night_stock: z.union([z.number(), z.string(), z.literal('')]).optional(),
+            stock_3pm_received: stockQuantity,
+            route_return: stockQuantity,
+            night_stock: stockQuantity,
         })).min(1, 'At least one item is required'),
     }),
 

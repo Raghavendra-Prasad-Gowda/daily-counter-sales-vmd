@@ -1,13 +1,13 @@
 'use strict';
 
 /**
- * Slack notifier tests: every event renders a valid card, IDs are resolved to
- * names, day/shift summaries are computed correctly, and failures never throw.
+ * Slack notifier: delivery never throws, IDs are resolved to names, and the shift / day summaries are
+ * computed correctly. Card layout is deliberately not tested.
  */
 
 const { expect } = require('@playwright/test');
 const { setupSuite } = require('../helpers/test-setup');
-const { ALL_SHIFTS, SHIFTS, rate, recorder } = require('../helpers/fixtures');
+const { ALL_SHIFTS, SHIFTS, rate } = require('../helpers/fixtures');
 
 // Scoped to this suite (applied before the app loads, restored after) — utils/slack.js reads env at import time.
 const { test, ctx } = setupSuite({}, {
@@ -34,23 +34,13 @@ const headerOf = (i = 0) => posts[i].body.attachments[0].blocks.find((b) => b.ty
 // ─── Delivery ─────────────────────────────────────────────────────────────────
 
 test.describe('notifySlack — delivery', () => {
-  test('POSTs JSON to the webhook with a coloured attachment and branded footer', async () => {
+  test('POSTs JSON to the configured webhook', async () => {
     await slack().notifySlack('SERVER_STARTED', { env: 'production' });
     expect(posts).toHaveLength(1);
     expect(posts[0].url).toBe(process.env.SLACK_WEBHOOK_URL);
     expect(posts[0].init.method).toBe('POST');
     expect(posts[0].init.headers['Content-Type']).toBe('application/json');
-    expect(posts[0].init.signal).toBeTruthy();
-
-    const att = posts[0].body.attachments[0];
-    expect(att.color).toBe('#2eb886');
-    const footer = att.blocks.at(-1);
-    expect(footer.type).toBe('context');
-    expect(footer.elements[0].text).toContain('Daily Counter Sales VMD');
-    expect(footer.elements[0].text).toContain('<https://app.example.com|Open App>');
-    expect(footer.elements[0].text).toMatch(/IST$/);
-    expect(att.blocks.at(-2)).toEqual({ type: 'divider' });
-    expect(posts[0].body.text).toBe('Server Online — production');
+    expect(posts[0].init.signal).toBeTruthy(); // a timeout, so a slow Slack never holds a request
   });
 
   test('is a silent no-op when SLACK_WEBHOOK_URL is not configured', async () => {
@@ -90,130 +80,6 @@ test.describe('notifySlack — delivery', () => {
   test('unknown events fall back to a plain-text message', async () => {
     await slack().notifySlack('SOMETHING_NEW', {});
     expect(posts[0].body).toEqual({ text: '[Daily Counter Sales VMD] Event: SOMETHING_NEW' });
-  });
-
-  test('exports an event catalogue where every key equals its value', () => {
-    const { SLACK_EVENTS } = slack();
-    for (const [k, v] of Object.entries(SLACK_EVENTS)) expect(v).toBe(k);
-    expect(Object.keys(SLACK_EVENTS).length).toBeGreaterThanOrEqual(30);
-  });
-});
-
-// ─── Every event renders ──────────────────────────────────────────────────────
-
-test.describe('notifySlack — card per event', () => {
-  const GREEN = '#2eb886', BLUE = '#1264a3', AMBER = '#e8a838', RED = '#e01e5a', YELLOW = '#f4b400';
-
-  // event → [data, expected colour, expected header fragment]
-  const CASES = {
-    OPENING_STOCK_PROPAGATED: [{ date: '2025-01-31', productCount: 44 }, GREEN, 'Opening Stock Propagated'],
-    SHIFT_FINALIZED: [{ date: '2025-01-01', shiftName: 'Morning', productsCount: 3, shiftSales: 100, openingValue: 50, actorName: 'amy' }, GREEN, 'Shift Finalized'],
-    DAY_LOCKED: [{ date: '2025-01-31', actorName: 'boss' }, GREEN, 'Day Locked'],
-    DAY_UNLOCKED: [{ date: '2025-01-31', actorName: 'boss' }, AMBER, 'Day Unlocked'],
-    AUTO_LOCKED: [{ dates: ['2025-01-01', '2025-01-02'], count: 2 }, YELLOW, 'Auto-Lock'],
-    SHIFT_UNLOCKED: [{ date: '2025-01-01', shiftName: 'Midday', actorName: 'boss' }, AMBER, 'Shift Unlocked'],
-    SERVER_ERROR: [{ method: 'GET', path: '/api/x', message: 'kaboom', userId: 4 }, RED, 'Server Error'],
-    SERVER_STARTED: [{ env: 'production' }, GREEN, 'Server Online'],
-    SERVER_SHUTDOWN: [{ env: 'production', signal: 'SIGTERM' }, AMBER, 'Server Shutting Down'],
-    DB_HEALTH_FAILED: [{ message: 'timeout' }, RED, 'Database Unreachable'],
-    FAILED_LOGIN: [{ attemptedUsername: 'mallory', ip: '9.9.9.9', reason: 'Invalid credentials' }, RED, 'Failed Login'],
-    ADMIN_LOGIN: [{ username: 'boss', isSuperAdmin: true, ip: '1.1.1.1' }, GREEN, 'Admin Login'],
-    ADMIN_LOGOUT: [{ actorName: 'boss', isSuperAdmin: false }, BLUE, 'Admin Logout'],
-    SALESPERSON_LOGIN: [{ username: 'amy', shiftName: 'Morning', ip: '2.2.2.2' }, BLUE, 'Salesperson Login'],
-    SALESPERSON_LOGOUT: [{ actorName: 'amy' }, BLUE, 'Salesperson Logout'],
-    USER_REGISTERED: [{ username: 'new', role: 'salesperson', shiftName: 'Evening', registeredBy: 'boss' }, GREEN, 'New User Registered'],
-    USER_UPDATED: [{ targetUsername: 'amy', actorName: 'boss', oldRole: 'salesperson', newRole: 'admin', newIsActive: false, oldIsActive: true }, AMBER, 'User Updated'],
-    USER_DELETED: [{ targetUsername: 'amy', actorName: 'boss' }, RED, 'User Deleted'],
-    USER_PASSWORD_RESET: [{ targetUsername: 'amy', actorName: 'boss' }, AMBER, 'Password Reset'],
-    MFA_ENABLED: [{ username: 'amy', requiredBy: 'Required by a super admin' }, GREEN, 'MFA Enabled'],
-    MFA_DISABLED: [{ username: 'amy' }, RED, 'MFA Disabled'],
-    MFA_FAILED: [{ username: 'amy', ip: '1.2.3.4' }, RED, 'Wrong MFA Code'],
-    MFA_REQUIRED_SET: [{ username: 'amy', actorName: 'boss' }, AMBER, 'MFA Required'],
-    MFA_REQUIRED_UNSET: [{ username: 'amy', actorName: 'boss' }, BLUE, 'MFA No Longer Required'],
-    SETTINGS_UPDATED: [{ keysUpdated: ['a', 'b'], actorName: 'boss' }, AMBER, 'App Settings Updated'],
-    PROFILE_UPDATED: [{ actorName: 'amy', username: 'amy', mobile: '99' }, BLUE, 'Profile Updated'],
-    PASSWORD_CHANGED: [{ actorName: 'amy' }, AMBER, 'Password Changed'],
-    PRODUCT_CREATED: [{ name: 'Ghee', unit: 'kg', category: 'Fats', type: 'Cow', actorName: 'boss' }, GREEN, 'Product Added'],
-    PRODUCT_UPDATED: [{ name: 'Ghee', isActive: false, actorName: 'boss' }, AMBER, 'Product Updated'],
-    PRODUCT_DELETED: [{ name: 'Ghee', actorName: 'boss' }, RED, 'Product Archived'],
-    CATEGORY_CREATED: [{ name: 'Fats', description: 'd', actorName: 'boss' }, GREEN, 'Category Added'],
-    CATEGORY_UPDATED: [{ name: 'Fats', isActive: true, actorName: 'boss' }, AMBER, 'Category Updated'],
-    CATEGORY_DELETED: [{ name: 'Fats', actorName: 'boss' }, RED, 'Category Archived'],
-    RATE_CREATED: [{ productName: 'Ghee', sellingPrice: '550', purchasePrice: '500', effectiveDate: '2025-02-01', actorName: 'boss' }, BLUE, 'Rate Set'],
-    RATE_UPDATED: [{ productName: 'Ghee', sellingPrice: '560', purchasePrice: '500', effectiveDate: '2025-02-01T00:00:00.000Z', actorName: 'boss' }, AMBER, 'Rate Updated'],
-    RATE_DEACTIVATED: [{ productName: 'Ghee', actorName: 'boss' }, RED, 'Rate Removed'],
-  };
-
-  for (const [event, [data, color, header]] of Object.entries(CASES)) {
-    test(`${event} renders a ${color} card`, async () => {
-      // actorName is pre-resolved; prevent enrichment lookups from hitting undefined mocks
-      ctx.mockPrisma.user.findUnique.mockResolvedValue({ username: 'resolved' });
-      await slack().notifySlack(event, data);
-      expect(posts, event).toHaveLength(1);
-      expect(posts[0].body.attachments[0].color).toBe(color);
-      expect(headerOf()).toContain(header);
-      expect(typeof posts[0].body.text).toBe('string');
-      expect(posts[0].body.text.length).toBeGreaterThan(0);
-      expect(cardText()).not.toMatch(/undefined|\bNaN\b|\[object Object\]/);
-    });
-  }
-
-  test('the case table covers every event in the catalogue except LAST_SHIFT_FINALIZED (tested separately)', () => {
-    const { SLACK_EVENTS } = slack();
-    const missing = Object.keys(SLACK_EVENTS).filter((e) => !(e in CASES) && e !== 'LAST_SHIFT_FINALIZED');
-    expect(missing).toEqual([]);
-  });
-
-  test('card contents: dates are formatted for humans and money in Indian grouping', async () => {
-    await slack().notifySlack('SHIFT_FINALIZED', { date: '2025-01-01', shiftName: 'Morning', productsCount: 3, shiftSales: 247181.5, openingValue: 1000, actorName: 'amy' });
-    const text = cardText();
-    expect(text).toContain('Wednesday, 1 Jan 2025');
-    expect(text).toContain('₹2,47,181.50');
-    expect(text).toContain('amy');
-  });
-
-  test('DAY_LOCKED reports the next day as the propagation target (month boundary)', async () => {
-    await slack().notifySlack('DAY_LOCKED', { date: '2025-01-31', actorName: 'boss' });
-    expect(cardText()).toContain('Saturday, 1 Feb 2025');
-  });
-
-  test('FAILED_LOGIN quotes the attempted username in code formatting', async () => {
-    await slack().notifySlack('FAILED_LOGIN', { attemptedUsername: 'mallory', ip: '9.9.9.9', reason: 'x' });
-    expect(cardText()).toContain('`mallory`');
-  });
-
-  test('SERVER_ERROR only includes the user id when known', async () => {
-    await slack().notifySlack('SERVER_ERROR', { method: 'GET', path: '/x', message: 'm' });
-    expect(cardText()).not.toContain('User ID');
-  });
-
-  test('USER_UPDATED lists only the fields that changed', async () => {
-    await slack().notifySlack('USER_UPDATED', {
-      targetUsername: 'amy', actorName: 'boss',
-      oldRole: 'salesperson', newRole: 'admin',
-      oldUsername: 'amy', newUsername: 'amy',
-      oldIsActive: true, newIsActive: false,
-    });
-    const text = cardText();
-    expect(text).toContain('Role: *salesperson*');
-    expect(text).toContain('Status: *Active*');
-    expect(text).not.toContain('Username: *');
-  });
-
-  test('footer omits the app link when APP_URL is unset', async () => {
-    const saved = process.env.APP_URL;
-    delete process.env.APP_URL;
-    const path = require.resolve('../../utils/slack');
-    const cached = require.cache[path];
-    delete require.cache[path];
-    try {
-      await require('../../utils/slack').notifySlack('SERVER_STARTED', { env: 'x' });
-      expect(cardText()).not.toContain('Open App');
-    } finally {
-      process.env.APP_URL = saved;
-      delete require.cache[path];
-      require.cache[path] = cached;
-    }
   });
 });
 

@@ -67,7 +67,9 @@ jobs:
     name: api-automation
     needs: wait-for-deploy
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # One worker against the Render free tier: ~5 s a test, 424 tests. 30 min cancelled a run at test 338, and 60 min
+    # left too little room for cold starts and the credit rate-limit waits.
+    timeout-minutes: 90
     # Secrets for later, authenticated suites live in the "staging" environment.
     environment: staging
     defaults:
@@ -88,6 +90,20 @@ jobs:
           # The build /health must report: the commit Render runs, which is not the pushed SHA
           # when the push changed nothing under server/ and Render skipped the deploy.
           EXPECTED_COMMIT: ${{ needs.wait-for-deploy.outputs.backend_commit || github.sha }}
+          # An admin WITHOUT MFA on the testing backend. Every authenticated scenario uses it; the suite creates its own
+          # throwaway salesperson, so no salesperson secret is needed. Login is limited to 20/hour/IP: the suite signs in
+          # about 10 times per run.
+          E2E_ADMIN_USERNAME: ${{ secrets.E2E_ADMIN_USERNAME }}
+          E2E_ADMIN_PASSWORD: ${{ secrets.E2E_ADMIN_PASSWORD }}
+          # Optional super admin (no MFA): unlocks the audit-log and backdated-rate scenarios.
+          E2E_SUPERADMIN_USERNAME: ${{ secrets.E2E_SUPERADMIN_USERNAME }}
+          E2E_SUPERADMIN_PASSWORD: ${{ secrets.E2E_SUPERADMIN_PASSWORD }}
+          # Optional repository variable: the staging backend's ROOT_SUPER_ADMIN_USERNAME. Enables the "cannot demote the root" test.
+          E2E_ROOT_SUPERADMIN_USERNAME: ${{ vars.E2E_ROOT_SUPERADMIN_USERNAME }}
+          # Set the repository variable E2E_STRICT=true once the secrets exist: a missing prerequisite then fails the
+          # run instead of silently skipping every authenticated scenario.
+          E2E_STRICT: ${{ vars.E2E_STRICT }}
+        # playwright.config.ts leaves out @known-defect (documented API bugs) and @shared-state (finalising a shift).
         run: npm test
       - name: Summarise tests
         if: always()
@@ -107,7 +123,9 @@ jobs:
   ui-e2e:
     name: ui-automation
     needs: api-e2e
-    runs-on: ubuntu-latest
+    # Pinned: ubuntu-latest moved to 26.04, where Playwright 1.63 refuses to install Chromium
+    # ("Playwright does not support chromium on ubuntu26.04-x64"). Move on once Playwright supports it.
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment: staging
     defaults:

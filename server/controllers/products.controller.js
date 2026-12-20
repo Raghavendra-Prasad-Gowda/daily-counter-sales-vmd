@@ -32,11 +32,34 @@ const getProductById = asyncHandler(async (req, res) => {
     res.status(200).json(product);
 });
 
+/** Product names are unique among active products (case-insensitive); the database has no unique index. */
+// Without this check an unknown category_id reaches the FK constraint, whose generic P2003 message
+// ("Cannot delete: this record has associated data") makes no sense on a create or edit.
+const assertCategoryExists = async (categoryId) => {
+    if (!categoryId) return;
+    const category = await prisma.category.findUnique({ where: { id: parseInt(categoryId, 10) }, select: { id: true } });
+    if (!category) throw new AppError('Category not found', 400);
+};
+
+const assertNameFree = async (name, exceptId) => {
+    const clash = await prisma.product.findFirst({
+        where: {
+            is_active: true,
+            name: { equals: name.trim(), mode: 'insensitive' },
+            ...(exceptId ? { id: { not: exceptId } } : {})
+        },
+        select: { id: true }
+    });
+    if (clash) throw new AppError('A product with that name already exists', 400);
+};
+
 const createProduct = asyncHandler(async (req, res) => {
     const data = validate(schemas.createProduct, req, res);
     if (!data) return;
 
     const { name, category_id, type, unit } = data;
+    await assertNameFree(name);
+    await assertCategoryExists(category_id);
 
     const maxOrder = await prisma.product.aggregate({
         where: { category_id: category_id ? parseInt(category_id) : null },
@@ -110,6 +133,13 @@ const updateProduct = asyncHandler(async (req, res) => {
         select: { name: true, type: true, unit: true, category_id: true, is_active: true }
     });
     if (!oldProduct) throw new AppError('Product not found', 404);
+
+    // Check the name when it changes, or when an inactive product is switched back on under its old name.
+    const nextName = name !== undefined ? name : oldProduct.name;
+    if ((name !== undefined && name !== oldProduct.name) || (is_active === true && !oldProduct.is_active)) {
+        await assertNameFree(nextName, id);
+    }
+    await assertCategoryExists(category_id);
 
     // Wrap both writes in a transaction so they succeed or fail together.
     // Without this, the product could be deactivated while its rates remain

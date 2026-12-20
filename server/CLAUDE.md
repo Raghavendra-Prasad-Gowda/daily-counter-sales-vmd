@@ -23,7 +23,7 @@
 | 2 | `cors(corsOptions)` | All routes | Whitelist from `CLIENT_URL` env var (comma-separated); `credentials: true` |
 | 3 | `morgan('combined')` | All routes | HTTP access logging piped to Winston `http` level |
 | 4 | `rateLimit` (global) | `/api/*` | 5000 req / 15 min — prevents API abuse |
-| 5 | `rateLimit` (strict) | `/api/auth/login` only | 20 req / hr — prevents brute-force |
+| 5 | `rateLimit` (strict) | `/api/auth/login` only | 20 req / hr — prevents brute-force. A test environment may raise it with `LOGIN_RATE_LIMIT` (`utils/rateLimitConfig.js`); unset in production |
 | 6 | `cookieParser()` | All routes | Parses httpOnly cookies |
 | 7 | `express.json()` | All routes | Parses JSON request body |
 
@@ -260,8 +260,8 @@ All routes are under `/api/`. All routes require `verifyToken` unless explicitly
 |--------|------|-----------|-------------|
 | GET | `/` | verifyToken | List products; `?active=all` includes inactive |
 | GET | `/:id` | verifyToken | Single product |
-| POST | `/` | verifyToken, isAdmin | Create product (atomically creates default rate entry) |
-| PUT | `/:id` | verifyToken, isAdmin | Update; deactivating cascades to rates (atomic) |
+| POST | `/` | verifyToken, isAdmin | Create product (atomically creates default rate entry). 400 `A product with that name already exists` when an **active** product has the name (trimmed, case-insensitive; `assertNameFree` in the controller, there is no DB unique index). An unknown `category_id` is 400 `Category not found` (create and update) |
+| PUT | `/:id` | verifyToken, isAdmin | Update; deactivating cascades to rates (atomic). The name check runs only when the name changes or an inactive product is reactivated |
 | DELETE | `/:id` | verifyToken, isAdmin | Soft-delete (`is_active = false`); atomic with rate deactivation |
 | PATCH | `/reorder` | verifyToken, isAdmin | Bulk `display_order` update (atomic transaction) |
 
@@ -289,7 +289,7 @@ All routes are under `/api/`. All routes require `verifyToken` unless explicitly
 | GET | `/daily/:date/aggregate` | verifyToken, isAdmin | All shifts side-by-side with purchase price + profit |
 | GET | `/daily/:date/shifts-summary` | verifyToken, isAdmin | Per-shift named breakdown; exposes all salesperson stock |
 | GET | `/range/aggregate` | verifyToken, isAdmin | `?startDate=&endDate=[&userId=]`; includes purchase price + profit |
-| POST | `/daily` | verifyToken | Upsert; `finalize=true` triggers shift finalization chain. Salespersons: 400 for a future date (India), 403 if the day is locked (`InventoryLock`, even when their own shift is open) or their shift is locked (`is_locked`); admins are not blocked |
+| POST | `/daily` | verifyToken | Upsert; `finalize=true` triggers shift finalization chain. Salespersons: 400 for a future date (India), 403 if the day is locked (`InventoryLock`, even when their own shift is open) or their shift is locked (`is_locked`); admins are not blocked. Quantities (`stock_received`, `stock_3pm_received`, `route_return`, `night_stock`) must be blank (= 0) or a number from 0 to 9,999,999 (`stockQuantity` in `validate.js`): negative, non-numeric or oversized values are 400. Every `product_id` must exist: 400 `Unknown product: <ids>` |
 
 ### Inventory Locks — `/api/inventory/lock`
 | Method | Path | Middleware | Notes |
@@ -298,7 +298,7 @@ All routes are under `/api/`. All routes require `verifyToken` unless explicitly
 | POST | `/:date` | verifyToken, isAdmin | Lock day + propagate opening stock to next day (atomic) |
 | DELETE | `/:date` | verifyToken, isAdmin | Unlock day + clear next day's system rows (atomic) |
 | GET | `/shift-lock/:date` | verifyToken | All shifts' lock status for a date (`is_locked` = stock entries, `credit_locked` = customer credit) |
-| POST | `/shift-lock/:date/:shiftId` | verifyToken, isAdmin | Lock a shift; `?scope=stock\|credit\|both` (default `both`, else 400) |
+| POST | `/shift-lock/:date/:shiftId` | verifyToken, isAdmin | Lock a shift; `?scope=stock\|credit\|both` (default `both`, else 400); unknown shift → 404 `Shift not found` |
 | DELETE | `/shift-lock/:date/:shiftId` | verifyToken, isAdmin | Unlock a shift; same `?scope=`. Two independent locks: a salesperson finalizing sets both; admin can release stock editing without credit, or vice versa |
 
 ### Reports — `/api/reports`
@@ -359,7 +359,7 @@ All routes are `[verifyToken, isSalesperson]` (`routes/sales-credit.routes.js`, 
 | GET | `/customers` | `?search=&page=&limit=` — **active** customers only, each `{ id, name, mobile, balance }` (no creator or deleted customers), **in the order an admin set by drag and drop** (`display_order`, then name); salespersons cannot reorder; `{ customers[], pagination }` |
 | GET | `/customers/:id/ledger` | Same payload as the admin ledger (`balance`, `entries[]` newest first with running balance, paging, `filter_options`) but `customer` is reduced to `{ id, name, mobile }`; a deleted customer is 404 |
 | GET | `/daily-summary` | Same query and payload as the admin `/api/customers/daily-summary` (shared `services/dailySummaryService.js` `loadDailySummary`), but **active customers only** and **only the credit / payment entries the calling salesperson recorded** (`created_by = req.user.id`; other users' entries are left out of `credit_given` / `recovered`, and a customer with none of theirs that day is not listed). `balance_owed`, `total_outstanding` and `total_advance` stay the customers' real balances. Rows keep `added_by` in the `credit` / `recovery` views. Read-only. Registered before `/customers/:id/*` |
-| POST | `/customers/:id/entries` | Strict body `{ type: CREDIT_GIVEN\|PAYMENT, amount, payment_mode? (payments, required), note?, products? (credits only), entry_date? (YYYY-MM-DD, default today, never in the future → 400) }` — any other field (`created_by`, `product_ids`, …) is a 400; the one optional flag is `allow_excess` (boolean, payments only — credit → 400). **Dated today (India) unless `entry_date` is given**; **403 once the shift's `credit_locked` is set for the entry's date (`ShiftLock`; a stock-only lock does not block it) or that day is locked (`InventoryLock`, set by an admin or the auto-lock) — past dates included** — an admin unlocking re-opens it (reads stay available); a payment above what is owed is refused **unless `allow_excess: true`**, then the extra is kept as an **advance** (negative balance) and the audit row gets `excess_kept_as_advance: true` — same rule as the admin endpoint; an identical entry (same customer, type, amount) by the same user within 60 s is refused with 409; limited to 20 entries/minute **per user** (429). Audited with `source: 'salesperson'`, `created_by` = the caller |
+| POST | `/customers/:id/entries` | Strict body `{ type: CREDIT_GIVEN\|PAYMENT, amount, payment_mode? (payments, required), note?, products? (credits only), entry_date? (YYYY-MM-DD, default today, never in the future → 400) }` — any other field (`created_by`, `product_ids`, …) is a 400; the one optional flag is `allow_excess` (boolean, payments only — credit → 400). **Dated today (India) unless `entry_date` is given**; **403 once the shift's `credit_locked` is set for the entry's date (`ShiftLock`; a stock-only lock does not block it) or that day is locked (`InventoryLock`, set by an admin or the auto-lock) — past dates included** — an admin unlocking re-opens it (reads stay available); a payment above what is owed is refused **unless `allow_excess: true`**, then the extra is kept as an **advance** (negative balance) and the audit row gets `excess_kept_as_advance: true` — same rule as the admin endpoint; an identical entry (same customer, type, amount) by the same user within 60 s is refused with 409; limited to 20 entries/minute **per user** (429; `SALES_CREDIT_RATE_LIMIT` raises it on a test environment, unset in production). Audited with `source: 'salesperson'`, `created_by` = the caller |
 
 Ledger column filters (`utils/ledgerFilters.js`, query params on `GET /:id/ledger`): `type` (OPENING|CREDIT_GIVEN|PAYMENT|REVERSAL), `from` / `to` (YYYY-MM-DD, inclusive), `product_id`, `created_by` (user id), `q` (note contains, case-insensitive, max 100 chars), `min_amount` / `max_amount` (absolute amount, so payments match on size). Blank values are ignored; invalid values or `from > to` / `min > max` return 400. Filters are applied **after** running balances are computed over the full history, so a filtered row keeps its true balance and `balance` stays the full total. `pagination.total` is the filtered count, `entries_total` the unfiltered one, and `filter_options` (`{ users[], products[] }`) lists only people/products present in that ledger.
 
@@ -508,7 +508,7 @@ Log files rotate at 5 MB, keep 5 files max:
 
 **Run:** `npm test` (sequential, single worker) · `npm run test:coverage` (same + c8 coverage gate, used by CI)
 
-Coverage gate (`.c8rc.json`): lines/statements ≥ 95 %, functions ≥ 90 %, branches ≥ 80 %. Current: ~99.5 % lines.
+Coverage gate (`.c8rc.json`): lines/statements ≥ 68 %, functions ≥ 77 %, branches ≥ 70 %. Current: ~68.8 % lines, 72.3 % branches. It was 95 / 90 / 80, then 78 / 78 / 70, as endpoint-behaviour and low-value tests were removed in favour of `server/automation-api`. **A mocked test earns its place only if it adds business value a live API test cannot give** (failure injection / rollback, frozen clock, startup scripts, MFA, rate limits, pure maths, data the API can no longer create). Never add a mocked test just to lift the gate; raise the gate only when matching valuable tests exist.
 
 `package.json` `overrides` pins `c8` → `test-exclude`'s `glob` (^15.0.5) and `minimatch` (^11.0.13) to patched versions (npm audit advisories; `npm audit fix --force` would downgrade c8 to 9). Remove the override once a c8 release ships those versions itself.
 
@@ -516,14 +516,18 @@ Tests run the real Express app **in-process against a mocked Prisma client** —
 
 | Style | Files | Purpose |
 |-------|-------|---------|
-| Status-code specs (one per resource) | `auth`, `users`, `products`, `categories`, `rates`, `inventory`, `inventory-lock`, `reports`, `settings`, `shifts`, `audit-logs`, `health`, `customers`, `mfa` `.spec.js` | Per-endpoint contract: auth guard, validation, happy path, 404s |
-| Behavioural specs on an in-memory DB (`helpers/fake-db.js`) | `inventory-flow`, `reports-flow`, `rates-flow`, `catalog-flow`, `accounts-flow`, `locks-audit-flow` `.spec.js` | Real business rules end to end: shift hand-off, finalization chain, propagation, aggregation maths, privilege rules, cascades, audit trail |
-| Extra unit/logic specs | `app`, `auth-users`, `catalog`, `inventory-logic`, `rates-logic`, `reports-logic`, `settings-audit-locks`, `scripts`, `slack`, `unit-utils` `.spec.js` | Assert on what is *written* (Prisma call args, audit rows); auto-lock with a frozen India clock; startup scripts; Slack day-summary maths. `test.fixme` marks a known open bug with the desired behaviour encoded — flip to `test` when fixed |
-| Cross-cutting | `access-control.spec.js` (every route × every guard; fails if a route is added without a row), `error-handling.spec.js` (global handler, no leaks, races), `slack-events.spec.js` (every event renders a card), `utils-unit.spec.js` (pure helpers, schemas, constants) | Guarantees that don't belong to one resource |
+| Failure injection, clock and startup | `app`, `catalog`, `inventory-logic`, `rates-logic`, `settings-audit-locks`, `scripts`, `sales-credit` `.spec.js` | What a live server cannot be made to do: atomic lock + propagation rollback, product + rate in one transaction, a failed rate write leaves the old rate, auto-lock with a frozen India clock (before 1 AM, today, manual vs system unlock), startup scripts, CORS from `CLIENT_URL`, rate limits, role re-check on DB failure, shift states a shared database cannot hold (a shift with no users) |
+| Old data and customers | `customers`, `customer-credit-aggregate`, `ledger-filters` `.spec.js` | Legacy `REVERSAL` / `OPENING` rows and creator-less customers the API can no longer create; ledger filter edge cases |
+| MFA | `mfa.spec.js` | Needs live TOTP codes; stays mocked by decision |
+| Slack | `slack`, `slack-events` `.spec.js` | Delivery never breaks a request, ID resolution, shift / day-summary maths. Card layout is deliberately not tested |
+| Pure units | `unit-utils.spec.js` | `calculateInventoryStats`, ledger maths, rate resolution, schemas, middleware, `limitFromEnv`, dates |
+| Cross-cutting | `access-control.spec.js` (every route × every guard, super-admin re-check on DB failure; **fails if a route is added without a row**) | The pre-merge guard against an unprotected route. Bad / forged / expired tokens are middleware units (`unit-utils`) and live (`security`) |
+
+Endpoint behaviour (status codes, validation, happy paths, flows) lives in `automation-api/` as live tests, not here.
 
 **Rules**
 - New endpoint ⇒ add a row to `ROUTES` in `access-control.spec.js` **and** behaviour tests; the route-inventory test fails otherwise.
-- Business-logic change ⇒ update the matching `*-flow` spec in the same commit.
+- Business-logic change ⇒ update the matching live spec in `automation-api/` in the same commit (and a mocked one only if it covers that logic).
 - Prefer `installFakeDb(ctx.mockPrisma, standardSeed(...))` for anything with state; use bare `mockResolvedValue` only for simple status-code checks.
 - Per-suite env vars (e.g. `SLACK_WEBHOOK_URL`) go through `setupSuite(defaults, { env })` — never assign `process.env` at module top level (Playwright loads every spec file up front, so it would leak into all suites).
 - Money assertions use exact values worked out by hand in the test, not values read back from the code under test.

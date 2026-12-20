@@ -1,9 +1,9 @@
 'use strict';
 
 /**
- * Unit tests for the pure server building blocks:
- * calculations, validate (schemas + parseId), AppError, asyncHandler,
- * auth middleware, audit log writer, rates helper and customer-ledger maths.
+ * Unit tests for the pure server building blocks: calculations, validate (schemas, parseId, dates),
+ * AppError, asyncHandler, auth middleware, audit log writer, rates helper, customer-ledger maths and
+ * rate-limit ceilings.
  */
 
 const { expect } = require('@playwright/test');
@@ -17,7 +17,7 @@ const SECRET = 'test-secret-for-ci';
 
 // Pure modules (no prisma dependency) can be required eagerly.
 const { calculateInventoryStats } = require('../../utils/calculations');
-const { schemas, validate, parseId } = require('../../utils/validate');
+const { schemas, validate, parseId, parseDateParam, isRealCalendarDate } = require('../../utils/validate');
 const AppError = require('../../utils/AppError');
 const asyncHandler = require('../../middleware/asyncHandler');
 const constants = require('../../utils/constants');
@@ -106,6 +106,34 @@ test.describe('validate()', () => {
     expect(data).toBeNull();
     expect(res.statusCode).toBe(400);
     expect(res.body).toEqual({ message: 'Username is required' });
+  });
+
+  test('strips unknown keys (no mass assignment)', () => {
+    const out = validate(schemas.login, { body: { username: 'a', password: 'b', role: 'admin', is_super_admin: true } }, fakeRes());
+    expect(out).toEqual({ username: 'a', password: 'b' });
+  });
+});
+
+test.describe('date helpers', () => {
+  test('isRealCalendarDate rejects roll-over dates but ignores other formats', () => {
+    expect(isRealCalendarDate('2026-02-28')).toBe(true);
+    expect(isRealCalendarDate('2028-02-29')).toBe(true);   // leap year
+    expect(isRealCalendarDate('2026-02-29')).toBe(false);
+    expect(isRealCalendarDate('2026-04-31')).toBe(false);
+    expect(isRealCalendarDate('2026-13-01')).toBe(false);
+    expect(isRealCalendarDate('2026-04-03T10:00:00Z')).toBe(true); // not subject to the check
+    expect(isRealCalendarDate(undefined)).toBe(true);
+  });
+
+  test('parseDateParam returns a Date or throws a 400 naming the field', () => {
+    expect(parseDateParam('2026-04-03').toISOString()).toBe('2026-04-03T00:00:00.000Z');
+    for (const bad of ['', undefined, 'nope', '2026-02-30']) {
+      let err;
+      try { parseDateParam(bad, 'startDate'); } catch (e) { err = e; }
+      expect(err, String(bad)).toBeInstanceOf(AppError);
+      expect(err.statusCode).toBe(400);
+      expect(err.message).toMatch(/startDate/);
+    }
   });
 });
 
@@ -220,16 +248,27 @@ test.describe('Zod schemas', () => {
     expect(ok('reorderCategories', {})).toBe(false);
   });
 
-  test('customer schemas', () => {
-    expect(ok('createCustomer', { name: ' Ravi ', mobile: '9876543210' })).toBe(true);
-    expect(schemas.createCustomer.parse({ name: ' Ravi ', mobile: ' 9876543210 ' })).toEqual({ name: 'Ravi', mobile: '9876543210' });
-    expect(ok('createCustomer', { name: '   ', mobile: '9876543210' })).toBe(false);
-    expect(ok('createCustomer', { name: 'R' })).toBe(false); // mobile is mandatory
-    expect(ok('createCustomer', { name: 'R', mobile: '' })).toBe(false);
-    expect(ok('createCustomer', { name: 'R', mobile: '12345' })).toBe(false);
-    expect(ok('createCustomer', { name: 'R', mobile: '+91 98765-43210' })).toBe(true);
-    expect(ok('createCustomer', { name: 'R', mobile: '9876543210', opening_balance: 100.5 })).toBe(false); // option removed
-    expect(ok('createCustomer', { name: 'R', mobile: '9876543210', product_ids: [] })).toBe(false);
+  test('createCustomer: name and mobile are both mandatory and trimmed; nothing else is accepted', () => {
+    const okc = (d) => schemas.createCustomer.safeParse(d).success;
+    expect(schemas.createCustomer.safeParse({ name: '  Ravi  ', mobile: ' 9876543210 ' }).data).toEqual({ name: 'Ravi', mobile: '9876543210' });
+    expect(okc({ name: '   ', mobile: '9876543210' })).toBe(false);
+    expect(okc({ name: 'A'.repeat(256), mobile: '9876543210' })).toBe(false);
+    expect(okc({ name: 'A' })).toBe(false);
+    expect(okc({ name: 'A', mobile: '' })).toBe(false);
+    expect(okc({ name: 'A', mobile: '   ' })).toBe(false);
+    expect(okc({ name: 'A', mobile: null })).toBe(false);
+    expect(okc({ name: 'A', mobile: 9876543210 })).toBe(false);
+    expect(okc({ mobile: '9876543210' })).toBe(false);
+    // format: optional leading +, spaces/dashes allowed, 10–15 digits in total
+    for (const good of ['9876543210', '+919876543210', '+91 98765 43210', '98765-43210', '9'.repeat(15)]) expect(okc({ name: 'A', mobile: good }), good).toBe(true);
+    for (const bad of ['123456789', '9'.repeat(16), 'abcdefghij', '98765x3210', '(987)6543210', '++919876543210', '9876543210+', '+']) expect(okc({ name: 'A', mobile: bad }), bad).toBe(false);
+    expect(okc({ name: 'A', mobile: '9'.repeat(21) })).toBe(false);
+    // removed options are rejected rather than silently dropped
+    expect(okc({ name: 'A', mobile: '9876543210', opening_balance: 10 })).toBe(false);
+    expect(okc({ name: 'A', mobile: '9876543210', product_ids: [1] })).toBe(false);
+  });
+
+  test('updateCustomer needs a valid mobile; it cannot be cleared', () => {
     expect(ok('updateCustomer', { mobile: '9876543210' })).toBe(true);
     expect(ok('updateCustomer', { mobile: null })).toBe(false);
     expect(ok('updateCustomer', { mobile: '123' })).toBe(false);
@@ -251,6 +290,27 @@ test.describe('Zod schemas', () => {
     expect(ok('createLedgerEntry', { type: 'CREDIT_GIVEN', amount: 1, product_ids: [0] })).toBe(false);
     expect(ok('createLedgerEntry', { type: 'PAYMENT', amount: 1, payment_mode: 'CASH', product_ids: [5] })).toBe(false);
     expect(ok('createLedgerEntry', { type: 'PAYMENT', amount: 1, payment_mode: 'BANK', entry_date: '01/01/2025' })).toBe(false);
+  });
+
+  test('updateLedgerEntry: every field optional but not an empty body; same limits as create', () => {
+    const oku = (d) => schemas.updateLedgerEntry.safeParse(d).success;
+    expect(oku({ amount: 10.5 })).toBe(true);
+    expect(oku({ payment_mode: 'UPI' })).toBe(true);
+    expect(oku({ entry_date: '2026-03-10' })).toBe(true);
+    expect(oku({ note: null })).toBe(true);
+    expect(oku({ note: '' })).toBe(true);
+    expect(oku({ amount: 5, entry_date: '2026-03-10', payment_mode: 'BANK', note: 'x'.repeat(2000) })).toBe(true);
+    expect(oku({})).toBe(false);
+    expect(oku({ amount: 0 })).toBe(false);
+    expect(oku({ amount: -3 })).toBe(false);
+    expect(oku({ amount: 0.001 })).toBe(false);
+    expect(oku({ payment_mode: 'CHEQUE' })).toBe(false);
+    expect(oku({ entry_date: '2026-02-30' })).toBe(false);
+    expect(oku({ note: 'x'.repeat(2001) })).toBe(false);
+    expect(oku({ product_ids: [3, 4] })).toBe(true);
+    expect(oku({ product_ids: [] })).toBe(true); // clears the products
+    expect(oku({ product_ids: [0] })).toBe(false);
+    expect(oku({ product_ids: ['a'] })).toBe(false);
   });
 });
 
@@ -280,15 +340,6 @@ test.describe('asyncHandler', () => {
     await asyncHandler(async (req, res) => { res.sent = true; })({}, {}, next);
     expect(next.calls).toHaveLength(0);
   });
-
-  test('passes req/res/next through to the wrapped function', async () => {
-    let seen;
-    const req = {}; const res = {}; const next = () => {};
-    await asyncHandler(async (...a) => { seen = a; })(req, res, next);
-    expect(seen[0]).toBe(req);
-    expect(seen[1]).toBe(res);
-    expect(seen[2]).toBe(next);
-  });
 });
 
 test.describe('constants', () => {
@@ -309,7 +360,8 @@ test.describe('constants', () => {
 // ─── auth middleware ──────────────────────────────────────────────────────────
 
 test.describe('auth middleware', () => {
-  const { verifyToken, isAdmin, isSuperAdmin } = require('../../middleware/auth.middleware');
+  // Loaded lazily: the module must bind to the mocked Prisma client, which exists only once the suite has started.
+  const mw = () => require('../../middleware/auth.middleware');
   const sign = (payload, secret = SECRET, opts = { expiresIn: '1h' }) => jwt.sign(payload, secret, opts);
 
   const run = (req) => new Promise((resolve) => {
@@ -318,10 +370,11 @@ test.describe('auth middleware', () => {
     res.json = (b) => { originalJson(b); resolve({ res, nextCalled: false, req }); return res; };
     req.headers = req.headers || {};
     req.cookies = req.cookies || {};
-    verifyToken(req, res, () => resolve({ res, nextCalled: true, req }));
+    mw().verifyToken(req, res, () => resolve({ res, nextCalled: true, req }));
   });
 
   test('accepts the httpOnly cookie token and populates req.user', async () => {
+    ctx.mockPrisma.user.count.mockResolvedValue(1); // the super-admin flag is re-checked in the database
     const req = { cookies: { token: sign({ id: 5, role: 'admin', isSuperAdmin: true }) } };
     const out = await run(req);
     expect(out.nextCalled).toBe(true);
@@ -384,7 +437,7 @@ test.describe('auth middleware', () => {
     for (const [role, allowed] of cases) {
       const res = fakeRes();
       let called = false;
-      isAdmin({ user: { role } }, res, () => { called = true; });
+      mw().isAdmin({ user: { role } }, res, () => { called = true; });
       expect(called).toBe(allowed);
       if (!allowed) {
         expect(res.statusCode).toBe(403);
@@ -403,7 +456,7 @@ test.describe('auth middleware', () => {
     for (const [user, allowed] of cases) {
       const res = fakeRes();
       let called = false;
-      isSuperAdmin({ user }, res, () => { called = true; });
+      mw().isSuperAdmin({ user }, res, () => { called = true; });
       expect(called, JSON.stringify(user)).toBe(allowed);
       if (!allowed) expect(res.body.message).toBe('Require Super Admin Role!');
     }
@@ -446,12 +499,6 @@ test.describe('createAuditLog', () => {
     expect(txCreate.calls).toHaveLength(1);
     expect(txCreate.calls[0][0].data.outcome).toBe('FAILED');
     expect(singleton.calls).toHaveLength(0);
-  });
-
-  test('exposes unique, self-named action constants', () => {
-    const { AUDIT_ACTIONS } = require('../../utils/auditLog');
-    for (const [k, v] of Object.entries(AUDIT_ACTIONS)) expect(v).toBe(k);
-    expect(Object.keys(AUDIT_ACTIONS).length).toBeGreaterThanOrEqual(30);
   });
 });
 
@@ -537,5 +584,32 @@ test.describe('customerLedger helpers', () => {
     // A backdated payment before the credit makes the running balance negative
     expect(ledger.isLedgerNonNegative([e(1, '2025-01-05', 100), e(2, '2025-01-01', -50)])).toBe(false);
     expect(ledger.isLedgerNonNegative([])).toBe(true);
+  });
+});
+
+// ─── rate-limit ceilings ──────────────────────────────────────────────────────
+
+test.describe('limitFromEnv (rate-limit ceilings)', () => {
+  const { limitFromEnv } = require('../../utils/rateLimitConfig');
+
+  test('unset or blank keeps the production default', () => {
+    expect(limitFromEnv('X', 20, {})).toBe(20);
+    expect(limitFromEnv('X', 20, { X: '' })).toBe(20);
+  });
+
+  test('a positive whole number raises or lowers the limit', () => {
+    expect(limitFromEnv('X', 20, { X: '200' })).toBe(200);
+    expect(limitFromEnv('X', 20, { X: '5' })).toBe(5);
+  });
+
+  test('junk, zero, negative and fractional values fall back, so a typo never disables a limiter', () => {
+    for (const bad of ['abc', '0', '-5', '1.5', 'Infinity', 'NaN', ' ']) {
+      expect(limitFromEnv('X', 20, { X: bad }), bad).toBe(20);
+    }
+  });
+
+  test('reads process.env by default', () => {
+    process.env.__LIMIT_TEST = '77';
+    try { expect(limitFromEnv('__LIMIT_TEST', 1)).toBe(77); } finally { delete process.env.__LIMIT_TEST; }
   });
 });
