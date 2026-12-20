@@ -289,7 +289,7 @@ All routes are under `/api/`. All routes require `verifyToken` unless explicitly
 | GET | `/daily/:date/aggregate` | verifyToken, isAdmin | All shifts side-by-side with purchase price + profit |
 | GET | `/daily/:date/shifts-summary` | verifyToken, isAdmin | Per-shift named breakdown; exposes all salesperson stock |
 | GET | `/range/aggregate` | verifyToken, isAdmin | `?startDate=&endDate=[&userId=]`; includes purchase price + profit |
-| POST | `/daily` | verifyToken | Upsert; `finalize=true` triggers shift finalization chain. Salespersons: 400 for a future date (India), 403 if the day is locked (`InventoryLock`, even when their own shift is open) or their shift is locked (`is_locked`); admins are not blocked. Quantities (`stock_received`, `stock_3pm_received`, `route_return`, `night_stock`) must be blank (= 0) or a number from 0 to 9,999,999 (`stockQuantity` in `validate.js`): negative, non-numeric or oversized values are 400. Every `product_id` must exist: 400 `Unknown product: <ids>` |
+| POST | `/daily` | verifyToken | Upsert; `finalize=true` triggers shift finalization chain. Salespersons: 400 for a future date (India), 403 if the day is locked (`InventoryLock`, even when their own shift is open) or their shift is locked (`is_locked`); admins are not blocked. Quantities (`stock_received`, `stock_3pm_received`, `route_return`, `night_stock`) must be blank (= 0) or a number from -9,999,999 to 9,999,999 (`stockQuantity` in `validate.js`): negatives are accepted and flow through the sums; non-numeric or oversized values are 400. Every `product_id` must exist: 400 `Unknown product: <ids>` |
 
 ### Inventory Locks — `/api/inventory/lock`
 | Method | Path | Middleware | Notes |
