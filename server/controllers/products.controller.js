@@ -33,6 +33,14 @@ const getProductById = asyncHandler(async (req, res) => {
 });
 
 /** Product names are unique among active products (case-insensitive); the database has no unique index. */
+// Without this check an unknown category_id reaches the FK constraint, whose generic P2003 message
+// ("Cannot delete: this record has associated data") makes no sense on a create or edit.
+const assertCategoryExists = async (categoryId) => {
+    if (!categoryId) return;
+    const category = await prisma.category.findUnique({ where: { id: parseInt(categoryId, 10) }, select: { id: true } });
+    if (!category) throw new AppError('Category not found', 400);
+};
+
 const assertNameFree = async (name, exceptId) => {
     const clash = await prisma.product.findFirst({
         where: {
@@ -51,6 +59,7 @@ const createProduct = asyncHandler(async (req, res) => {
 
     const { name, category_id, type, unit } = data;
     await assertNameFree(name);
+    await assertCategoryExists(category_id);
 
     const maxOrder = await prisma.product.aggregate({
         where: { category_id: category_id ? parseInt(category_id) : null },
@@ -130,6 +139,7 @@ const updateProduct = asyncHandler(async (req, res) => {
     if ((name !== undefined && name !== oldProduct.name) || (is_active === true && !oldProduct.is_active)) {
         await assertNameFree(nextName, id);
     }
+    await assertCategoryExists(category_id);
 
     // Wrap both writes in a transaction so they succeed or fail together.
     // Without this, the product could be deactivated while its rates remain

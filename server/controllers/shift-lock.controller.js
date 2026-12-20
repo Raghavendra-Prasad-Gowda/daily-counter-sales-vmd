@@ -79,6 +79,8 @@ const unlockShift = asyncHandler(async (req, res) => {
     const { date, shiftId } = req.params;
     const { targetDate, shiftIdNum } = parseDateAndShiftId(date, shiftId);
     const scope = parseScope(req.query);
+    // An unknown shift would otherwise reach the FK constraint and get its generic "Cannot delete" message.
+    if (!(await prisma.shift.findUnique({ where: { id: shiftIdNum }, select: { id: true } }))) throw new AppError('Shift not found', 404);
     const flags = scopeFlags(scope, false);
 
     const lock = await prisma.shiftLock.upsert({
@@ -126,6 +128,8 @@ const lockShift = asyncHandler(async (req, res) => {
     const { date, shiftId } = req.params;
     const { targetDate, shiftIdNum } = parseDateAndShiftId(date, shiftId);
     const scope = parseScope(req.query);
+    // An unknown shift would otherwise reach the FK constraint and get its generic "Cannot delete" message.
+    if (!(await prisma.shift.findUnique({ where: { id: shiftIdNum }, select: { id: true } }))) throw new AppError('Shift not found', 404);
     const flags = scopeFlags(scope, true);
 
     const lock = await prisma.shiftLock.upsert({

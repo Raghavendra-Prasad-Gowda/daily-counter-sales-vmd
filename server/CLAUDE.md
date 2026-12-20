@@ -260,7 +260,7 @@ All routes are under `/api/`. All routes require `verifyToken` unless explicitly
 |--------|------|-----------|-------------|
 | GET | `/` | verifyToken | List products; `?active=all` includes inactive |
 | GET | `/:id` | verifyToken | Single product |
-| POST | `/` | verifyToken, isAdmin | Create product (atomically creates default rate entry). 400 `A product with that name already exists` when an **active** product has the name (trimmed, case-insensitive; `assertNameFree` in the controller, there is no DB unique index) |
+| POST | `/` | verifyToken, isAdmin | Create product (atomically creates default rate entry). 400 `A product with that name already exists` when an **active** product has the name (trimmed, case-insensitive; `assertNameFree` in the controller, there is no DB unique index). An unknown `category_id` is 400 `Category not found` (create and update) |
 | PUT | `/:id` | verifyToken, isAdmin | Update; deactivating cascades to rates (atomic). The name check runs only when the name changes or an inactive product is reactivated |
 | DELETE | `/:id` | verifyToken, isAdmin | Soft-delete (`is_active = false`); atomic with rate deactivation |
 | PATCH | `/reorder` | verifyToken, isAdmin | Bulk `display_order` update (atomic transaction) |
@@ -298,7 +298,7 @@ All routes are under `/api/`. All routes require `verifyToken` unless explicitly
 | POST | `/:date` | verifyToken, isAdmin | Lock day + propagate opening stock to next day (atomic) |
 | DELETE | `/:date` | verifyToken, isAdmin | Unlock day + clear next day's system rows (atomic) |
 | GET | `/shift-lock/:date` | verifyToken | All shifts' lock status for a date (`is_locked` = stock entries, `credit_locked` = customer credit) |
-| POST | `/shift-lock/:date/:shiftId` | verifyToken, isAdmin | Lock a shift; `?scope=stock\|credit\|both` (default `both`, else 400) |
+| POST | `/shift-lock/:date/:shiftId` | verifyToken, isAdmin | Lock a shift; `?scope=stock\|credit\|both` (default `both`, else 400); unknown shift → 404 `Shift not found` |
 | DELETE | `/shift-lock/:date/:shiftId` | verifyToken, isAdmin | Unlock a shift; same `?scope=`. Two independent locks: a salesperson finalizing sets both; admin can release stock editing without credit, or vice versa |
 
 ### Reports — `/api/reports`

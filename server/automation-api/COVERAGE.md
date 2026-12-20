@@ -1,7 +1,7 @@
 # Coverage map: mocked specs → realtime specs
 
-`server/tests/playwright` has **296 tests in 15 files** (mocked Prisma, run on every PR). A mocked test stays only if it adds business value a live test cannot give; the rest were deleted or moved here. This suite has **437**
-(434 in the gate, plus three `@known-defect`: `type: null` on a product edit is a 400, and the two misleading FK messages listed under *Open defects*). Tests that were removed for having no business value (Slack card layout, version label, "record vanishes mid-request" races, repeated Prisma error mapping, duplicated unit tests) are not tracked below.
+`server/tests/playwright` has **296 tests in 15 files** (mocked Prisma, run on every PR). A mocked test stays only if it adds business value a live test cannot give; the rest were deleted or moved here. This suite has **436**
+(435 in the gate, plus one `@known-defect`: `type: null` on a product edit is a 400). Tests that were removed for having no business value (Slack card layout, version label, "record vanishes mid-request" races, repeated Prisma error mapping, duplicated unit tests) are not tracked below.
 
 | Status | Meaning |
 |---|---|
@@ -92,13 +92,6 @@ id, and refused writes check that nothing changed (ledger untouched, no product 
 New: same-day rate re-activation wins the dated lookup; a typeless, uncategorised product through the daily, range,
 per-salesperson and range-aggregate views; a product with no rate in the per-salesperson report; a salesperson payment with products.
 
-## Open defects (`@known-defect`)
-
-| Area | Behaviour | Test |
-|---|---|---|
-| `POST /api/products` with an unknown `category_id` | 400 "Cannot delete: this record has associated data" (generic FK message) instead of a message about the category. Nothing is created | `catalog-rules.spec.ts` |
-| `POST /api/inventory/lock/shift-lock/:date/:shiftId` with an unknown shift | Same generic FK message instead of "shift not found". Nothing is locked | `locks-rules.spec.ts` |
-
 ## Defects found while converting (all fixed)
 
 | Area | Behaviour | Test |
@@ -106,4 +99,6 @@ per-salesperson and range-aggregate views; a product with no rate in the per-sal
 | `GET /api/customers/:id/ledger?from=2026-13-45` | An impossible calendar date in a ledger filter was a **500** | **Fixed** (`utils/ledgerFilters.js`); `customers-rules.spec.ts`, now in the gate |
 | `POST /api/inventory/daily` quantities | A negative quantity was stored; a non-numeric one was silently stored as 0 | **Fixed** (`stockQuantity` in `utils/validate.js`: blank or 0 to 9,999,999, else 400); `inventory.spec.ts`, now in the gate |
 | `POST /api/inventory/daily` product | An unknown `product_id` answered 400 "Cannot delete: this record has associated data" | **Fixed**: 400 `Unknown product: <ids>`; `inventory.spec.ts` |
+| `POST` / `PUT /api/products` with an unknown `category_id` | 400 "Cannot delete: this record has associated data" (the generic FK message) | **Fixed**: 400 `Category not found`, nothing written; `catalog-rules.spec.ts` |
+| `POST` / `DELETE /api/inventory/lock/shift-lock/:date/:shiftId` with an unknown shift | The same generic FK message on a lock | **Fixed**: 404 `Shift not found`, nothing locked; `locks-rules.spec.ts` |
 | Product names | Two products could share a name (no DB unique index, so the `P2002` branch was unreachable) | **Fixed** in the controller: active names are unique, trimmed and case-insensitive; `catalog-rules.spec.ts`. No migration: an index would fail on existing duplicates |

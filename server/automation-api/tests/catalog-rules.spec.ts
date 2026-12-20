@@ -105,17 +105,18 @@ test.describe('Products: rules', () => {
     const name = make.name('prod');
     const res = await admin.post('/api/products', { name, unit: 'Liters', category_id: 99999999 });
     expect(res.status).toBe(400);
+    expect(res.body.message).toBe('Category not found');
     // Nothing is created: neither the product nor its default rate.
     const all = (await admin.get('/api/products?active=all')).body as any[];
     expect(all.find((p) => p.name === name)).toBeUndefined();
   });
 
-  test('an unknown category on create names the category in the error @known-defect', async ({ admin, make }) => {
-    // Today the answer is the generic FK message "Cannot delete: this record has associated data", which is wrong for a create.
-    const res = await admin.post('/api/products', { name: make.name('prod'), unit: 'Liters', category_id: 99999999 });
+  test('moving a product to an unknown category is refused and leaves it where it was', async ({ admin, make }) => {
+    const product = await make.product();
+    const res = await admin.put(`/api/products/${product.id}`, { category_id: 99999999 });
     expect(res.status).toBe(400);
-    expect(res.body.message).toMatch(/category/i);
-    expect(res.body.message).not.toMatch(/delete/i);
+    expect(res.body.message).toBe('Category not found');
+    expect((await admin.get(`/api/products/${product.id}`)).body.category_id).toBe(product.category_id);
   });
 
   test('an admin moves a product to another category, changes its unit and type', async ({ admin, make }) => {
