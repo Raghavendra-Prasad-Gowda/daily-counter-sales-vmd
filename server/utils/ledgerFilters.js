@@ -16,7 +16,9 @@ const present = (v) => v !== undefined && v !== null && String(v).trim() !== '';
 
 const parseDate = (value, label) => {
     const s = String(value).trim();
-    const valid = DATE_RE.test(s) && new Date(`${s}T00:00:00.000Z`).toISOString().slice(0, 10) === s;
+    // An impossible date such as 2026-13-45 gives an Invalid Date, whose toISOString() throws: check it first.
+    const parsed = DATE_RE.test(s) ? new Date(`${s}T00:00:00.000Z`) : null;
+    const valid = parsed !== null && !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === s;
     if (!valid) throw new AppError(`${label} must be a valid date (YYYY-MM-DD)`, 400);
     return s;
 };

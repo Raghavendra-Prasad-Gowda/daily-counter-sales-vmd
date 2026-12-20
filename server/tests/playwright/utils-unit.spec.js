@@ -281,3 +281,28 @@ test.describe('engineering-contract constants', () => {
     expect(constants.LEDGER_TYPES).toEqual({ OPENING: 'OPENING', CREDIT_GIVEN: 'CREDIT_GIVEN', PAYMENT: 'PAYMENT', REVERSAL: 'REVERSAL' });
   });
 });
+
+test.describe('limitFromEnv (rate-limit ceilings)', () => {
+  const { limitFromEnv } = require('../../utils/rateLimitConfig');
+
+  test('unset or blank keeps the production default', () => {
+    expect(limitFromEnv('X', 20, {})).toBe(20);
+    expect(limitFromEnv('X', 20, { X: '' })).toBe(20);
+  });
+
+  test('a positive whole number raises or lowers the limit', () => {
+    expect(limitFromEnv('X', 20, { X: '200' })).toBe(200);
+    expect(limitFromEnv('X', 20, { X: '5' })).toBe(5);
+  });
+
+  test('junk, zero, negative and fractional values fall back, so a typo never disables a limiter', () => {
+    for (const bad of ['abc', '0', '-5', '1.5', 'Infinity', 'NaN', ' ']) {
+      expect(limitFromEnv('X', 20, { X: bad }), bad).toBe(20);
+    }
+  });
+
+  test('reads process.env by default', () => {
+    process.env.__LIMIT_TEST = '77';
+    try { expect(limitFromEnv('__LIMIT_TEST', 1)).toBe(77); } finally { delete process.env.__LIMIT_TEST; }
+  });
+});

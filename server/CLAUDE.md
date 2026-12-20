@@ -23,7 +23,7 @@
 | 2 | `cors(corsOptions)` | All routes | Whitelist from `CLIENT_URL` env var (comma-separated); `credentials: true` |
 | 3 | `morgan('combined')` | All routes | HTTP access logging piped to Winston `http` level |
 | 4 | `rateLimit` (global) | `/api/*` | 5000 req / 15 min — prevents API abuse |
-| 5 | `rateLimit` (strict) | `/api/auth/login` only | 20 req / hr — prevents brute-force |
+| 5 | `rateLimit` (strict) | `/api/auth/login` only | 20 req / hr — prevents brute-force. A test environment may raise it with `LOGIN_RATE_LIMIT` (`utils/rateLimitConfig.js`); unset in production |
 | 6 | `cookieParser()` | All routes | Parses httpOnly cookies |
 | 7 | `express.json()` | All routes | Parses JSON request body |
 
@@ -260,8 +260,8 @@ All routes are under `/api/`. All routes require `verifyToken` unless explicitly
 |--------|------|-----------|-------------|
 | GET | `/` | verifyToken | List products; `?active=all` includes inactive |
 | GET | `/:id` | verifyToken | Single product |
-| POST | `/` | verifyToken, isAdmin | Create product (atomically creates default rate entry) |
-| PUT | `/:id` | verifyToken, isAdmin | Update; deactivating cascades to rates (atomic) |
+| POST | `/` | verifyToken, isAdmin | Create product (atomically creates default rate entry). 400 `A product with that name already exists` when an **active** product has the name (trimmed, case-insensitive; `assertNameFree` in the controller, there is no DB unique index) |
+| PUT | `/:id` | verifyToken, isAdmin | Update; deactivating cascades to rates (atomic). The name check runs only when the name changes or an inactive product is reactivated |
 | DELETE | `/:id` | verifyToken, isAdmin | Soft-delete (`is_active = false`); atomic with rate deactivation |
 | PATCH | `/reorder` | verifyToken, isAdmin | Bulk `display_order` update (atomic transaction) |
 
@@ -289,7 +289,7 @@ All routes are under `/api/`. All routes require `verifyToken` unless explicitly
 | GET | `/daily/:date/aggregate` | verifyToken, isAdmin | All shifts side-by-side with purchase price + profit |
 | GET | `/daily/:date/shifts-summary` | verifyToken, isAdmin | Per-shift named breakdown; exposes all salesperson stock |
 | GET | `/range/aggregate` | verifyToken, isAdmin | `?startDate=&endDate=[&userId=]`; includes purchase price + profit |
-| POST | `/daily` | verifyToken | Upsert; `finalize=true` triggers shift finalization chain. Salespersons: 400 for a future date (India), 403 if the day is locked (`InventoryLock`, even when their own shift is open) or their shift is locked (`is_locked`); admins are not blocked |
+| POST | `/daily` | verifyToken | Upsert; `finalize=true` triggers shift finalization chain. Salespersons: 400 for a future date (India), 403 if the day is locked (`InventoryLock`, even when their own shift is open) or their shift is locked (`is_locked`); admins are not blocked. Quantities (`stock_received`, `stock_3pm_received`, `route_return`, `night_stock`) must be blank (= 0) or a number from 0 to 9,999,999 (`stockQuantity` in `validate.js`): negative, non-numeric or oversized values are 400. Every `product_id` must exist: 400 `Unknown product: <ids>` |
 
 ### Inventory Locks — `/api/inventory/lock`
 | Method | Path | Middleware | Notes |
@@ -359,7 +359,7 @@ All routes are `[verifyToken, isSalesperson]` (`routes/sales-credit.routes.js`, 
 | GET | `/customers` | `?search=&page=&limit=` — **active** customers only, each `{ id, name, mobile, balance }` (no creator or deleted customers), **in the order an admin set by drag and drop** (`display_order`, then name); salespersons cannot reorder; `{ customers[], pagination }` |
 | GET | `/customers/:id/ledger` | Same payload as the admin ledger (`balance`, `entries[]` newest first with running balance, paging, `filter_options`) but `customer` is reduced to `{ id, name, mobile }`; a deleted customer is 404 |
 | GET | `/daily-summary` | Same query and payload as the admin `/api/customers/daily-summary` (shared `services/dailySummaryService.js` `loadDailySummary`), but **active customers only** and **only the credit / payment entries the calling salesperson recorded** (`created_by = req.user.id`; other users' entries are left out of `credit_given` / `recovered`, and a customer with none of theirs that day is not listed). `balance_owed`, `total_outstanding` and `total_advance` stay the customers' real balances. Rows keep `added_by` in the `credit` / `recovery` views. Read-only. Registered before `/customers/:id/*` |
-| POST | `/customers/:id/entries` | Strict body `{ type: CREDIT_GIVEN\|PAYMENT, amount, payment_mode? (payments, required), note?, products? (credits only), entry_date? (YYYY-MM-DD, default today, never in the future → 400) }` — any other field (`created_by`, `product_ids`, …) is a 400; the one optional flag is `allow_excess` (boolean, payments only — credit → 400). **Dated today (India) unless `entry_date` is given**; **403 once the shift's `credit_locked` is set for the entry's date (`ShiftLock`; a stock-only lock does not block it) or that day is locked (`InventoryLock`, set by an admin or the auto-lock) — past dates included** — an admin unlocking re-opens it (reads stay available); a payment above what is owed is refused **unless `allow_excess: true`**, then the extra is kept as an **advance** (negative balance) and the audit row gets `excess_kept_as_advance: true` — same rule as the admin endpoint; an identical entry (same customer, type, amount) by the same user within 60 s is refused with 409; limited to 20 entries/minute **per user** (429). Audited with `source: 'salesperson'`, `created_by` = the caller |
+| POST | `/customers/:id/entries` | Strict body `{ type: CREDIT_GIVEN\|PAYMENT, amount, payment_mode? (payments, required), note?, products? (credits only), entry_date? (YYYY-MM-DD, default today, never in the future → 400) }` — any other field (`created_by`, `product_ids`, …) is a 400; the one optional flag is `allow_excess` (boolean, payments only — credit → 400). **Dated today (India) unless `entry_date` is given**; **403 once the shift's `credit_locked` is set for the entry's date (`ShiftLock`; a stock-only lock does not block it) or that day is locked (`InventoryLock`, set by an admin or the auto-lock) — past dates included** — an admin unlocking re-opens it (reads stay available); a payment above what is owed is refused **unless `allow_excess: true`**, then the extra is kept as an **advance** (negative balance) and the audit row gets `excess_kept_as_advance: true` — same rule as the admin endpoint; an identical entry (same customer, type, amount) by the same user within 60 s is refused with 409; limited to 20 entries/minute **per user** (429; `SALES_CREDIT_RATE_LIMIT` raises it on a test environment, unset in production). Audited with `source: 'salesperson'`, `created_by` = the caller |
 
 Ledger column filters (`utils/ledgerFilters.js`, query params on `GET /:id/ledger`): `type` (OPENING|CREDIT_GIVEN|PAYMENT|REVERSAL), `from` / `to` (YYYY-MM-DD, inclusive), `product_id`, `created_by` (user id), `q` (note contains, case-insensitive, max 100 chars), `min_amount` / `max_amount` (absolute amount, so payments match on size). Blank values are ignored; invalid values or `from > to` / `min > max` return 400. Filters are applied **after** running balances are computed over the full history, so a filtered row keeps its true balance and `balance` stays the full total. `pagination.total` is the filtered count, `entries_total` the unfiltered one, and `filter_options` (`{ users[], products[] }`) lists only people/products present in that ledger.
 
@@ -508,7 +508,7 @@ Log files rotate at 5 MB, keep 5 files max:
 
 **Run:** `npm test` (sequential, single worker) · `npm run test:coverage` (same + c8 coverage gate, used by CI)
 
-Coverage gate (`.c8rc.json`): lines/statements ≥ 95 %, functions ≥ 90 %, branches ≥ 80 %. Current: ~99.5 % lines.
+Coverage gate (`.c8rc.json`): lines/statements ≥ 78 %, functions ≥ 78 %, branches ≥ 70 %. Current: ~79.6 % lines. It was 95 / 90 / 80 until the endpoint-behaviour tests moved to `server/automation-api`; the mocked suite now keeps unit, MFA, failure-injection, clock and internals tests, so raise the gate only with matching mocked tests.
 
 `package.json` `overrides` pins `c8` → `test-exclude`'s `glob` (^15.0.5) and `minimatch` (^11.0.13) to patched versions (npm audit advisories; `npm audit fix --force` would downgrade c8 to 9). Remove the override once a c8 release ships those versions itself.
 

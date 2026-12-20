@@ -5,8 +5,13 @@ const baseURL = (process.env.API_BASE_URL || 'http://localhost:5001').replace(/\
 
 export default defineConfig({
   testDir: './tests',
+  globalSetup: './global-setup.ts',
+  globalTeardown: './global-teardown.ts',
   timeout: 120_000,
   expect: { timeout: 30_000 },
+  // @known-defect documents API bugs that are not fixed yet; @shared-state changes state real users share
+  // (finalising a shift). Neither belongs in the release gate: run them on purpose with E2E_INCLUDE_ALL=true.
+  grepInvert: process.env.E2E_INCLUDE_ALL === 'true' ? undefined : /@known-defect|@shared-state/,
   fullyParallel: false,
   workers: 1,
   forbidOnly: !!process.env.CI,

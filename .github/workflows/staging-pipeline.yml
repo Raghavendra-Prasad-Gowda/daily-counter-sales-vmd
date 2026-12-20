@@ -88,6 +88,20 @@ jobs:
           # The build /health must report: the commit Render runs, which is not the pushed SHA
           # when the push changed nothing under server/ and Render skipped the deploy.
           EXPECTED_COMMIT: ${{ needs.wait-for-deploy.outputs.backend_commit || github.sha }}
+          # An admin WITHOUT MFA on the testing backend. Every authenticated scenario uses it; the suite creates its own
+          # throwaway salesperson, so no salesperson secret is needed. Login is limited to 20/hour/IP: the suite signs in
+          # about 10 times per run.
+          E2E_ADMIN_USERNAME: ${{ secrets.E2E_ADMIN_USERNAME }}
+          E2E_ADMIN_PASSWORD: ${{ secrets.E2E_ADMIN_PASSWORD }}
+          # Optional super admin (no MFA): unlocks the audit-log and backdated-rate scenarios.
+          E2E_SUPERADMIN_USERNAME: ${{ secrets.E2E_SUPERADMIN_USERNAME }}
+          E2E_SUPERADMIN_PASSWORD: ${{ secrets.E2E_SUPERADMIN_PASSWORD }}
+          # Optional repository variable: the staging backend's ROOT_SUPER_ADMIN_USERNAME. Enables the "cannot demote the root" test.
+          E2E_ROOT_SUPERADMIN_USERNAME: ${{ vars.E2E_ROOT_SUPERADMIN_USERNAME }}
+          # Set the repository variable E2E_STRICT=true once the secrets exist: a missing prerequisite then fails the
+          # run instead of silently skipping every authenticated scenario.
+          E2E_STRICT: ${{ vars.E2E_STRICT }}
+        # playwright.config.ts leaves out @known-defect (documented API bugs) and @shared-state (finalising a shift).
         run: npm test
       - name: Summarise tests
         if: always()

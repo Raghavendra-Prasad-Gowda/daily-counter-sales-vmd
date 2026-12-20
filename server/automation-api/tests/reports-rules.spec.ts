@@ -1,0 +1,175 @@
+import { test, expect } from '../src/fixtures';
+import { istDate } from '../src/dates';
+
+const addDays = (date: string, n: number) => new Date(Date.parse(`${date}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+const item = (body: any, productId: number) => (body.items as any[]).find((i) => i.id === productId);
+
+// One full day, worked out by hand (rate 15 selling / 10 purchase):
+//   Morning: 20 in, 5 left                       → flow 20, sold 15
+//   Midday:  5 open + 10 + 4 (3 PM) + 2 returned → flow 21, 6 left, sold 15
+//   Evening: 6 open + 8, 3 left                  → flow 14, sold 11
+// The admin's day: 20 + 10 + (4 + 8) + 2 = 44 in play, only the LAST shift's 3 left, so 41 sold: 615 sales, 205 profit.
+async function fullDay(day: any) {
+  await day.save(day.morning, { stock_received: 20, night_stock: 5 }, true);
+  await day.save(day.midday, { stock_received: 10, stock_3pm_received: 4, route_return: 2, night_stock: 6 }, true);
+  await day.save(day.evening, { stock_received: 8, night_stock: 3 }, true);
+}
+
+test.describe('Reports on a worked-out day', () => {
+  test('the admin day report counts only the last shift\'s closing stock', async ({ day, admin }) => {
+    await fullDay(day);
+    const res = await admin.get(`/api/reports/daily/${day.date}`);
+    expect(res.status).toBe(200);
+    expect(res.body.date).toBe(day.date);
+    const row = item(res.body, day.product.id);
+    expect(row).toMatchObject({
+      stock_5am: 20, stock_12pm: 10, stock_3pm: 12, route_return: 2, night_stock: 3,
+      total_flow: 44, sold_qty: 41, price: 15, total_sales: 615, purchase_price: 10, total_profit: 205,
+      opening_stock: null, unit: day.product.unit,
+    });
+    // The report's grand totals include this product (other rows may exist on a shared database).
+    expect(res.body.totalAmount).toBeGreaterThanOrEqual(615);
+    expect(res.body.totalProfit).toBeGreaterThanOrEqual(205);
+  });
+
+  test('a salesperson sees only their own shift\'s numbers, with no purchase price or profit', async ({ day, sales }) => {
+    await fullDay(day);
+    const res = await sales.get(`/api/reports/daily/${day.date}`);
+    expect(res.status).toBe(200);
+    const row = item(res.body, day.product.id);
+    expect(row).toMatchObject({ stock_5am: 20, stock_12pm: 0, stock_3pm: 0, night_stock: 5, total_flow: 20, sold_qty: 15, price: 15, total_sales: 225 });
+    expect(row).not.toHaveProperty('purchase_price');
+    expect(row).not.toHaveProperty('total_profit');
+    expect(res.body.totalProfit).toBeUndefined();
+    expect(JSON.stringify(res.body)).not.toContain('purchase_price');
+  });
+
+  test('an admin can narrow the report to one salesperson with ?userId=', async ({ day, admin, run }) => {
+    await fullDay(day);
+    const res = await admin.get(`/api/reports/daily/${day.date}?userId=${run.salesperson!.id}`);
+    const row = item(res.body, day.product.id);
+    expect(row).toMatchObject({ stock_5am: 20, night_stock: 5, sold_qty: 15, total_sales: 225, total_profit: 75 });
+    const none = await admin.get(`/api/reports/daily/${day.date}?userId=99999999`);
+    expect(item(none.body, day.product.id)).toBeUndefined();
+  });
+
+  test('a salesperson cannot use ?userId= to read someone else', async ({ day, sales }) => {
+    await fullDay(day);
+    const res = await sales.get(`/api/reports/daily/${day.date}?userId=99999999`);
+    expect(item(res.body, day.product.id)).toMatchObject({ sold_qty: 15 });
+  });
+
+  test('a range ending on the day counts the day; night stock is taken from the LAST day of the range only', async ({ day, admin }) => {
+    await fullDay(day);
+    const ending = await admin.get(`/api/reports/daily/${addDays(day.date, -1)}/${day.date}`);
+    expect(ending.status).toBe(200);
+    expect(ending.body).toMatchObject({ fromDate: addDays(day.date, -1), toDate: day.date, days: 2 });
+    expect(item(ending.body, day.product.id)).toMatchObject({ night_stock: 3, sold_qty: 41 });
+
+    // The same day as the FIRST day of a range: its closing stock is not the range's end, so it is not subtracted.
+    const starting = await admin.get(`/api/reports/daily/${day.date}/${day.nextDate}`);
+    expect(starting.body.days).toBe(2);
+    expect(item(starting.body, day.product.id)).toMatchObject({ night_stock: 0, total_flow: 44, sold_qty: 44 });
+  });
+
+  test('the report uses the rate in force on the END date of the range', async ({ day, admin, superAdmin }) => {
+    await fullDay(day);
+    // A later rate, effective the day after: a report that ends on `date` must not see it.
+    const later = await superAdmin.post('/api/rates', { product_id: day.product.id, purchase_price: 20, selling_price: 30, effective_date: day.nextDate });
+    expect(later.status).toBe(201);
+    const onDay = await admin.get(`/api/reports/daily/${day.date}`);
+    expect(item(onDay.body, day.product.id)).toMatchObject({ price: 15, total_sales: 615 });
+    const range = await admin.get(`/api/reports/daily/${day.date}/${day.nextDate}`);
+    expect(item(range.body, day.product.id).price).toBe(30);
+  });
+
+  test('a deactivated product drops out of the report', async ({ day, admin }) => {
+    await fullDay(day);
+    await admin.del(`/api/products/${day.product.id}`);
+    const res = await admin.get(`/api/reports/daily/${day.date}`);
+    expect(item(res.body, day.product.id)).toBeUndefined();
+  });
+
+  test('items are ordered by category, then by product position', async ({ day, admin }) => {
+    await fullDay(day);
+    const res = await admin.get(`/api/reports/daily/${day.date}`);
+    const items = res.body.items as any[];
+    for (let i = 1; i < items.length; i++) {
+      const a = items[i - 1];
+      const b = items[i];
+      const ordered = a.category_display_order < b.category_display_order ||
+        (a.category_display_order === b.category_display_order && a.product_display_order <= b.product_display_order);
+      expect(ordered, `${a.productName} before ${b.productName}`).toBe(true);
+    }
+  });
+
+  test('a day with no entries is an empty report, not an error', async ({ admin }) => {
+    const res = await admin.get(`/api/reports/daily/${istDate(-50000)}`);
+    expect(res.status).toBe(200);
+    expect(res.body.items).toEqual([]);
+    expect(res.body.totalAmount).toBe(0);
+    expect(res.body.topProduct).toBeNull();
+  });
+});
+
+test.describe('Per-salesperson report on the same day', () => {
+  test('each salesperson\'s sold quantity, sales and profit add up to the day', async ({ day, admin, run }) => {
+    await fullDay(day);
+    const res = await admin.get(`/api/reports/salespersons/${day.date}/${day.date}`);
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ fromDate: day.date, toDate: day.date, days: 1 });
+    const mine = (res.body.salespersons as any[]).filter((s) => s.products.some((p: any) => p.productName === (day.product.type || day.product.name)));
+    expect(mine).toHaveLength(3);
+    const by = Object.fromEntries(mine.map((s) => [s.shift, s]));
+    expect(by.Morning.username).toBe(run.salesperson!.username);
+    expect([by.Morning, by.Midday, by.Evening].map((s) => [s.products[0].sold_qty, s.totalSales, s.totalProfit])).toEqual([
+      [15, 225, 75],
+      [15, 225, 75],
+      [11, 165, 55],
+    ]);
+    expect(mine.reduce((s, u) => s + u.totalSales, 0)).toBe(615);
+    expect(mine.reduce((s, u) => s + u.totalProfit, 0)).toBe(205);
+    expect(res.body.grandTotalSales).toBeGreaterThanOrEqual(615);
+    expect(res.body.grandTotalProfit).toBeGreaterThanOrEqual(205);
+  });
+
+  test('the list is sorted by username', async ({ day, admin }) => {
+    await fullDay(day);
+    const names = ((await admin.get(`/api/reports/salespersons/${day.date}/${day.date}`)).body.salespersons as any[]).map((s) => s.username);
+    expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b)));
+  });
+
+  test('a salesperson cannot read it', async ({ sales }) => {
+    expect((await sales.get(`/api/reports/salespersons/${istDate()}/${istDate()}`)).status).toBe(403);
+  });
+});
+
+test.describe('Report date rules', () => {
+  test('daily: format, impossible dates and a missing token', async ({ admin, anon }) => {
+    const bad = await admin.get('/api/reports/daily/18-12-2026');
+    expect(bad.status).toBe(400);
+    expect(bad.body.message).toBe('date must be in YYYY-MM-DD format');
+    const impossible = await admin.get('/api/reports/daily/2026-02-30');
+    expect(impossible.status).toBe(400);
+    expect(impossible.body.message).toBe('date is not a valid date');
+    expect((await anon.get(`/api/reports/daily/${istDate()}`)).status).toBe(403);
+  });
+
+  test('range: reversed, over a year, malformed and impossible', async ({ admin }) => {
+    const reversed = await admin.get(`/api/reports/daily/${istDate()}/${istDate(-2)}`);
+    expect(reversed.status).toBe(400);
+    expect(reversed.body.message).toBe('fromDate must be before or equal to toDate');
+    const long = await admin.get('/api/reports/daily/2024-01-01/2025-06-01');
+    expect(long.status).toBe(400);
+    expect(long.body.message).toBe('Date range cannot exceed 366 days');
+    expect((await admin.get('/api/reports/daily/2024-01-01/2024-12-31')).status).toBe(200);
+    expect((await admin.get('/api/reports/daily/abc/2024-12-31')).body.message).toBe('fromDate must be in YYYY-MM-DD format');
+    expect((await admin.get('/api/reports/daily/2024-02-31/2024-03-31')).body.message).toBe('fromDate is not a valid date');
+  });
+
+  test('per-salesperson report uses the same range rules', async ({ admin }) => {
+    expect((await admin.get(`/api/reports/salespersons/${istDate()}/${istDate(-2)}`)).status).toBe(400);
+    expect((await admin.get('/api/reports/salespersons/2024-01-01/2025-06-01')).status).toBe(400);
+    expect((await admin.get('/api/reports/salespersons/xx/yy')).status).toBe(400);
+  });
+});

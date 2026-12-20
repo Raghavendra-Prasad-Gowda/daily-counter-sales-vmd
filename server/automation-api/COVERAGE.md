@@ -1,0 +1,84 @@
+# Coverage map: mocked specs → realtime specs
+
+`server/tests/playwright` has **404 tests in 33 files** (mocked Prisma, run on every PR; the tests that duplicate a live test were removed, so a row's count below may be higher than what remains). This suite has **418**
+(417 in the gate, plus one `@known-defect`: `type: null` on a product edit is a 400). It is **not** a one-to-one conversion: it covers the core of each area, so this file says, per
+mocked spec, what is covered and what is still missing.
+
+Keep it current: when a mocked spec is added, removed, or its tests move here, update the row in the same PR.
+
+| Status | Meaning |
+|---|---|
+| ✅ Covered | The behaviours that matter are asserted against the deployed system |
+| 🟡 Partly | Core path covered; the listed gaps are not |
+| ❌ Gap | Nothing covered yet |
+| 🔒 Stays mocked | Pure unit logic, or needs something a shared live environment cannot give (live TOTP codes, rate-limit exhaustion, Slack, startup scripts) |
+
+## Auth, users, settings, security
+
+| Mocked spec (tests) | Status | Realtime spec | Still missing |
+|---|---|---|---|
+| `access-control` (121) | ✅ | `access-control`, `access-control-more` | Every route in the API sits in a guard table here (admin / super admin / salesperson / any user), plus token handling. The mocked suite also fails when a route is added without a row; this one cannot see the route list of a deployed server |
+| `auth` (18) | ✅ | `auth`, `auth-rules`, `smoke` | Sign-in shape, cookie, token claims, sign-in / sign-out audit, failed logins, inactive account. Login is limited to 20/hour, so there are few sign-in scenarios on purpose |
+| `accounts-flow` (36) | ✅ | `accounts-rules`, `users`, `auth` | Profile, password change, app settings, user create / update / reset / delete rules, audit trail |
+| `auth-users` (46) | ✅ | `accounts-rules`, `users` | Role matrix, super-admin protection, demotion (incl. live token re-check), delete protection, shift moves. Demoting the **root** super admin runs when `E2E_ROOT_SUPERADMIN_USERNAME` is set (the name is configuration of the target environment) and skips otherwise |
+| `users` (19) | ✅ | `users`, `accounts-rules` | — |
+| `settings` (16) / `settings-audit-locks` (35) | ✅ | `accounts-rules`, `locks-rules`, `users` | Profile, password, app settings, audit rows, day lock / auto-lock rules. Auto-lock is time-dependent: the scenario skips itself before 1 AM India |
+| `audit-logs` (19) | ✅ | `accounts-rules` | Access, content of rows for customer / ledger / rate / user / shift events, filters, paging, filter options |
+| `app` (23) | 🟡 | `smoke`, `security`, `access-control-more` | Headers, CORS, bad tokens, 404 shape. Body-parsing edge cases and the login rate limit stay mocked |
+| `error-handling` (12) | 🟡 | `security`, `access-control-more` | No stack traces / SQL in errors is covered. The 6 "record vanishes between read and write" races stay mocked |
+| `health` (3), `shifts` (5) | ✅ | `smoke`, `users` | — |
+| `version` (7) | 🟡 | `smoke` | `/health` reports a version and commit. `detectVersion` / `versionLabel` stay mocked |
+| `mfa` (32) | 🔒 | none | By decision there are no MFA tests in the realtime suite. Stays mocked |
+
+## Catalog and rates
+
+| Mocked spec (tests) | Status | Realtime spec | Still missing |
+|---|---|---|---|
+| `categories` (20), `catalog` (31), `catalog-flow` (21), `products` (27) | ✅ | `catalog`, `catalog-rules` | Limits, rename clash, reactivation, soft delete, cascade, reorder, salesperson refusals. Product names are **not unique** in the real database (the mocked suite asserts a 400 by faking the DB error), so a duplicate product name is accepted |
+| `rates` (18), `rates-flow` (19), `rates-logic` (21) | ✅ | `catalog`, `catalog-rules` | Current vs history, in-place price edit, date change creates a new row, removal, historical lookup, purchase price hidden, super-admin backdating |
+
+## Inventory, locks, reports
+
+| Mocked spec (tests) | Status | Realtime spec | Still missing |
+|---|---|---|---|
+| `inventory` (19) | ✅ | `inventory`, `inventory-flow`, `inventory-logic` | — |
+| `inventory-flow` (30) | ✅ | `inventory`, `locks`, `inventory-flow` | Done in batch 2 on an isolated far-past day (no `@shared-state` needed): full day, chain, locks, propagation. Not covered: Slack events, audit rows |
+| `inventory-logic` (47) | ✅ | `inventory-flow`, `inventory-logic` | Computed values, per-shift columns, several salespersons on one shift, user-filtered chain, unfinalised view, multi-day range sums |
+| `inventory-lock` (20), `locks-audit-flow` (25) | ✅ | `locks`, `locks-rules`, `inventory-flow` | Lock / unlock / re-lock propagation, auto-lock, shift-lock scopes, audit rows |
+| `reports` (15), `reports-flow` (17), `reports-logic` (21) | ✅ | `reports`, `reports-rules` | A day worked out by hand through every report, last-shift-only night stock, range rule, rate on the end date, role filtering, date validation |
+
+## Customer credit
+
+| Mocked spec (tests) | Status | Realtime spec | Still missing |
+|---|---|---|---|
+| `customers` (157) | ✅ | `customers`, `customers-rules` | Done in batch 1: create/update/delete/restore rules, search, status and activity filters, paging, list totals, reorder, entry create/edit/delete rules (balance floor, `allow_excess`, products and quantities), ledger paging and column filters, statement, report, daily-summary (views, totals, advance), by-salesperson. Audit rows for entry edit / delete and customer delete / restore are asserted. Not covered: legacy `REVERSAL` rows and `OPENING` entries (cannot be created through the API, so they stay mocked) |
+| `customer-credit-aggregate` (8) | ✅ | `customers-rules`, `sales-credit` | Split by salesperson, admin column, matching totals, date rules |
+| `sales-credit` (41) | ✅ | `sales-credit`, `sales-credit-rules` | List, ledger, entry rules, locks (day, credit shift lock, stock-only lock, finalised shift), duplicate 409, own-entries summary. The 20-entries-a-minute limit (429) stays mocked: the suite itself waits it out |
+| `ledger-filters` (15) | ✅ | `customers-rules` | The filters are exercised over the API; the pure helper stays mocked |
+
+## Stays mocked by design
+
+| Mocked spec (tests) | Why |
+|---|---|
+| `unit-utils` (55), `utils-unit` (25) | Pure functions (stats, `parseId`, schemas, middleware, ledger maths): fast, exact, no environment needed |
+| `slack` (60), `slack-events` (6) | Slack card shapes and delivery; a live run would post to a real channel |
+| `scripts` (13) | `lock-previous-dates` and `seed-super-admin` run at server start |
+| `mfa` (32) | Needs live TOTP codes |
+| `error-handling` races (6), login/sales-credit rate limits (2) | Cannot be triggered safely against a shared environment |
+
+About 220 of the 404 mocked tests stay mocked by design. For the rest, every area now has realtime coverage of its
+API behaviour; what is left in the 🟡 rows is stated in each row.
+
+## Status
+
+All batches are done: customers, inventory (full day, logic), catalog and rates, reports, accounts / audit / settings, access control,
+sales credit and locks. New endpoint behaviour gets a spec here as well as in `server/tests/playwright`.
+
+## Defects found while converting (all fixed)
+
+| Area | Behaviour | Test |
+|---|---|---|
+| `GET /api/customers/:id/ledger?from=2026-13-45` | An impossible calendar date in a ledger filter was a **500** | **Fixed** (`utils/ledgerFilters.js`); `customers-rules.spec.ts`, now in the gate |
+| `POST /api/inventory/daily` quantities | A negative quantity was stored; a non-numeric one was silently stored as 0 | **Fixed** (`stockQuantity` in `utils/validate.js`: blank or 0 to 9,999,999, else 400); `inventory.spec.ts`, now in the gate |
+| `POST /api/inventory/daily` product | An unknown `product_id` answered 400 "Cannot delete: this record has associated data" | **Fixed**: 400 `Unknown product: <ids>`; `inventory.spec.ts` |
+| Product names | Two products could share a name (no DB unique index, so the `P2002` branch was unreachable) | **Fixed** in the controller: active names are unique, trimmed and case-insensitive; `catalog-rules.spec.ts`. No migration: an index would fail on existing duplicates |

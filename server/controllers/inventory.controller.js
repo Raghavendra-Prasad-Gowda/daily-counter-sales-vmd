@@ -232,6 +232,14 @@ const upsertInventory = asyncHandler(async (req, res) => {
     // Midday shift (display_order === 2) also records 3PM stock in the same row
     const isMiddayShift = shift ? (shift.display_order === 2) : false;
 
+    // Refuse unknown products up front: otherwise the foreign key fails inside the transaction and the
+    // caller sees the misleading "Cannot delete: this record has associated data".
+    const requestedIds = [...new Set(items.map(item => parseInt(item.product_id, 10)))];
+    const knownProducts = await prisma.product.findMany({ where: { id: { in: requestedIds } }, select: { id: true } });
+    const knownIds = new Set(knownProducts.map(p => p.id));
+    const unknownIds = requestedIds.filter(id => !knownIds.has(id));
+    if (unknownIds.length > 0) throw new AppError(`Unknown product: ${unknownIds.join(', ')}`, 400);
+
     const openingStockMap = await computeOpeningStockMap(inventoryDate, shift);
 
     const results = await prisma.$transaction(async (tx) => {
