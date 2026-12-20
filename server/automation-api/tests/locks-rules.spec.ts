@@ -108,8 +108,24 @@ test.describe('Shift lock rules', () => {
     expect((await admin.post(`/api/inventory/lock/shift-lock/${day.date}/abc`)).status).toBe(400);
     expect((await admin.post('/api/inventory/lock/shift-lock/not-a-date/1')).status).toBe(400);
     const unknown = await admin.post(`/api/inventory/lock/shift-lock/${day.date}/99999999`);
+    expect(unknown.status).toBe(400);
+    // Nothing was locked for the real shifts either.
+    const status = (await admin.get(`/api/inventory/lock/shift-lock/${day.date}`)).body as any[];
+    expect(status.every((s) => !s.is_locked && !s.credit_locked)).toBe(true);
+  });
+
+  test('locking an unknown shift says the shift is unknown @known-defect', async ({ day, admin }) => {
+    // Today the answer is the generic FK message "Cannot delete: this record has associated data".
+    const unknown = await admin.post(`/api/inventory/lock/shift-lock/${day.date}/99999999`);
     expect(unknown.status).toBeGreaterThanOrEqual(400);
-    expect(unknown.status).toBeLessThan(500);
+    expect(unknown.body.message).toMatch(/shift/i);
+    expect(unknown.body.message).not.toMatch(/delete/i);
+  });
+
+  test('reading shift locks for a malformed date is a 400', async ({ sales }) => {
+    const res = await sales.get('/api/inventory/lock/shift-lock/not-a-date');
+    expect(res.status).toBe(400);
+    expect(res.body.message).toBe('Invalid date format. Use YYYY-MM-DD');
   });
 
   test('unlocking a shift that was never locked is harmless', async ({ day, admin }) => {

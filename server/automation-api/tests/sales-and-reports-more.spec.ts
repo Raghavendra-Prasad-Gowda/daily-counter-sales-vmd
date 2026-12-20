@@ -53,7 +53,7 @@ test.describe('Salesperson access is re-checked on every request', () => {
 });
 
 test.describe('Salesperson entries: attribution and shared limits', () => {
-  test('a payment is dated today, attributed to the salesperson and audited with source salesperson', async ({ sales, admin, superAdmin, make, run }) => {
+  test('a payment is dated today, attributed to the salesperson and audited with source salesperson', async ({ sales, superAdmin, make, run }) => {
     const customer = await make.customer();
     await entry(sales, customer.id, { amount: 300 });
     const res = await entry(sales, customer.id, { type: 'PAYMENT', amount: 200, payment_mode: 'CASH' });
@@ -62,7 +62,6 @@ test.describe('Salesperson entries: attribution and shared limits', () => {
     const logs = (await superAdmin.get(`/api/audit-logs?userId=${run.salesperson!.id}&limit=50`)).body.data as any[];
     const parsed = logs.map((l) => (typeof l.new_values === 'string' ? JSON.parse(l.new_values) : l.new_values));
     expect(parsed.some((v) => v?.source === 'salesperson' && v.type === 'PAYMENT' && v.amount === 200 && v.customer_id === customer.id)).toBe(true);
-    expect(admin).toBeTruthy();
   });
 
   test('the duplicate check only looks at the caller\'s own recent entries', async ({ sales, shiftUsers, make }) => {
@@ -129,7 +128,9 @@ test.describe('Admin edits and report openings', () => {
     const next = item((await admin.get(`/api/reports/daily/${day.nextDate}`)).body, day.product.id);
     expect(next).toMatchObject({ opening_stock: 3, stock_5am: 4, total_flow: 7 });
     const range = item((await admin.get(`/api/reports/daily/${day.date}/${day.nextDate}`)).body, day.product.id);
-    expect(range.opening_stock ?? 0).not.toBe(3);
+    // The first day had no opening of its own; the next day's 3 must not be added in again, and only the
+    // LAST day's last-shift closing (none yet) counts: 20 + 10 + 8 in play on day one, 4 on day two.
+    expect(range).toMatchObject({ opening_stock: null, stock_5am: 24, stock_12pm: 10, stock_3pm: 8, night_stock: 0, total_flow: 42, sold_qty: 42 });
   });
 
   test('a product with no rate on the date is still reported, priced at zero', async ({ admin, make }) => {
@@ -138,7 +139,10 @@ test.describe('Admin edits and report openings', () => {
     const save = await admin.post('/api/inventory/daily', { date, items: [{ product_id: product.id, stock_received: 5, night_stock: 1 }] });
     expect(save.status, JSON.stringify(save.body)).toBe(200);
     const row = item((await admin.get(`/api/reports/daily/${date}`)).body, product.id);
-    if (row) expect(row).toMatchObject({ price: 0, total_sales: 0 });
+    expect(row).toMatchObject({ price: 0, total_sales: 0, total_profit: 0, purchase_price: 0 });
+    // The quantity is still reported: only the money is missing.
+    expect(row.total_flow - row.night_stock).toBe(row.sold_qty);
+    expect(row.sold_qty).toBeGreaterThan(0);
   });
 });
 

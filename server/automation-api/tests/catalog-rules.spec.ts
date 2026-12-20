@@ -74,9 +74,12 @@ test.describe('Categories: rules', () => {
 
     expect((await admin.patch('/api/categories/reorder', { categoryOrders: [] })).status).toBe(400);
     expect((await admin.patch('/api/categories/reorder', { categoryOrders: [{ id: a.id, display_order: -1 }] })).status).toBe(400);
-    const unknown = await admin.patch('/api/categories/reorder', { categoryOrders: [{ id: 99999999, display_order: 1 }] });
-    expect(unknown.status).toBeGreaterThanOrEqual(400);
-    expect(unknown.status).toBeLessThan(500);
+    // One unknown id fails the whole reorder: the known category keeps its place (one transaction).
+    const unknown = await admin.patch('/api/categories/reorder', { categoryOrders: [{ id: a.id, display_order: 1 }, { id: 99999999, display_order: 2 }] });
+    expect(unknown.status).toBe(404);
+    expect(unknown.body.message).toBe('Record not found');
+    const after = (await admin.get('/api/categories')).body as any[];
+    expect(after.find((c) => c.id === a.id).display_order).not.toBe(1);
   });
 
   test('a salesperson can list categories but not change them', async ({ sales, make }) => {
@@ -99,9 +102,20 @@ test.describe('Products: rules', () => {
   });
 
   test('an unknown category on create is refused', async ({ admin, make }) => {
+    const name = make.name('prod');
+    const res = await admin.post('/api/products', { name, unit: 'Liters', category_id: 99999999 });
+    expect(res.status).toBe(400);
+    // Nothing is created: neither the product nor its default rate.
+    const all = (await admin.get('/api/products?active=all')).body as any[];
+    expect(all.find((p) => p.name === name)).toBeUndefined();
+  });
+
+  test('an unknown category on create names the category in the error @known-defect', async ({ admin, make }) => {
+    // Today the answer is the generic FK message "Cannot delete: this record has associated data", which is wrong for a create.
     const res = await admin.post('/api/products', { name: make.name('prod'), unit: 'Liters', category_id: 99999999 });
-    expect(res.status).toBeGreaterThanOrEqual(400);
-    expect(res.status).toBeLessThan(500);
+    expect(res.status).toBe(400);
+    expect(res.body.message).toMatch(/category/i);
+    expect(res.body.message).not.toMatch(/delete/i);
   });
 
   test('an admin moves a product to another category, changes its unit and type', async ({ admin, make }) => {
@@ -313,3 +327,26 @@ test.describe('Rates: history and rules', () => {
     expect((await sales.del('/api/rates/1')).status).toBe(403);
   });
 });
+
+test.describe('Rates: two rates on the same day', () => {
+  test('when an earlier rate on the same day is made current again, the dated lookup and the reports use it', async ({ superAdmin, admin, make }) => {
+    const product = await make.product();
+    const d = istDate(-3);
+    const first = await superAdmin.post('/api/rates', { product_id: product.id, purchase_price: 10, selling_price: 20, effective_date: d });
+    const second = await superAdmin.post('/api/rates', { product_id: product.id, purchase_price: 12, selling_price: 30, effective_date: d });
+    expect([first.status, second.status]).toEqual([201, 201]);
+    const lookup = async () => ((await admin.get(`/api/rates?date=${d}`)).body as any[]).find((r) => r.product_id === product.id);
+    // The newer rate wins while it is current.
+    expect(num((await lookup()).selling_price)).toBe(30);
+
+    // The admin takes the newer one out and puts the first one back: the current rate on that day wins over the newer id.
+    expect((await admin.del(`/api/rates/${second.body.id}`)).status).toBe(200);
+    const back = await admin.put(`/api/rates/${first.body.id}`, { is_current: true });
+    expect(back.status, JSON.stringify(back.body)).toBe(200);
+    const now = await lookup();
+    expect(now.id).toBe(first.body.id);
+    expect(num(now.selling_price)).toBe(20);
+    expect(num(now.purchase_price)).toBe(10);
+  });
+});
+

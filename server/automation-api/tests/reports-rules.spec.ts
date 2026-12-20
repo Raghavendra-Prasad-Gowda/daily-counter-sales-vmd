@@ -216,3 +216,57 @@ test.describe('Report date rules', () => {
     expect((await admin.get('/api/reports/salespersons/xx/yy')).status).toBe(400);
   });
 });
+
+test.describe('Products with missing details', () => {
+  /** A product with no type and no category, priced 8 / 5 from before `date`. Deactivated afterwards. */
+  async function bareProduct(admin: any, superAdmin: any, make: any, onCleanup: any, date: string) {
+    const created = await admin.post('/api/products', { name: make.name('bare'), unit: 'Packets' });
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    onCleanup(() => admin.del(`/api/products/${created.body.id}`));
+    const rate = await superAdmin.post('/api/rates', { product_id: created.body.id, purchase_price: 5, selling_price: 8, effective_date: addDays(date, -5) });
+    expect(rate.status, JSON.stringify(rate.body)).toBe(201);
+    return created.body;
+  }
+
+  test('a product with no type and no category is named by its name, grouped last, and priced in every report', async ({ admin, superAdmin, sales, make, onCleanup, run }) => {
+    const date = addDays(istDate(), -(3650 + Math.floor(Math.random() * 30000)));
+    const product = await bareProduct(admin, superAdmin, make, onCleanup, date);
+    // 6 in, 2 left: 4 sold at 8 = 32 sales, 4 x (8 - 5) = 12 profit.
+    const save = await sales.post('/api/inventory/daily', { date, items: [{ product_id: product.id, stock_received: 6, night_stock: 2 }] });
+    expect(save.status, JSON.stringify(save.body)).toBe(200);
+    const money = { sold_qty: 4, price: 8, total_sales: 32, purchase_price: 5, total_profit: 12 };
+
+    const daily = (await admin.get(`/api/reports/daily/${date}?userId=${run.salesperson!.id}`)).body;
+    const row = item(daily, product.id);
+    expect(row).toMatchObject({ productName: product.name, productType: '', category: 'Uncategorized', category_display_order: 999, unit: 'Packets', ...money });
+    // Uncategorised products come after every categorised one.
+    const items = daily.items as any[];
+    expect(items.slice(items.indexOf(row)).every((i) => i.category_display_order === 999)).toBe(true);
+
+    const range = item((await admin.get(`/api/reports/daily/${date}/${addDays(date, 1)}?userId=${run.salesperson!.id}`)).body, product.id);
+    expect(range).toMatchObject({ productType: '', category: 'Uncategorized', stock_5am: 6, total_flow: 6, price: 8, purchase_price: 5 });
+
+    const per = (await admin.get(`/api/reports/salespersons/${date}/${date}`)).body.salespersons as any[];
+    const mine = per.find((s) => s.userId === run.salesperson!.id);
+    const perRow = (mine.products as any[]).find((p) => p.productName === product.name);
+    expect(perRow).toMatchObject({ unit: 'Packets', category: 'Uncategorized', sold_qty: 4, price: 8, total_sales: 32, total_profit: 12 });
+
+    const agg = ((await admin.get(`/api/inventory/range/aggregate?startDate=${date}&endDate=${date}`)).body.products as any[]).find((p) => p.product_id === product.id);
+    expect(agg).toMatchObject({
+      product_name: product.name, product_full_name: product.name, category: 'Other', category_order: 999,
+      total_intake: 6, total_route_return: 0, total_sold: 4, selling_price: 8, purchase_price: 5, total_sales: 32, total_profit: 12,
+    });
+  });
+
+  test('a product with no rate on the day keeps its sold quantity in the per-salesperson report, priced at zero', async ({ admin, sales, make, run }) => {
+    const product = await make.product(); // its default rate starts today, so a far-past day has none
+    const date = addDays(istDate(), -(3650 + Math.floor(Math.random() * 30000)));
+    expect((await sales.post('/api/inventory/daily', { date, items: [{ product_id: product.id, stock_received: 5, night_stock: 1 }] })).status).toBe(200);
+    const per = (await admin.get(`/api/reports/salespersons/${date}/${date}`)).body.salespersons as any[];
+    const mine = per.find((s) => s.userId === run.salesperson!.id);
+    const row = (mine.products as any[]).find((p) => p.productName === product.type);
+    expect(row).toMatchObject({ sold_qty: 4, price: 0, total_sales: 0, total_profit: 0 });
+    expect(Number.isFinite(mine.totalSales)).toBe(true);
+  });
+});
+

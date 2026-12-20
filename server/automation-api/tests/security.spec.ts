@@ -35,7 +35,8 @@ test.describe('Security', () => {
 
   test('an Authorization header without a bearer token is refused', async ({ anon }) => {
     const res = await anon.get('/api/products', { Authorization: 'Bearer' });
-    expect([401, 403]).toContain(res.status);
+    expect(res.status).toBe(403);
+    expect(res.body.message).toBe('No token provided!');
   });
 
   test('errors carry no stack trace, file path or SQL', async ({ admin }) => {

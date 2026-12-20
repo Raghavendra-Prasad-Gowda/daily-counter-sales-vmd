@@ -1,4 +1,5 @@
 import { test, expect } from '../src/fixtures';
+import { istDate } from '../src/dates';
 
 // Scenarios that used to live only in the mocked suite. Each one runs against the deployed backend and its real database.
 
@@ -65,10 +66,12 @@ test.describe('Report edge cases', () => {
 test.describe('Rate edge cases', () => {
   test('an admin who is not a super admin can set a rate effective today or later', async ({ admin, make }) => {
     const product = await make.product();
-    const today = new Date().toISOString().slice(0, 10);
-    const future = new Date(Date.now() + 5 * 86_400_000).toISOString().slice(0, 10);
-    const now = await admin.post('/api/rates', { product_id: product.id, purchase_price: 5, selling_price: 8, effective_date: today });
-    expect([201, 400]).toContain(now.status); // a UTC/IST day boundary may make "today" the past for a moment
+    const future = istDate(5);
+    const now = await admin.post('/api/rates', { product_id: product.id, purchase_price: 5, selling_price: 8, effective_date: istDate() });
+    expect(now.status, JSON.stringify(now.body)).toBe(201);
+    const past = await admin.post('/api/rates', { product_id: product.id, purchase_price: 5, selling_price: 8, effective_date: istDate(-1) });
+    expect(past.status).toBe(403);
+    expect(past.body.message).toBe('Only super administrators can set effective dates in the past');
     const later = await admin.post('/api/rates', { product_id: product.id, purchase_price: 6, selling_price: 9, effective_date: future });
     expect(later.status, JSON.stringify(later.body)).toBe(201);
   });

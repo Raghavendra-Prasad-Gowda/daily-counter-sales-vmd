@@ -65,8 +65,8 @@ test.describe('Daily stock entry (salesperson, first shift)', () => {
     expect(none.status).toBe(400);
 
     const unknown = await sales.post('/api/inventory/daily', { date: today, items: [{ product_id: 99999999, stock_received: 1 }] });
-    expect(unknown.status).toBeGreaterThanOrEqual(400);
-    expect(unknown.status).toBeLessThan(500);
+    expect(unknown.status).toBe(400);
+    expect(unknown.body.message).toBe('Unknown product: 99999999');
   });
 
   test('negative, non-numeric and oversized quantities are refused', async ({ sales, make }) => {

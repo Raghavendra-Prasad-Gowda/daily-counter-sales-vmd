@@ -77,7 +77,24 @@ test.describe('Salesperson entry rules', () => {
     expect((await sales.post(u, { type: 'CREDIT_GIVEN' })).status).toBe(400);
     expect((await sales.post(u, { type: 'PAYMENT', amount: 5, payment_mode: 'BARTER' })).status).toBe(400);
     expect((await sales.post(u, { type: 'CREDIT_GIVEN', amount: 5, note: 'x'.repeat(2001) })).status).toBe(400);
-    expect((await sales.post(u, { type: 'CREDIT_GIVEN', amount: 5, payment_mode: 'CASH' })).status).toBe(400);
+    const modeOnCredit = await sales.post(u, { type: 'CREDIT_GIVEN', amount: 5, payment_mode: 'CASH' });
+    expect(modeOnCredit.status).toBe(400);
+    expect(modeOnCredit.body.message).toMatch(/payment mode applies to payments only/i);
+    const noMode = await sales.post(u, { type: 'PAYMENT', amount: 5 });
+    expect(noMode.status).toBe(400);
+    expect(noMode.body.message).toMatch(/payment mode is required/i);
+    // Every refusal left the ledger untouched.
+    expect((await sales.get(`/api/sales-credit/customers/${customer.id}/ledger`)).body).toMatchObject({ balance: 0, entries: [] });
+  });
+
+  test('a payment cannot carry products', async ({ sales, make }) => {
+    const customer = await make.customer();
+    const product = await make.product();
+    expect((await sales.post(url(customer.id), { type: 'CREDIT_GIVEN', amount: 50 })).status).toBe(201);
+    const res = await sales.post(url(customer.id), { type: 'PAYMENT', amount: 20, payment_mode: 'UPI', products: [{ product_id: product.id, quantity: 1 }] });
+    expect(res.status).toBe(400);
+    expect(res.body.message).toMatch(/products apply to credit entries only/i);
+    expect((await sales.get(`/api/sales-credit/customers/${customer.id}/ledger`)).body.balance).toBe(50);
   });
 
   test('allow_excess on a credit and the removed product_ids form are refused', async ({ sales, make }) => {

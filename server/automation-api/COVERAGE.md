@@ -1,7 +1,7 @@
 # Coverage map: mocked specs → realtime specs
 
-`server/tests/playwright` has **296 tests in 15 files** (mocked Prisma, run on every PR). A mocked test stays only if it adds business value a live test cannot give; the rest were deleted or moved here. This suite has **428**
-(427 in the gate, plus one `@known-defect`: `type: null` on a product edit is a 400). Tests that were removed for having no business value (Slack card layout, version label, "record vanishes mid-request" races, repeated Prisma error mapping, duplicated unit tests) are not tracked below.
+`server/tests/playwright` has **296 tests in 15 files** (mocked Prisma, run on every PR). A mocked test stays only if it adds business value a live test cannot give; the rest were deleted or moved here. This suite has **437**
+(434 in the gate, plus three `@known-defect`: `type: null` on a product edit is a 400, and the two misleading FK messages listed under *Open defects*). Tests that were removed for having no business value (Slack card layout, version label, "record vanishes mid-request" races, repeated Prisma error mapping, duplicated unit tests) are not tracked below.
 
 | Status | Meaning |
 |---|---|
@@ -83,6 +83,21 @@ mocked 71.1 % / 73.1 %, together 96.8 % / 95.9 % (routes and middleware 100 %). 
 
 All batches are done: customers, inventory (full day, logic), catalog and rates, reports, accounts / audit / settings, access control,
 sales credit and locks. New endpoint behaviour gets a spec here as well as in `server/tests/playwright`.
+
+## Assertion hardening (December 2026)
+
+Tests that passed whatever the server did were tightened to exact behaviour: status ranges (`[403, 404]`, `< 500`) now pin the
+status and message, `if (row) expect(...)` became a hard expectation, "the list never includes the caller" now checks the caller's
+id, and refused writes check that nothing changed (ledger untouched, no product created, no shift locked, reorder rolled back).
+New: same-day rate re-activation wins the dated lookup; a typeless, uncategorised product through the daily, range,
+per-salesperson and range-aggregate views; a product with no rate in the per-salesperson report; a salesperson payment with products.
+
+## Open defects (`@known-defect`)
+
+| Area | Behaviour | Test |
+|---|---|---|
+| `POST /api/products` with an unknown `category_id` | 400 "Cannot delete: this record has associated data" (generic FK message) instead of a message about the category. Nothing is created | `catalog-rules.spec.ts` |
+| `POST /api/inventory/lock/shift-lock/:date/:shiftId` with an unknown shift | Same generic FK message instead of "shift not found". Nothing is locked | `locks-rules.spec.ts` |
 
 ## Defects found while converting (all fixed)
 

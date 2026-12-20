@@ -81,10 +81,15 @@ test.describe('Day view before and after finalising', () => {
     await fullDay(day);
     const res = await admin.get(`/api/inventory/daily/${day.date}/shifts-summary`);
     expect(res.status).toBe(200);
-    const find = (shift: string) => (res.body[shift].items as any[]).find((i) => JSON.stringify(i).includes(day.product.name));
-    expect(find('Morning')).toBeTruthy();
-    expect(find('Midday')).toBeTruthy();
-    expect(find('Evening')).toBeTruthy();
+    const find = (shift: string) => (res.body[shift].items as any[]).find((i) => i.product_id === day.product.id);
+    // Worked out by hand at 15 a unit: each shift opens with the previous shift's closing stock.
+    expect(find('Morning')).toMatchObject({ opening_stock: null, stock_received: 20, night_stock: 5, total_stock: 20, sold_qty: 15, total_sales: 225, selling_price: 15 });
+    expect(find('Midday')).toMatchObject({ opening_stock: 5, stock_received: 10, stock_3pm: 4, route_return: 2, night_stock: 6, total_stock: 21, sold_qty: 15, total_sales: 225 });
+    expect(find('Evening')).toMatchObject({ opening_stock: 6, stock_received: 8, night_stock: 3, total_stock: 14, sold_qty: 11, total_sales: 165 });
+    // Only the Midday shift carries the 3 PM and route-return columns.
+    expect(find('Morning')).not.toHaveProperty('route_return');
+    expect(find('Evening')).not.toHaveProperty('stock_3pm');
+    for (const shift of ['Morning', 'Midday', 'Evening']) expect(res.body[shift].is_locked).toBe(true);
   });
 });
 

@@ -54,9 +54,16 @@ test.describe('Customer credit (salesperson)', () => {
     const customer = await make.customer();
     const entry = await sales.post(`/api/sales-credit/customers/${customer.id}/entries`, { type: 'CREDIT_GIVEN', amount: 15 });
     expect(entry.status).toBe(201);
-    expect([403, 404]).toContain((await sales.put(`/api/sales-credit/customers/${customer.id}/entries/${entry.body.id}`, { amount: 1 })).status);
-    expect([403, 404]).toContain((await sales.del(`/api/sales-credit/customers/${customer.id}/entries/${entry.body.id}`)).status);
-    expect([403]).toContain((await sales.del(`/api/customers/${customer.id}/entries/${entry.body.id}`)).status);
+    // No such routes for a salesperson, and the admin routes refuse them.
+    expect((await sales.put(`/api/sales-credit/customers/${customer.id}/entries/${entry.body.id}`, { amount: 1 })).status).toBe(404);
+    expect((await sales.del(`/api/sales-credit/customers/${customer.id}/entries/${entry.body.id}`)).status).toBe(404);
+    const adminRoute = await sales.del(`/api/customers/${customer.id}/entries/${entry.body.id}`);
+    expect(adminRoute.status).toBe(403);
+    expect(adminRoute.body.message).toBe('Require Admin Role!');
+    // The entry is untouched.
+    const ledger = (await sales.get(`/api/sales-credit/customers/${customer.id}/ledger`)).body;
+    expect(ledger.balance).toBe(15);
+    expect(ledger.entries.map((e: any) => [e.id, e.amount])).toEqual([[entry.body.id, 15]]);
   });
 
   test('a deleted customer is gone for the salesperson', async ({ sales, admin, make }) => {

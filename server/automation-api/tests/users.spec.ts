@@ -65,20 +65,36 @@ test.describe('Users', () => {
 
   test('a user cannot be updated or deleted if the id is unknown or malformed', async ({ admin }) => {
     expect((await admin.del('/api/users/abc')).status).toBe(400);
-    expect([404, 400]).toContain((await admin.put('/api/users/99999999', { mobile: '9123456780' })).status);
+    const unknown = await admin.put('/api/users/99999999', { mobile: '9123456780' });
+    expect(unknown.status).toBe(404);
+    expect(unknown.body.message).toBe('User not found');
+    expect((await admin.put('/api/users/abc', { mobile: '9123456780' })).status).toBe(400);
   });
 
   test('the user list never includes the caller', async ({ admin, run }) => {
     const users = await admin.get('/api/users');
     expect(users.status).toBe(200);
-    expect(Array.isArray(users.body)).toBe(true);
+    const me = run.adminLogin?.body?.id;
+    test.skip(!me, 'the admin sign-in answer is not available');
+    expect((users.body as any[]).some((u) => u.id === me)).toBe(false);
+    // The run's salesperson is listed, and no secret travels with any user.
+    expect((users.body as any[]).some((u) => u.id === run.salesperson?.id)).toBe(true);
+    expect(JSON.stringify(users.body)).not.toMatch(/password|mfa_secret|mfa_backup_codes/);
   });
 
   test('a super admin sees the audit log and can filter it', async ({ superAdmin }) => {
-    const res = await superAdmin.get('/api/audit-logs');
+    const res = await superAdmin.get('/api/audit-logs?limit=5');
     expect(res.status).toBe(200);
+    expect(res.body.data.length).toBeLessThanOrEqual(5);
+    expect(res.body.pagination).toMatchObject({ page: 1, limit: 5 });
     const filters = await superAdmin.get('/api/audit-logs/filters');
     expect(filters.status).toBe(200);
+    expect(Array.isArray(filters.body.actions)).toBe(true);
+    // Filtering by an action returns only that action.
+    const action = filters.body.actions[0];
+    const only = (await superAdmin.get(`/api/audit-logs?action=${action}&limit=20`)).body.data as any[];
+    expect(only.length).toBeGreaterThan(0);
+    expect(only.every((r) => r.action === action)).toBe(true);
   });
 
 });
@@ -102,6 +118,8 @@ test.describe('Shifts and settings', () => {
 
   test('a salesperson cannot rename themselves', async ({ sales }) => {
     const res = await sales.put('/api/settings/profile', { username: 'E2E-renamed-self' });
-    expect([400, 403]).toContain(res.status);
+    expect(res.status).toBe(403);
+    expect(res.body.message).toBe('Salespeople cannot change their username. Contact an admin.');
+    expect((await sales.get('/api/settings/profile')).body.username).not.toBe('E2E-renamed-self');
   });
 });
