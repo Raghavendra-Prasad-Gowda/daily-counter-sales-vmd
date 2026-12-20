@@ -65,7 +65,7 @@ jobs:
         env:
           CI: "true"
           API_BASE_URL: ${{ env.API_URL }}
-          EXPECTED_COMMIT: ${{ steps.render.outputs.commit || github.sha }}
+          EXPECTED_COMMIT: ${{ steps.render.outputs.commit }},${{ github.sha }}
         run: npm test -- --grep @smoke
 
       - uses: actions/upload-artifact@v7

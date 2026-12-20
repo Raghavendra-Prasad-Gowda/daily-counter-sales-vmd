@@ -11,6 +11,11 @@
 # running commit whose server/ code is identical to the SHA under test (checked with the GitHub
 # compare API; needs GH_TOKEN + GITHUB_REPOSITORY, otherwise only an exact match passes).
 #
+# That fallback is only taken after a grace period (GRACE_SECONDS, default 600): Render can still
+# be building the pushed commit, and a deploy that lands mid-run restarts the server, whose
+# startup auto-lock (scripts/lock-previous-dates.js) then locks the test suite's far-past day and
+# turns stock saves into 403s. So keep waiting for the exact commit first.
+#
 # On success the commit the backend is actually running is written to $GITHUB_OUTPUT as
 # `commit=<sha7>`, so later steps/jobs can assert against what is deployed (it differs from the
 # pushed SHA when Render skipped the deploy).
@@ -18,6 +23,7 @@
 # Usage: wait-for-backend.sh <api-base-url> <full-sha> [timeout-seconds]
 # Env:   BACKEND_PATH  repo directory Render deploys from (default: server)
 #        POLL_SECONDS  seconds between polls (default: 15)
+#        GRACE_SECONDS seconds to wait for the exact commit before accepting identical code (default: 600)
 set -euo pipefail
 
 url="${1:?api base url required}"
@@ -30,6 +36,7 @@ deadline=$(( $(date +%s) + timeout ))
 got=""
 backend_path="${BACKEND_PATH:-server}"
 poll="${POLL_SECONDS:-15}"
+grace_until=$(( $(date +%s) + ${GRACE_SECONDS:-600} ))
 checked=""
 
 report_commit() {
@@ -65,7 +72,7 @@ while :; do
 
   # Running an older build is fine if it has the same backend code (Render skips deploys for
   # commits that do not touch $backend_path). Ask GitHub once per distinct running commit.
-  if [ -n "$got" ] && [ "$got" != "$checked" ]; then
+  if [ -n "$got" ] && [ "$got" != "$checked" ] && [ "$(date +%s)" -ge "$grace_until" ]; then
     checked="$got"
     if backend_code_unchanged_since "$got"; then
       echo "Backend runs ${got}; nothing under ${backend_path}/ changed between ${got} and ${want}, so Render has no new build to deploy. Treating it as live."

@@ -89,7 +89,8 @@ jobs:
           API_BASE_URL: ${{ env.API_URL }}
           # The build /health must report: the commit Render runs, which is not the pushed SHA
           # when the push changed nothing under server/ and Render skipped the deploy.
-          EXPECTED_COMMIT: ${{ needs.wait-for-deploy.outputs.backend_commit || github.sha }}
+          # The accepted build and the pushed SHA (same server/ code; Render may still roll out the latter).
+          EXPECTED_COMMIT: ${{ needs.wait-for-deploy.outputs.backend_commit }},${{ github.sha }}
           # An admin WITHOUT MFA on the testing backend. Every authenticated scenario uses it; the suite creates its own
           # throwaway salesperson, so no salesperson secret is needed. Login is limited to 20/hour/IP: the suite signs in
           # about 10 times per run.
