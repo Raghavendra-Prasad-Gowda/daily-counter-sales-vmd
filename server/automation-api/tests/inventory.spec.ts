@@ -69,10 +69,14 @@ test.describe('Daily stock entry (salesperson, first shift)', () => {
     expect(unknown.body.message).toBe('Unknown product: 99999999');
   });
 
-  test('negative, non-numeric and oversized quantities are refused', async ({ sales, make }) => {
+  test('non-numeric and oversized quantities are refused; negative ones are accepted', async ({ sales, make }) => {
     const product = await make.product();
     for (const field of ['stock_received', 'stock_3pm_received', 'route_return', 'night_stock']) {
-      for (const bad of [-3, '-3', 'abc', 10000000]) {
+      for (const ok of [-3, '-3']) {
+        const res = await sales.post('/api/inventory/daily', { date: today, items: [{ product_id: product.id, [field]: ok }] });
+        expect(res.status, `${field}=${ok}`).toBe(200);
+      }
+      for (const bad of ['abc', 10000000, -10000000, '--3']) {
         const res = await sales.post('/api/inventory/daily', { date: today, items: [{ product_id: product.id, [field]: bad }] });
         expect(res.status, `${field}=${bad}`).toBe(400);
       }
