@@ -97,7 +97,7 @@ per-salesperson and range-aggregate views; a product with no rate in the per-sal
 | Area | Behaviour | Test |
 |---|---|---|
 | `GET /api/customers/:id/ledger?from=2026-13-45` | An impossible calendar date in a ledger filter was a **500** | **Fixed** (`utils/ledgerFilters.js`); `customers-rules.spec.ts`, now in the gate |
-| `POST /api/inventory/daily` quantities | A negative quantity was stored; a non-numeric one was silently stored as 0 | **Fixed** (`stockQuantity` in `utils/validate.js`: blank or 0 to 9,999,999, else 400); `inventory.spec.ts`, now in the gate |
+| `POST /api/inventory/daily` quantities | A non-numeric quantity was silently stored as 0 | **Fixed** (`stockQuantity` in `utils/validate.js`: blank or -9,999,999 to 9,999,999, else 400). Negatives are **allowed** on purpose and flow through `total_stock` / `remaining` / `total_cost`; `inventory.spec.ts`, now in the gate |
 | `POST /api/inventory/daily` product | An unknown `product_id` answered 400 "Cannot delete: this record has associated data" | **Fixed**: 400 `Unknown product: <ids>`; `inventory.spec.ts` |
 | `POST` / `PUT /api/products` with an unknown `category_id` | 400 "Cannot delete: this record has associated data" (the generic FK message) | **Fixed**: 400 `Category not found`, nothing written; `catalog-rules.spec.ts` |
 | `POST` / `DELETE /api/inventory/lock/shift-lock/:date/:shiftId` with an unknown shift | The same generic FK message on a lock | **Fixed**: 404 `Shift not found`, nothing locked; `locks-rules.spec.ts` |

@@ -34,16 +34,17 @@ const customerMobile = z.string({ error: 'Mobile number is required' }) // zod 4
     .max(20, 'Mobile number cannot exceed 20 characters')
     .refine((v) => /^\+?[0-9 -]+$/.test(v) && /^\d{10,15}$/.test(v.replace(/[^0-9]/g, '')), 'Enter a valid mobile number (10–15 digits)');
 
-// A stock quantity on the daily sheet: a number or a numeric string of 0 or more, or blank (blank counts as 0).
-// Anything else (negative, text, NaN, too large for the Decimal(10,2) columns) is refused instead of being stored as 0.
+// A stock quantity on the daily sheet: a number or a numeric string, or blank (blank counts as 0). Negatives are
+// allowed (a correction can take a quantity below zero; the sums just carry the sign).
+// Anything else (text, NaN, too large for the Decimal(10,2) columns) is refused instead of being stored as 0.
 const MAX_STOCK_QUANTITY = 9999999;
 const stockQuantity = z.union([z.number(), z.string(), z.literal('')]).optional().superRefine((value, ctx) => {
     if (value === undefined || value === '') return;
     const text = typeof value === 'string' ? value.trim() : null;
     if (text === '') return;
-    const n = text === null ? value : (/^\d*\.?\d+$/.test(text) ? Number(text) : NaN);
-    if (!Number.isFinite(n) || n < 0 || n > MAX_STOCK_QUANTITY) {
-        ctx.addIssue({ code: 'custom', message: `Stock quantities must be numbers from 0 to ${MAX_STOCK_QUANTITY}` });
+    const n = text === null ? value : (/^-?\d*\.?\d+$/.test(text) ? Number(text) : NaN);
+    if (!Number.isFinite(n) || Math.abs(n) > MAX_STOCK_QUANTITY) {
+        ctx.addIssue({ code: 'custom', message: `Stock quantities must be numbers between -${MAX_STOCK_QUANTITY} and ${MAX_STOCK_QUANTITY}` });
     }
 });
 
