@@ -14,6 +14,7 @@ const { test, ctx, makeAdminToken } = setupSuite();
 test('POST /api/products creates the product and a zero-price current rate in one transaction', async ({ request }) => {
   const audit = recorder();
   ctx.mockPrisma.auditLog.create.mockImplementation(audit);
+  ctx.mockPrisma.category.findUnique.mockResolvedValue({ id: 2 });
   const aggregate = recorder(async () => ({ _max: { display_order: 4 } }));
   ctx.mockPrisma.product.aggregate.mockImplementation(aggregate);
   const txProduct = recorder(async ({ data }) => ({ id: 11, category: { name: 'Milk' }, ...data }));

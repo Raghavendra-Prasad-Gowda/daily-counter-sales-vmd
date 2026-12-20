@@ -96,9 +96,11 @@ test.describe('Customers: create, update, delete, restore rules', () => {
     const customer = await make.customer();
     await admin.del(`/api/customers/${customer.id}`);
     const res = await credit(admin, customer.id);
-    expect(res.status).toBeGreaterThanOrEqual(400);
-    expect(res.status).toBeLessThan(500);
+    expect(res.status).toBe(400);
+    expect(res.body.message).toBe('Customer is deleted. Restore the customer first.');
     await admin.patch(`/api/customers/${customer.id}/restore`);
+    // Nothing was written while it was deleted.
+    expect((await admin.get(`/api/customers/${customer.id}/ledger`)).body).toMatchObject({ balance: 0, entries: [] });
   });
 });
 

@@ -2,8 +2,10 @@ import { test, expect } from '../src/fixtures';
 import { istDate } from '../src/dates';
 
 const today = istDate();
-const yesterday = istDate(-1);
 const url = (id: number) => `/api/sales-credit/customers/${id}/entries`;
+const addDays = (date: string, n: number) => new Date(Date.parse(`${date}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+/** A far-past day with no lock row: only an explicit day lock (admin, auto-lock or startup) closes salesperson credit. */
+const pastOpenDay = () => istDate(-(3650 + Math.floor(Math.random() * 30000)));
 
 test.describe('Salesperson customer list and ledger', () => {
   test('rows carry only id, name, mobile and balance; search and paging work', async ({ sales, make }) => {
@@ -77,7 +79,24 @@ test.describe('Salesperson entry rules', () => {
     expect((await sales.post(u, { type: 'CREDIT_GIVEN' })).status).toBe(400);
     expect((await sales.post(u, { type: 'PAYMENT', amount: 5, payment_mode: 'BARTER' })).status).toBe(400);
     expect((await sales.post(u, { type: 'CREDIT_GIVEN', amount: 5, note: 'x'.repeat(2001) })).status).toBe(400);
-    expect((await sales.post(u, { type: 'CREDIT_GIVEN', amount: 5, payment_mode: 'CASH' })).status).toBe(400);
+    const modeOnCredit = await sales.post(u, { type: 'CREDIT_GIVEN', amount: 5, payment_mode: 'CASH' });
+    expect(modeOnCredit.status).toBe(400);
+    expect(modeOnCredit.body.message).toMatch(/payment mode applies to payments only/i);
+    const noMode = await sales.post(u, { type: 'PAYMENT', amount: 5 });
+    expect(noMode.status).toBe(400);
+    expect(noMode.body.message).toMatch(/payment mode is required/i);
+    // Every refusal left the ledger untouched.
+    expect((await sales.get(`/api/sales-credit/customers/${customer.id}/ledger`)).body).toMatchObject({ balance: 0, entries: [] });
+  });
+
+  test('a payment cannot carry products', async ({ sales, make }) => {
+    const customer = await make.customer();
+    const product = await make.product();
+    expect((await sales.post(url(customer.id), { type: 'CREDIT_GIVEN', amount: 50 })).status).toBe(201);
+    const res = await sales.post(url(customer.id), { type: 'PAYMENT', amount: 20, payment_mode: 'UPI', products: [{ product_id: product.id, quantity: 1 }] });
+    expect(res.status).toBe(400);
+    expect(res.body.message).toMatch(/products apply to credit entries only/i);
+    expect((await sales.get(`/api/sales-credit/customers/${customer.id}/ledger`)).body.balance).toBe(50);
   });
 
   test('allow_excess on a credit and the removed product_ids form are refused', async ({ sales, make }) => {
@@ -116,15 +135,20 @@ test.describe('Salesperson entry rules', () => {
     const customer = await make.customer();
     const def = await sales.post(url(customer.id), { type: 'CREDIT_GIVEN', amount: 21 });
     expect(String(def.body.entry_date).slice(0, 10)).toBe(today);
-    const back = await sales.post(url(customer.id), { type: 'CREDIT_GIVEN', amount: 22, entry_date: yesterday });
-    expect(back.status).toBe(201);
-    expect(String(back.body.entry_date).slice(0, 10)).toBe(yesterday);
+    // Yesterday is usually locked already (startup and the 1 AM auto-lock), and a locked day refuses salesperson
+    // credit: backdate to an isolated far-past day that nobody locks instead.
+    const past = pastOpenDay();
+    const back = await sales.post(url(customer.id), { type: 'CREDIT_GIVEN', amount: 22, entry_date: past });
+    expect(back.status, JSON.stringify(back.body)).toBe(201);
+    expect(String(back.body.entry_date).slice(0, 10)).toBe(past);
   });
 
   test('a payment dated before the credit it settles is excess at that date', async ({ sales, make }) => {
     const customer = await make.customer();
-    await sales.post(url(customer.id), { type: 'CREDIT_GIVEN', amount: 50, entry_date: yesterday });
-    const early = await sales.post(url(customer.id), { type: 'PAYMENT', amount: 20, payment_mode: 'CASH', entry_date: istDate(-3) });
+    const day = pastOpenDay();
+    const credit = await sales.post(url(customer.id), { type: 'CREDIT_GIVEN', amount: 50, entry_date: day });
+    expect(credit.status, JSON.stringify(credit.body)).toBe(201);
+    const early = await sales.post(url(customer.id), { type: 'PAYMENT', amount: 20, payment_mode: 'CASH', entry_date: addDays(day, -2) });
     expect(early.status).toBe(400);
     expect(early.body.message).toBe('Payment exceeds the amount owed by this customer');
   });

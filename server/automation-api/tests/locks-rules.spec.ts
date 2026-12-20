@@ -104,12 +104,24 @@ test.describe('Shift lock rules', () => {
     expect(agg.shifts[2].is_finalized).toBe(true);
   });
 
-  test('a malformed shift id or date is a 400; an unknown shift is refused without a 500', async ({ day, admin }) => {
+  test('a malformed shift id or date is a 400; an unknown shift is a 404 that locks nothing', async ({ day, admin }) => {
     expect((await admin.post(`/api/inventory/lock/shift-lock/${day.date}/abc`)).status).toBe(400);
     expect((await admin.post('/api/inventory/lock/shift-lock/not-a-date/1')).status).toBe(400);
     const unknown = await admin.post(`/api/inventory/lock/shift-lock/${day.date}/99999999`);
-    expect(unknown.status).toBeGreaterThanOrEqual(400);
-    expect(unknown.status).toBeLessThan(500);
+    expect(unknown.status).toBe(404);
+    expect(unknown.body.message).toBe('Shift not found');
+    const unlockUnknown = await admin.del(`/api/inventory/lock/shift-lock/${day.date}/99999999`);
+    expect(unlockUnknown.status).toBe(404);
+    expect(unlockUnknown.body.message).toBe('Shift not found');
+    // Nothing was locked for the real shifts either.
+    const status = (await admin.get(`/api/inventory/lock/shift-lock/${day.date}`)).body as any[];
+    expect(status.every((s) => !s.is_locked && !s.credit_locked)).toBe(true);
+  });
+
+  test('reading shift locks for a malformed date is a 400', async ({ sales }) => {
+    const res = await sales.get('/api/inventory/lock/shift-lock/not-a-date');
+    expect(res.status).toBe(400);
+    expect(res.body.message).toBe('Invalid date format. Use YYYY-MM-DD');
   });
 
   test('unlocking a shift that was never locked is harmless', async ({ day, admin }) => {
