@@ -84,7 +84,7 @@ daily-counter-sales-vmd/
 │   │   ├── lock-previous-dates.js     # Runs at startup to auto-lock past dates
 │   │   └── copy-prod-data.js          # Dev utility to copy production data
 │   ├── tests/
-│   │   └── playwright/                # 20 specs: failure injection, units, MFA, Slack, access-control (see server/CLAUDE.md §13); `npm run test:coverage` gates CI
+│   │   └── playwright/                # 15 specs: failure injection, units, MFA, Slack, access-control (see server/CLAUDE.md §13); `npm run test:coverage` gates CI
 │   └── package.json
 │
 └── client/                            # React 19 frontend (port 5173)

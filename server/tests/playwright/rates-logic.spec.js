@@ -1,103 +1,26 @@
 'use strict';
 
 /**
- * Rates business-logic tests (/api/rates)
- *
- * Covers historical lookup (?date=), purchase-price redaction for non-admins,
- * the immutable-history rules on create/update, audit records and validation.
+ * A failed rate write leaves the old rate as it was: the transaction is rejected, nothing is audited.
+ * A live server cannot be made to fail mid-write; rate behaviour lives in automation-api (catalog*.spec.ts).
  */
 
 const { expect } = require('@playwright/test');
 const { setupSuite } = require('../helpers/test-setup');
 const { bearer, recorder } = require('../helpers/fixtures');
 
-const { test, ctx, makeAdminToken, makeSuperAdminToken, makeSalespersonToken } = setupSuite();
+const { test, ctx, makeAdminToken } = setupSuite();
 
-const row = (id, product_id, effective, extra = {}) => ({
-  id,
-  product_id,
-  selling_price: '50.00',
-  purchase_price: '40.00',
-  effective_date: new Date(effective),
-  is_current: false,
-  product: { id: product_id, name: `P${product_id}`, category: null },
-  ...extra,
-});
-
-test.beforeEach(() => {
+test('POST /api/rates: a transaction failure leaves the old rate untouched and returns 500', async ({ request }) => {
+  const audit = recorder();
+  ctx.mockPrisma.auditLog.create.mockImplementation(audit);
   ctx.mockPrisma.product.findUnique.mockResolvedValue({ id: 1, name: 'Milk' });
-});
+  ctx.mockPrisma.$transaction.mockRejectedValue(new Error('deadlock'));
 
-// ─── GET ──────────────────────────────────────────────────────────────────────
-
-test.describe('GET /api/rates — current rates', () => {
-
-});
-
-test.describe('GET /api/rates?date= — historical lookup', () => {
-
-
-});
-
-// ─── POST ─────────────────────────────────────────────────────────────────────
-
-test.describe('POST /api/rates — creation rules', () => {
-  let txOps;
-  let audit;
-
-  test.beforeEach(() => {
-    txOps = { updateMany: recorder(async () => ({ count: 1 })), create: recorder(async ({ data }) => ({ id: 77, ...data })) };
-    audit = recorder();
-    ctx.mockPrisma.auditLog.create.mockImplementation(audit);
-    ctx.mockPrisma.$transaction.mockImplementation(async (cb) => cb({ rateSheet: txOps }));
+  const res = await request.post('/api/rates', {
+    headers: bearer(makeAdminToken()),
+    data: { product_id: 1, purchase_price: 1, selling_price: 2, effective_date: '2099-01-01' },
   });
-
-  const post = (request, data, token = makeAdminToken()) =>
-    request.post('/api/rates', { headers: bearer(token), data });
-
-
-
-
-
-
-
-  test('a transaction failure leaves the old rate untouched and returns 500', async ({ request }) => {
-    ctx.mockPrisma.$transaction.mockRejectedValue(new Error('deadlock'));
-    const res = await post(request, { product_id: 1, purchase_price: 1, selling_price: 2, effective_date: '2099-01-01' });
-    expect(res.status()).toBe(500);
-    expect(audit.calls).toHaveLength(0);
-  });
-});
-
-// ─── PUT ──────────────────────────────────────────────────────────────────────
-
-test.describe('PUT /api/rates/:id — update rules', () => {
-  const existing = {
-    id: 1, product_id: 1, purchase_price: '40.00', selling_price: '50.00',
-    effective_date: new Date('2099-01-01T00:00:00Z'), is_current: true,
-  };
-  let txOps;
-  let audit;
-
-  test.beforeEach(() => {
-    ctx.mockPrisma.rateSheet.findUnique.mockResolvedValue(existing);
-    txOps = { updateMany: recorder(async () => ({ count: 1 })), create: recorder(async ({ data }) => ({ id: 88, ...data })) };
-    audit = recorder();
-    ctx.mockPrisma.auditLog.create.mockImplementation(audit);
-    ctx.mockPrisma.$transaction.mockImplementation(async (cb) => cb({ rateSheet: txOps }));
-  });
-
-  const put = (request, id, data, token = makeAdminToken()) =>
-    request.put(`/api/rates/${id}`, { headers: bearer(token), data });
-
-
-
-
-
-});
-
-// ─── DELETE ───────────────────────────────────────────────────────────────────
-
-test.describe('DELETE /api/rates/:id', () => {
-
+  expect(res.status()).toBe(500);
+  expect(audit.calls).toHaveLength(0);
 });

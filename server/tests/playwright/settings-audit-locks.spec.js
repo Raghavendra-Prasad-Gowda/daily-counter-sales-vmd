@@ -1,15 +1,16 @@
 'use strict';
 
 /**
- * Behaviour tests for settings, audit-log viewer, shift locks and day locks
- * (including the time-dependent auto-lock, driven with a frozen India clock).
+ * What a live server cannot show: day lock + propagation + audit as ONE transaction (and its rollback),
+ * unlock clearing next-day opening stock atomically, auto-lock on the India calendar day with a frozen
+ * clock, and data that no longer exists (a deleted account, audit rows whose user is gone).
  */
 
 const { expect } = require('@playwright/test');
 const { setupSuite } = require('../helpers/test-setup');
 const { ALL_SHIFTS, bearer, recorder } = require('../helpers/fixtures');
 
-const { test, ctx, makeAdminToken, makeSuperAdminToken, makeSalespersonToken } = setupSuite();
+const { test, ctx, makeAdminToken, makeSuperAdminToken } = setupSuite();
 
 let audit;
 test.beforeEach(() => {
@@ -18,67 +19,14 @@ test.beforeEach(() => {
 });
 const as = (token) => ({ headers: bearer(token) });
 const auditData = (i = 0) => audit.calls[i][0].data;
-const prismaErr = (code) => Object.assign(new Error(code), { code });
 
 // ─── Settings: profile ────────────────────────────────────────────────────────
 
 test.describe('GET /api/settings/profile', () => {
-
   test('404 when the account no longer exists', async ({ request }) => {
     ctx.mockPrisma.user.findUnique.mockResolvedValue(null);
     expect((await request.get('/api/settings/profile', as(makeAdminToken()))).status()).toBe(404);
   });
-});
-
-test.describe('PUT /api/settings/profile', () => {
-  let updater;
-  test.beforeEach(() => {
-    updater = recorder(async ({ data }) => ({ id: 2, username: 'bob', mobile: null, role: 'salesperson', ...data }));
-    ctx.mockPrisma.user.update.mockImplementation(updater);
-  });
-  const put = (request, data, token = makeSalespersonToken()) =>
-    request.put('/api/settings/profile', { ...as(token), data });
-
-
-
-
-});
-
-// ─── Settings: password ───────────────────────────────────────────────────────
-
-test.describe('POST /api/settings/change-password', () => {
-  const post = (request, data) => request.post('/api/settings/change-password', { ...as(makeSalespersonToken()), data });
-
-
-
-});
-
-// ─── Settings: app settings ───────────────────────────────────────────────────
-
-test.describe('App settings', () => {
-
-
-});
-
-// ─── Audit logs ───────────────────────────────────────────────────────────────
-
-test.describe('GET /api/audit-logs — query handling', () => {
-  let counter;
-  let finder;
-  test.beforeEach(() => {
-    counter = recorder(async () => 123);
-    finder = recorder(async () => []);
-    ctx.mockPrisma.auditLog.count.mockImplementation(counter);
-    ctx.mockPrisma.auditLog.findMany.mockImplementation(finder);
-  });
-  const get = (request, qs = '') => request.get(`/api/audit-logs${qs}`, as(makeSuperAdminToken()));
-
-
-
-
-
-
-
 });
 
 test.describe('GET /api/audit-logs/filters', () => {
@@ -92,14 +40,6 @@ test.describe('GET /api/audit-logs/filters', () => {
     const body = await (await request.get('/api/audit-logs/filters', as(makeSuperAdminToken()))).json();
     expect(body).toEqual({ actions: ['LOGIN', 'LOGOUT'], tableNames: ['users'], users: [{ id: 1, username: 'a' }] });
   });
-});
-
-// ─── Shift locks ──────────────────────────────────────────────────────────────
-
-test.describe('Shift lock endpoints', () => {
-
-
-
 });
 
 // ─── Day lock / unlock ────────────────────────────────────────────────────────
@@ -158,7 +98,6 @@ test.describe('Day lock endpoints', () => {
     expect(new Date(clear.where.date).toISOString().slice(0, 10)).toBe('2025-02-01');
     expect(auditData()).toMatchObject({ action: 'DAY_UNLOCKED' });
   });
-
 });
 
 // ─── GET /api/inventory/lock/:date — auto-lock with a frozen clock ────────────
@@ -202,8 +141,29 @@ test.describe('GET /api/inventory/lock/:date — auto-lock', () => {
     return getLockStatus({ params: { date }, user }, res, (e) => { throw e; }).then(() => res);
   };
 
+  test('does not lock yesterday before 1 AM India time', async () => {
+    ctx.mockPrisma.inventoryLock.findUnique.mockResolvedValue(null);
+    const res = await withNow(JUST_AFTER_MIDNIGHT_IST, () => call('2025-03-09'));
+    expect(res.body.is_locked).toBe(false);
+    expect(lockUpsert.calls).toHaveLength(0);
+  });
 
+  test('does not lock today, even in the afternoon', async () => {
+    ctx.mockPrisma.inventoryLock.findUnique.mockResolvedValue(null);
+    const res = await withNow(AFTERNOON_IST, () => call('2025-03-10'));
+    expect(res.body).toMatchObject({ is_locked: false, can_edit: true });
+    expect(lockUpsert.calls).toHaveLength(0);
+  });
 
+  test('respects a manual unlock by an admin, but re-locks a system-only unlock', async () => {
+    ctx.mockPrisma.inventoryLock.findUnique.mockResolvedValue({ is_locked: false, locked_by: 1, locked_at: null });
+    expect((await withNow(AFTERNOON_IST, () => call('2025-03-01'))).body).toMatchObject({ is_locked: false, locked_by: 1, can_edit: true });
+    expect(lockUpsert.calls).toHaveLength(0);
+
+    ctx.mockPrisma.inventoryLock.findUnique.mockResolvedValue({ is_locked: false, locked_by: null });
+    expect((await withNow(AFTERNOON_IST, () => call('2025-03-01'))).body.is_locked).toBe(true);
+    expect(lockUpsert.calls).toHaveLength(1);
+  });
 
   test('uses the India calendar day, not UTC, to decide what is "past"', async () => {
     // 20:00 UTC on the 9th is already 01:30 IST on the 10th → the 9th is now past
@@ -211,7 +171,4 @@ test.describe('GET /api/inventory/lock/:date — auto-lock', () => {
     const res = await withNow('2025-03-09T20:00:00Z', () => call('2025-03-09'));
     expect(res.body.is_locked).toBe(true);
   });
-
-
-
 });

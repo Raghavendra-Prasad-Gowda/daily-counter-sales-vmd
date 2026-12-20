@@ -516,18 +516,18 @@ Tests run the real Express app **in-process against a mocked Prisma client** —
 
 | Style | Files | Purpose |
 |-------|-------|---------|
-| Failure injection, clock and startup | `app`, `auth-users`, `catalog`, `inventory-logic`, `rates-logic`, `reports-logic`, `settings-audit-locks`, `scripts`, `sales-credit`, `accounts-flow`, `customer-credit-aggregate`, `reports-flow` `.spec.js` | What a live server cannot be made to do: atomic lock + propagation rollback, a failed rate write leaves the old rate, auto-lock with a frozen India clock, startup scripts, rate limits, role re-check on DB failure |
-| Old data and customers | `customers`, `ledger-filters` `.spec.js` | Legacy `REVERSAL` rows the API can no longer create; ledger filter edge cases |
+| Failure injection, clock and startup | `app`, `catalog`, `inventory-logic`, `rates-logic`, `settings-audit-locks`, `scripts`, `sales-credit` `.spec.js` | What a live server cannot be made to do: atomic lock + propagation rollback, product + rate in one transaction, a failed rate write leaves the old rate, auto-lock with a frozen India clock (before 1 AM, today, manual vs system unlock), startup scripts, CORS from `CLIENT_URL`, rate limits, role re-check on DB failure, shift states a shared database cannot hold (a shift with no users) |
+| Old data and customers | `customers`, `customer-credit-aggregate`, `ledger-filters` `.spec.js` | Legacy `REVERSAL` / `OPENING` rows and creator-less customers the API can no longer create; ledger filter edge cases |
 | MFA | `mfa.spec.js` | Needs live TOTP codes; stays mocked by decision |
 | Slack | `slack`, `slack-events` `.spec.js` | Delivery never breaks a request, ID resolution, shift / day-summary maths. Card layout is deliberately not tested |
-| Pure units | `unit-utils`, `utils-unit` `.spec.js` | `calculateInventoryStats`, ledger maths, rate resolution, schemas, middleware, `limitFromEnv`, dates |
-| Cross-cutting | `access-control.spec.js` (every route × every guard; **fails if a route is added without a row**) | The pre-merge guard against an unprotected route |
+| Pure units | `unit-utils.spec.js` | `calculateInventoryStats`, ledger maths, rate resolution, schemas, middleware, `limitFromEnv`, dates |
+| Cross-cutting | `access-control.spec.js` (every route × every guard, super-admin re-check on DB failure; **fails if a route is added without a row**) | The pre-merge guard against an unprotected route. Bad / forged / expired tokens are middleware units (`unit-utils`) and live (`security`) |
 
 Endpoint behaviour (status codes, validation, happy paths, flows) lives in `automation-api/` as live tests, not here.
 
 **Rules**
 - New endpoint ⇒ add a row to `ROUTES` in `access-control.spec.js` **and** behaviour tests; the route-inventory test fails otherwise.
-- Business-logic change ⇒ update the matching `*-flow` spec in the same commit.
+- Business-logic change ⇒ update the matching live spec in `automation-api/` in the same commit (and a mocked one only if it covers that logic).
 - Prefer `installFakeDb(ctx.mockPrisma, standardSeed(...))` for anything with state; use bare `mockResolvedValue` only for simple status-code checks.
 - Per-suite env vars (e.g. `SLACK_WEBHOOK_URL`) go through `setupSuite(defaults, { env })` — never assign `process.env` at module top level (Playwright loads every spec file up front, so it would leak into all suites).
 - Money assertions use exact values worked out by hand in the test, not values read back from the code under test.

@@ -4,17 +4,16 @@
  * Sales-credit API Tests
  * Suite: salesperson customer credit (/api/sales-credit)
  *
- * A salesperson can list customers (id, name, balance), read a ledger and CREATE credit / payment entries —
- * nothing else. Entries are always dated today, a payment can never exceed what is owed, and an
- * identical entry repeated within a minute is refused.
+ * What the live suite cannot do without waiting or failing on purpose: a database failure while the role is
+ * re-checked, the 60-second duplicate window (an old identical entry is fine) and the 20-a-minute per-user
+ * rate limit. Endpoint behaviour lives in automation-api (sales-credit*.spec.ts).
  */
 
 const { expect } = require('@playwright/test');
 const { setupSuite } = require('../helpers/test-setup');
 
-const { test, ctx, makeAdminToken, makeToken } = setupSuite();
+const { test, ctx, makeToken } = setupSuite();
 
-const TODAY = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 // Each test gets its own salesperson id: the per-user rate limiter keeps counting across tests in this suite.
 let nextUserId = 100;
 let currentUserId;
@@ -78,100 +77,17 @@ const post = (request, id, body, headers = asSales()) =>
   request.post(`/api/sales-credit/customers/${id}/entries`, { headers, data: body });
 
 test.describe('role guard', () => {
-
-
   test('a database failure while checking the role surfaces as an error, not access', async ({ request }) => {
     ctx.mockPrisma.user.findUnique.mockRejectedValue(new Error('db down'));
     expect((await request.get('/api/sales-credit/customers', { headers: asSales() })).status()).toBe(500);
   });
-
-
-
-});
-
-test.describe('GET /api/sales-credit/customers', () => {
-
-
-});
-
-test.describe('GET /api/sales-credit/customers/:id/ledger', () => {
-
-
-});
-
-test.describe('GET /api/sales-credit/daily-summary', () => {
-  const DAY = '2026-10-15';
-  const summary = async (request, qs = '', headers = asSales()) => request.get(`/api/sales-credit/daily-summary${qs}`, { headers });
-
-  test.beforeEach(() => {
-    const m = ctx.mockPrisma;
-    const e = (id, customer_id, type, amt, d, extra = {}) => ({
-      id, customer_id, type, signed_amount: type === 'PAYMENT' ? -amt : amt, payment_mode: type === 'PAYMENT' ? 'UPI' : null, note: null,
-      entry_date: dbDate(d), reverses_entry_id: null, created_by: currentUserId, created_at: new Date(), products: [], creator: { username: 'admin' }, ...extra,
-    });
-    entries = [
-      e(1, 1, 'CREDIT_GIVEN', 500, '2026-10-10'),
-      e(2, 1, 'CREDIT_GIVEN', 300, DAY),
-      e(3, 1, 'PAYMENT', 200, DAY),
-      e(4, 1, 'CREDIT_GIVEN', 50, '2026-10-16'), // after the day
-      e(5, 3, 'CREDIT_GIVEN', 90, DAY), // deleted customer
-      e(6, 2, 'PAYMENT', 40, DAY),
-      e(7, 2, 'CREDIT_GIVEN', 70, DAY, { created_by: 1 }), // another user's entry: never in this salesperson's summary
-    ];
-    const day = (d) => d.getTime();
-    m.customerLedgerEntry.findMany.mockImplementation(async ({ where }) => {
-      if (where.reverses_entry_id) return [];
-      return entries.filter((x) => day(x.entry_date) === day(where.entry_date) && where.type.in.includes(x.type)
-        && (where.created_by === undefined || x.created_by === where.created_by)
-        && (!where.customer || customers.find((c) => c.id === x.customer_id).is_active === where.customer.is_active));
-    });
-    m.customer.findMany.mockImplementation(async ({ where }) => customers.filter((c) => where.id.in.includes(c.id)).map(({ id, name, mobile, display_order }) => ({ id, name, mobile, display_order })));
-    m.customerLedgerEntry.groupBy.mockImplementation(async ({ where }) => {
-      const sums = {};
-      entries.filter((x) => day(x.entry_date) <= where.entry_date.lte.getTime()
-        && (where.customer_id ? where.customer_id.in.includes(x.customer_id) : customers.find((c) => c.id === x.customer_id).is_active))
-        .forEach((x) => { sums[x.customer_id] = (sums[x.customer_id] || 0) + Number(x.signed_amount); });
-      return Object.entries(sums).map(([cid, sum]) => ({ customer_id: Number(cid), _sum: { signed_amount: sum } }));
-    });
-  });
-
-
-
-
-
-
 });
 
 test.describe('POST /api/sales-credit/customers/:id/entries', () => {
-
-
-
-
-
-
-
-
-
-
-
-
-
-
   test('an identical entry from long ago is not a duplicate', async ({ request }) => {
     entries.push({ id: 9, customer_id: 2, type: 'CREDIT_GIVEN', signed_amount: 40, entry_date: dbDate('2026-01-02'), created_by: currentUserId, created_at: new Date(Date.now() - 5 * 60 * 1000), products: [] });
     expect((await post(request, 2, { type: 'CREDIT_GIVEN', amount: 40 })).status()).toBe(201);
   });
-});
-
-test.describe('locks', () => {
-  const body = { type: 'PAYMENT', amount: 100, payment_mode: 'CASH' };
-
-
-
-
-
-
-
 });
 
 test.describe('rate limit', () => {

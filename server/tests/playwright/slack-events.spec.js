@@ -14,7 +14,7 @@ const { setupSuite } = require('../helpers/test-setup');
 const { installFakeDb, standardSeed } = require('../helpers/fake-db');
 
 const HOOK = 'http://slack.test/hook';
-const { test, ctx, makeAdminToken, makeToken } = setupSuite({}, {
+const { test, ctx, makeToken } = setupSuite({}, {
   env: { SLACK_WEBHOOK_URL: HOOK, APP_URL: 'https://app.example.test' },
 });
 
@@ -23,7 +23,6 @@ const originalFetch = global.fetch;
 let posted;
 let hookStatus;
 
-const adminAuth = () => ({ Authorization: `Bearer ${makeAdminToken()}` });
 const auth = (id) => ({ Authorization: `Bearer ${makeToken(id, 'salesperson')}` });
 
 test.afterAll(() => {

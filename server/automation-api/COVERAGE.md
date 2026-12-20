@@ -1,7 +1,7 @@
 # Coverage map: mocked specs → realtime specs
 
-`server/tests/playwright` has **308 tests in 20 files** (mocked Prisma, run on every PR). A mocked test stays only if it adds business value a live test cannot give; the rest were deleted or moved here. This suite has **420**
-(419 in the gate, plus one `@known-defect`: `type: null` on a product edit is a 400). Tests that were removed for having no business value (Slack card layout, version label, "record vanishes mid-request" races, repeated Prisma error mapping, duplicated unit tests) are not tracked below.
+`server/tests/playwright` has **296 tests in 15 files** (mocked Prisma, run on every PR). A mocked test stays only if it adds business value a live test cannot give; the rest were deleted or moved here. This suite has **424**
+(423 in the gate, plus one `@known-defect`: `type: null` on a product edit is a 400). Tests that were removed for having no business value (Slack card layout, version label, "record vanishes mid-request" races, repeated Prisma error mapping, duplicated unit tests) are not tracked below.
 
 | Status | Meaning |
 |---|---|
@@ -31,7 +31,7 @@
 
 | Mocked spec (tests) | Status | Realtime spec | Still missing |
 |---|---|---|---|
-| `categories` (20), `catalog` (31), `catalog-flow` (21), `products` (27) | ✅ | `catalog`, `catalog-rules` | Limits, rename clash, reactivation, soft delete, cascade, reorder, salesperson refusals. Product names are **not unique** in the real database (the mocked suite asserts a 400 by faking the DB error), so a duplicate product name is accepted |
+| `categories` (20), `catalog` (31), `catalog-flow` (21), `products` (27) | ✅ | `catalog`, `catalog-rules` | Limits, rename clash, reactivation (a product cannot come back while an active product holds its name), soft delete, cascade (a category switched off by edit or delete takes its products and their current rates with it), reorder, salesperson refusals. Product names are **not unique** in the real database (the mocked suite asserts a 400 by faking the DB error), so a duplicate product name is accepted |
 | `rates` (18), `rates-flow` (19), `rates-logic` (21) | ✅ | `catalog`, `catalog-rules` | Current vs history, in-place price edit, date change creates a new row, removal, historical lookup, purchase price hidden, super-admin backdating |
 
 ## Inventory, locks, reports
@@ -48,7 +48,7 @@
 
 | Mocked spec (tests) | Status | Realtime spec | Still missing |
 |---|---|---|---|
-| `customers` (157) | ✅ | `customers`, `customers-rules` | Done in batch 1: create/update/delete/restore rules, search, status and activity filters, paging, list totals, reorder, entry create/edit/delete rules (balance floor, `allow_excess`, products and quantities), ledger paging and column filters, statement, report, daily-summary (views, totals, advance), by-salesperson. Audit rows for entry edit / delete and customer delete / restore are asserted. Not covered: legacy `REVERSAL` rows and `OPENING` entries (cannot be created through the API, so they stay mocked) |
+| `customers` (157) | ✅ | `customers`, `customers-rules` | Done in batch 1: create/update/delete/restore rules, search, status and activity filters, paging, list totals, reorder, entry create/edit/delete rules (balance floor, `allow_excess`, products and quantities), ledger paging and column filters, statement, report, daily-summary (views, totals, advance), by-salesperson. Audit rows for entry edit / delete and customer delete / restore are asserted, and the removed `…/reverse` route is a 404 that changes nothing. Not covered: legacy `REVERSAL` rows and `OPENING` entries (cannot be created through the API, so they stay mocked) |
 | `customer-credit-aggregate` (8) | ✅ | `customers-rules`, `sales-credit` | Split by salesperson, admin column, matching totals, date rules |
 | `sales-credit` (41) | ✅ | `sales-credit`, `sales-credit-rules` | List, ledger, entry rules, locks (day, credit shift lock, stock-only lock, finalised shift), duplicate 409, own-entries summary. The 20-entries-a-minute limit (429) stays mocked: the suite itself waits it out |
 | `ledger-filters` (15) | ✅ | `customers-rules` | The filters are exercised over the API; the pure helper stays mocked |
@@ -57,12 +57,12 @@
 
 | Mocked spec | Why it adds value and cannot be live |
 |---|---|
-| `unit-utils`, `utils-unit`, `ledger-filters` | Pure functions (stats, `parseId`, schemas, middleware, ledger maths, filters): exact and fast |
-| `settings-audit-locks`, `scripts` | Lock + propagation rolling back as one transaction, unlock, auto-lock on the India calendar day, `lock-previous-dates` and `seed-super-admin` at startup |
+| `unit-utils`, `ledger-filters` | Pure functions (stats, `parseId`, schemas, middleware, ledger maths, filters): exact and fast |
+| `settings-audit-locks`, `scripts` | Lock + propagation rolling back as one transaction, unlock, auto-lock with a frozen clock (India calendar day, nothing before 1 AM, never today, a manual unlock is respected), `lock-previous-dates` and `seed-super-admin` at startup |
 | `rates-logic`, `catalog`, `inventory-logic`, `app`, `sales-credit` | A failed rate write leaves the old rate, product + rate in one transaction, null / missing-shift openings, dev-only stack traces, DB failure while checking a role, login and sales-credit rate limits, an old duplicate entry (needs a 60 s wait live) |
 | `access-control` | Fails when a route is added without a guard row; a deployed server cannot list its routes |
 | `slack`, `slack-events` | Delivery never breaks a request, ID resolution, shift / day-summary maths. A live run would post to a real channel |
-| `customers` (legacy reversals) | `REVERSAL` rows can no longer be created through the API |
+| `customers`, `customer-credit-aggregate` (legacy data) | `REVERSAL` and `OPENING` rows, and customers with no recorded creator, can no longer be created through the API |
 | `mfa` | Needs live TOTP codes |
 
 ## Status

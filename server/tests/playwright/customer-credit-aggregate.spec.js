@@ -3,14 +3,14 @@
 /**
  * Aggregated customer credit: GET /api/customers/daily-summary/by-salesperson
  *
- * One day's credit / payments split by the person who recorded them — one column per salesperson
- * (ordered by shift) plus an Admin column — with per-customer cells, column totals and day totals.
+ * Legacy data only: an entry cancelled by an old REVERSAL row (which the API can no longer create) must not
+ * count in the split. Columns, order and totals are live tests (automation-api customers-rules / sales-credit).
  */
 
 const { expect } = require('@playwright/test');
 const { setupSuite } = require('../helpers/test-setup');
 
-const { test, ctx, makeAdminToken, makeSalespersonToken } = setupSuite();
+const { test, ctx, makeAdminToken } = setupSuite();
 
 const URL = '/api/customers/daily-summary/by-salesperson';
 const DAY = '2026-10-15';
@@ -73,26 +73,13 @@ test.beforeEach(() => {
   });
 });
 
-test.describe(`GET ${URL}`, () => {
-  test('one column per salesperson in shift order, an inactive one with entries, then Admin', async ({ request }) => {
-    const res = await request.get(`${URL}?date=${DAY}`, { headers: asAdmin() });
-    expect(res.status()).toBe(200);
-    const body = await res.json();
-    expect(body.date).toBe(DAY);
-    expect(body.columns.map((c) => [c.key, c.name, c.shift_name, c.credit_given, c.recovered, c.customers])).toEqual([
-      ['11', 'ravi', 'Morning', 300, 0, 1],
-      ['12', 'suresh', 'Midday', 0, 200, 1],
-      ['13', 'kumar', 'Evening', 150.5, 0, 1],
-      ['14', 'old', null, 80, 0, 1],
-      ['admin', 'Admin', null, 0, 50, 1],
-    ]);
-    expect(body.columns.find((c) => c.key === '14').is_active).toBe(false);
-  });
-
-
-
-
-
-
-
+test(`GET ${URL}: entries cancelled by an old reversal are left out of every column and the totals`, async ({ request }) => {
+  const res = await request.get(`${URL}?date=${DAY}`, { headers: asAdmin() });
+  expect(res.status()).toBe(200);
+  const body = await res.json();
+  // ravi recorded 300 and 999 on the day; the 999 was cancelled by an old reversal
+  expect(body.columns.find((c) => c.key === '11')).toMatchObject({ credit_given: 300, customers: 1 });
+  expect(body.rows.find((r) => r.customer_id === 3).cells['11']).toBeUndefined();
+  expect(body.totals.credit_given).toBe(300 + 150.5 + 80);
+  expect(body.totals.recovered).toBe(200 + 50);
 });
