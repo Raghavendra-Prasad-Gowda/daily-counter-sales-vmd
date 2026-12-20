@@ -8,7 +8,7 @@ const DateRangePicker = ({ fromDate, toDate, maxDate, onChange }) => (
             <span className="text-sm font-medium text-gray-600">From:</span>
             <div className="flex items-center bg-white px-3 py-2 md:py-3 rounded-lg border border-gray-200 shadow-sm min-h-[44px]">
                 <input
-                    type="date" value={fromDate} max={maxDate}
+                    type="date" aria-label="From date" value={fromDate} max={maxDate}
                     onChange={e => {
                         const val = e.target.value;
                         onChange(val, val > toDate ? val : toDate);
@@ -21,7 +21,7 @@ const DateRangePicker = ({ fromDate, toDate, maxDate, onChange }) => (
             <span className="text-sm font-medium text-gray-600">To:</span>
             <div className="flex items-center bg-white px-3 py-2 md:py-3 rounded-lg border border-gray-200 shadow-sm min-h-[44px]">
                 <input
-                    type="date" value={toDate} min={fromDate} max={maxDate}
+                    type="date" aria-label="To date" value={toDate} min={fromDate} max={maxDate}
                     onChange={e => {
                         const val = e.target.value;
                         onChange(val < fromDate ? val : fromDate, val);

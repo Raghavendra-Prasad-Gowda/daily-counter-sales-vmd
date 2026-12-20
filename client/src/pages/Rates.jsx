@@ -305,10 +305,10 @@ const Rates = () => {
                                             <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 text-center">{new Date(rate.effective_date).toLocaleDateString()}</td>
                                             {isAdmin && (
                                                 <td className="px-6 py-4 whitespace-nowrap text-center text-sm font-medium">
-                                                    <button onClick={() => handleEdit(rate)} className="text-blue-600 hover:text-blue-900">
+                                                    <button onClick={() => handleEdit(rate)} aria-label={`Edit rate for ${rate.product.name}`} className="text-blue-600 hover:text-blue-900">
                                                         <Edit2 className="w-4 h-4" />
                                                     </button>
-                                                    <button onClick={() => handleDeleteClick(rate)} className="text-red-600 hover:text-red-900 ml-4">
+                                                    <button onClick={() => handleDeleteClick(rate)} aria-label={`Delete rate for ${rate.product.name}`} className="text-red-600 hover:text-red-900 ml-4">
                                                         <Trash2 className="w-4 h-4" />
                                                     </button>
                                                 </td>

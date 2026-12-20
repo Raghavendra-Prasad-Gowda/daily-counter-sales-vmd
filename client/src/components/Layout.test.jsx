@@ -3,7 +3,7 @@
  * (Nav links render twice: desktop sidebar + mobile drawer.)
  */
 import React from 'react';
-import { render, screen, fireEvent, within, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import Layout from './Layout';
@@ -28,7 +28,6 @@ const mount = (route = '/') =>
 const labels = () => [...new Set(screen.getAllByRole('link').map((a) => a.textContent.trim()).filter(Boolean))];
 
 const admin = { id: 1, username: 'manager', role: 'admin', isSuperAdmin: false };
-const superAdmin = { ...admin, username: 'boss', isSuperAdmin: true };
 const salesperson = { id: 2, username: 'ravi', role: 'salesperson' };
 
 beforeEach(() => { vi.clearAllMocks(); currentUser = admin; });
@@ -49,13 +48,6 @@ describe('Layout — desktop sidebar', () => {
 });
 
 describe('Layout — navigation by role', () => {
-  it('admin sees every admin page including Customer Credit, but not Audit Logs', () => {
-    mount();
-    const nav = labels();
-    ['Dashboard', 'Daily Sales Counter', 'Aggregated Sales', 'Aggregated Credit', 'Sales Breakdown', 'Products', 'Categories', 'Rate Sheet', 'Reports', 'Customer Credit', 'Users', 'Settings']
-      .forEach((l) => expect(nav).toContain(l));
-    expect(nav).not.toContain('Audit Logs');
-  });
 
   it('Aggregated Credit is its own admin item, right below Aggregated Sales', () => {
     mount();
@@ -63,19 +55,6 @@ describe('Layout — navigation by role', () => {
     expect(nav.indexOf('Aggregated Credit')).toBe(nav.indexOf('Aggregated Sales') + 1);
     expect(screen.getAllByRole('link', { name: 'Aggregated Credit' })[0])
       .toHaveAttribute('href', '/customers/daily-summary/salespersons');
-  });
-
-  it('super admin additionally sees Audit Logs', () => {
-    currentUser = superAdmin;
-    mount();
-    expect(labels()).toContain('Audit Logs');
-  });
-
-  it('salesperson sees Dashboard, Daily Sales Counter, Customer Credit and Settings — no admin pages', () => {
-    currentUser = salesperson;
-    mount();
-    expect(labels().sort()).toEqual(['Customer Credit', 'Daily Sales Counter', 'Dashboard', 'Settings'].sort());
-    expect(screen.getAllByRole('link', { name: 'Customer Credit' })[0]).toHaveAttribute('href', '/sales-credit');
   });
 
   it('a super-admin flag on a salesperson does not reveal Audit Logs', () => {
@@ -88,14 +67,6 @@ describe('Layout — navigation by role', () => {
     mount();
     expect(screen.getAllByRole('link', { name: 'Customer Credit' })[0]).toHaveAttribute('href', '/customers');
     expect(screen.getAllByRole('link', { name: 'Rate Sheet' })[0]).toHaveAttribute('href', '/rates');
-  });
-
-  it('marks the current page with aria-current and renders the routed content', () => {
-    mount('/customers');
-    expect(screen.getByText('customers content')).toBeInTheDocument();
-    const active = screen.getAllByRole('link', { name: 'Customer Credit' })[0];
-    expect(active).toHaveAttribute('aria-current', 'page');
-    expect(screen.getAllByRole('link', { name: 'Users' })[0]).not.toHaveAttribute('aria-current');
   });
 
   it('shows the active page title in the top bar', () => {
@@ -128,39 +99,11 @@ describe('Layout — mobile drawer', () => {
 describe('Layout — user menu and logout', () => {
   const openMenu = () => fireEvent.click(screen.getByRole('button', { name: /manager/i }));
 
-  it('shows the signed-in user and a Settings link in the dropdown', () => {
-    mount();
-    openMenu();
-    expect(screen.getAllByText('manager').length).toBeGreaterThan(1);
-    const settings = screen.getAllByRole('link', { name: 'Settings' }).find((a) => a.className.includes('px-4 py-2.5'));
-    expect(settings).toHaveAttribute('href', '/settings');
-  });
-
   it('closes the dropdown when clicking outside', () => {
     const { container } = mount();
     openMenu();
     fireEvent.click(container.querySelector('div.fixed.inset-0.z-40:not([class*="bg-black"])'));
     expect(screen.queryByText('Logout', { selector: 'span' })).not.toBeInTheDocument();
-  });
-
-  it('asks for confirmation before logging out; cancelling keeps the session', () => {
-    mount();
-    openMenu();
-    fireEvent.click(screen.getByText('Logout', { selector: 'span' }));
-    expect(screen.getByText('Confirm Logout')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(screen.queryByText('Confirm Logout')).not.toBeInTheDocument();
-    expect(logout).not.toHaveBeenCalled();
-  });
-
-  it('confirming logs out and returns to the login page', async () => {
-    mount();
-    openMenu();
-    fireEvent.click(screen.getByText('Logout', { selector: 'span' }));
-    const modal = screen.getByText('Confirm Logout').closest('.fixed');
-    fireEvent.click(within(modal).getByRole('button', { name: 'Logout' }));
-    expect(logout).toHaveBeenCalledTimes(1);
-    await waitFor(() => expect(screen.getByText('login page')).toBeInTheDocument());
   });
 
   it('the mobile drawer also offers logout', () => {

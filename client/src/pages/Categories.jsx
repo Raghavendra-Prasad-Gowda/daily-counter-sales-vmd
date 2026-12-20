@@ -210,11 +210,11 @@ const Categories = () => {
                                     </span>
                                 </td>
                                 <td className="px-6 py-4 whitespace-nowrap text-center text-sm font-medium">
-                                    <button onClick={() => handleEdit(category)} className="text-blue-600 hover:text-blue-900 mr-4">
+                                    <button onClick={() => handleEdit(category)} aria-label={`Edit ${category.name}`} className="text-blue-600 hover:text-blue-900 mr-4">
                                         <Edit2 className="w-4 h-4" />
                                     </button>
                                     {category.is_active && (
-                                        <button onClick={() => handleDeleteClick(category)} className="text-red-600 hover:text-red-900">
+                                        <button onClick={() => handleDeleteClick(category)} aria-label={`Archive ${category.name}`} className="text-red-600 hover:text-red-900">
                                             <Archive className="w-4 h-4" />
                                         </button>
                                     )}

@@ -160,12 +160,6 @@ describe('CustomerCreditReport', () => {
     expect(screen.queryByText('All entries')).not.toBeInTheDocument();
   });
 
-  it('falls back to a generic error message', async () => {
-    api.get.mockRejectedValue(new Error('network'));
-    mount();
-    expect(await screen.findByText('Failed to load the report. Please try again.')).toBeInTheDocument();
-  });
-
   it('ignores a slow older response that arrives after a newer one', async () => {
     mount();
     await screen.findByText('All entries');

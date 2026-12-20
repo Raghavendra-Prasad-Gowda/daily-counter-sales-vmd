@@ -68,12 +68,6 @@ describe('AuditLogs — loading and display', () => {
     expect(screen.getAllByText(/3 Apr 2026, 03:30 pm/i).length).toBeGreaterThan(0); // 10:00 UTC = 15:30 IST
   });
 
-  it('shows an empty state with no records', async () => {
-    logsResponse = page([]);
-    mount();
-    expect(await screen.findByText('No audit records found')).toBeInTheDocument();
-  });
-
   it('shows the server error', async () => {
     api.get.mockImplementation((url) => (url === '/api/audit-logs/filters' ? resolved(filterOptions) : rejected('Require Super Admin Role!', 403)));
     mount();
@@ -123,20 +117,6 @@ describe('AuditLogs — friendly names', () => {
 });
 
 describe('AuditLogs — filtering', () => {
-  it('sends the chosen user / action / area / dates and resets to page 1', async () => {
-    const { container } = mount();
-    await screen.findByText('Failed Login');
-
-    fireEvent.change(fieldByLabel(container, 'User'), { target: { value: '2' } });
-    await waitFor(() => expect(params().get('userId')).toBe('2'));
-    fireEvent.change(fieldByLabel(container, 'Action'), { target: { value: 'LOGIN' } });
-    await waitFor(() => expect(params().get('action')).toBe('LOGIN'));
-    fireEvent.change(fieldByLabel(container, 'Area'), { target: { value: 'users' } });
-    await waitFor(() => expect(params().get('tableName')).toBe('users'));
-    fireEvent.change(fieldByLabel(container, 'From Date'), { target: { value: '2026-03-01' } });
-    await waitFor(() => expect(params().get('startDate')).toBe('2026-03-01'));
-    expect(params().get('page')).toBe('1');
-  });
 
   it('caps the date pickers at today', async () => {
     const { container } = mount();

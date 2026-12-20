@@ -1,0 +1,111 @@
+import crypto from 'node:crypto';
+import { test, expect } from '../src/fixtures';
+import { Common, field } from '../src/pages/common';
+import { CustomersPage } from '../src/pages/customers';
+import { istDate } from '../src/dates';
+
+// The salesperson's Customer Credit page (/sales-credit): read every customer, record credit and payments, never edit.
+test.describe('Salesperson customer credit', () => {
+  test('a salesperson records a credit and a payment; the ledger is read-only and the admin sees who added them', async ({ salesPage, adminPage, make, run }) => {
+    const customer = await make.customer();
+    const product = await make.product({ unit: 'Packets' });
+    const page = salesPage;
+    const customers = new CustomersPage(page);
+    await customers.open('/sales-credit');
+    await expect(page.getByText('Select a customer')).toBeVisible();
+    await customers.openCustomer(customer.name);
+    await expect(page.getByRole('link', { name: customer.mobile })).toHaveAttribute('href', `tel:${customer.mobile}`);
+
+    const credit = await customers.ledger.addCredit('480', { products: [[product.name, '12']], note: 'Hotel order' });
+    await credit.getByRole('button', { name: 'Save' }).click();
+    await new Common(page).expectSuccess('Credit recorded');
+
+    await page.getByRole('button', { name: 'Record Payment' }).click();
+    const payment = customers.ledger.form('Record Payment');
+    await expect(payment.getByRole('button', { name: 'Full amount ₹480.00' })).toBeVisible();
+    await customers.ledger.amount(payment).fill('200');
+    await field(payment, 'Payment mode').selectOption({ label: 'Cash' });
+    await payment.getByRole('button', { name: 'Save' }).click();
+    await new Common(page).expectSuccess('Payment recorded');
+
+    await page.reload();
+    await customers.openCustomer(customer.name);
+    await expect(page.getByTestId('balance')).toHaveText('₹280.00');
+    await expect(customers.item(customer.name)).toContainText('₹280.00');
+    await expect(customers.ledger.row(0).nth(5)).toHaveText('−₹200.00');
+    await expect(customers.ledger.row(1).nth(2)).toHaveText(`${product.name} × 12 Packets`);
+    await expect(customers.ledger.row(1).nth(4)).toHaveText(run.sales!.username);
+    // No corrections from the salesperson side.
+    await expect(page.getByRole('button', { name: 'Edit entry' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Delete entry' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Add Customer' })).toHaveCount(0);
+
+    // The admin sees the same two entries, credited to the salesperson.
+    const admin = new CustomersPage(adminPage);
+    await admin.open();
+    await admin.openCustomer(customer.name);
+    await admin.ledger.expectBalance('Balance owed', '₹280.00');
+    await expect(admin.ledger.row(0).nth(4)).toHaveText(run.sales!.username);
+    await expect(admin.ledger.row(1).nth(4)).toHaveText(run.sales!.username);
+  });
+
+  test('a salesperson collecting more than is owed is told the extra becomes an advance', async ({ salesPage, make }) => {
+    const customer = await make.customer();
+    await make.entry(customer.id, { type: 'CREDIT_GIVEN', amount: 700 });
+    const customers = new CustomersPage(salesPage);
+    await customers.open('/sales-credit');
+    await customers.openCustomer(customer.name);
+    const form = await customers.ledger.recordPayment('1000', { mode: 'UPI' });
+    await expect(form.getByText('₹300.00 is more than the ₹700.00 owed. The extra ₹300.00 will be saved as advance.')).toBeVisible();
+    await form.getByRole('button', { name: 'Save' }).click();
+    await new Common(salesPage).expectSuccess('Payment recorded');
+    await expect(salesPage.getByText('Advance held', { exact: false }).first()).toBeVisible();
+    await expect(salesPage.getByTestId('balance')).toHaveText('Adv ₹300.00');
+  });
+
+  test('a locked earlier date blocks saving in the form; an open earlier date saves', async ({ salesPage, adminApi, make, onCleanup }) => {
+    const customer = await make.customer();
+    // Two far-past dates nobody works on. Looking up a past day locks it (the on-demand auto-lock), so the open one is
+    // locked and then unlocked by the admin, which the auto-lock respects.
+    const locked = istDate(-(3650 + crypto.randomInt(0, 33000)));
+    const open = istDate(-(3650 + crypto.randomInt(0, 33000)));
+    test.skip(locked === open, 'picked the same date twice');
+    await adminApi.must('POST', `/api/inventory/lock/${locked}`);
+    await adminApi.must('POST', `/api/inventory/lock/${open}`);
+    await adminApi.must('DELETE', `/api/inventory/lock/${open}`);
+    onCleanup(() => adminApi.del(`/api/inventory/lock/${locked}`));
+
+    const page = salesPage;
+    const customers = new CustomersPage(page);
+    await customers.open('/sales-credit');
+    await customers.openCustomer(customer.name);
+    const form = await customers.ledger.addCredit('60');
+    await expect(form.getByLabel('Date')).toHaveValue(istDate());
+    await expect(form.getByLabel('Date')).toHaveAttribute('max', istDate()); // never a future date
+    await form.getByLabel('Date').fill(locked);
+    await expect(form.getByRole('alert')).toHaveText('This date is locked. Pick another date or contact admin.');
+    await expect(form.getByRole('button', { name: 'Save' })).toBeDisabled();
+
+    await form.getByLabel('Date').fill(open);
+    await expect(form.getByRole('alert')).toHaveCount(0);
+    await form.getByRole('button', { name: 'Save' }).click();
+    await new Common(page).expectSuccess('Credit recorded');
+    await expect(page.getByTestId('balance')).toHaveText('₹60.00');
+  });
+
+  test('when the admin locks customer credit for the shift today, the page is read-only @shared-state', async ({ salesPage, adminApi, make, run, onCleanup }) => {
+    const customer = await make.customer();
+    const today = istDate();
+    const before = ((await adminApi.must('GET', `/api/inventory/lock/shift-lock/${today}`)) as any[]).find((l) => l.shift_id === run.sales!.shiftId);
+    test.skip(Boolean(before?.credit_locked), "today's credit is already locked for the shift");
+    await adminApi.must('POST', `/api/inventory/lock/shift-lock/${today}/${run.sales!.shiftId}?scope=credit`);
+    onCleanup(() => adminApi.del(`/api/inventory/lock/shift-lock/${today}/${run.sales!.shiftId}?scope=credit`));
+
+    const customers = new CustomersPage(salesPage);
+    await customers.open('/sales-credit');
+    await expect(salesPage.getByRole('status').filter({ hasText: 'Customer credit is locked for your shift today.' })).toBeVisible();
+    await customers.openCustomer(customer.name);
+    await expect(salesPage.getByRole('button', { name: 'Record Payment' })).toBeDisabled();
+    await expect(salesPage.getByRole('button', { name: 'Add Credit' })).toBeDisabled();
+  });
+});

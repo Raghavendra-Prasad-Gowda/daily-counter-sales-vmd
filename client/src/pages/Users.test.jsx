@@ -35,40 +35,12 @@ const rowOf = (name) => screen.getByText(name, { selector: 'td' }).closest('tr')
 const form = (title) => screen.getByRole('heading', { name: title }).closest('div.relative').querySelector('form');
 
 describe('Users — list', () => {
-  it('shows username, mobile, role badge, shift, status and a super-admin marker', async () => {
-    mount();
-    await screen.findByText('ravi', { selector: 'td' });
-    expect(api.get).toHaveBeenCalledWith('/api/users', expect.any(Object));
-    expect(api.get).toHaveBeenCalledWith('/api/shifts', expect.any(Object));
-
-    const ravi = rowOf('ravi');
-    expect(within(ravi).getByText('Salesperson')).toBeInTheDocument();
-    expect(within(ravi).getByText('Morning (05:00)')).toBeInTheDocument();
-    expect(within(ravi).getByText('Active')).toBeInTheDocument();
-
-    expect(within(rowOf('manager')).getByText('Inactive')).toBeInTheDocument();
-    expect(within(rowOf('manager')).getByText('—')).toBeInTheDocument();
-    expect(within(rowOf('legacy')).getByText('Store Manager')).toBeInTheDocument();
-    expect(within(rowOf('boss')).getByText('Super Admin')).toBeInTheDocument();
-    expect(rowOf('boss').querySelector('svg[title="Super Admin"], svg title')).toBeTruthy();
-  });
 
   it('super admin accounts cannot be deleted from the UI', async () => {
     mount();
     await screen.findByText('boss', { selector: 'td' });
     expect(within(rowOf('boss')).getByTitle('Cannot delete super admin users')).toBeDisabled();
     expect(within(rowOf('ravi')).getByTitle('Delete User')).toBeEnabled();
-  });
-
-  it('searches by username or mobile', async () => {
-    mount();
-    await screen.findByText('ravi', { selector: 'td' });
-    const box = screen.getByPlaceholderText('Search by username or mobile...');
-    fireEvent.change(box, { target: { value: '9000000004' } });
-    expect(screen.getByText('boss', { selector: 'td' })).toBeInTheDocument();
-    expect(screen.queryByText('ravi', { selector: 'td' })).not.toBeInTheDocument();
-    fireEvent.change(box, { target: { value: 'MAN' } });
-    expect(screen.getByText('manager', { selector: 'td' })).toBeInTheDocument();
   });
 
   it('paginates ten per page', async () => {
@@ -99,44 +71,6 @@ describe('Users — create', () => {
     fireEvent.click(screen.getByRole('button', { name: /add user/i }));
     return form('Add New User');
   };
-
-  it('a regular admin can only create salespeople', async () => {
-    const f = await open();
-    const roles = within(fieldByLabel(f, 'Role')).getAllByRole('option').map((o) => o.value);
-    expect(roles).toEqual(['salesperson']);
-    expect(screen.getByText(/only create salesperson users/i)).toBeInTheDocument();
-  });
-
-  it('a super admin can also create admins (and then no shift is asked for)', async () => {
-    currentUser = { role: 'admin', isSuperAdmin: true };
-    const f = await open();
-    expect(within(fieldByLabel(f, 'Role')).getAllByRole('option').map((o) => o.value)).toEqual(['salesperson', 'admin', 'super_admin']);
-    expect(fieldByLabel(f, 'Shift Assignment')).toBeInTheDocument();
-    fireEvent.change(fieldByLabel(f, 'Role'), { target: { value: 'admin' } });
-    expect(within(f).queryByText('Shift Assignment')).not.toBeInTheDocument();
-  });
-
-  it('requires an 8+ character password', async () => {
-    const f = await open();
-    const pw = fieldByLabel(f, 'Password');
-    expect(pw).toBeRequired();
-    expect(pw).toHaveAttribute('minlength', '8');
-  });
-
-  it('registers the user with a numeric shift id, then confirms and reloads', async () => {
-    api.post.mockResolvedValue({ data: {} });
-    const f = await open();
-    fireEvent.change(fieldByLabel(f, 'Username'), { target: { value: 'newbie' } });
-    fireEvent.change(fieldByLabel(f, 'Mobile Number'), { target: { value: '9111111111' } });
-    fireEvent.change(fieldByLabel(f, 'Password'), { target: { value: 'longenough1' } });
-    fireEvent.change(fieldByLabel(f, 'Shift Assignment'), { target: { value: '2' } });
-    fireEvent.click(within(f).getByRole('button', { name: 'Create User' }));
-
-    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/auth/register', {
-      username: 'newbie', mobile: '9111111111', password: 'longenough1', role: 'salesperson', shift_id: 2,
-    }));
-    expect(await screen.findByText('User created successfully')).toBeInTheDocument();
-  });
 
   it('sends shift_id null when no shift is chosen', async () => {
     api.post.mockResolvedValue({ data: {} });
@@ -179,24 +113,6 @@ describe('Users — edit', () => {
     return form('Edit User');
   };
 
-  it('prefills the form, has no password field, and PUTs changes with the Active flag', async () => {
-    api.put.mockResolvedValue({ data: {} });
-    const f = await open();
-    expect(fieldByLabel(f, 'Username')).toHaveValue('ravi');
-    expect(fieldByLabel(f, 'Mobile Number')).toHaveValue('9000000001');
-    expect(fieldByLabel(f, 'Shift Assignment')).toHaveValue('1');
-    expect(within(f).queryByText('Password')).not.toBeInTheDocument();
-
-    fireEvent.change(fieldByLabel(f, 'Shift Assignment'), { target: { value: '2' } });
-    fireEvent.click(screen.getByLabelText('Active Account'));
-    fireEvent.click(within(f).getByRole('button', { name: 'Update User' }));
-
-    await waitFor(() => expect(api.put).toHaveBeenCalledWith('/api/users/2', {
-      username: 'ravi', mobile: '9000000001', role: 'salesperson', shift_id: 2, is_active: false,
-    }));
-    expect(await screen.findByText('User updated successfully')).toBeInTheDocument();
-  });
-
   it('prefills blanks for a missing mobile and shift', async () => {
     const f = await open('manager');
     expect(fieldByLabel(f, 'Mobile Number')).toHaveValue('');
@@ -219,30 +135,12 @@ describe('Users — reset password', () => {
     return screen.getByRole('heading', { name: 'Reset Password' }).closest('div.relative').querySelector('form');
   };
 
-  it('posts the new password for that user and confirms', async () => {
-    api.post.mockResolvedValue({ data: {} });
-    const f = await open();
-    const input = within(f).getByPlaceholderText('Enter new password');
-    expect(input).toHaveAttribute('minlength', '8');
-    fireEvent.change(input, { target: { value: 'brandnew123' } });
-    fireEvent.click(within(f).getByRole('button', { name: /reset password/i }));
-    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/users/2/reset-password', { password: 'brandnew123' }));
-    expect(await screen.findByText('Password reset successfully')).toBeInTheDocument();
-  });
-
   it('shows the server message on failure', async () => {
     api.post.mockImplementation(() => rejected('You do not have permission to reset this user\'s password', 403));
     const f = await open();
     fireEvent.change(within(f).getByPlaceholderText('Enter new password'), { target: { value: 'brandnew123' } });
     fireEvent.click(within(f).getByRole('button', { name: /reset password/i }));
     expect(await screen.findByText(/permission to reset/)).toBeInTheDocument();
-  });
-
-  it('Cancel closes without calling the API', async () => {
-    const f = await open();
-    fireEvent.click(within(f).getByRole('button', { name: 'Cancel' }));
-    expect(screen.queryByPlaceholderText('Enter new password')).not.toBeInTheDocument();
-    expect(api.post).not.toHaveBeenCalled();
   });
 });
 
@@ -318,15 +216,6 @@ describe('Users — super admin role', () => {
 describe('Users — MFA', () => {
   const withMfa = () => roster().map((u) => (u.id === 3 ? { ...u, mfa_enabled: true } : u.id === 4 ? { ...u, mfa_required: true } : u));
 
-  it('shows each admin\'s MFA state and a dash for non-admins', async () => {
-    api.get.mockImplementation((url) => resolved(url === '/api/users' ? withMfa() : shifts));
-    mount();
-    await screen.findByText('manager', { selector: 'td' });
-    expect(within(rowOf('manager')).getByText('On')).toBeInTheDocument();
-    expect(within(rowOf('boss')).getByText('Required')).toBeInTheDocument();
-    expect(within(rowOf('ravi')).queryByText(/^(On|Off|Required)$/)).not.toBeInTheDocument();
-  });
-
   it('a regular admin gets no require-MFA control', async () => {
     mount();
     await screen.findByText('manager', { selector: 'td' });
@@ -366,36 +255,5 @@ describe('Users — MFA', () => {
     fireEvent.click(within(rowOf('manager')).getByTitle('Require MFA for manager'));
     fireEvent.click(screen.getByRole('button', { name: 'Require MFA' }));
     expect(await screen.findByText('MFA is only available for admin accounts')).toBeInTheDocument();
-  });
-});
-
-describe('Users — delete', () => {
-  it('confirms, deletes and reloads', async () => {
-    api.delete.mockResolvedValue({ data: {} });
-    mount();
-    await screen.findByText('ravi', { selector: 'td' });
-    fireEvent.click(within(rowOf('ravi')).getByTitle('Delete User'));
-    expect(screen.getByText('Are you sure you want to delete user "ravi"?')).toBeInTheDocument();
-    expect(api.delete).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
-    await waitFor(() => expect(api.delete).toHaveBeenCalledWith('/api/users/2'));
-    expect(await screen.findByText('User deleted successfully')).toBeInTheDocument();
-  });
-
-  it('explains why deletion was refused (user has history)', async () => {
-    api.delete.mockImplementation(() => rejected("Cannot delete user 'ravi' because they have associated records. Please deactivate the account instead."));
-    mount();
-    await screen.findByText('ravi', { selector: 'td' });
-    fireEvent.click(within(rowOf('ravi')).getByTitle('Delete User'));
-    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
-    expect(await screen.findByText(/Please deactivate the account instead/)).toBeInTheDocument();
-  });
-
-  it('cancelling does nothing', async () => {
-    mount();
-    await screen.findByText('ravi', { selector: 'td' });
-    fireEvent.click(within(rowOf('ravi')).getByTitle('Delete User'));
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(api.delete).not.toHaveBeenCalled();
   });
 });

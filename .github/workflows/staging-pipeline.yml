@@ -126,7 +126,7 @@ jobs:
     # Pinned: ubuntu-latest moved to 26.04, where Playwright 1.63 refuses to install Chromium
     # ("Playwright does not support chromium on ubuntu26.04-x64"). Move on once Playwright supports it.
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     environment: staging
     defaults:
       run:
@@ -147,6 +147,13 @@ jobs:
           WEB_BASE_URL: ${{ env.WEB_URL }}
           # Lets the browser past Vercel Deployment Protection on the testing project.
           VERCEL_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+          # Journeys arrange data through the API and reuse one session per role (same accounts as the API suite).
+          API_BASE_URL: ${{ env.API_URL }}
+          E2E_ADMIN_USERNAME: ${{ secrets.E2E_ADMIN_USERNAME }}
+          E2E_ADMIN_PASSWORD: ${{ secrets.E2E_ADMIN_PASSWORD }}
+          E2E_SUPERADMIN_USERNAME: ${{ secrets.E2E_SUPERADMIN_USERNAME }}
+          E2E_SUPERADMIN_PASSWORD: ${{ secrets.E2E_SUPERADMIN_PASSWORD }}
+          E2E_STRICT: ${{ vars.E2E_STRICT }}
         run: npm test
       - name: Summarise tests
         if: always()

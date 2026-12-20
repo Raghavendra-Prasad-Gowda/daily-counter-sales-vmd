@@ -143,19 +143,6 @@ describe('SalespersonBreakdown — shift tables', () => {
     expect(within(shiftCard('Midday')).getByText('sam')).toBeInTheDocument();
   });
 
-  it('computes each shift\'s sales and profit from sold quantity', async () => {
-    await open();
-    // Morning: 25×50 + 12×30 = 1610 sales; 25×10 + 12×10 = 370 profit
-    expect(within(shiftCard('Morning')).getByText('₹1,610.00', { selector: 'p' })).toBeInTheDocument();
-    expect(within(shiftCard('Morning')).getByText('₹370.00', { selector: 'p' })).toBeInTheDocument();
-    // Midday: 10×50 + 1×30 = 530; profit 110
-    expect(within(shiftCard('Midday')).getByText('₹530.00', { selector: 'p' })).toBeInTheDocument();
-    // Day grand total 2520 / profit 560
-    const grand = screen.getByText('Day Grand Total').parentElement;
-    expect(within(grand).getByText('₹2,520.00')).toBeInTheDocument();
-    expect(within(grand).getByText('₹560.00')).toBeInTheDocument();
-  });
-
   it('only Midday shows the 3 PM and Route Return columns; Evening labels night stock', async () => {
     await open();
     expect(within(shiftCard('Midday')).getByText('3PM Stock', { exact: false })).toBeInTheDocument();

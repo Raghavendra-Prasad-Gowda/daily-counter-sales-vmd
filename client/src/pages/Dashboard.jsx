@@ -103,6 +103,7 @@ const Dashboard = () => {
                         <span className="text-sm font-bold text-gray-700 whitespace-nowrap">Sales Overview for</span>
                         <input
                             type="date"
+                            aria-label="Sales overview date"
                             value={date}
                             max={getIndiaDate()}
                             onChange={(e) => setDate(e.target.value)}

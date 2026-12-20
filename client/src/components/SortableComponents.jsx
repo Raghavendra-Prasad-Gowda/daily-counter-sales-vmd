@@ -210,6 +210,7 @@ const SortableProductRow = ({
                                     min="0"
                                     step="0.01"
                                     value={data.stock_received}
+                                    aria-label={`Stock received for ${product.type || product.name}`}
                                     onChange={(e) => handleInputChange(product.id, 'stock_received', e.target.value)}
                                     disabled={isDisabled}
                                     className={clsx(
@@ -234,6 +235,7 @@ const SortableProductRow = ({
                                         min="0"
                                         step="0.01"
                                         value={data.stock_3pm_received ?? ''}
+                                        aria-label={`3 PM stock for ${product.type || product.name}`}
                                         onChange={(e) => handleInputChange(product.id, 'stock_3pm_received', e.target.value)}
                                         disabled={isDisabled}
                                         className={clsx(
@@ -259,6 +261,7 @@ const SortableProductRow = ({
                                         min="0"
                                         step="0.01"
                                         value={data.route_return}
+                                        aria-label={`Route return for ${product.type || product.name}`}
                                         onChange={(e) => handleInputChange(product.id, 'route_return', e.target.value)}
                                         disabled={isDisabled}
                                         className={clsx(
@@ -289,6 +292,7 @@ const SortableProductRow = ({
                             min="0"
                             step="0.01"
                             value={data.night_stock}
+                            aria-label={`Stock remaining for ${product.type || product.name}`}
                             onChange={(e) => handleInputChange(product.id, 'night_stock', e.target.value)}
                             disabled={isDisabled}
                             className={clsx(

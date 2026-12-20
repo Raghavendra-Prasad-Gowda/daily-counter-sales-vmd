@@ -548,6 +548,7 @@ const SalespersonReport = () => {
                             <span className="text-sm font-medium text-gray-600">Salesperson:</span>
                             <div className="flex items-center bg-white px-3 py-2 md:py-3 rounded-lg border border-gray-200 shadow-sm min-h-[44px]">
                                 <select
+                                    aria-label="Salesperson"
                                     value={selectedUserId}
                                     onChange={e => setSelectedUserId(e.target.value)}
                                     className="outline-none text-gray-700 font-medium pr-2 bg-transparent touch-manipulation"

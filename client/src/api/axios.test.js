@@ -95,6 +95,14 @@ describe('response interceptor', () => {
     expect(window.location.href).toBe('/dashboard');
   });
 
+  it('does NOT reload the login page on a wrong password, so its message stays', async () => {
+    await expect(captured.responseErr({
+      config: { url: '/api/auth/login' },
+      response: { status: 401, data: { message: 'Invalid username or password' } },
+    })).rejects.toBeTruthy();
+    expect(window.location.href).not.toBe('/login');
+  });
+
   it('forces logout when the token is missing entirely (403 "No token provided!")', async () => {
     seedSession();
     await expect(failWith(403, 'No token provided!')).rejects.toBeTruthy();

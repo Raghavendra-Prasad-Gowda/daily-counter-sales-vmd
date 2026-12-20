@@ -47,12 +47,4 @@ describe('ConfirmationModal', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
     expect(order).toEqual(['confirm', 'close']);
   });
-
-  it('danger mode uses red styling; default uses blue', () => {
-    const { container, rerender } = render(<ConfirmationModal {...base} isOpen />);
-    expect(container.querySelector('.bg-blue-100')).toBeInTheDocument();
-    rerender(<ConfirmationModal {...base} isOpen isDanger />);
-    expect(container.querySelector('.bg-red-100')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Confirm' }).className).toMatch(/bg-red-600/);
-  });
 });

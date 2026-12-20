@@ -36,11 +36,13 @@ api.interceptors.response.use(
     (error) => {
         if (error.response) {
             const { status, data } = error.response;
-            // A 401 during the MFA login steps (wrong code, or the short-lived
-            // pending token timed out) is a form error, not a lost session —
-            // redirecting would wipe the MFA screen's own message.
-            const isMfaStep = (error.config?.url || '').includes('/api/auth/mfa/');
-            if (!isMfaStep && (status === 401 || (status === 403 && data?.message === 'No token provided!'))) {
+            // A 401 from signing in (wrong password) or from the MFA login steps
+            // (wrong code, or the short-lived pending token timed out) is a form
+            // error, not a lost session — redirecting would reload the login
+            // page and wipe its own message.
+            const url = error.config?.url || '';
+            const isLoginStep = url.includes('/api/auth/login') || url.includes('/api/auth/mfa/');
+            if (!isLoginStep && (status === 401 || (status === 403 && data?.message === 'No token provided!'))) {
                 localStorage.removeItem('token');
                 localStorage.removeItem('user');
                 window.location.href = '/login';

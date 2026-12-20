@@ -206,6 +206,7 @@ const DailyInventory = () => {
                         <div className="flex items-center space-x-2 bg-white px-3 py-2 rounded-lg border border-gray-200 shadow-sm">
                             <input
                                 type="date"
+                                aria-label="Select date"
                                 value={selectedDate}
                                 max={maxDate}
                                 onChange={(e) => setSelectedDate(e.target.value)}
