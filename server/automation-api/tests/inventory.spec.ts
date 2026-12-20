@@ -39,6 +39,40 @@ test.describe('Daily stock entry (salesperson, first shift)', () => {
     expect(row.stock_received).toBe(2.5);
   });
 
+  test('negative quantities are saved and the totals carry the sign', async ({ admin, sales, make }) => {
+    const product = await make.product();
+    await admin.post('/api/rates', { product_id: product.id, purchase_price: 5, selling_price: 10, effective_date: today });
+    const save = await sales.post('/api/inventory/daily', { date: today, items: [{ product_id: product.id, stock_received: -3, night_stock: '-2' }] });
+    expect(save.status).toBe(200);
+
+    const row = rowFor((await sales.get(`/api/inventory/daily/${today}`)).body, product.id);
+    expect(row.stock_received).toBe(-3);
+    expect(row.night_stock).toBe(-2);
+    expect(row.total_stock).toBe(-3);   // 0 opening + (-3) received
+    expect(row.remaining).toBe(-1);     // -3 flow - (-2) closing
+    expect(row.total_cost).toBe(-10);   // -1 sold x 10
+  });
+
+  test('a negative closing quantity adds to what was sold', async ({ admin, sales, make }) => {
+    const product = await make.product();
+    await admin.post('/api/rates', { product_id: product.id, purchase_price: 5, selling_price: 10, effective_date: today });
+    await sales.post('/api/inventory/daily', { date: today, items: [{ product_id: product.id, stock_received: 10, night_stock: -4 }] });
+
+    const row = rowFor((await sales.get(`/api/inventory/daily/${today}`)).body, product.id);
+    expect(row.night_stock).toBe(-4);
+    expect(row.remaining).toBe(14);     // 10 - (-4)
+    expect(row.total_cost).toBe(140);
+  });
+
+  test('a negative value can be corrected to a positive one on the same row', async ({ sales, make }) => {
+    const product = await make.product();
+    await sales.post('/api/inventory/daily', { date: today, items: [{ product_id: product.id, stock_received: -5 }] });
+    await sales.post('/api/inventory/daily', { date: today, items: [{ product_id: product.id, stock_received: 5 }] });
+    const mine = ((await sales.get(`/api/inventory/daily/${today}`)).body as any[]).filter((r) => r.product_id === product.id);
+    expect(mine).toHaveLength(1);
+    expect(mine[0].stock_received).toBe(5);
+  });
+
   test('the price on the row comes from the server rate, not from the client', async ({ admin, sales, make }) => {
     const product = await make.product();
     await admin.post('/api/rates', { product_id: product.id, purchase_price: 30, selling_price: 44, effective_date: today });
