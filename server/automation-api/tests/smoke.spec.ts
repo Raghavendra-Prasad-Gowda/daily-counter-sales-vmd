@@ -8,9 +8,8 @@ test.describe('Backend health and edge @smoke', () => {
     expect(res.status).toBe(200);
     expect(res.body.status).toBe('healthy');
     expect(res.body.version).toBeTruthy();
-    // The pipeline passes the commit it is verifying; wait-for-backend.sh already decided the build is that commit
-    // (or one with identical server/ code).
-    if (env.expectedCommit) expect(res.body.commit).toBe(env.expectedCommit);
+    // The pipeline passes the build wait-for-backend.sh accepted and the pushed SHA: both carry the same server/ code.
+    if (env.expectedCommits.length) expect(env.expectedCommits).toContain(res.body.commit);
   });
 
   test('health does not leak secrets or internals @smoke', async ({ anon }) => {

@@ -59,7 +59,7 @@
 |---|---|
 | `unit-utils`, `ledger-filters` | Pure functions (stats, `parseId`, schemas, middleware, ledger maths, filters): exact and fast |
 | `settings-audit-locks`, `scripts` | Lock + propagation rolling back as one transaction, unlock, auto-lock with a frozen clock (India calendar day, nothing before 1 AM, never today, a manual unlock is respected), `lock-previous-dates` and `seed-super-admin` at startup |
-| `rates-logic`, `catalog`, `inventory-logic`, `app`, `sales-credit` | A failed rate write leaves the old rate, product + rate in one transaction, null / missing-shift openings, dev-only stack traces, DB failure while checking a role, login and sales-credit rate limits, an old duplicate entry (needs a 60 s wait live) |
+| `rates-logic`, `catalog`, `inventory-logic`, `app`, `sales-credit` | A failed rate write leaves the old rate, backdating judged by the India date just after IST midnight (needs a frozen clock; live only between 00:00 and 05:30 IST), audit-log day filters on India-time bounds (`settings-audit-locks`), product + rate in one transaction, null / missing-shift openings, dev-only stack traces, DB failure while checking a role, login and sales-credit rate limits, an old duplicate entry (needs a 60 s wait live) |
 | `access-control` | Fails when a route is added without a guard row; a deployed server cannot list its routes |
 | `slack`, `slack-events` | Delivery never breaks a request, ID resolution, shift / day-summary maths. A live run would post to a real channel |
 | `customers`, `customer-credit-aggregate` (legacy data) | `REVERSAL` and `OPENING` rows, and customers with no recorded creator, can no longer be created through the API |

@@ -278,7 +278,7 @@ All routes are under `/api/`. All routes require `verifyToken` unless explicitly
 | Method | Path | Middleware | Notes |
 |--------|------|-----------|-------|
 | GET | `/` | verifyToken | Non-admins: `purchase_price` is hidden. `?date=YYYY-MM-DD` for historical. |
-| POST | `/` | verifyToken, isAdmin | Super-admins can backdate `effective_date` |
+| POST | `/` | verifyToken, isAdmin | Super-admins can backdate `effective_date`; "past" means before today **in India**, not the server's UTC date (an admin is refused yesterday even between 00:00 and 05:30 IST) — same rule on `PUT` |
 | PUT | `/:id` | verifyToken, isAdmin | Changing `effective_date` creates new entry |
 | DELETE | `/:id` | verifyToken, isAdmin | Sets `is_current = false` only |
 
@@ -330,7 +330,7 @@ All routes are under `/api/`. All routes require `verifyToken` unless explicitly
 ### Audit Logs — `/api/audit-logs`
 | Method | Path | Middleware | Notes |
 |--------|------|-----------|-------|
-| GET | `/` | verifyToken, isSuperAdmin | Paginated log; filterable by userId, action, tableName, date range |
+| GET | `/` | verifyToken, isSuperAdmin | Paginated log; filterable by userId, action, tableName, date range. A `YYYY-MM-DD` `startDate` / `endDate` is a whole day **in India** (00:00 to 23:59:59.999 IST), not the server's UTC day; an unreadable date is 400 |
 | GET | `/filters` | verifyToken, isSuperAdmin | Distinct values for filter dropdowns |
 
 ### Customers (credit ledger) — `/api/customers`
@@ -516,7 +516,7 @@ Tests run the real Express app **in-process against a mocked Prisma client** —
 
 | Style | Files | Purpose |
 |-------|-------|---------|
-| Failure injection, clock and startup | `app`, `catalog`, `inventory-logic`, `rates-logic`, `settings-audit-locks`, `scripts`, `sales-credit` `.spec.js` | What a live server cannot be made to do: atomic lock + propagation rollback, product + rate in one transaction, a failed rate write leaves the old rate, auto-lock with a frozen India clock (before 1 AM, today, manual vs system unlock), startup scripts, CORS from `CLIENT_URL`, rate limits, role re-check on DB failure, shift states a shared database cannot hold (a shift with no users) |
+| Failure injection, clock and startup | `app`, `catalog`, `inventory-logic`, `rates-logic`, `settings-audit-locks`, `scripts`, `sales-credit` `.spec.js` | What a live server cannot be made to do: atomic lock + propagation rollback, product + rate in one transaction, a failed rate write leaves the old rate, rate backdating judged by the India date (frozen just after IST midnight), auto-lock with a frozen India clock (before 1 AM, today, manual vs system unlock), startup scripts, CORS from `CLIENT_URL`, rate limits, role re-check on DB failure, shift states a shared database cannot hold (a shift with no users) |
 | Old data and customers | `customers`, `customer-credit-aggregate`, `ledger-filters` `.spec.js` | Legacy `REVERSAL` / `OPENING` rows and creator-less customers the API can no longer create; ledger filter edge cases |
 | MFA | `mfa.spec.js` | Needs live TOTP codes; stays mocked by decision |
 | Slack | `slack`, `slack-events` `.spec.js` | Delivery never breaks a request, ID resolution, shift / day-summary maths. Card layout is deliberately not tested |
