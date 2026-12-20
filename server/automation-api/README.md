@@ -99,7 +99,7 @@ The customer-credit entry limit (20 a minute per salesperson) is handled by `Api
 unlocks every shift and the day afterwards, but the API cannot delete stock: each run leaves the throwaway salespersons'
 stock rows, deactivated E2E users, and inert next-day opening rows (`opening_stock` null) on those old dates.
 
-The mocked suite has 728 tests and this suite 414 (413 in the gate), so this is not a full conversion: see [COVERAGE.md](COVERAGE.md) for what
+The mocked suite has 416 tests and this suite 414 (413 in the gate), so this is not a full conversion: see [COVERAGE.md](COVERAGE.md) for what
 is covered, partly covered, still missing and kept mocked by design.
 
 ## Adding a spec

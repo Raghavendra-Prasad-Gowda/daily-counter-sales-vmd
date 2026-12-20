@@ -117,70 +117,15 @@ const actions = () => db.auditLogs.map((a) => a.action);
 // ─── Categories ──────────────────────────────────────────────────────────────
 
 test.describe('categories', () => {
-  test('GET lists categories in display order with product counts; ?active=true hides archived', async ({ request }) => {
-    db.categories.push({ id: 3, name: 'Old', description: null, is_active: false, display_order: 3 });
-    const all = await (await request.get('/api/categories', { headers: salesAuth() })).json();
-    expect(all.map((c) => c.name)).toEqual(['Milk', 'Curd', 'Old']);
-    expect(all[0]._count.products).toBe(2);
-
-    const active = await (await request.get('/api/categories?active=true', { headers: salesAuth() })).json();
-    expect(active.map((c) => c.name)).toEqual(['Milk', 'Curd']);
-  });
-
-  test('POST creates at the end of the order and audits', async ({ request }) => {
-    const res = await request.post('/api/categories', { headers: adminAuth(), data: { name: 'Ghee', description: 'Pure' } });
-    expect(res.status()).toBe(201);
-    expect(await res.json()).toMatchObject({ name: 'Ghee', display_order: 3, is_active: true });
-    expect(actions()).toContain('CATEGORY_CREATED');
-  });
 
 
-  test('PUT edits name/description and audits before/after', async ({ request }) => {
-    const res = await request.put('/api/categories/2', { headers: adminAuth(), data: { name: 'Curd & Dahi', description: 'New' } });
-    expect(res.status()).toBe(200);
-    expect(db.categories.find((c) => c.id === 2)).toMatchObject({ name: 'Curd & Dahi', description: 'New' });
-    const log = db.auditLogs.find((a) => a.action === 'CATEGORY_UPDATED');
-    expect(JSON.parse(log.old_values).name).toBe('Curd');
-  });
-
-  test('PUT is_active=false cascades: products inactive, their rates no longer current', async ({ request }) => {
-    const res = await request.put('/api/categories/1', { headers: adminAuth(), data: { is_active: false } });
-    expect(res.status()).toBe(200);
-    expect(db.products.filter((p) => p.category_id === 1).every((p) => p.is_active === false)).toBe(true);
-    expect(db.rates.filter((r) => [1, 2].includes(r.product_id)).every((r) => r.is_current === false)).toBe(true);
-    expect(db.rates.find((r) => r.product_id === 3).is_current).toBe(true); // other category untouched
-  });
-
-  test('PUT without is_active=false does not cascade', async ({ request }) => {
-    await request.put('/api/categories/1', { headers: adminAuth(), data: { description: 'x' } });
-    expect(db.products.find((p) => p.id === 1).is_active).toBe(true);
-  });
 
 
-  test('DELETE archives the category and cascades like a deactivation', async ({ request }) => {
-    const res = await request.delete('/api/categories/1', { headers: adminAuth() });
-    expect(res.status()).toBe(200);
-    expect(db.categories.find((c) => c.id === 1).is_active).toBe(false);
-    expect(db.categories).toHaveLength(2); // soft delete
-    expect(db.products.filter((p) => p.category_id === 1).every((p) => !p.is_active)).toBe(true);
-    expect(actions()).toContain('CATEGORY_DELETED');
-  });
 
 
-  test('PATCH /reorder applies the new order and audits; validates payload', async ({ request }) => {
-    const res = await request.patch('/api/categories/reorder', {
-      headers: adminAuth(),
-      data: { categoryOrders: [{ id: 1, display_order: 2 }, { id: 2, display_order: 1 }] },
-    });
-    expect(res.status()).toBe(200);
-    expect(db.categories.find((c) => c.id === 1).display_order).toBe(2);
-    expect(db.categories.find((c) => c.id === 2).display_order).toBe(1);
-    expect(actions()).toContain('CATEGORY_REORDERED');
 
-    expect((await request.patch('/api/categories/reorder', { headers: adminAuth(), data: { categoryOrders: [] } })).status()).toBe(400);
-    expect((await request.patch('/api/categories/reorder', { headers: adminAuth(), data: { categoryOrders: [{ id: 1, display_order: -1 }] } })).status()).toBe(400);
-    expect((await request.patch('/api/categories/reorder', { headers: adminAuth(), data: {} })).status()).toBe(400);
-  });
+
+
 });
 
 // ─── Products ────────────────────────────────────────────────────────────────
@@ -188,57 +133,12 @@ test.describe('categories', () => {
 test.describe('products', () => {
 
 
-  test('POST creates the product with a zero default rate and the next display order', async ({ request }) => {
-    const res = await request.post('/api/products', { headers: adminAuth(), data: { name: 'Buttermilk', type: 'BM', unit: 'pkt', category_id: 1 } });
-    expect(res.status()).toBe(201);
-    const product = await res.json();
-    expect(product).toMatchObject({ name: 'Buttermilk', display_order: 3, category_id: 1 });
-
-    const rate = db.rates.find((r) => r.product_id === product.id);
-    expect(rate).toMatchObject({ purchase_price: '0.00', selling_price: '0.00', is_current: true });
-    expect(actions()).toContain('PRODUCT_CREATED');
-  });
 
 
 
-  test('PUT edits fields and category (including clearing it)', async ({ request }) => {
-    const res = await request.put('/api/products/1', { headers: adminAuth(), data: { name: 'Toned Milk 1L', unit: 'ltr', category_id: 2 } });
-    expect(res.status()).toBe(200);
-    expect(db.products.find((p) => p.id === 1)).toMatchObject({ name: 'Toned Milk 1L', unit: 'ltr', category_id: 2 });
-
-    await request.put('/api/products/1', { headers: adminAuth(), data: { category_id: null } });
-    expect(db.products.find((p) => p.id === 1).category_id).toBeNull();
-    expect(actions()).toContain('PRODUCT_UPDATED');
-  });
-
-  test('PUT is_active=false retires the product rates in the same transaction', async ({ request }) => {
-    await request.put('/api/products/1', { headers: adminAuth(), data: { is_active: false } });
-    expect(db.products.find((p) => p.id === 1).is_active).toBe(false);
-    expect(db.rates.find((r) => r.product_id === 1).is_current).toBe(false);
-    expect(db.rates.find((r) => r.product_id === 2).is_current).toBe(true);
-  });
 
 
-  test('DELETE archives the product and its rates (soft delete)', async ({ request }) => {
-    const res = await request.delete('/api/products/1', { headers: adminAuth() });
-    expect(res.status()).toBe(200);
-    expect((await res.json()).message).toMatch(/archived/i);
-    expect(db.products.find((p) => p.id === 1)).toMatchObject({ is_active: false });
-    expect(db.rates.find((r) => r.product_id === 1).is_current).toBe(false);
-    expect(db.products).toHaveLength(4);
-    expect(actions()).toContain('PRODUCT_DELETED');
-  });
 
 
-  test('PATCH /reorder applies the order and audits; validates payload', async ({ request }) => {
-    const res = await request.patch('/api/products/reorder', {
-      headers: adminAuth(),
-      data: { productOrders: [{ id: 1, display_order: 2 }, { id: 2, display_order: 1 }] },
-    });
-    expect(res.status()).toBe(200);
-    expect(db.products.find((p) => p.id === 1).display_order).toBe(2);
-    expect(actions()).toContain('PRODUCT_REORDERED');
-    expect((await request.patch('/api/products/reorder', { headers: adminAuth(), data: { productOrders: [] } })).status()).toBe(400);
-    expect((await request.patch('/api/products/reorder', { headers: adminAuth(), data: { productOrders: [{ id: 'x', display_order: 1 }] } })).status()).toBe(400);
-  });
+
 });

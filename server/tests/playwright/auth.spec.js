@@ -48,11 +48,6 @@ test.describe('POST /api/auth/register', () => {
 // ─── POST /api/auth/logout ────────────────────────────────────────────────────
 
 test.describe('POST /api/auth/logout', () => {
-  test('returns 403 when no token is provided', async ({ request }) => {
-    // logout now requires verifyToken so the session can be audit-logged
-    const res = await request.post('/api/auth/logout');
-    expect(res.status()).toBe(403);
-  });
 
 
 

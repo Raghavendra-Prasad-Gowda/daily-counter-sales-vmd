@@ -26,13 +26,6 @@ test.beforeEach(() => {
 test.describe('GET /api/reports/daily/:date', () => {
 
 
-  test('salesperson can access the daily report', async ({ request }) => {
-    const res = await request.get('/api/reports/daily/2025-01-01', {
-      headers: { Authorization: `Bearer ${makeSalespersonToken()}` },
-    });
-
-    expect(res.status()).toBe(200);
-  });
 
 });
 

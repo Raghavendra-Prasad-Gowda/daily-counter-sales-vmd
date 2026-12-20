@@ -61,12 +61,6 @@ test.describe('GET /api/reports/daily/:date', () => {
 
 
 
-  test('inactive products are excluded', async ({ request }) => {
-    await runFullDay(request);
-    db.products.find((p) => p.id === 2).is_active = false;
-    const body = await (await request.get(`/api/reports/daily/${D}`, { headers: adminAuth() })).json();
-    expect(body.items.map((i) => i.id)).toEqual([1]);
-  });
 
   test('items with no rate are priced at zero', async ({ request }) => {
     await runFullDay(request);
@@ -81,26 +75,6 @@ test.describe('GET /api/reports/daily/:date', () => {
 // ─── GET /api/reports/daily/:fromDate/:toDate ────────────────────────────────
 
 test.describe('GET /api/reports/daily/:fromDate/:toDate', () => {
-  test('aggregates intake across days; night stock comes from the last day only', async ({ request }) => {
-    await runFullDay(request);
-    db.inventory.push({
-      id: 5000, product_id: 1, date: new Date(NEXT), created_by: EVENING, is_system_row: false,
-      stock_5am: 0, stock_12pm: 0, stock_3pm: 10, route_return: 0, night_stock: 4, total_stock: 13, remaining: 9,
-    });
-
-    const res = await request.get(`/api/reports/daily/${D}/${NEXT}`, { headers: adminAuth() });
-    expect(res.status()).toBe(200);
-    const body = await res.json();
-
-    expect(body).toMatchObject({ fromDate: D, toDate: NEXT, days: 2 });
-    const milk = body.items.find((i) => i.id === 1);
-    expect(milk.stock_5am).toBe(20);
-    expect(milk.stock_3pm).toBe(6 + 10);
-    expect(milk.night_stock).toBe(4); // only NEXT day's last-shift row
-    expect(milk.opening_stock).toBe(10); // opening of the first day
-    expect(milk.total_flow).toBe(10 + 20 + 8 + 16 + 1);
-    expect(milk.sold_qty).toBe(55 - 4);
-  });
 
 
 

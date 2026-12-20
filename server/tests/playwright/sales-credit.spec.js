@@ -78,51 +78,15 @@ const post = (request, id, body, headers = asSales()) =>
   request.post(`/api/sales-credit/customers/${id}/entries`, { headers, data: body });
 
 test.describe('role guard', () => {
-  test('a deactivated salesperson is refused even with a valid token', async ({ request }) => {
-    userRow = { role: 'salesperson', is_active: false };
-    expect((await request.get('/api/sales-credit/customers', { headers: asSales() })).status()).toBe(403);
-  });
 
-  test('a user who is no longer a salesperson, or no longer exists, is refused', async ({ request }) => {
-    userRow = { role: 'admin', is_active: true };
-    expect((await request.get('/api/sales-credit/customers', { headers: asSales() })).status()).toBe(403);
-    userRow = null;
-    expect((await request.get('/api/sales-credit/customers', { headers: asSales() })).status()).toBe(403);
-  });
 
   test('a database failure while checking the role surfaces as an error, not access', async ({ request }) => {
     ctx.mockPrisma.user.findUnique.mockRejectedValue(new Error('db down'));
     expect((await request.get('/api/sales-credit/customers', { headers: asSales() })).status()).toBe(500);
   });
 
-  test('an admin is refused (admins use /api/customers)', async ({ request }) => {
-    const res = await request.get('/api/sales-credit/customers', { headers: { Authorization: `Bearer ${makeAdminToken()}` } });
-    expect(res.status()).toBe(403);
-  });
 
-  test('salesperson cannot reach any admin customer route (create, edit, delete, entry edit/delete)', async ({ request }) => {
-    const headers = asSales();
-    expect((await request.post('/api/customers', { headers, data: { name: 'X', mobile: '9999999999' } })).status()).toBe(403);
-    expect((await request.put('/api/customers/1', { headers, data: { mobile: '9999999999' } })).status()).toBe(403);
-    expect((await request.delete('/api/customers/1', { headers })).status()).toBe(403);
-    expect((await request.put('/api/customers/1/entries/1', { headers, data: { amount: 1 } })).status()).toBe(403);
-    expect((await request.delete('/api/customers/1/entries/1', { headers })).status()).toBe(403);
-    expect(entries).toHaveLength(1);
-  });
 
-  test('no edit, delete or customer-changing route exists under /api/sales-credit', async ({ request }) => {
-    const headers = asSales();
-    for (const [method, url] of [
-      ['PUT', '/api/sales-credit/customers/1/entries/1'],
-      ['DELETE', '/api/sales-credit/customers/1/entries/1'],
-      ['POST', '/api/sales-credit/customers'],
-      ['PUT', '/api/sales-credit/customers/1'],
-      ['DELETE', '/api/sales-credit/customers/1'],
-    ]) {
-      const res = await request.fetch(url, { method, headers, data: {} });
-      expect(res.status(), `${method} ${url}`).toBe(404);
-    }
-  });
 });
 
 test.describe('GET /api/sales-credit/customers', () => {
@@ -179,59 +143,19 @@ test.describe('GET /api/sales-credit/daily-summary', () => {
 });
 
 test.describe('POST /api/sales-credit/customers/:id/entries', () => {
-  test('records a payment dated today, attributed to the salesperson and audited', async ({ request }) => {
-    const res = await post(request, 1, { type: 'PAYMENT', amount: 200, payment_mode: 'CASH' });
-    expect(res.status()).toBe(201);
-    const body = await res.json();
-    expect(body).toMatchObject({ type: 'PAYMENT', amount: 200, signed_amount: -200, payment_mode: 'CASH', entry_date: TODAY, created_by: currentUserId });
-    expect(JSON.parse(auditLogs.at(-1).new_values)).toMatchObject({ source: 'salesperson', type: 'PAYMENT', amount: 200, customer_id: 1 });
-    expect(auditLogs.at(-1).user_id).toBe(currentUserId);
-  });
-
-
-
-  test('with allow_excess a payment above what is owed is kept as an advance and audited', async ({ request }) => {
-    const res = await post(request, 1, { type: 'PAYMENT', amount: 800, payment_mode: 'CASH', allow_excess: true });
-    expect(res.status()).toBe(201);
-    expect(await res.json()).toMatchObject({ type: 'PAYMENT', amount: 800, signed_amount: -800 });
-    expect(JSON.parse(auditLogs.at(-1).new_values)).toMatchObject({ excess_kept_as_advance: true, source: 'salesperson' });
-    // 500 owed - 800 paid = 300 advance
-    const sum = entries.filter((e) => e.customer_id === 1).reduce((a, e) => a + Number(e.signed_amount), 0);
-    expect(sum).toBe(-300);
-  });
-
-  test('allow_excess does nothing for a payment within what is owed, and is refused on a credit', async ({ request }) => {
-    const ok = await post(request, 1, { type: 'PAYMENT', amount: 100, payment_mode: 'CASH', allow_excess: true });
-    expect(ok.status()).toBe(201);
-    expect(JSON.parse(auditLogs.at(-1).new_values).excess_kept_as_advance).toBeUndefined();
-    const bad = await post(request, 1, { type: 'CREDIT_GIVEN', amount: 10, allow_excess: true });
-    expect(bad.status()).toBe(400);
-    expect((await bad.json()).message).toMatch(/payments only/i);
-    expect((await post(request, 1, { type: 'PAYMENT', amount: 5, payment_mode: 'CASH', allow_excess: 'yes' })).status()).toBe(400);
-  });
-
-
-
-  test('a locked past date (admin or auto-lock) is refused; an unlocked past date is accepted', async ({ request }) => {
-    dayLocks.push({ date: dbDate('2026-01-01'), is_locked: true });
-    shiftLocks.push({ date: dbDate('2026-01-02'), shift_id: 2, is_locked: true, credit_locked: true });
-    expect((await post(request, 1, { type: 'CREDIT_GIVEN', amount: 10, entry_date: '2026-01-01' })).status()).toBe(403);
-    expect((await post(request, 1, { type: 'PAYMENT', amount: 5, payment_mode: 'CASH', entry_date: '2026-01-02' })).status()).toBe(403);
-    expect(entries).toHaveLength(1);
-    expect((await post(request, 1, { type: 'CREDIT_GIVEN', amount: 10, entry_date: '2026-01-03' })).status()).toBe(201);
-  });
 
 
 
 
 
 
-  test('a duplicate check only looks at this salesperson\'s own recent entries', async ({ request }) => {
-    const body = { type: 'PAYMENT', amount: 100, payment_mode: 'CASH' };
-    expect((await post(request, 1, body)).status()).toBe(201);
-    const other = { Authorization: `Bearer ${makeToken(7, 'salesperson')}` };
-    expect((await post(request, 1, body, other)).status()).toBe(201);
-  });
+
+
+
+
+
+
+
 
   test('an identical entry from long ago is not a duplicate', async ({ request }) => {
     entries.push({ id: 9, customer_id: 2, type: 'CREDIT_GIVEN', signed_amount: 40, entry_date: dbDate('2026-01-02'), created_by: currentUserId, created_at: new Date(Date.now() - 5 * 60 * 1000), products: [] });
@@ -246,19 +170,7 @@ test.describe('locks', () => {
 
 
 
-  test('an unlocked record (is_locked false) does not block', async ({ request }) => {
-    shiftLocks.push({ date: dbDate(TODAY), shift_id: 2, is_locked: false });
-    dayLocks.push({ date: dbDate(TODAY), is_locked: false });
-    expect((await post(request, 1, body)).status()).toBe(201);
-  });
 
-  test('a salesperson with no shift is only held by the day lock', async ({ request }) => {
-    userRow = { role: 'salesperson', is_active: true, shift_id: null };
-    shiftLocks.push({ date: dbDate(TODAY), shift_id: 2, is_locked: true, credit_locked: true });
-    expect((await post(request, 1, body)).status()).toBe(201);
-    dayLocks.push({ date: dbDate(TODAY), is_locked: true });
-    expect((await post(request, 1, { ...body, amount: 101 })).status()).toBe(403);
-  });
 
 });
 

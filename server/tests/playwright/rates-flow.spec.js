@@ -70,15 +70,6 @@ test.describe('GET /api/rates', () => {
 
 
 
-  test('?date= prefers the is_current rate, then the newest id, when two share a day', async ({ request }) => {
-    db.rates.push({ id: 7, product_id: 2, selling_price: 33, purchase_price: 22, effective_date: new Date('2026-01-01'), is_current: false });
-    const rates = await (await request.get('/api/rates?date=2026-02-01', { headers: adminAuth() })).json();
-    expect(rates.find((r) => r.product_id === 2).id).toBe(3); // is_current wins over higher id
-
-    db.rates.find((r) => r.id === 3).is_current = false;
-    const again = await (await request.get('/api/rates?date=2026-02-01', { headers: adminAuth() })).json();
-    expect(again.find((r) => r.product_id === 2).id).toBe(7); // equal flags → higher id wins
-  });
 });
 
 // ─── POST /api/rates ─────────────────────────────────────────────────────────
@@ -86,21 +77,7 @@ test.describe('GET /api/rates', () => {
 test.describe('POST /api/rates', () => {
   const body = (extra = {}) => ({ product_id: 2, purchase_price: 22, selling_price: 32, effective_date: dayOffset(0), ...extra });
 
-  test('creates a new current rate and retires the previous one (history preserved)', async ({ request }) => {
-    const res = await request.post('/api/rates', { headers: adminAuth(), data: body() });
-    expect(res.status()).toBe(201);
 
-    const forProduct = db.rates.filter((r) => r.product_id === 2);
-    expect(forProduct).toHaveLength(2);
-    expect(forProduct.filter((r) => r.is_current)).toHaveLength(1);
-    expect(forProduct.find((r) => r.id === 3).is_current).toBe(false);
-    expect(db.auditLogs.map((a) => a.action)).toContain('RATE_CREATED');
-  });
-
-  test('does not touch other products', async ({ request }) => {
-    await request.post('/api/rates', { headers: adminAuth(), data: body() });
-    expect(db.rates.find((r) => r.id === 2).is_current).toBe(true);
-  });
 
 
 
@@ -110,60 +87,15 @@ test.describe('POST /api/rates', () => {
 // ─── PUT /api/rates/:id ──────────────────────────────────────────────────────
 
 test.describe('PUT /api/rates/:id', () => {
-  test('updating prices without changing the date edits the rate in place', async ({ request }) => {
-    const res = await request.put('/api/rates/3', { headers: adminAuth(), data: { selling_price: 35, purchase_price: 24 } });
-    expect(res.status()).toBe(200);
-    expect(db.rates.find((r) => r.id === 3)).toMatchObject({ selling_price: 35, purchase_price: 24, is_current: true });
-    expect(db.rates).toHaveLength(3);
-    expect(db.auditLogs.map((a) => a.action)).toContain('RATE_UPDATED');
-  });
 
-  test('changing the effective date creates a new rate and keeps the old one as history', async ({ request }) => {
-    const res = await request.put('/api/rates/3', {
-      headers: adminAuth(),
-      data: { selling_price: 36, purchase_price: 25, effective_date: dayOffset(3) },
-    });
-    expect(res.status()).toBe(200);
 
-    const forProduct = db.rates.filter((r) => r.product_id === 2);
-    expect(forProduct).toHaveLength(2);
-    expect(db.rates.find((r) => r.id === 3)).toMatchObject({ selling_price: 30, is_current: false });
-    const created = forProduct.find((r) => r.id !== 3);
-    expect(created).toMatchObject({ selling_price: 36, purchase_price: 25, is_current: true });
-  });
 
-  test('changing only the effective date inherits the existing prices', async ({ request }) => {
-    const res = await request.put('/api/rates/3', { headers: adminAuth(), data: { effective_date: dayOffset(3) } });
-    expect(res.status()).toBe(200);
-    const created = db.rates.find((r) => r.product_id === 2 && r.id !== 3);
-    expect(created).toMatchObject({ selling_price: 30, purchase_price: 20, is_current: true });
-  });
 
-  test('regular admin cannot move a rate into the past; super admin can', async ({ request }) => {
-    const data = { effective_date: dayOffset(-10) };
-    expect((await request.put('/api/rates/3', { headers: adminAuth(), data })).status()).toBe(403);
-    expect(db.rates).toHaveLength(3); // nothing changed
-    expect((await request.put('/api/rates/3', { headers: superAuth(), data })).status()).toBe(200);
-  });
-
-  test('can toggle is_current', async ({ request }) => {
-    const res = await request.put('/api/rates/1', { headers: adminAuth(), data: { is_current: true } });
-    expect(res.status()).toBe(200);
-    expect(db.rates.find((r) => r.id === 1).is_current).toBe(true);
-  });
 
 });
 
 // ─── DELETE /api/rates/:id ───────────────────────────────────────────────────
 
 test.describe('DELETE /api/rates/:id', () => {
-  test('deactivates the rate (is_current=false) without deleting history', async ({ request }) => {
-    const res = await request.delete('/api/rates/3', { headers: adminAuth() });
-    expect(res.status()).toBe(200);
-    expect((await res.json()).message).toMatch(/removed/i);
-    expect(db.rates.find((r) => r.id === 3).is_current).toBe(false);
-    expect(db.rates).toHaveLength(3);
-    expect(db.auditLogs.map((a) => a.action)).toContain('RATE_DEACTIVATED');
-  });
 
 });

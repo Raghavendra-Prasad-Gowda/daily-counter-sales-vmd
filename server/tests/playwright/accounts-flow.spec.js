@@ -84,16 +84,6 @@ const actions = () => db.auditLogs.map((a) => a.action);
 test.describe('POST /api/auth/login', () => {
 
 
-  test('unknown user and wrong password give the same 401 message and are audited', async ({ request }) => {
-    ctx.mockBcrypt.compare = async () => false;
-    const unknown = await request.post('/api/auth/login', { data: { username: 'nobody', password: 'x' } });
-    const wrong = await request.post('/api/auth/login', { data: { username: 'manager', password: 'bad' } });
-    expect(unknown.status()).toBe(401);
-    expect(wrong.status()).toBe(401);
-    expect((await unknown.json()).message).toBe((await wrong.json()).message);
-    expect(actions().filter((a) => a === 'FAILED_LOGIN')).toHaveLength(2);
-    expect(db.auditLogs.every((a) => a.outcome === 'FAILURE')).toBe(true);
-  });
 
 
 });
@@ -106,20 +96,7 @@ test.describe('POST /api/auth/logout', () => {
 test.describe('POST /api/auth/register', () => {
   const body = (over = {}) => ({ username: 'newbie', password: 'longenough1', role: 'salesperson', shift_id: 2, ...over });
 
-  test('admin creates a salesperson; the password is hashed and not echoed', async ({ request }) => {
-    const res = await request.post('/api/auth/register', { headers: adminAuth(), data: body() });
-    expect(res.status()).toBe(201);
-    expect(JSON.stringify(await res.json())).not.toContain('longenough1');
-    const created = db.users.find((u) => u.username === 'newbie');
-    expect(created).toMatchObject({ role: 'salesperson', shift_id: 2, password_hash: 'hashed_password' });
-    expect(actions()).toContain('USER_REGISTERED');
-  });
 
-  test('regular admin cannot create an admin; super admin can', async ({ request }) => {
-    expect((await request.post('/api/auth/register', { headers: adminAuth(), data: body({ role: 'admin' }) })).status()).toBe(403);
-    expect(db.users.find((u) => u.username === 'newbie')).toBeUndefined();
-    expect((await request.post('/api/auth/register', { headers: superAuth(), data: body({ role: 'admin' }) })).status()).toBe(201);
-  });
 
 });
 
@@ -132,77 +109,24 @@ test.describe('GET /api/users', () => {
 test.describe('PUT /api/users/:id', () => {
   const regularAdmin = () => ({ Authorization: `Bearer ${makeToken(3, 'admin', false)}` });
 
-  test('admin updates a salesperson and the change is audited with before/after', async ({ request }) => {
-    const res = await request.put('/api/users/2', { headers: regularAdmin(), data: { mobile: '9000000000', shift_id: 2 } });
-    expect(res.status()).toBe(200);
-    expect(db.users.find((u) => u.id === 2)).toMatchObject({ mobile: '9000000000', shift_id: 2 });
-    const log = db.auditLogs.find((a) => a.action === 'USER_UPDATED');
-    expect(JSON.parse(log.old_values).shift_id).toBe(1);
-    expect(JSON.parse(log.new_values).shift_id).toBe(2);
-  });
-
-  test('regular admin cannot edit a super admin', async ({ request }) => {
-    const res = await request.put('/api/users/1', { headers: regularAdmin(), data: { is_active: false } });
-    expect(res.status()).toBe(403);
-    expect(db.users.find((u) => u.id === 1).is_active).toBe(true);
-  });
 
 
 
-  test('can deactivate and reactivate a user', async ({ request }) => {
-    await request.put('/api/users/2', { headers: regularAdmin(), data: { is_active: false } });
-    expect(db.users.find((u) => u.id === 2).is_active).toBe(false);
-    await request.put('/api/users/2', { headers: regularAdmin(), data: { is_active: true } });
-    expect(db.users.find((u) => u.id === 2).is_active).toBe(true);
-  });
+
 
 });
 
 test.describe('POST /api/users/:id/reset-password', () => {
   const regularAdmin = () => ({ Authorization: `Bearer ${makeToken(3, 'admin', false)}` });
 
-  test('resets a salesperson password with a fresh hash and audits it', async ({ request }) => {
-    const res = await request.post('/api/users/2/reset-password', { headers: regularAdmin(), data: { password: 'brandnew123' } });
-    expect(res.status()).toBe(200);
-    expect(db.users.find((u) => u.id === 2).password_hash).toBe('hashed_password');
-    expect(actions()).toContain('PASSWORD_RESET');
-    expect(JSON.stringify(db.auditLogs)).not.toContain('brandnew123');
-  });
 
-  test('SECURITY: a regular admin cannot reset a super admin password', async ({ request }) => {
-    const res = await request.post('/api/users/1/reset-password', { headers: regularAdmin(), data: { password: 'takeover123' } });
-    expect(res.status()).toBe(403);
-    expect(db.users.find((u) => u.id === 1).password_hash).toBe('stored_hash');
-    expect(actions()).not.toContain('PASSWORD_RESET');
-  });
 
 
 });
 
 test.describe('DELETE /api/users/:id', () => {
-  test('deletes a user with no history and audits it', async ({ request }) => {
-    const res = await request.delete('/api/users/2', { headers: adminAuth() });
-    expect(res.status()).toBe(200);
-    expect(db.users.find((u) => u.id === 2)).toBeUndefined();
-    expect(actions()).toContain('USER_DELETED');
-  });
 
-  test('refuses to delete a user that has inventory, lock or audit records', async ({ request }) => {
-    for (const key of ['inventory_entries', 'inventory_locks', 'audit_logs']) {
-      counts = { 2: { [key]: 1 } };
-      const res = await request.delete('/api/users/2', { headers: adminAuth() });
-      expect(res.status(), key).toBe(400);
-      expect((await res.json()).message).toMatch(/deactivate/i);
-    }
-    expect(db.users.find((u) => u.id === 2)).toBeDefined();
-  });
 
-  test('nobody — not even a super admin — can delete a super admin', async ({ request }) => {
-    db.users.push(user({ id: 7, username: 'boss2', role: 'admin', is_super_admin: true }));
-    expect((await request.delete('/api/users/7', { headers: superAuth() })).status()).toBe(403);
-    expect((await request.delete('/api/users/7', { headers: adminAuth() })).status()).toBe(403);
-    expect(db.users.find((u) => u.id === 7)).toBeDefined();
-  });
 
 });
 
@@ -215,67 +139,16 @@ test.describe('settings: profile', () => {
     expect(res.status()).toBe(404);
   });
 
-  test('PUT: admin can change username and mobile', async ({ request }) => {
-    const res = await request.put('/api/settings/profile', { headers: { Authorization: `Bearer ${makeToken(3, 'admin')}` }, data: { username: 'manager2', mobile: '9111111111' } });
-    expect(res.status()).toBe(200);
-    expect(db.users.find((u) => u.id === 3)).toMatchObject({ username: 'manager2', mobile: '9111111111' });
-    expect(actions()).toContain('PROFILE_UPDATED');
-  });
 
-  test('PUT: salesperson can change mobile but not username', async ({ request }) => {
-    expect((await request.put('/api/settings/profile', { headers: salesAuth(), data: { mobile: '9222222222' } })).status()).toBe(200);
-    const res = await request.put('/api/settings/profile', { headers: salesAuth(), data: { username: 'renamed' } });
-    expect(res.status()).toBe(403);
-    expect(db.users.find((u) => u.id === 2).username).toBe('sales');
-    // sending the unchanged username is harmless
-    expect((await request.put('/api/settings/profile', { headers: salesAuth(), data: { username: 'sales' } })).status()).toBe(200);
-  });
 
 });
 
 test.describe('settings: change password', () => {
-  test('changes the password when the current one is correct', async ({ request }) => {
-    ctx.mockBcrypt.compare = async (plain) => plain === 'oldpass123';
-    const res = await request.post('/api/settings/change-password', { headers: salesAuth(), data: { currentPassword: 'oldpass123', newPassword: 'newpass1234' } });
-    expect(res.status()).toBe(200);
-    expect(db.users.find((u) => u.id === 2).password_hash).toBe('hashed_password');
-    expect(actions()).toContain('PASSWORD_CHANGED');
-  });
 
-  test('rejects a wrong current password and leaves the hash untouched', async ({ request }) => {
-    ctx.mockBcrypt.compare = async () => false;
-    const res = await request.post('/api/settings/change-password', { headers: salesAuth(), data: { currentPassword: 'nope', newPassword: 'newpass1234' } });
-    expect(res.status()).toBe(400);
-    expect(db.users.find((u) => u.id === 2).password_hash).toBe('stored_hash');
-  });
 
-  test('validates the new password and body; 404 when the user is gone', async ({ request }) => {
-    ctx.mockBcrypt.compare = async () => true;
-    expect((await request.post('/api/settings/change-password', { headers: salesAuth(), data: { currentPassword: 'a', newPassword: 'short' } })).status()).toBe(400);
-    expect((await request.post('/api/settings/change-password', { headers: salesAuth(), data: {} })).status()).toBe(400);
-    const gone = await request.post('/api/settings/change-password', { headers: { Authorization: `Bearer ${makeToken(999)}` }, data: { currentPassword: 'a', newPassword: 'newpass1234' } });
-    expect(gone.status()).toBe(404);
-  });
 });
 
 test.describe('settings: app settings', () => {
-  test('GET returns parsed JSON values and falls back to raw strings', async ({ request }) => {
-    db.settings = [
-      { setting_key: 'shop_open', setting_value: 'true' },
-      { setting_key: 'limits', setting_value: '{"max":5}' },
-      { setting_key: 'greeting', setting_value: 'hello there' },
-    ];
-    const body = await (await request.get('/api/settings/app', { headers: salesAuth() })).json();
-    expect(body).toEqual({ shop_open: true, limits: { max: 5 }, greeting: 'hello there' });
-  });
 
-  test('PUT stores scalars as strings and objects as JSON, updates existing keys, and audits', async ({ request }) => {
-    db.settings = [{ setting_key: 'greeting', setting_value: 'old' }];
-    const res = await request.put('/api/settings/app', { headers: adminAuth(), data: { greeting: 'new', limits: { max: 9 }, count: 3 } });
-    expect(res.status()).toBe(200);
-    const map = Object.fromEntries(db.settings.map((s) => [s.setting_key, s.setting_value]));
-    expect(map).toEqual({ greeting: 'new', limits: '{"max":9}', count: '3' });
-    expect(JSON.parse(db.auditLogs.find((a) => a.action === 'SETTINGS_UPDATED').new_values).keys_updated).toEqual(['greeting', 'limits', 'count']);
-  });
 
 });
