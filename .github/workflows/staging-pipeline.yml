@@ -67,7 +67,8 @@ jobs:
     name: api-automation
     needs: wait-for-deploy
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # One worker against the Render free tier: ~5 s a test, 420 tests. 30 min cancelled a run at test 338.
+    timeout-minutes: 60
     # Secrets for later, authenticated suites live in the "staging" environment.
     environment: staging
     defaults:
