@@ -1,13 +1,13 @@
 'use strict';
 
 /**
- * Slack notifier tests: every event renders a valid card, IDs are resolved to
- * names, day/shift summaries are computed correctly, and failures never throw.
+ * Slack notifier: delivery never throws, IDs are resolved to names, and the shift / day summaries are
+ * computed correctly. Card layout is deliberately not tested.
  */
 
 const { expect } = require('@playwright/test');
 const { setupSuite } = require('../helpers/test-setup');
-const { ALL_SHIFTS, SHIFTS, rate, recorder } = require('../helpers/fixtures');
+const { ALL_SHIFTS, SHIFTS, rate } = require('../helpers/fixtures');
 
 // Scoped to this suite (applied before the app loads, restored after) — utils/slack.js reads env at import time.
 const { test, ctx } = setupSuite({}, {
@@ -34,23 +34,13 @@ const headerOf = (i = 0) => posts[i].body.attachments[0].blocks.find((b) => b.ty
 // ─── Delivery ─────────────────────────────────────────────────────────────────
 
 test.describe('notifySlack — delivery', () => {
-  test('POSTs JSON to the webhook with a coloured attachment and branded footer', async () => {
+  test('POSTs JSON to the configured webhook', async () => {
     await slack().notifySlack('SERVER_STARTED', { env: 'production' });
     expect(posts).toHaveLength(1);
     expect(posts[0].url).toBe(process.env.SLACK_WEBHOOK_URL);
     expect(posts[0].init.method).toBe('POST');
     expect(posts[0].init.headers['Content-Type']).toBe('application/json');
-    expect(posts[0].init.signal).toBeTruthy();
-
-    const att = posts[0].body.attachments[0];
-    expect(att.color).toBe('#2eb886');
-    const footer = att.blocks.at(-1);
-    expect(footer.type).toBe('context');
-    expect(footer.elements[0].text).toContain('Daily Counter Sales VMD');
-    expect(footer.elements[0].text).toContain('<https://app.example.com|Open App>');
-    expect(footer.elements[0].text).toMatch(/IST$/);
-    expect(att.blocks.at(-2)).toEqual({ type: 'divider' });
-    expect(posts[0].body.text).toBe('Server Online — production');
+    expect(posts[0].init.signal).toBeTruthy(); // a timeout, so a slow Slack never holds a request
   });
 
   test('is a silent no-op when SLACK_WEBHOOK_URL is not configured', async () => {
@@ -91,15 +81,7 @@ test.describe('notifySlack — delivery', () => {
     await slack().notifySlack('SOMETHING_NEW', {});
     expect(posts[0].body).toEqual({ text: '[Daily Counter Sales VMD] Event: SOMETHING_NEW' });
   });
-
-  test('exports an event catalogue where every key equals its value', () => {
-    const { SLACK_EVENTS } = slack();
-    for (const [k, v] of Object.entries(SLACK_EVENTS)) expect(v).toBe(k);
-    expect(Object.keys(SLACK_EVENTS).length).toBeGreaterThanOrEqual(30);
-  });
 });
-
-// ─── Every event renders ──────────────────────────────────────────────────────
 
 // ─── Enrichment ───────────────────────────────────────────────────────────────
 

@@ -456,6 +456,16 @@ test.describe('Ledger entries: edit rules', () => {
     expect(res.status).toBe(400);
     await admin.patch(`/api/customers/${customer.id}/restore`);
   });
+
+  test('entries are corrected by edit or delete: the old reverse route is gone and changes nothing', async ({ admin, make }) => {
+    const customer = await make.customer();
+    const entry = await credit(admin, customer.id, { amount: 40 });
+    const res = await admin.post(`/api/customers/${customer.id}/entries/${entry.body.id}/reverse`, {});
+    expect(res.status).toBe(404);
+    expect(await balance(admin, customer.id)).toBe(40);
+    expect(((await admin.get(`/api/customers/${customer.id}/ledger`)).body.entries as any[]).map((e) => e.type)).toEqual(['CREDIT_GIVEN']);
+    await admin.del(`/api/customers/${customer.id}/entries/${entry.body.id}`);
+  });
 });
 
 test.describe('Customer changes leave audit rows', () => {

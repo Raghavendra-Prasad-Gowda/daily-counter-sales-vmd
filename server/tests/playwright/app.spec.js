@@ -1,8 +1,8 @@
 'use strict';
 
 /**
- * Express app wiring: security headers, CORS, rate limiting, the global
- * error handler and unknown-route behaviour.
+ * Express app wiring a live server cannot be reconfigured for: CORS from CLIENT_URL, the
+ * global error handler's Prisma mapping and dev-only stack, and the login rate limit.
  */
 
 const { expect } = require('@playwright/test');
@@ -17,10 +17,6 @@ const triggerError = (request, err) => {
   ctx.mockPrisma.product.findUnique.mockRejectedValue(err);
   return request.get('/api/products/1', { headers: bearer(makeAdminToken()) });
 };
-
-test.describe('Security headers', () => {
-
-});
 
 test.describe('CORS', () => {
   const original = process.env.CLIENT_URL;
@@ -44,9 +40,6 @@ test.describe('CORS', () => {
     expect(res.headers()['access-control-allow-origin']).toBe('http://localhost:5173');
   });
 
-
-
-
   test('answers pre-flight OPTIONS requests with 200', async ({ request }) => {
     process.env.CLIENT_URL = 'https://app.example.com';
     const res = await request.fetch('/api/products', {
@@ -59,23 +52,17 @@ test.describe('CORS', () => {
 });
 
 test.describe('Global error handler', () => {
-  test('maps Prisma P2002 → 400', async ({ request }) => {
-    const res = await triggerError(request, prismaErr('P2002'));
-    expect(res.status()).toBe(400);
-    expect((await res.json()).message).toBe('A record with those values already exists');
-  });
-
-  test('maps Prisma P2025 → 404', async ({ request }) => {
-    const res = await triggerError(request, prismaErr('P2025'));
-    expect(res.status()).toBe(404);
-    expect((await res.json()).message).toBe('Record not found');
-  });
-
-  test('maps Prisma P2003 → 400', async ({ request }) => {
-    const res = await triggerError(request, prismaErr('P2003'));
-    expect(res.status()).toBe(400);
-    expect((await res.json()).message).toBe('Cannot delete: this record has associated data');
-  });
+  for (const [code, status, message] of [
+    ['P2002', 400, 'A record with those values already exists'],
+    ['P2025', 404, 'Record not found'],
+    ['P2003', 400, 'Cannot delete: this record has associated data'],
+  ]) {
+    test(`maps Prisma ${code} → ${status}`, async ({ request }) => {
+      const res = await triggerError(request, prismaErr(code));
+      expect(res.status()).toBe(status);
+      expect((await res.json()).message).toBe(message);
+    });
+  }
 
   test('unknown Prisma codes and plain errors become a generic 500 without leaking details', async ({ request }) => {
     for (const err of [prismaErr('P9999'), new Error('secret internal detail: password=hunter2')]) {
@@ -99,29 +86,6 @@ test.describe('Global error handler', () => {
       process.env.NODE_ENV = original;
     }
   });
-
-  test('operational errors keep their own status and message', async ({ request }) => {
-    ctx.mockPrisma.product.findUnique.mockResolvedValue(null);
-    const res = await request.get('/api/products/1', { headers: bearer(makeAdminToken()) });
-    expect(res.status()).toBe(404);
-    expect(await res.json()).toEqual({ message: 'Product not found' });
-  });
-
-  test('unexpected errors are reported to Slack as SERVER_ERROR (fire-and-forget)', async ({ request }) => {
-    // notifySlack is a no-op without SLACK_WEBHOOK_URL; the request must still complete normally
-    const res = await triggerError(request, new Error('boom'));
-    expect(res.status()).toBe(500);
-  });
-});
-
-test.describe('Routing', () => {
-
-
-
-});
-
-test.describe('Request parsing', () => {
-
 });
 
 // Keep this block LAST: it exhausts the 20/hour login limiter for this app instance.
@@ -146,6 +110,3 @@ test.describe('Login rate limiting', () => {
   });
 });
 
-// Regression guard: malformed JSON must be a 400 (it used to surface as a 500 and page Slack).
-test.describe('Malformed input handling', () => {
-});

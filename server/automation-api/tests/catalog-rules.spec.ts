@@ -27,6 +27,24 @@ test.describe('Categories: rules', () => {
     expect((await admin.put('/api/categories/abc', { name: 'x' })).status).toBe(400);
   });
 
+  test('switching a category off with an edit takes its products and their current rates off too', async ({ admin, make }) => {
+    const cat = await make.category();
+    const product = await make.product({ category_id: cat.id });
+    const current = async () => ((await admin.get('/api/rates')).body as any[]).some((r) => r.product_id === product.id);
+    expect(await current()).toBe(true);
+
+    expect((await admin.put(`/api/categories/${cat.id}`, { is_active: false })).status).toBe(200);
+    expect((await admin.get(`/api/products/${product.id}`)).body.is_active).toBe(false);
+    expect(await current()).toBe(false);
+  });
+
+  test('deleting a category also takes its products\' current rates off the sheet', async ({ admin, make }) => {
+    const cat = await make.category();
+    const product = await make.product({ category_id: cat.id });
+    expect((await admin.del(`/api/categories/${cat.id}`)).status).toBe(200);
+    expect(((await admin.get('/api/rates')).body as any[]).some((r) => r.product_id === product.id)).toBe(false);
+  });
+
   test('reactivating a category works, and its description can be edited', async ({ admin, make }) => {
     const category = await make.category();
     await admin.del(`/api/categories/${category.id}`);
@@ -137,6 +155,17 @@ test.describe('Products: rules', () => {
     // The old product cannot come back while the new one holds the name, but the new one is gone now.
     expect((await admin.put(`/api/products/${product.id}`, { is_active: true })).status).toBe(200);
     await admin.del(`/api/products/${product.id}`);
+  });
+
+  test('a deleted product cannot be switched back on while an active product holds its name', async ({ admin, make }) => {
+    const old = await make.product();
+    expect((await admin.del(`/api/products/${old.id}`)).status).toBe(200);
+    await make.product({ name: old.name, category_id: old.category_id });
+
+    const back = await admin.put(`/api/products/${old.id}`, { is_active: true });
+    expect(back.status).toBe(400);
+    expect(back.body.message).toBe('A product with that name already exists');
+    expect((await admin.get(`/api/products/${old.id}`)).body.is_active).toBe(false);
   });
 
   test('update and delete of an unknown product are 404', async ({ admin }) => {

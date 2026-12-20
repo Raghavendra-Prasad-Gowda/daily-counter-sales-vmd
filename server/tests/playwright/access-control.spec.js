@@ -5,8 +5,8 @@
  *
  * For each route this proves that the route-level middleware (verifyToken,
  * isAdmin, isSuperAdmin) is wired, independent of controller logic:
- *   no token → 403 · malformed / wrongly-signed / expired token → 401
- *   salesperson on admin routes → 403 · plain admin on super-admin routes → 403
+ *   no token → 403 · salesperson on admin routes → 403 · plain admin on super-admin routes → 403
+ * (Bad, forged and expired tokens are middleware logic: unit-utils.spec.js and the live security spec.)
  *
  * Adding a route without a row here should be a conscious decision: the last
  * test fails if a router exposes an endpoint this matrix does not know about.
@@ -117,30 +117,6 @@ test.describe('authentication (verifyToken) on every protected route', () => {
     });
   }
 
-  test('rejects a malformed token with 401', async ({ request }) => {
-    for (const [method, url] of ROUTES) {
-      const res = await call(request, method, url, bearer('not.a.jwt'));
-      expect(res.status(), `${method} ${url}`).toBe(401);
-    }
-  });
-
-  test('rejects a token signed with the wrong secret with 401', async ({ request }) => {
-    const forged = jwt.sign({ id: 1, role: 'admin', isSuperAdmin: true }, 'some-other-secret');
-    for (const [method, url] of ROUTES) {
-      const res = await call(request, method, url, bearer(forged));
-      expect(res.status(), `${method} ${url}`).toBe(401);
-    }
-  });
-
-  test('rejects an expired token with 401', async ({ request }) => {
-    const expired = jwt.sign({ id: 1, role: 'admin', isSuperAdmin: true }, 'test-secret-for-ci', { expiresIn: -10 });
-    for (const [method, url] of ROUTES) {
-      const res = await call(request, method, url, bearer(expired));
-      expect(res.status(), `${method} ${url}`).toBe(401);
-    }
-  });
-
-
   test('a token carrying no role cannot reach admin routes', async ({ request }) => {
     const roleless = jwt.sign({ id: 5 }, 'test-secret-for-ci');
     const res = await request.get('/api/users', { headers: bearer(roleless) });
@@ -182,6 +158,11 @@ test.describe('role enforcement (isAdmin / isSuperAdmin)', () => {
       expect(res.status(), `${method} ${url}`).not.toBe(403);
       expect(res.status(), `${method} ${url}`).not.toBe(401);
     }
+  });
+
+  test('a database error while re-checking a super-admin token is a 500, not a pass', async ({ request }) => {
+    ctx.mockPrisma.user.count.mockRejectedValue(new Error('db down'));
+    expect((await request.get('/api/audit-logs', { headers: bearer(makeSuperAdminToken()) })).status()).toBe(500);
   });
 
   test('is_super_admin flag alone does not grant admin rights to a salesperson role', async ({ request }) => {

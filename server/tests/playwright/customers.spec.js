@@ -4,14 +4,15 @@
  * Customers API Tests
  * Suite: Customer credit ledger (/api/customers)
  *
- * Uses a small in-memory fake behind the Prisma mock so balance, overpayment,
- * reversal and delete rules are exercised end to end through the real controller.
+ * Old data the API can no longer create: legacy REVERSAL rows (and the entries they cancelled), OPENING
+ * entries and customers with no recorded creator. Everything else about customers is a live test in
+ * automation-api (customers*.spec.ts). A small in-memory fake sits behind the Prisma mock.
  */
 
 const { expect } = require('@playwright/test');
 const { setupSuite } = require('../helpers/test-setup');
 
-const { test, ctx, makeAdminToken, makeSalespersonToken, makeToken } = setupSuite();
+const { test, ctx, makeAdminToken, makeToken } = setupSuite();
 
 const TODAY = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 const asAdmin = () => ({ Authorization: `Bearer ${makeAdminToken()}` });
@@ -19,7 +20,6 @@ const asAdmin = () => ({ Authorization: `Bearer ${makeAdminToken()}` });
 let customers;
 let entries;
 let products;
-let auditLogs;
 const USERS = [{ id: 1, username: 'admin' }, { id: 5, username: 'priya' }];
 
 const matchesWhere = (row, where = {}) =>
@@ -53,8 +53,7 @@ test.beforeEach(() => {
 
   m.$queryRaw.mockResolvedValue([]);
   m.$transaction.mockImplementation(async (cb) => cb(m));
-  auditLogs = [];
-  m.auditLog.create.mockImplementation(async ({ data }) => { auditLogs.push(data); return {}; });
+  m.auditLog.create.mockResolvedValue({});
 
   m.customer.count.mockImplementation(async ({ where } = {}) => customers.filter((c) => matchesWhere(c, where)).length);
   m.customer.findMany.mockImplementation(async ({ where, skip = 0, take } = {}) => {
@@ -149,32 +148,8 @@ const seedReversal = (originalId) => {
 const addEntry = (request, id, body) =>
   request.post(`/api/customers/${id}/entries`, { headers: asAdmin(), data: body });
 
-// ─── Access control ───────────────────────────────────────────────────────────
-
-test.describe('access control', () => {
-
-});
-
-// ─── Create / list ────────────────────────────────────────────────────────────
-
-test.describe('POST /api/customers', () => {
-
-
-
-
-
-
-
-
-});
-
-
 test.describe('customer created-by', () => {
-  const asPriya = () => ({ Authorization: `Bearer ${makeToken(5, 'admin')}` });
   const list = async (request, qs = '') => (await request.get(`/api/customers${qs}`, { headers: asAdmin() })).json();
-
-
-
 
   test('customers created before this was tracked show no creator', async ({ request }) => {
     await createCustomer(request, { name: 'New One' });
@@ -182,44 +157,10 @@ test.describe('customer created-by', () => {
     const legacy = (await list(request)).customers.find((c) => c.name === 'Legacy');
     expect(legacy.created_by_name).toBeNull();
   });
-
 });
-
-test.describe('GET /api/customers — pagination and search', () => {
-  const seed = async (request, n) => {
-    for (let i = 1; i <= n; i++) {
-      await createCustomer(request, { name: `Cust ${String(i).padStart(2, '0')}`, mobile: `90000000${String(i).padStart(2, '0')}`, opening_balance: 10 });
-    }
-  };
-  const list = async (request, qs = '') => (await request.get(`/api/customers${qs}`, { headers: asAdmin() })).json();
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-});
-
-const seedEntries2 = async (request) => { await addEntry(request, 1, { type: 'CREDIT_GIVEN', amount: 1 }); await addEntry(request, 1, { type: 'CREDIT_GIVEN', amount: 2 }); };
 
 test.describe('GET /api/customers/:id/ledger — pagination', () => {
-  const seedEntries = async (request, n) => {
-    await createCustomer(request, { name: 'L' });
-    for (let i = 1; i <= n; i++) {
-      await addEntry(request, 1, { type: 'CREDIT_GIVEN', amount: i, entry_date: `2026-01-${String(i).padStart(2, '0')}`, note: `n${i}` });
-    }
-  };
   const ledgerPage = async (request, qs = '') => (await request.get(`/api/customers/1/ledger${qs}`, { headers: asAdmin() })).json();
-
-
 
   test('flags an entry as reversed even when its reversal is on another page', async ({ request }) => {
     await createCustomer(request, { name: 'R' });
@@ -230,7 +171,6 @@ test.describe('GET /api/customers/:id/ledger — pagination', () => {
     expect(page2.entries).toHaveLength(1);
     expect(page2.entries[0]).toMatchObject({ note: 'old', is_reversed: true });
   });
-
 });
 
 test.describe('GET /api/customers/:id/ledger — column filters', () => {
@@ -245,26 +185,17 @@ test.describe('GET /api/customers/:id/ledger — column filters', () => {
     await addAs(request, asPriya(), { type: 'PAYMENT', amount: 200, payment_mode: 'CASH', entry_date: '2026-03-10', note: 'part payment' });
   });
   const get = async (request, qs = '') => (await request.get(`/api/customers/1/ledger${qs}`, { headers: asAdmin() })).json();
-  const notes = (body) => body.entries.map((e) => e.note);
-
-
-
-
 
   test('flags a reversed entry even when its reversal is filtered out', async ({ request }) => {
     seedReversal(2);
     const body = await get(request, '?q=wedding');
     expect(body.entries[0]).toMatchObject({ note: 'Milk for wedding', is_reversed: true });
   });
-
-
-
 });
 
 // ─── Customer credit report ───────────────────────────────────────────────────
 
 test.describe('GET /api/customers/report', () => {
-  const asPriya = () => ({ Authorization: `Bearer ${makeToken(5, 'admin')}` });
   const report = async (request, qs = '') => (await request.get(`/api/customers/report${qs}`, { headers: asAdmin() })).json();
   const dbDate = (d) => new Date(`${d}T00:00:00.000Z`);
 
@@ -286,9 +217,6 @@ test.describe('GET /api/customers/report', () => {
     priya(102, 2, 'PAYMENT', 50, '2026-10-16');
   });
 
-
-
-
   test('leaves out opening balances and entries an old reversal cancelled', async ({ request }) => {
     entries.push({ id: 201, customer_id: 2, type: 'OPENING', signed_amount: 999, payment_mode: null, note: null, entry_date: dbDate('2026-10-12'), reverses_entry_id: null, created_by: 1, created_at: new Date(), products: [], creator: { username: 'admin' } });
     entries.push({ id: 202, customer_id: 1, type: 'REVERSAL', signed_amount: -100, payment_mode: null, note: null, entry_date: dbDate('2026-10-16'), reverses_entry_id: 101, created_by: 1, created_at: new Date(), products: [], creator: { username: 'admin' } });
@@ -298,30 +226,9 @@ test.describe('GET /api/customers/report', () => {
     expect(body.rows.map((r) => r.type)).not.toContain('REVERSAL');
     expect(body.totals).toEqual({ credit_given: 720, recovered: 250, entries: 5 });
   });
-
-
-
-
 });
 
 // ─── Customer statement ───────────────────────────────────────────────────────
-
-test.describe('GET /api/customers/:id/statement', () => {
-  const statement = async (request, qs = '', id = 1) => request.get(`/api/customers/${id}/statement${qs}`, { headers: asAdmin() });
-
-  test.beforeEach(async ({ request }) => {
-    await createCustomer(request, { name: 'A Anil', mobile: '9000000001' });
-    await addEntry(request, 1, { type: 'CREDIT_GIVEN', amount: 500, entry_date: '2026-10-10' });
-    await addEntry(request, 1, { type: 'PAYMENT', amount: 100, payment_mode: 'CASH', entry_date: '2026-10-12' });
-    await addEntry(request, 1, { type: 'CREDIT_GIVEN', amount: 50, entry_date: '2026-10-15' });
-    await addEntry(request, 1, { type: 'PAYMENT', amount: 200, payment_mode: 'UPI', entry_date: '2026-10-16' });
-  });
-
-
-
-
-
-});
 
 // ─── Daily summary ────────────────────────────────────────────────────────────
 
@@ -350,19 +257,6 @@ test.describe('GET /api/customers/daily-summary', () => {
     await post(C, { type: 'CREDIT_GIVEN', amount: 700, entry_date: '2026-10-14' });
   });
 
-
-
-
-
-
-
-
-
-
-
-
-
-
   test('entries cancelled by an old reversal are left out of the day, and a customer left with nothing is not listed', async ({ request }) => {
     const cancel = (id) => entries.push({ id: entries.length + 1, customer_id: entries.find((e) => e.id === id).customer_id, type: 'REVERSAL', signed_amount: -Number(entries.find((e) => e.id === id).signed_amount), entry_date: new Date(`${DAY}T00:00:00.000Z`), reverses_entry_id: id, created_by: 1, products: [], creator: { username: 'admin' } });
     const bPayment = entries.find((e) => e.customer_id === 1 && e.type === 'PAYMENT').id;
@@ -371,51 +265,11 @@ test.describe('GET /api/customers/daily-summary', () => {
     expect(rowFor(body, 'B Bhanu')).toBeUndefined(); // only activity was cancelled
     expect(body.total_outstanding).toBe(1570 + 150); // the balance still includes every entry, like the ledger: the reversal puts the payment back
   });
-
-
-
-
-
-});
-
-test.describe('GET /api/customers', () => {
-});
-
-// ─── Entries ──────────────────────────────────────────────────────────────────
-
-test.describe('POST /api/customers/:id/entries', () => {
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 });
 
 // ─── Reversal ─────────────────────────────────────────────────────────────────
 
 test.describe('reversing entries is gone', () => {
-  test('POST …/reverse no longer exists — entries are edited or deleted instead', async ({ request }) => {
-    await createCustomer(request, { name: 'A', opening_balance: 500 });
-    await addEntry(request, 1, { type: 'CREDIT_GIVEN', amount: 200 });
-    for (const id of [1, 2]) {
-      expect((await request.post(`/api/customers/1/entries/${id}/reverse`, { headers: asAdmin(), data: {} })).status()).toBe(404);
-    }
-    expect(entries).toHaveLength(2);
-  });
-
   test('old reversals still show up in the ledger as history, flagged on the entry they cancelled', async ({ request }) => {
     await createCustomer(request, { name: 'A', opening_balance: 500 });
     await addEntry(request, 1, { type: 'CREDIT_GIVEN', amount: 200 });
@@ -440,15 +294,6 @@ test.describe('PUT and DELETE /api/customers/:id/entries/:entryId — payments',
     request.put(`/api/customers/${customerId}/entries/${entryId}`, { headers: asAdmin(), data: body });
   const remove = (request, entryId = PAYMENT, customerId = 1) =>
     request.delete(`/api/customers/${customerId}/entries/${entryId}`, { headers: asAdmin() });
-  const balance = async (request) => (await (await request.get('/api/customers/1/ledger', { headers: asAdmin() })).json()).balance;
-  const audit = (action) => auditLogs.filter((a) => a.action === action);
-
-
-
-
-
-
-
 
   test('a payment that was already reversed (old behaviour) can no longer be changed', async ({ request }) => {
     seedReversal(PAYMENT);
@@ -458,10 +303,6 @@ test.describe('PUT and DELETE /api/customers/:id/entries/:entryId — payments',
     expect((await del.json()).message).toMatch(/already reversed/i);
     expect(entries.find((e) => e.id === PAYMENT)).toBeTruthy();
   });
-
-
-
-
 });
 
 // ─── Edit / delete credits and the opening balance ────────────────────────────
@@ -474,26 +315,8 @@ test.describe('PUT and DELETE /api/customers/:id/entries/:entryId — credits an
     await addEntry(request, 1, { type: 'PAYMENT', amount: 200, payment_mode: 'CASH', entry_date: '2026-03-10' });
   });
   const OPENING = 1;
-  const CREDIT = 2;
   const edit = (request, body, entryId) => request.put(`/api/customers/1/entries/${entryId}`, { headers: asAdmin(), data: body });
   const remove = (request, entryId) => request.delete(`/api/customers/1/entries/${entryId}`, { headers: asAdmin() });
-  const ledger = async (request) => (await request.get('/api/customers/1/ledger', { headers: asAdmin() })).json();
-  const audit = (action) => auditLogs.filter((a) => a.action === action);
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
   test('old reversal rows, and entries an old reversal cancelled, are read-only history', async ({ request }) => {
     seedReversal(OPENING);
@@ -509,82 +332,3 @@ test.describe('PUT and DELETE /api/customers/:id/entries/:entryId — credits an
   });
 });
 
-// ─── Delete / restore ─────────────────────────────────────────────────────────
-
-test.describe('DELETE and restore', () => {
-
-
-});
-
-// ─── Update ───────────────────────────────────────────────────────────────────
-
-test.describe('PUT /api/customers/:id', () => {
-
-
-});
-
-// ─── Excess amount (advance) ──────────────────────────────────────────────────
-
-test.describe('excess amount — a payment larger than what is owed is kept as an advance', () => {
-  const pay = (request, id, amount, extra = {}) => addEntry(request, id, { type: 'PAYMENT', amount, payment_mode: 'CASH', ...extra });
-  const ledgerOf = async (request, id = 1) => (await request.get(`/api/customers/${id}/ledger`, { headers: asAdmin() })).json();
-  const list = async (request, qs = '') => (await request.get(`/api/customers${qs}`, { headers: asAdmin() })).json();
-  const edit = (request, entryId, body, id = 1) => request.put(`/api/customers/${id}/entries/${entryId}`, { headers: asAdmin(), data: body });
-  const remove = (request, entryId, id = 1) => request.delete(`/api/customers/${id}/entries/${entryId}`, { headers: asAdmin() });
-
-  // Customer 1 owes 1000 (entry 1)
-  test.beforeEach(async ({ request }) => {
-    await createCustomer(request, { name: 'Owes', mobile: '9000000001' });
-    await addEntry(request, 1, { type: 'CREDIT_GIVEN', amount: 1000 });
-  });
-
-
-
-
-
-
-
-
-
-
-
-  test.describe('editing and deleting entries on a ledger that holds an advance', () => {
-    // entry 1: credit 1000, entry 2: payment 1500 → −500
-    test.beforeEach(async ({ request }) => { await pay(request, 1, 1500, { allow_excess: true }); });
-
-
-
-
-
-
-  });
-
-});
-
-// ─── Duplicate customer names ─────────────────────────────────────────────────
-
-test.describe('POST /api/customers — duplicate names', () => {
-
-});
-
-
-test.describe('customer display order', () => {
-  const seed = () => {
-    customers.push(
-      { id: 1, name: 'Asha', mobile: '9876543210', is_active: true, display_order: 1, creator: null },
-      { id: 2, name: 'Bala', mobile: '9876543211', is_active: true, display_order: 2, creator: null },
-      { id: 3, name: 'Chitra', mobile: '9876543212', is_active: true, display_order: 3, creator: null },
-      { id: 4, name: 'Dev', mobile: '9876543213', is_active: true, display_order: 4, creator: null },
-    );
-  };
-  const reorder = (request, body, headers = asAdmin()) => request.patch('/api/customers/reorder', { headers, data: body });
-  const listNames = async (request) => (await (await request.get('/api/customers', { headers: asAdmin() })).json()).customers.map((c) => c.name);
-
-
-
-
-
-
-
-
-});
