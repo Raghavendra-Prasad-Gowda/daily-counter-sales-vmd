@@ -1,7 +1,7 @@
 # Coverage map: mocked specs → realtime specs
 
-`server/tests/playwright` has **728 tests in 38 files** (mocked Prisma, run on every PR; the tests that duplicate a live test were removed, so a row's count below may be higher than what remains). This suite has **387**
-(386 in the gate, plus one `@known-defect`: `type: null` on a product edit is a 400). It is **not** a one-to-one conversion: it covers the core of each area, so this file says, per
+`server/tests/playwright` has **728 tests in 38 files** (mocked Prisma, run on every PR; the tests that duplicate a live test were removed, so a row's count below may be higher than what remains). This suite has **414**
+(413 in the gate, plus one `@known-defect`: `type: null` on a product edit is a 400). It is **not** a one-to-one conversion: it covers the core of each area, so this file says, per
 mocked spec, what is covered and what is still missing.
 
 Keep it current: when a mocked spec is added, removed, or its tests move here, update the row in the same PR.
