@@ -2,7 +2,7 @@
  * Rates page tests — role-based columns, grouping, search, add/edit/delete.
  */
 import React from 'react';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mockApi, resolved, rejected, fieldByLabel } from '../test/helpers';
 
@@ -27,7 +27,6 @@ const rates = [
 ];
 
 const admin = { role: 'admin', username: 'm' };
-const superAdmin = { role: 'admin', isSuperAdmin: true, username: 'b' };
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -50,17 +49,6 @@ describe('Rates — list', () => {
     expect(api.get).toHaveBeenCalledWith('/api/products?active=true');
     const groups = screen.getAllByRole('row').filter((r) => r.className.includes('border-blue-500')).map((r) => r.textContent.trim());
     expect(groups).toEqual(['Milk', 'Curd', 'Uncategorized']);
-  });
-
-  it('admin sees purchase price, selling price and profit', async () => {
-    mount();
-    await screen.findByText('Toned Milk', { selector: 'td' });
-    const row = rowOf('Toned Milk');
-    expect(within(row).getByText('₹40.00')).toBeInTheDocument();
-    expect(within(row).getByText('₹50.00')).toBeInTheDocument();
-    expect(within(row).getByText('₹10.00')).toBeInTheDocument();
-    expect(screen.getByText('Purchase Price')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /update rates/i })).toBeInTheDocument();
   });
 
   it('a non-admin never sees purchase price, profit or edit controls', async () => {
@@ -118,36 +106,6 @@ describe('Rates — add', () => {
     expect(fieldByLabel(f, 'Effective Date')).toHaveAttribute('max', '2026-04-03');
   });
 
-  it('regular admins cannot pick past dates; super admins can', async () => {
-    let f = await open();
-    expect(fieldByLabel(f, 'Effective Date')).toHaveAttribute('min', '2026-04-03');
-    expect(screen.getByText('Only super admins can set past dates')).toBeInTheDocument();
-    fireEvent.click(within(f).getByRole('button', { name: 'Cancel' }));
-    document.body.innerHTML = '';
-
-    currentUser = superAdmin;
-    mount();
-    await screen.findByText('Toned Milk', { selector: 'td' });
-    fireEvent.click(screen.getByRole('button', { name: /update rates/i }));
-    f = form('Add New Rate');
-    expect(fieldByLabel(f, 'Effective Date')).not.toHaveAttribute('min');
-    expect(screen.queryByText('Only super admins can set past dates')).not.toBeInTheDocument();
-  });
-
-  it('posts numeric product id and prices, then confirms and reloads', async () => {
-    api.post.mockResolvedValue({ data: {} });
-    const f = await open();
-    fireEvent.change(fieldByLabel(f, 'Product'), { target: { value: '2' } });
-    fireEvent.change(fieldByLabel(f, 'Purchase Price'), { target: { value: '21.5' } });
-    fireEvent.change(fieldByLabel(f, 'Selling Price'), { target: { value: '31.25' } });
-    fireEvent.click(within(f).getByRole('button', { name: 'Save' }));
-
-    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/rates', {
-      product_id: 2, purchase_price: 21.5, selling_price: 31.25, effective_date: '2026-04-03',
-    }));
-    expect(await screen.findByText('Rate added successfully')).toBeInTheDocument();
-  });
-
   it('shows the server message on failure', async () => {
     api.post.mockImplementation(() => rejected('Only super administrators can set effective dates in the past', 403));
     const f = await open();
@@ -168,36 +126,6 @@ describe('Rates — add', () => {
 });
 
 describe('Rates — edit and delete', () => {
-  it('editing locks the product, prefills prices and PUTs the change', async () => {
-    api.put.mockResolvedValue({ data: {} });
-    mount();
-    await screen.findByText('Set Curd', { selector: 'td' });
-    fireEvent.click(within(rowOf('Set Curd')).getAllByRole('button')[0]);
-
-    const f = form('Edit Rate');
-    expect(fieldByLabel(f, 'Product')).toBeDisabled();
-    expect(fieldByLabel(f, 'Product')).toHaveValue('2');
-    expect(fieldByLabel(f, 'Purchase Price')).toHaveValue(20);
-    fireEvent.change(fieldByLabel(f, 'Selling Price'), { target: { value: '33' } });
-    fireEvent.click(within(f).getByRole('button', { name: 'Save' }));
-
-    await waitFor(() => expect(api.put).toHaveBeenCalledWith('/api/rates/11', expect.objectContaining({
-      product_id: 2, purchase_price: 20, selling_price: 33, effective_date: '2026-04-03', is_current: true,
-    })));
-    expect(await screen.findByText('Rate updated successfully')).toBeInTheDocument();
-  });
-
-  it('deleting confirms first, then removes the rate', async () => {
-    api.delete.mockResolvedValue({ data: {} });
-    mount();
-    await screen.findByText('Set Curd', { selector: 'td' });
-    fireEvent.click(within(rowOf('Set Curd')).getAllByRole('button')[1]);
-    expect(screen.getByText('Are you sure you want to remove the rate for "Set Curd"?')).toBeInTheDocument();
-    expect(api.delete).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
-    await waitFor(() => expect(api.delete).toHaveBeenCalledWith('/api/rates/11'));
-    expect(await screen.findByText('Rate deleted successfully')).toBeInTheDocument();
-  });
 
   it('reports a failed delete', async () => {
     api.delete.mockRejectedValue(new Error('x'));

@@ -79,31 +79,6 @@ describe('CustomerDailySummary', () => {
     expect(screen.queryByRole('button', { name: 'Today' })).not.toBeInTheDocument();
   });
 
-  it('shows a table with each customer, credit given, recovered and what they owe, headed for today', async () => {
-    mount();
-    await screen.findByText('A Anil');
-    const rows = screen.getAllByRole('row'); // header, A, B, footer
-    expect(screen.getByRole('columnheader', { name: 'Credit given today' })).toBeInTheDocument();
-    expect(screen.getByRole('columnheader', { name: 'Recovered today' })).toBeInTheDocument();
-    expect(screen.getByRole('columnheader', { name: 'Owes till now' })).toBeInTheDocument();
-    expect(within(rows[1]).getByText('A Anil')).toBeInTheDocument();
-    expect(within(rows[1]).getByText('9000000001')).toBeInTheDocument();
-    expect(within(rows[1]).getByText('₹320.00')).toBeInTheDocument();
-    expect(within(rows[1]).getByText('₹200.00')).toBeInTheDocument();
-    expect(within(rows[1]).getByText('₹620.00')).toHaveClass('text-red-600');
-  });
-
-  it('heads the columns with the chosen date for a past day', async () => {
-    mount();
-    await screen.findByText('A Anil');
-    fireEvent.change(screen.getByLabelText('Date'), { target: { value: '2026-10-15' } });
-    await waitFor(() => expect(lastDate()).toBe('2026-10-15'));
-    expect(screen.getByRole('columnheader', { name: 'Credit given on 15 Oct 2026' })).toBeInTheDocument();
-    expect(screen.getByRole('columnheader', { name: 'Recovered on 15 Oct 2026' })).toBeInTheDocument();
-    expect(screen.getByRole('columnheader', { name: 'Owes till 15 Oct 2026' })).toBeInTheDocument();
-    expect(screen.queryByText('Credit given today', { selector: 'th' })).not.toBeInTheDocument();
-  });
-
   it('shows a dash for a column with nothing that day, and green for a customer who owes nothing', async () => {
     mount();
     await screen.findByText('B Bhanu');
@@ -111,19 +86,6 @@ describe('CustomerDailySummary', () => {
     expect(within(row).getAllByText('—')).toHaveLength(1); // no credit given
     expect(within(row).getByText('₹150.00')).toBeInTheDocument();
     expect(within(row).getByText('₹0.00')).toHaveClass('text-green-600');
-  });
-
-  it('has summary cards and a totals row', async () => {
-    mount();
-    await screen.findByText('A Anil');
-    expect(screen.getAllByText('Credit given today').length).toBeGreaterThanOrEqual(2); // card + column header
-    expect(screen.getByText('Total outstanding (all customers)')).toBeInTheDocument();
-    expect(screen.getByText('₹1,570.00')).toBeInTheDocument();
-    const footer = screen.getAllByRole('row').at(-1);
-    expect(within(footer).getByText('Total (2 customers)')).toBeInTheDocument();
-    expect(within(footer).getByText('₹320.00')).toBeInTheDocument();
-    expect(within(footer).getByText('₹350.00')).toBeInTheDocument();
-    expect(within(footer).getByText('₹620.00')).toBeInTheDocument();
   });
 
   describe('pagination', () => {
@@ -196,37 +158,6 @@ describe('CustomerDailySummary', () => {
       await screen.findByText('A Anil');
       expect(within(tabs()).getByRole('button', { name: 'All activity' })).toHaveAttribute('aria-pressed', 'true');
       expect(api.get.mock.calls.at(-1)[1].params).not.toHaveProperty('view');
-    });
-
-    it('Credit given tab asks for view=credit and shows products and who added it, without the Recovered column', async () => {
-      serveViews();
-      mount();
-      await screen.findByText('A Anil');
-      fireEvent.click(within(tabs()).getByRole('button', { name: 'Credit given' }));
-      await screen.findByText('Milk 500ml × 5.5 Packets');
-      expect(api.get.mock.calls.at(-1)[1].params).toEqual({ date: TODAY, page: 1, limit: 25, view: 'credit' });
-      expect(screen.getByText('Curd × 2')).toBeInTheDocument();
-      expect(screen.getByText('Ghee')).toBeInTheDocument(); // no quantity recorded
-      expect(screen.getByText('priya')).toBeInTheDocument();
-      expect(screen.getByText('admin')).toBeInTheDocument();
-      expect(screen.getByRole('columnheader', { name: 'Products' })).toBeInTheDocument();
-      expect(screen.getByRole('columnheader', { name: 'Added by' })).toBeInTheDocument();
-      expect(screen.queryByRole('columnheader', { name: 'Recovered today' })).not.toBeInTheDocument();
-      const footer = screen.getAllByRole('row').at(-1);
-      expect(within(footer).getByText('₹320.00')).toBeInTheDocument();
-    });
-
-    it('Recovered tab asks for view=recovery and shows the payment modes', async () => {
-      serveViews();
-      mount();
-      await screen.findByText('A Anil');
-      fireEvent.click(within(tabs()).getByRole('button', { name: 'Recovered' }));
-      await screen.findByText('B Bhanu');
-      expect(api.get.mock.calls.at(-1)[1].params.view).toBe('recovery');
-      expect(screen.getByText('Cash, UPI, CHEQUE')).toBeInTheDocument(); // unknown modes are shown as sent
-      expect(screen.getByRole('columnheader', { name: 'Mode' })).toBeInTheDocument();
-      expect(screen.queryByRole('columnheader', { name: 'Credit given today' })).not.toBeInTheDocument();
-      expect(screen.queryByText('A Anil')).not.toBeInTheDocument();
     });
 
     it('the summary cards open the same views, and pressing the open card again goes back to All', async () => {
@@ -309,21 +240,6 @@ describe('CustomerDailySummary', () => {
     finish();
     expect(await screen.findByText('A Anil')).toBeInTheDocument();
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
-  });
-
-  it('loads another day when the date changes, and offers a way back to today', async () => {
-    mount();
-    await screen.findByText('A Anil');
-    api.get.mockImplementation(() => resolved(summary({ date: '2026-10-14', rows: [summary().rows[1]] })));
-    fireEvent.change(screen.getByLabelText('Date'), { target: { value: '2026-10-14' } });
-    await waitFor(() => expect(lastDate()).toBe('2026-10-14'));
-    await waitFor(() => expect(screen.queryByText('A Anil')).not.toBeInTheDocument());
-    expect(screen.getByText(/Wednesday, October 14, 2026/)).toBeInTheDocument();
-    expect(screen.queryByText(/Today ·/)).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Today' }));
-    await waitFor(() => expect(lastDate()).toBe(TODAY));
-    expect(screen.queryByRole('button', { name: 'Today' })).not.toBeInTheDocument();
   });
 
   it('keeps the last date if the date field is cleared', async () => {

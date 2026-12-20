@@ -1,0 +1,119 @@
+import { expect, type Page } from '@playwright/test';
+import { test as t } from '../src/fixtures';
+import { escapeRe } from '../src/pages/ledger';
+import { istDate } from '../src/dates';
+
+/** Finds a customer's row in a paged summary table, moving through the pages (other customers may come first). */
+async function rowAcrossPages(page: Page, name: string) {
+  const row = page.getByRole('row').filter({ hasText: new RegExp(escapeRe(name)) });
+  for (let i = 0; i < 40; i++) {
+    if (await row.count()) return row;
+    const next = page.getByRole('button', { name: 'Next →' });
+    if (!(await next.count()) || (await next.isDisabled())) break;
+    await next.click();
+    await page.waitForLoadState('networkidle');
+  }
+  return row;
+}
+
+// Daily Summary (admin and salesperson) and Aggregated Credit: one day's credit and recovery per customer.
+t.describe('Credit summaries', () => {
+  t('the admin Daily Summary lists today\'s credit, recovery and what the customer owes; the views narrow the columns', async ({ adminPage, make }) => {
+    const customer = await make.customer();
+    const product = await make.product({ unit: 'Packets' });
+    await make.entry(customer.id, { type: 'CREDIT_GIVEN', amount: 500, products: [{ product_id: product.id, quantity: 4 }] });
+    await make.entry(customer.id, { type: 'PAYMENT', amount: 150, payment_mode: 'UPI' });
+    const page = adminPage;
+    await page.goto('/customers');
+    await page.getByRole('link', { name: 'Daily Summary' }).click();
+    await expect(page).toHaveURL(/\/customers\/daily-summary$/);
+    await expect(page.getByRole('columnheader', { name: 'Credit given today' })).toBeVisible();
+    await expect(page.getByRole('columnheader', { name: 'Owes till now' })).toBeVisible();
+
+    let row = await rowAcrossPages(page, customer.name);
+    await expect(row.getByRole('cell')).toHaveText([new RegExp(escapeRe(customer.name)), '₹500.00', '₹150.00', '₹350.00', '']);
+
+    await page.getByRole('group', { name: 'Summary view' }).getByRole('button', { name: 'Credit given' }).click();
+    await expect(page.getByRole('columnheader', { name: 'Products' })).toBeVisible();
+    row = await rowAcrossPages(page, customer.name);
+    await expect(row).toContainText(`${product.name} × 4 Packets`);
+
+    await page.getByRole('group', { name: 'Summary view' }).getByRole('button', { name: 'Recovered' }).click();
+    await expect(page.getByRole('columnheader', { name: 'Mode' })).toBeVisible();
+    row = await rowAcrossPages(page, customer.name);
+    await expect(row).toContainText('UPI');
+
+    // The ledger icon opens that customer.
+    await row.getByRole('link', { name: `Open ledger for ${customer.name}` }).click();
+    await expect(page).toHaveURL(new RegExp(`/customers/${customer.id}$`));
+  });
+
+  t('a past day is named in the headings, and a day with no activity says so', async ({ adminPage }) => {
+    const page = adminPage;
+    const quiet = istDate(-(3650 + Math.floor(Math.random() * 30000)));
+    await page.goto('/customers/daily-summary');
+    await page.getByLabel('Date').fill(quiet);
+    await expect(page.getByRole('columnheader', { name: /^Credit given on / })).toBeVisible();
+    await expect(page.getByRole('columnheader', { name: /^Owes till / })).toBeVisible();
+    await expect(page.getByText('No credit given or payments received on this day')).toBeVisible();
+    await page.getByRole('button', { name: 'Today' }).click();
+    await expect(page.getByRole('columnheader', { name: 'Credit given today' })).toBeVisible();
+  });
+
+  t('Aggregated Credit splits a customer\'s day by who recorded it, with a search that keeps the day totals', async ({ adminPage, salesApi, make, run }) => {
+    const customer = await make.customer();
+    await make.entry(customer.id, { type: 'CREDIT_GIVEN', amount: 400 });
+    await salesApi.must('POST', `/api/sales-credit/customers/${customer.id}/entries`, { type: 'CREDIT_GIVEN', amount: 250 });
+    await salesApi.must('POST', `/api/sales-credit/customers/${customer.id}/entries`, { type: 'PAYMENT', amount: 100, payment_mode: 'CASH' });
+    const page = adminPage;
+    await page.goto('/');
+    await page.getByRole('navigation').getByRole('link', { name: 'Aggregated Credit' }).click();
+    await expect(page).toHaveURL(/\/customers\/daily-summary\/salespersons$/);
+
+    const tile = page.getByTestId(`tile-${run.sales!.id}`);
+    await expect(tile).toContainText(run.sales!.username);
+    const total = page.getByTestId('tile-total');
+    const totalBefore = await total.textContent();
+
+    await page.getByLabel('Search customers').fill(customer.name);
+    await expect(page.getByText('1 of')).toBeVisible();
+    const table = page.getByRole('table', { name: 'Credit by customer and salesperson' });
+    const header = (await table.locator('thead tr').first().locator('th').allTextContents()).map((s) => s.trim());
+    const people = header.slice(1, header.indexOf('Total')); // one column pair per person, then Total
+    const row = table.locator('tbody tr').filter({ hasText: customer.name });
+    // First cell is the customer; then a Credit / Collected pair per person, the Total pair and Owes till. Each money cell
+    // may carry products or payment modes after the amount.
+    const amount = (s: string) => s.match(/₹[\d,]+\.\d\d|—/)?.[0] ?? s.trim();
+    const cells = (await row.locator('td').allTextContents()).slice(1).map(amount);
+    const pair = (who: string) => {
+      const at = people.findIndex((p) => p.startsWith(who));
+      expect(at, `a column for ${who} in ${JSON.stringify(people)}`).toBeGreaterThanOrEqual(0);
+      return cells.slice(at * 2, at * 2 + 2);
+    };
+    expect(pair(run.sales!.username)).toEqual(['₹250.00', '₹100.00']);
+    expect(pair('Admin')).toEqual(['₹400.00', '—']); // the admin collected nothing
+    expect(cells.slice(people.length * 2, people.length * 2 + 3)).toEqual(['₹650.00', '₹100.00', '₹550.00']);
+    // Searching filters rows only: the day totals stay.
+    await expect(total).toHaveText(totalBefore!);
+    await page.getByRole('button', { name: 'Clear search' }).click();
+    await expect(page.getByLabel('Search customers')).toHaveValue('');
+  });
+
+  t('a salesperson\'s Daily Summary shows only what they recorded, with who added it and no ledger links', async ({ salesPage, salesApi, make }) => {
+    const mine = await make.customer();
+    const others = await make.customer();
+    await salesApi.must('POST', `/api/sales-credit/customers/${mine.id}/entries`, { type: 'CREDIT_GIVEN', amount: 90 });
+    await make.entry(others.id, { type: 'CREDIT_GIVEN', amount: 33 });
+    const page = salesPage;
+    await page.goto('/sales-credit');
+    await page.getByRole('link', { name: 'Daily Summary' }).click();
+    await expect(page).toHaveURL(/\/sales-credit\/daily-summary$/);
+    const row = await rowAcrossPages(page, mine.name);
+    await expect(row).toContainText('₹90.00');
+    await expect(row.getByRole('link')).toHaveCount(0);
+    expect(await (await rowAcrossPages(page, others.name)).count()).toBe(0);
+  });
+});
+
+
+void expect;

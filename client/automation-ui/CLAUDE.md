@@ -13,13 +13,29 @@ How to run it: `README.md`. Repo-wide rules: root `CLAUDE.md`. The companion API
 
 ```
 client/automation-ui/
-├── playwright.config.ts   # one worker; JSON report feeds the Slack card, job summary and dashboard
-└── tests/
-    └── health.spec.ts     # starter: the login screen renders
+├── playwright.config.ts   # one worker; grepInvert @shared-state; JSON report feeds the Slack card and job summary
+├── global-setup.ts        # signs in once per role through the API (admin, super admin, a throwaway salesperson)
+├── global-teardown.ts     # removes the run's salesperson and the stored sessions
+├── src/
+│   ├── env.ts             # every setting, from environment variables
+│   ├── api.ts             # Api: arranges and removes data through the backend (never used to assert)
+│   ├── browser.ts         # signed-in browser contexts (session injected into localStorage) + Vercel bypass
+│   ├── dates.ts           # India-time date helpers
+│   ├── state.ts           # RunState shared between setup and specs (.auth/, gitignored)
+│   ├── fixtures.ts        # adminPage / superPage / salesPage, *Api, make.*, shiftUsers, day, onCleanup
+│   └── pages/             # page objects: every selector lives here
+└── tests/*.spec.ts        # one file per user flow (see README.md)
 ```
 
-As the suite grows, follow the structure of the API suite: `src/env.ts` for settings, `src/pages/` for page
-objects (every selector lives there), `src/fixtures.ts` for the extended `test`, and one spec file per user flow.
+**Signing in.** The app restores a session from `localStorage` (`token` + `user`), so `global-setup.ts` signs in once
+per role through the API and every page starts from that stored state. Only `auth.spec.ts` uses the login form (one
+good and one wrong password). A full run uses about 8 sign-ins.
+
+**Stock journeys** use the `day` fixture: a far-past date of their own (10–100 years back), their own product with a
+rate backdated by the super admin (bought ₹10, sold ₹15), and one salesperson per shift (`shiftUsers`, created once
+per worker). The day is locked and then unlocked by the admin first, because a past day locks itself the moment
+anyone looks it up; cleanup releases the day and every shift lock. Expected figures are worked out in the spec from
+what it typed.
 
 ## Where it runs
 
@@ -49,6 +65,11 @@ feeds the Slack card and the job summary. Do not rename those paths without upda
 10. Keep `@playwright/test` pinned to an exact version; `npm run typecheck` must pass before pushing.
 11. **Every new user-facing flow gets a journey here in the same PR**: the happy path plus the refusal that matters
     (duplicate, locked, wrong role).
+12. **`@shared-state`** marks a journey that changes state every user shares (today's locks); it is skipped unless
+    `E2E_INCLUDE_ALL=true` and must undo its change.
+13. **A Vitest test moves here, it does not stay twice.** When a journey covers what a mocked page test asserted,
+    delete the mocked test and update `COVERAGE.md`. Vitest keeps what a live run cannot give: failure / loading /
+    empty states, races, timers and debounce, MFA, browser quirks (iPad future dates), pure units.
 
 ## Environment variables
 
@@ -58,7 +79,11 @@ feeds the Slack card and the job summary. Do not rename those paths without upda
 | `VERCEL_BYPASS_SECRET` | "Protection Bypass for Automation" secret, only if the frontend is protected |
 | `CHROMIUM_PATH` | use an installed Chromium instead of the downloaded one |
 | `CI` | set by CI: enables `forbidOnly` and one retry |
-| `E2E_ADMIN_USERNAME` / `E2E_ADMIN_PASSWORD`, `API_BASE_URL` | used once journeys sign in or arrange data through the API |
+| `API_BASE_URL` | backend origin the frontend talks to (default `http://localhost:5001`); data is arranged and removed there |
+| `E2E_ADMIN_USERNAME` / `E2E_ADMIN_PASSWORD` | admin, **no MFA**; every signed-in journey needs it |
+| `E2E_SUPERADMIN_USERNAME` / `E2E_SUPERADMIN_PASSWORD` | optional super admin, **no MFA**: stock journeys (backdated rate), audit logs, creating admins. Reused as the admin when it is the same account |
+| `E2E_STRICT` | `true` = a missing prerequisite fails instead of skipping |
+| `E2E_INCLUDE_ALL` | `true` = also run `@shared-state` journeys (they change something every user shares, e.g. today's shift credit lock) |
 
 ## What NOT to Do
 - Do not import from `client/src`: test the deployed app as a user would.

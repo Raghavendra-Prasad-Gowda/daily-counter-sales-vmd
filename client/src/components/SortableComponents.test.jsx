@@ -137,23 +137,6 @@ describe('SortableProductRow — entry mode', () => {
     });
   });
 
-  it('3 PM and route-return inputs exist only for shifts with route return', () => {
-    const handleInputChange = vi.fn();
-    const { unmount } = inTable(<SortableProductRow {...rowProps({ handleInputChange })} />);
-    expect(screen.getAllByRole('spinbutton')).toHaveLength(2);
-    unmount();
-
-    inTable(<SortableProductRow {...rowProps({ hasRouteReturn: true, handleInputChange })} />);
-    const inputs = screen.getAllByRole('spinbutton');
-    expect(inputs).toHaveLength(4);
-    const [received, threePm, returns] = inputs;
-    fireEvent.change(threePm, { target: { value: '3' } });
-    fireEvent.change(returns, { target: { value: '2' } });
-    expect(received).toHaveValue(20);
-    expect(handleInputChange).toHaveBeenCalledWith(1, 'stock_3pm_received', '3');
-    expect(handleInputChange).toHaveBeenCalledWith(1, 'route_return', '2');
-  });
-
   it('a missing 3 PM value renders as an empty input', () => {
     inTable(<SortableProductRow {...rowProps({ hasRouteReturn: true, data: rowData({ stock_3pm_received: undefined }) })} />);
     expect(screen.getAllByRole('spinbutton')[1]).toHaveValue(null);

@@ -459,7 +459,7 @@ Supabase (PostgreSQL)
 | `server/utils/customerLedger.js` | Pure ledger helpers: running balance, non-negative check (integer paise) |
 | `.github/workflows/` | CI/CD: `pr-checks` → `auto-merge-develop` → `staging-pipeline` (deploy wait, API + UI automation, release PR) → `production-verify`; runbook in `docs/release-pipeline.md` |
 | `server/automation-api/` | Realtime API suite (Playwright + TypeScript) against the deployed backend and its real database; rules in its `CLAUDE.md`, usage in its `README.md`, mocked-spec map in `COVERAGE.md`. New endpoint behaviour gets a spec here as well as in `server/tests/playwright` |
-| `client/automation-ui/` | Black-box UI suite (Playwright + TypeScript) against the deployed frontend (starter: login screen renders); rules in its `CLAUDE.md`. Not the Vitest suite |
+| `client/automation-ui/` | Black-box UI suite (Playwright + TypeScript) against the deployed frontend and its real API: 68 journeys (auth, catalog, users, settings, customers, ledger, sales credit, credit summaries, stock entry + locks, sales reports, audit); rules in its `CLAUDE.md`, spec list in `README.md`, Vitest-test map in `COVERAGE.md`. New user-facing flows get a journey here as well as a Vitest test |
 | `docs/` | System documentation library (`docs/README.md`): product, architecture, domain, workflows, security, testing, CI/CD, contributing, glossary |
 | `server/utils/rateLimitConfig.js` | `limitFromEnv()`: reads a rate-limit ceiling from an env var, falling back to the production default on anything invalid |
 | `client/src/App.jsx` | Route tree, `ProtectedRoute`, `AdminRoute` |
@@ -508,6 +508,7 @@ A change is not finished until all of this is true. Run it yourself; do not rely
 5. **Schema changes** → add a new Prisma migration (never edit existing ones) and note that `npx prisma migrate deploy` + `npx prisma generate` are required.
 6. **Check CI on the PR** after pushing and fix failures before reporting done.
 7. **Live spec for new endpoint behaviour** in `server/automation-api` (rules: its `CLAUDE.md`), `npx tsc --noEmit` clean, and its `COVERAGE.md` row updated. The live suite runs only after merge, so a break turns `Staging Verified` red.
+8. **Live journey for a new user-facing flow** in `client/automation-ui` (rules: its `CLAUDE.md`), `npm run typecheck` clean, and its `COVERAGE.md` row updated.
 
 ---
 
@@ -518,7 +519,7 @@ A change is not finished until all of this is true. Run it yourself; do not rely
 | Suite | Folder | Contract | Runs |
 |-------|--------|----------|------|
 | API | `server/automation-api/` | `server/automation-api/CLAUDE.md` | after a merge to `develop` (gate); `@smoke` after a merge to `main` |
-| UI | `client/automation-ui/` | `client/automation-ui/CLAUDE.md` | after the API suite passes, against staging only |
+| UI | `client/automation-ui/` | `client/automation-ui/CLAUDE.md` | after the API suite passes, against staging only (needs the same `E2E_*` accounts) |
 
 Binding rules for both: everything a test creates is `E2E-` named and removed afterwards; never sign in per test (login is
 20/hour/IP); automation accounts must not use MFA (this system has no PINs and no account lock-out); read-only `@smoke`

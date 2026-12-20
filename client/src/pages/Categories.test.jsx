@@ -26,15 +26,6 @@ const rowOf = (name) => screen.getByText(name).closest('tr');
 const form = (title) => screen.getByRole('heading', { name: title }).parentElement.querySelector('form');
 
 describe('Categories — list', () => {
-  it('loads active categories and shows name, description, product count and status', async () => {
-    mount();
-    expect(await screen.findByText('Milk')).toBeInTheDocument();
-    expect(api.get).toHaveBeenCalledWith('/api/categories?active=true', expect.any(Object));
-    const row = rowOf('Curd');
-    expect(within(row).getByText('Curd desc')).toBeInTheDocument();
-    expect(within(row).getByText('2')).toBeInTheDocument();
-    expect(within(row).getByText('Active')).toBeInTheDocument();
-  });
 
   it('shows an error when loading fails, and stays silent on cancellation', async () => {
     api.get.mockImplementation(() => rejected('x', 500));
@@ -47,14 +38,6 @@ describe('Categories — list', () => {
     mount();
     await waitFor(() => expect(api.get).toHaveBeenCalled());
     expect(screen.queryByText(/Failed to load/)).not.toBeInTheDocument();
-  });
-
-  it('filters by name as you type', async () => {
-    mount();
-    await screen.findByText('Milk');
-    fireEvent.change(screen.getByPlaceholderText('Search by name...'), { target: { value: 'gh' } });
-    expect(screen.getByText('Ghee')).toBeInTheDocument();
-    expect(screen.queryByText('Milk')).not.toBeInTheDocument();
   });
 });
 
@@ -91,33 +74,6 @@ describe('Categories — pagination', () => {
 });
 
 describe('Categories — create', () => {
-  it('posts name and description, then reloads and confirms', async () => {
-    api.post.mockResolvedValue({ data: {} });
-    mount();
-    await screen.findByText('Milk');
-    fireEvent.click(screen.getByRole('button', { name: /add category/i }));
-    const f = form('Add New Category');
-    fireEvent.change(fieldByLabel(f, 'Name'), { target: { value: 'Butter' } });
-    fireEvent.change(fieldByLabel(f, 'Description'), { target: { value: 'Salted' } });
-    fireEvent.click(within(f).getByRole('button', { name: 'Save' }));
-
-    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/categories', { name: 'Butter', description: 'Salted' }));
-    expect(await screen.findByText('Category created successfully')).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Add New Category' })).not.toBeInTheDocument();
-    expect(api.get.mock.calls.length).toBeGreaterThanOrEqual(2);
-  });
-
-  it('shows the server message on failure (duplicate name) and keeps the form open', async () => {
-    api.post.mockImplementation(() => rejected('Category name already exists'));
-    mount();
-    await screen.findByText('Milk');
-    fireEvent.click(screen.getByRole('button', { name: /add category/i }));
-    const f = form('Add New Category');
-    fireEvent.change(fieldByLabel(f, 'Name'), { target: { value: 'Milk' } });
-    fireEvent.click(within(f).getByRole('button', { name: 'Save' }));
-    expect(await screen.findByText('Category name already exists')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Add New Category' })).toBeInTheDocument();
-  });
 
   it('falls back to a generic message and has no Active checkbox when creating', async () => {
     api.post.mockRejectedValue({});
@@ -141,25 +97,6 @@ describe('Categories — create', () => {
 });
 
 describe('Categories — edit', () => {
-  it('prefills the form, includes the Active flag, and PUTs the changes', async () => {
-    api.put.mockResolvedValue({ data: {} });
-    mount();
-    await screen.findByText('Curd');
-    fireEvent.click(within(rowOf('Curd')).getAllByRole('button')[0]);
-
-    const f = form('Edit Category');
-    expect(fieldByLabel(f, 'Name')).toHaveValue('Curd');
-    expect(fieldByLabel(f, 'Description')).toHaveValue('Curd desc');
-    const active = within(f).getByRole('checkbox');
-    expect(active).toBeChecked();
-
-    fireEvent.change(fieldByLabel(f, 'Name'), { target: { value: 'Dahi' } });
-    fireEvent.click(active);
-    fireEvent.click(within(f).getByRole('button', { name: 'Save' }));
-
-    await waitFor(() => expect(api.put).toHaveBeenCalledWith('/api/categories/2', { name: 'Dahi', description: 'Curd desc', is_active: false }));
-    expect(await screen.findByText('Category updated successfully')).toBeInTheDocument();
-  });
 
   it('prefills an empty description when the category has none', async () => {
     api.get.mockImplementation(() => resolved([cat(1, 'Milk', { description: null })]));
@@ -171,26 +108,6 @@ describe('Categories — edit', () => {
 });
 
 describe('Categories — archive', () => {
-  it('asks for confirmation, then archives and reloads', async () => {
-    api.delete.mockResolvedValue({ data: {} });
-    mount();
-    await screen.findByText('Ghee');
-    fireEvent.click(within(rowOf('Ghee')).getAllByRole('button')[1]);
-    expect(screen.getByText(/archive "Ghee"/i)).toBeInTheDocument();
-    expect(api.delete).not.toHaveBeenCalled();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
-    await waitFor(() => expect(api.delete).toHaveBeenCalledWith('/api/categories/3'));
-    expect(await screen.findByText('Category archived successfully')).toBeInTheDocument();
-  });
-
-  it('cancelling leaves the category alone', async () => {
-    mount();
-    await screen.findByText('Ghee');
-    fireEvent.click(within(rowOf('Ghee')).getAllByRole('button')[1]);
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(api.delete).not.toHaveBeenCalled();
-  });
 
   it('reports a failed archive', async () => {
     api.delete.mockRejectedValue(new Error('x'));

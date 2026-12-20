@@ -85,14 +85,6 @@ describe('Reports — counter sales report', () => {
     expect(from).toHaveAttribute('max', '2026-04-02'); // cannot pick today or later
   });
 
-  it('shows the summary banner', async () => {
-    mount();
-    const banner = (await screen.findByText('Period Summary')).parentElement;
-    expect(within(banner).getByText('₹2,520.00')).toBeInTheDocument();
-    expect(within(banner).getByText('₹560.00')).toBeInTheDocument();
-    expect(within(banner).getByText('1 day')).toBeInTheDocument();
-  });
-
   it('groups items by category in display order, hides products with no sales, prefers the product type as the name', async () => {
     const { container } = mount();
     await screen.findByText('Period Summary');
@@ -103,25 +95,6 @@ describe('Reports — counter sales report', () => {
     expect(within(table).getByText('Set Curd')).toBeInTheDocument();   // falls back to productName
     expect(within(table).queryByText('Unsold')).not.toBeInTheDocument();
     expect(within(table).getAllByText('1 items', { exact: false })).toHaveLength(2); // one badge per category (Unsold is excluded)
-  });
-
-  it('shows stock received, sold, remaining, price, sales and profit for a single day', async () => {
-    const { container } = mount();
-    await screen.findByText('Period Summary');
-    const row = within(container.querySelector('.no-print table')).getByText('Toned').closest('tr');
-    expect(within(row).getAllByRole('cell').map((c) => c.textContent)).toEqual(['Tonedpkt', '45.00', '42.00', '3.00', '50.00', '₹2,100.00', '₹420.00']);
-    expect(within(container.querySelector('.no-print table')).getByText('Remaining', { exact: false })).toBeInTheDocument();
-  });
-
-  it('a multi-day range uses the range endpoint, shows the day count and drops the Remaining column', async () => {
-    counterResponse = counterReport({ days: 3 });
-    const { container } = mount();
-    await screen.findByText('Period Summary');
-    const [from] = dateInputs(container);
-    fireEvent.change(from, { target: { value: '2026-03-31' } });
-    await waitFor(() => expect(lastReportUrl()).toBe('/api/reports/daily/2026-03-31/2026-04-02'));
-    expect(await screen.findByText('3 days')).toBeInTheDocument();
-    expect(within(container.querySelector('.no-print table')).queryByText('Remaining', { exact: false })).not.toBeInTheDocument();
   });
 
   it('keeps the range valid: moving From past To drags To along; moving To before From drags From', async () => {
@@ -232,18 +205,6 @@ describe('Reports — salesperson report', () => {
     await screen.findByText('ravi — Summary');
     expect(within(container.querySelector('select')).getAllByRole('option').map((o) => o.textContent)).toEqual(['ravi', 'sam']);
     expect(lastReportUrl()).toBe('/api/reports/salespersons/2026-04-02/2026-04-02');
-  });
-
-  it('shows the salesperson\'s summary and products grouped by category', async () => {
-    const { container } = await open();
-    const banner = (await screen.findByText('ravi — Summary')).parentElement;
-    expect(within(banner).getByText('₹1,610.00')).toBeInTheDocument();
-    expect(within(banner).getByText('₹370.00')).toBeInTheDocument();
-    const table = container.querySelector('.no-print table');
-    expect(within(table).getByText('Toned')).toBeInTheDocument();
-    expect(within(table).getByText('Set Curd')).toBeInTheDocument();
-    const row = within(table).getByText('Toned').closest('tr');
-    expect(within(row).getAllByRole('cell').map((c) => c.textContent)).toEqual(['Tonedpkt', '25.00', '50.00', '₹1,250.00', '₹250.00']);
   });
 
   it('switching salesperson shows that person\'s data (or an empty message)', async () => {

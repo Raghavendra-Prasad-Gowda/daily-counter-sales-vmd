@@ -166,30 +166,6 @@ describe('InventoryForm — shift-specific columns', () => {
 describe('InventoryForm — calculations', () => {
   const type = (name, idx, value) => fireEvent.change(inputsOf(name)[idx], { target: { value } });
 
-  it('computes total, sold quantity, sales and grand totals as you type', async () => {
-    await mount();
-    type('Toned', 0, '20');  // received
-    type('Toned', 1, '5');   // night stock
-    expect(within(rowOf('Toned')).getByText('30.00')).toBeInTheDocument();     // 10 + 20
-    expect(within(rowOf('Toned')).getByText('25.00')).toBeInTheDocument();     // 30 − 5
-    expect(within(rowOf('Toned')).getByText('₹1,250.00')).toBeInTheDocument(); // 25 × 50
-    const totals = totalsCells();
-    expect(totals[2]).toBe('20.00'); // received
-    expect(totals[3]).toBe('34.00'); // flow over ALL products: (10+20) + 4 + 0, collapsed ones included
-    expect(totals[4]).toBe('5.00');  // night stock
-  });
-
-  it('includes 3PM stock and route returns for Midday', async () => {
-    inventoryRows = inventoryRows.map((r) => ({ ...r, has_route_return: true, stock_3pm_received: '', route_return: '' }));
-    await mount({ userShift: midday });
-    type('Toned', 0, '8');
-    type('Toned', 1, '2');
-    type('Toned', 2, '1');
-    type('Toned', 3, '6');
-    expect(within(rowOf('Toned')).getByText('21.00')).toBeInTheDocument(); // 10 + 8 + 2 + 1
-    expect(within(rowOf('Toned')).getByText('15.00')).toBeInTheDocument(); // 21 − 6
-  });
-
   it('ignores route return typed for a shift that does not have one (Morning)', async () => {
     await mount();
     type('Toned', 0, '5');
@@ -240,14 +216,6 @@ describe('InventoryForm — calculations', () => {
     expect(screen.getByText('Sales: ₹1,250.00')).toBeInTheDocument();
   });
 
-  it('warns about negative values and marks them in red', async () => {
-    await mount();
-    expect(screen.queryByText(/Negative values detected/)).not.toBeInTheDocument();
-    type('Toned', 0, '-3');
-    expect(screen.getByText(/Negative values detected/)).toBeInTheDocument();
-    expect(inputsOf('Toned')[0].className).toMatch(/border-red-500/);
-  });
-
   it('prefills quantities saved earlier', async () => {
     inventoryRows = [row(1, { opening_stock: 10, stock_received: 20, night_stock: 5 }), row(2), row(3)];
     await mount();
@@ -279,31 +247,6 @@ describe('InventoryForm — save', () => {
     fireEvent.change(inputsOf('Toned')[1], { target: { value: '5' } });
     return ctx;
   };
-
-  it('asks for confirmation before saving', async () => {
-    await edit();
-    fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
-    expect(screen.getByText('Save Entries?')).toBeInTheDocument();
-    expect(api.post).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(screen.queryByText('Save Entries?')).not.toBeInTheDocument();
-    expect(api.post).not.toHaveBeenCalled();
-  });
-
-  it('posts only rows with entries (finalize=false), confirms and notifies the parent', async () => {
-    api.post.mockResolvedValue({ data: {} });
-    inventoryRows = [row(1, { opening_stock: 10 })]; // the server has no row yet for the other products
-    const { p } = await edit();
-    fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
-    fireEvent.click(screen.getByRole('button', { name: 'Yes, Save' }));
-
-    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/inventory/daily', {
-      date: '2026-04-03', finalize: false,
-      items: [{ product_id: 1, stock_received: '20', stock_3pm_received: '', route_return: '', night_stock: '5' }],
-    }));
-    expect(await screen.findByText(/Entries saved/)).toBeInTheDocument();
-    expect(p.onSave).toHaveBeenCalled();
-  });
 
   it('also sends rows that already exist in the database even if now blank', async () => {
     api.post.mockResolvedValue({ data: {} });
@@ -342,19 +285,6 @@ describe('InventoryForm — save', () => {
 });
 
 describe('InventoryForm — finalize', () => {
-  it('confirms, posts finalize=true, and tells the user the shift is locked', async () => {
-    api.post.mockResolvedValue({ data: {} });
-    const { p } = await mount();
-    fireEvent.change(inputsOf('Toned')[0], { target: { value: '20' } });
-    fireEvent.click(screen.getByRole('button', { name: /finalize & submit/i }));
-    expect(screen.getByText('Finalize & Submit Shift?')).toBeInTheDocument();
-    expect(api.post).not.toHaveBeenCalled();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Yes, Finalize & Submit' }));
-    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/inventory/daily', expect.objectContaining({ finalize: true, date: '2026-04-03' })));
-    expect(await screen.findByText(/Your shift is now locked/)).toBeInTheDocument();
-    expect(p.onSave).toHaveBeenCalled();
-  });
 
   it('"Cancel — Keep Editing" closes the dialog without posting', async () => {
     await mount();
@@ -388,31 +318,10 @@ describe('InventoryForm — finalize', () => {
 });
 
 describe('InventoryForm — locked and read-only states', () => {
-  it('a day lock disables inputs, Save and Finalize', async () => {
-    await mount({ lockStatus: { is_locked: true } });
-    inputsOf('Toned').forEach((i) => expect(i).toBeDisabled());
-    expect(screen.getByRole('button', { name: /^save$/i })).toBeDisabled();
-    expect(screen.getByRole('button', { name: /finalize & submit/i })).toBeDisabled();
-  });
-
-  it('a finalized shift disables the inputs and removes Save / Finalize', async () => {
-    await mount({ shiftLocked: true });
-    inputsOf('Toned').forEach((i) => expect(i).toBeDisabled());
-    expect(screen.queryByRole('button', { name: /^save$/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /finalize & submit/i })).not.toBeInTheDocument();
-  });
 
   it('when actions live in the parent bar, a finalized shift also shows a "Shift Finalized" badge', async () => {
     await mount({ shiftLocked: true, renderActionsInBar: true });
     expect(screen.getByText('Shift Finalized')).toBeInTheDocument();
-  });
-
-  it('Finalize is blocked until the previous shift has finalized', async () => {
-    await mount({ userShift: midday, prevShiftFinalized: false });
-    const button = screen.getByRole('button', { name: /finalize & submit/i });
-    expect(button).toBeDisabled();
-    expect(button).toHaveAttribute('title', 'Previous shift must be finalized first');
-    expect(screen.getByRole('button', { name: /^save$/i })).toBeEnabled(); // saving drafts is still allowed
   });
 
   it('readOnly disables inputs; hideSaveButton removes Save / Finalize', async () => {

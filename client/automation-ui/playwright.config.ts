@@ -1,10 +1,15 @@
 import { defineConfig, devices } from '@playwright/test';
 
 const baseURL = (process.env.WEB_BASE_URL || 'http://localhost:5173').replace(/\/$/, '');
-const bypass = process.env.VERCEL_BYPASS_SECRET;
 
 export default defineConfig({
   testDir: './tests',
+  // Signs each role in once (login is limited to 20/hour/IP) and creates the run's throwaway salesperson.
+  globalSetup: './global-setup.ts',
+  globalTeardown: './global-teardown.ts',
+  // @shared-state changes state every user of the environment shares (finalising today's shift); run it on purpose
+  // with E2E_INCLUDE_ALL=true.
+  grepInvert: process.env.E2E_INCLUDE_ALL === 'true' ? undefined : /@shared-state/,
   // The testing backend sleeps on the free tier, so the first screen can be slow.
   timeout: 120_000,
   expect: { timeout: 30_000 },
@@ -27,9 +32,7 @@ export default defineConfig({
     ...(process.env.CHROMIUM_PATH
       ? { launchOptions: { executablePath: process.env.CHROMIUM_PATH, args: ['--no-sandbox'] } }
       : {}),
-    // Lets the browser past Vercel Deployment Protection on the testing project.
-    ...(bypass
-      ? { extraHTTPHeaders: { 'x-vercel-protection-bypass': bypass, 'x-vercel-set-bypass-cookie': 'true' } }
-      : {}),
+    // VERCEL_BYPASS_SECRET is applied per context in src/browser.ts, only to the frontend's own requests: as a global
+    // extra header it would also go to the API and fail CORS.
   },
 });

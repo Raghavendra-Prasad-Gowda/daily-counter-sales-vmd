@@ -179,6 +179,7 @@ const AggregatedInventory = () => {
                         <div className="flex items-center bg-white px-3 py-2 rounded-lg border border-gray-200 shadow-sm">
                             <input
                                 type="date"
+                                aria-label="Select date"
                                 value={selectedDate}
                                 max={getIndiaDate()}
                                 onChange={(e) => setSelectedDate(e.target.value)}

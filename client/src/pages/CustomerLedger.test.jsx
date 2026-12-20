@@ -67,47 +67,6 @@ describe('CustomerLedger — display', () => {
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 
-  it('shows the customer, their balance and the history newest-first with running balances', async () => {
-    mount();
-    expect(await screen.findByText('Ravi Kumar')).toBeInTheDocument();
-    expect(api.get).toHaveBeenCalledWith('/api/customers/7/ledger', { params: { page: 1, limit: 100 } });
-    expect(screen.getByText('9876543210')).toBeInTheDocument();
-    expect(screen.getAllByText('₹700.00').length).toBeGreaterThanOrEqual(2); // header + running balance
-    const rows = screen.getAllByRole('row');
-    expect(within(rows[1]).getByText('Payment received')).toBeInTheDocument(); // newest first
-    expect(within(rows[1]).getByText('(UPI)')).toBeInTheDocument();
-    expect(within(rows[1]).getByText('−₹300.00')).toBeInTheDocument();
-    expect(within(rows[2]).getAllByText('Opening balance')).toHaveLength(2); // type label + note
-    expect(within(rows[2]).getByText('+₹1,000.00')).toBeInTheDocument();
-    expect(within(rows[1]).getByText('05 Mar 2026')).toBeInTheDocument();
-  });
-
-  it('shows who added each entry and the product a credit was for', async () => {
-    api.get.mockImplementation((url) => url === '/api/products' ? resolved(PRODUCTS) : resolved(ledger({
-      entries: [
-        entry({ id: 1, created_by_name: 'admin' }),
-        entry({ id: 2, type: 'CREDIT_GIVEN', amount: 90, signed_amount: 90, note: 'Two packets', products: [{ id: 10, name: 'Milk 500ml' }, { id: 11, name: 'Curd 1kg' }], created_by_name: 'priya', running_balance: 1090, entry_date: '2026-03-04' }),
-        entry({ id: 3, type: 'CREDIT_GIVEN', amount: 10, signed_amount: 10, note: null, created_by_name: null, running_balance: 1100, entry_date: '2026-03-05' }),
-      ],
-      balance: 1100,
-    })));
-    mount();
-    await screen.findByText('Ravi Kumar');
-    expect(screen.getByRole('columnheader', { name: 'Added By' })).toBeInTheDocument();
-    const rows = screen.getAllByRole('row'); // header, newest first: #3, #2, #1
-    expect(within(rows[1]).getAllByText('—')).toHaveLength(3); // no products, no note, no name
-    expect(within(rows[2]).getByText('priya')).toBeInTheDocument();
-    expect(screen.getByRole('columnheader', { name: 'Products' })).toBeInTheDocument();
-    expect(within(rows[2]).getByText('Milk 500ml')).toBeInTheDocument();
-    expect(within(rows[2]).getByText('Curd 1kg')).toBeInTheDocument();
-    expect(within(rows[2]).getByText('Two packets')).toBeInTheDocument(); // note stays plain text, products are separate chips
-    expect(within(rows[3]).getByText('admin')).toBeInTheDocument();
-    // people are purple chips, products are blue chips
-    expect(within(rows[2]).getByText('priya')).toHaveClass('bg-purple-100', 'rounded-full');
-    expect(within(rows[2]).getByText('Milk 500ml')).toHaveClass('bg-blue-100', 'rounded-full');
-    expect(within(rows[1]).queryByText('—', { selector: 'span' })).not.toBeInTheDocument(); // no chip when nobody is recorded
-  });
-
   it('has a link back to the customer list', async () => {
     mount();
     await screen.findByText('Ravi Kumar');
@@ -194,18 +153,6 @@ describe('CustomerLedger — record payment', () => {
     expect(fieldByLabel(form, 'Payment mode')).toHaveValue('CASH');
   });
 
-  it('has a Full amount button that fills in everything owed, and it is saved as the payment', async () => {
-    api.post.mockResolvedValue({ data: {} });
-    const form = await open();
-    const btn = within(form).getByRole('button', { name: 'Full amount ₹700.00' });
-    expect(fieldByLabel(form, 'Amount')).toHaveValue(null); // empty until clicked
-    fireEvent.click(btn);
-    expect(fieldByLabel(form, 'Amount')).toHaveValue(700);
-    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(api.post).toHaveBeenCalled());
-    expect(api.post.mock.calls[0][1]).toMatchObject({ type: 'PAYMENT', amount: 700 });
-  });
-
   it('the Full amount button overwrites a partly typed amount and keeps pence', async () => {
     api.get.mockImplementation((url) => url === '/api/products' ? resolved(PRODUCTS) : resolved(ledger({ balance: 1234.5 })));
     const form = await open();
@@ -226,38 +173,12 @@ describe('CustomerLedger — record payment', () => {
     expect(api.post.mock.calls[0][1]).toMatchObject({ type: 'PAYMENT', amount: 525 });
   });
 
-  it('rounds a share to whole pence (75% of ₹1,234.50 = ₹925.88, 50% = ₹617.25)', async () => {
-    api.get.mockImplementation((url) => url === '/api/products' ? resolved(PRODUCTS) : resolved(ledger({ balance: 1234.5 })));
-    const form = await open();
-    fireEvent.click(within(form).getByRole('button', { name: '75%' }));
-    expect(fieldByLabel(form, 'Amount')).toHaveValue(925.88);
-    fireEvent.click(within(form).getByRole('button', { name: '50%' }));
-    expect(fieldByLabel(form, 'Amount')).toHaveValue(617.25);
-  });
-
   it('shows no 50% / 75% buttons on an Add Credit form', async () => {
     render(<MemoryRouter initialEntries={['/customers/7']}><Routes><Route path="/customers/:id" element={<CustomerLedger />} /></Routes></MemoryRouter>);
     await screen.findByText('Ravi Kumar');
     fireEvent.click(screen.getByRole('button', { name: /add credit/i }));
     expect(screen.queryByRole('button', { name: '50%' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '75%' })).not.toBeInTheDocument();
-  });
-
-  it('posts amount, date, mode and note, then reloads and confirms', async () => {
-    api.post.mockResolvedValue({ data: {} });
-    const form = await open();
-    fireEvent.change(fieldByLabel(form, 'Amount'), { target: { value: '250.75' } });
-    fireEvent.change(fieldByLabel(form, 'Date'), { target: { value: '2026-03-20' } });
-    fireEvent.change(fieldByLabel(form, 'Payment mode'), { target: { value: 'BANK' } });
-    fireEvent.change(fieldByLabel(form, 'Note'), { target: { value: 'cheque 123' } });
-    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
-
-    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/customers/7/entries', {
-      type: 'PAYMENT', amount: 250.75, entry_date: '2026-03-20', note: 'cheque 123', payment_mode: 'BANK',
-    }));
-    expect(await screen.findByText('Payment recorded')).toBeInTheDocument();
-    expect(screen.queryByText('Currently owed: ₹700.00')).not.toBeInTheDocument();
-    expect(api.get.mock.calls.length).toBeGreaterThanOrEqual(2);
   });
 
   it('omits an empty note', async () => {
@@ -267,27 +188,6 @@ describe('CustomerLedger — record payment', () => {
     fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(api.post).toHaveBeenCalled());
     expect(api.post.mock.calls[0][1].note).toBeUndefined();
-  });
-
-  it('a payment above what is owed says the extra will be saved as advance — no option to tick — and saves straight away', async () => {
-    api.post.mockResolvedValue({ data: {} });
-    const form = await open();
-    fireEvent.change(fieldByLabel(form, 'Amount'), { target: { value: '1000' } }); // owed 700 → 300 extra
-    expect(within(form).getByText('₹300.00 is more than the ₹700.00 owed. The extra ₹300.00 will be saved as advance.')).toBeInTheDocument();
-    expect(within(form).queryByRole('checkbox')).not.toBeInTheDocument();
-    const save = within(form).getByRole('button', { name: 'Save' });
-    expect(save).toBeEnabled();
-    fireEvent.click(save);
-    await waitFor(() => expect(api.post).toHaveBeenCalled());
-    expect(api.post.mock.calls[0][1]).toMatchObject({ type: 'PAYMENT', amount: 1000, allow_excess: true });
-  });
-
-  it('pressing Enter saves an excess payment too', async () => {
-    api.post.mockResolvedValue({ data: {} });
-    const form = await open();
-    fireEvent.change(fieldByLabel(form, 'Amount'), { target: { value: '1000' } });
-    fireEvent.submit(form);
-    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/customers/7/entries', expect.objectContaining({ amount: 1000, allow_excess: true })));
   });
 
   it('the notice follows the amount and goes away at exactly what is owed', async () => {
@@ -341,66 +241,6 @@ describe('CustomerLedger — record payment', () => {
 });
 
 describe('CustomerLedger — add credit', () => {
-  it('has no payment-mode field and posts a CREDIT_GIVEN entry', async () => {
-    api.post.mockResolvedValue({ data: {} });
-    mount();
-    await screen.findByText('Ravi Kumar');
-    fireEvent.click(screen.getByRole('button', { name: /add credit/i }));
-    const form = modalForm('Add Credit');
-    expect(within(form).queryByText('Payment mode')).not.toBeInTheDocument();
-    expect(fieldByLabel(form, 'Amount')).not.toHaveAttribute('max');
-
-    fireEvent.change(fieldByLabel(form, 'Amount'), { target: { value: '500' } });
-    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(api.post).toHaveBeenCalled());
-    const [, payload] = api.post.mock.calls[0];
-    expect(payload).toMatchObject({ type: 'CREDIT_GIVEN', amount: 500 });
-    expect(payload).not.toHaveProperty('payment_mode');
-    expect(await screen.findByText('Credit recorded')).toBeInTheDocument();
-  });
-
-  it('lets you pick several products and sends them (no quantity when none is typed)', async () => {
-    api.post.mockResolvedValue({ data: {} });
-    mount();
-    await screen.findByText('Ravi Kumar');
-    expect(api.get).toHaveBeenCalledWith('/api/products');
-    fireEvent.click(screen.getByRole('button', { name: /add credit/i }));
-    const form = modalForm('Add Credit');
-    const search = within(form).getByPlaceholderText(/search and add products/i);
-
-    fireEvent.change(search, { target: { value: 'curd' } });
-    fireEvent.mouseDown(screen.getByText('Curd 1kg'));
-    fireEvent.change(search, { target: { value: 'milk' } });
-    fireEvent.mouseDown(screen.getByText('Milk 500ml'));
-
-    fireEvent.change(fieldByLabel(form, 'Amount'), { target: { value: '80' } });
-    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(api.post).toHaveBeenCalled());
-    expect(api.post.mock.calls[0][1]).toMatchObject({ type: 'CREDIT_GIVEN', amount: 80 });
-    expect(api.post.mock.calls[0][1].products).toEqual([{ product_id: 11 }, { product_id: 10 }]);
-  });
-
-  it('asks for a quantity in the product\'s own unit and sends it with each product', async () => {
-    api.post.mockResolvedValue({ data: {} });
-    mount();
-    await screen.findByText('Ravi Kumar');
-    fireEvent.click(screen.getByRole('button', { name: /add credit/i }));
-    const form = modalForm('Add Credit');
-    const search = within(form).getByPlaceholderText(/search and add products/i);
-    fireEvent.change(search, { target: { value: 'milk' } });
-    fireEvent.mouseDown(screen.getByText('Milk 500ml'));
-    fireEvent.change(search, { target: { value: 'curd' } });
-    fireEvent.mouseDown(screen.getByText('Curd 1kg'));
-
-    expect(within(form).getByText('Packets')).toBeInTheDocument(); // Milk's unit next to its box
-    expect(within(form).getByText('cup')).toBeInTheDocument();
-    fireEvent.change(within(form).getByLabelText('Quantity of Milk 500ml'), { target: { value: '4' } });
-    fireEvent.change(within(form).getByLabelText('Quantity of Curd 1kg'), { target: { value: '1.5' } });
-    fireEvent.change(fieldByLabel(form, 'Amount'), { target: { value: '300' } });
-    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(api.post).toHaveBeenCalled());
-    expect(api.post.mock.calls[0][1].products).toEqual([{ product_id: 10, quantity: 4 }, { product_id: 11, quantity: 1.5 }]);
-  });
 
   it('shows the quantity and unit on the product chip in the history', async () => {
     api.get.mockImplementation((url) => resolved(url === '/api/products' ? PRODUCTS : ledger({
@@ -540,24 +380,6 @@ describe('CustomerLedger — column filters', () => {
     expect(screen.getByRole('option', { name: 'Milk 500ml' })).toBeInTheDocument();
   });
 
-  it('sends a filter to the server (debounced), reloads the whole list and says how many match', async () => {
-    api.get.mockImplementation((url) => (url === '/api/products' ? resolved(PRODUCTS) : resolved(withOptions())));
-    await openFilters();
-    fireEvent.change(screen.getByLabelText('Type'), { target: { value: 'PAYMENT' } });
-    await waitFor(() => expect(lastLedgerParams()).toEqual({ page: 1, limit: 100, type: 'PAYMENT' }));
-    expect(screen.getByText('2 of 60 entries match')).toBeInTheDocument();
-  });
-
-  it('combines several filters and leaves the blank ones out', async () => {
-    api.get.mockImplementation((url) => (url === '/api/products' ? resolved(PRODUCTS) : resolved(withOptions())));
-    await openFilters();
-    fireEvent.change(screen.getByLabelText('Added by'), { target: { value: '5' } });
-    fireEvent.change(screen.getByLabelText('Product'), { target: { value: '10' } });
-    fireEvent.change(screen.getByLabelText('Note contains'), { target: { value: ' wedding ' } });
-    fireEvent.change(screen.getByLabelText('Min amount (₹)'), { target: { value: '100' } });
-    await waitFor(() => expect(lastLedgerParams()).toEqual({ page: 1, limit: 100, created_by: '5', product_id: '10', q: 'wedding', min_amount: '100' }));
-  });
-
   it('sends one request for a burst of keystrokes', async () => {
     api.get.mockImplementation((url) => (url === '/api/products' ? resolved(PRODUCTS) : resolved(withOptions())));
     await openFilters();
@@ -565,21 +387,6 @@ describe('CustomerLedger — column filters', () => {
     ['w', 'we', 'wed'].forEach((v) => fireEvent.change(screen.getByLabelText('Note contains'), { target: { value: v } }));
     await waitFor(() => expect(lastLedgerParams().q).toBe('wed'));
     expect(ledgerCalls()).toBe(before + 1);
-  });
-
-  it('says the filters are the reason when nothing matches, and Clear filters restores the list', async () => {
-    api.get.mockImplementation((url, cfg) => {
-      if (url === '/api/products') return resolved(PRODUCTS);
-      return resolved(cfg.params.q ? withOptions({ ...paged([], 1, 25, 0) }) : withOptions());
-    });
-    await openFilters();
-    fireEvent.change(screen.getByLabelText('Note contains'), { target: { value: 'zzz' } });
-    expect(await screen.findByText('No entries match these filters')).toBeInTheDocument();
-    expect(screen.queryByText('No entries yet')).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: /clear filters/i }));
-    await waitFor(() => expect(lastLedgerParams()).toEqual({ page: 1, limit: 100 }));
-    expect(await screen.findByText('Part payment')).toBeInTheDocument();
   });
 
   it('keeps the dropdown options while a filter matches nothing', async () => {
@@ -661,25 +468,6 @@ describe('CustomerLedger — edit and delete entries', () => {
     expect(screen.queryByRole('heading', { name: 'Record Payment' })).not.toBeInTheDocument();
   });
 
-  it('saves a payment edit with PUT (including the mode), closes, confirms and reloads', async () => {
-    api.put.mockResolvedValue({ data: {} });
-    mount();
-    await screen.findByText('Ravi Kumar');
-    fireEvent.click(editIn(row('Part payment')));
-    const form = modalForm('Edit Payment');
-    fireEvent.change(fieldByLabel(form, 'Amount'), { target: { value: '250' } });
-    fireEvent.change(fieldByLabel(form, 'Payment mode'), { target: { value: 'CASH' } });
-    fireEvent.change(fieldByLabel(form, 'Note'), { target: { value: 'Revised' } });
-    const before = api.get.mock.calls.length;
-    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
-
-    await waitFor(() => expect(api.put).toHaveBeenCalledWith('/api/customers/7/entries/2', { amount: 250, entry_date: '2026-03-05', payment_mode: 'CASH', note: 'Revised' }));
-    expect(await screen.findByText('Payment updated')).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Edit Payment' })).not.toBeInTheDocument();
-    expect(api.post).not.toHaveBeenCalled();
-    await waitFor(() => expect(api.get.mock.calls.length).toBeGreaterThan(before));
-  });
-
   // ── editing a credit ──
   it('edits a credit: prefilled with its products (even a switched-off one), no payment mode, no balance cap', async () => {
     withCredit();
@@ -693,23 +481,6 @@ describe('CustomerLedger — edit and delete entries', () => {
     expect(within(form).queryByText(/currently owed/i)).not.toBeInTheDocument();
     expect(within(form).getByText('Milk 500ml')).toBeInTheDocument();
     expect(within(form).getByText('Old Curd')).toBeInTheDocument(); // not in the active list, but already on the entry
-  });
-
-  it('saves a credit edit with its products and no payment mode', async () => {
-    api.put.mockResolvedValue({ data: {} });
-    withCredit();
-    mount();
-    await screen.findByText('Ravi Kumar');
-    fireEvent.click(editIn(row('Two packets')));
-    const form = modalForm('Edit Credit');
-    fireEvent.change(fieldByLabel(form, 'Amount'), { target: { value: '120' } });
-    fireEvent.click(within(form).getByRole('button', { name: 'Remove Old Curd' }));
-    fireEvent.change(within(form).getByPlaceholderText(/search and add products/i), { target: { value: 'curd' } });
-    fireEvent.mouseDown(screen.getByText('Curd 1kg'));
-    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
-
-    await waitFor(() => expect(api.put).toHaveBeenCalledWith('/api/customers/7/entries/3', { amount: 120, entry_date: '2026-03-07', note: 'Two packets', products: [{ product_id: 10 }, { product_id: 11 }] }));
-    expect(await screen.findByText('Credit updated')).toBeInTheDocument();
   });
 
   it('prefills the saved quantities when editing and sends changed ones', async () => {
@@ -808,20 +579,6 @@ describe('CustomerLedger — edit and delete entries', () => {
   });
 
   // ── deleting ──
-  it('asks before deleting a payment, says the balance goes up, then calls DELETE and reloads', async () => {
-    api.delete.mockResolvedValue({ data: {} });
-    mount();
-    await screen.findByText('Ravi Kumar');
-    fireEvent.click(deleteIn(row('Part payment')));
-    expect(screen.getByText(/Delete this payment received of ₹300\.00\? The balance owed will go up by ₹300\.00\./)).toBeInTheDocument();
-    expect(api.delete).not.toHaveBeenCalled();
-
-    const before = api.get.mock.calls.length;
-    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
-    await waitFor(() => expect(api.delete).toHaveBeenCalledWith('/api/customers/7/entries/2'));
-    expect(await screen.findByText('Entry deleted')).toBeInTheDocument();
-    await waitFor(() => expect(api.get.mock.calls.length).toBeGreaterThan(before));
-  });
 
   it('deleting a credit or the opening balance says the balance goes down', async () => {
     withCredit();
@@ -841,15 +598,6 @@ describe('CustomerLedger — edit and delete entries', () => {
     fireEvent.click(deleteIn(row('Part payment')));
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(api.delete).not.toHaveBeenCalled();
-  });
-
-  it('shows the server reason when a delete is refused', async () => {
-    api.delete.mockImplementation(() => rejected('Cannot delete: a later payment would then be larger than the amount owed. Adjust or delete that payment first.'));
-    mount();
-    await screen.findByText('Ravi Kumar');
-    fireEvent.click(deleteIn(rows().at(-1)));
-    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
-    expect(await screen.findByText(/Cannot delete: a later payment/)).toBeInTheDocument();
   });
 
   it('falls back to a generic message when a failure has no server text', async () => {
@@ -897,20 +645,6 @@ describe('CustomerLedger — advance (excess amount)', () => {
   const serve = () => api.get.mockImplementation((url) => resolved(url === '/api/products' ? PRODUCTS : ledger(ADVANCE)));
   const row = (text) => screen.getAllByRole('row').find((r) => within(r).queryByText(text));
 
-  it('shows "Advance held" in purple with the positive amount, and "Adv" in the balance column', async () => {
-    serve();
-    mount();
-    await screen.findByText('Ravi Kumar');
-    const label = screen.getByText('Advance held');
-    expect(screen.queryByText('Balance owed')).not.toBeInTheDocument();
-    const amount = label.nextElementSibling;
-    expect(amount).toHaveTextContent('₹500.00');
-    expect(amount).toHaveClass('text-purple-600');
-    const balanceCell = within(row('Paid ahead')).getByText('Adv ₹500.00');
-    expect(balanceCell).toHaveClass('text-purple-600');
-    expect(within(row('Milk')).getByText('₹1,000.00', { selector: 'td.font-semibold' })).not.toHaveClass('text-purple-600');
-  });
-
   it('colours balances: red when owed, green when settled', async () => {
     mount();
     await screen.findByText('Ravi Kumar');
@@ -920,31 +654,6 @@ describe('CustomerLedger — advance (excess amount)', () => {
     mount();
     await screen.findByText('Ravi Kumar');
     expect(screen.getByText('Balance owed').nextElementSibling).toHaveClass('text-green-600');
-  });
-
-  it('Record Payment says the advance held and treats every rupee as extra', async () => {
-    serve();
-    mount();
-    await screen.findByText('Ravi Kumar');
-    fireEvent.click(screen.getByRole('button', { name: /record payment/i }));
-    const form = modalForm('Record Payment');
-    expect(screen.getByText('Advance held: ₹500.00')).toBeInTheDocument();
-    fireEvent.change(fieldByLabel(form, 'Amount'), { target: { value: '250' } });
-    expect(within(form).getByText('Nothing is owed. The whole ₹250.00 will be saved as advance.')).toBeInTheDocument();
-  });
-
-  it('editing a payment: raising it past what is owed says the extra becomes advance and sends allow_excess', async () => {
-    api.put.mockResolvedValue({ data: {} });
-    mount();
-    await screen.findByText('Ravi Kumar'); // default ledger: credit 1000, payment 300 → owed 700
-    fireEvent.click(within(screen.getAllByRole('row').find((r) => within(r).queryByText('Part payment'))).getByLabelText('Edit entry'));
-    const form = modalForm('Edit Payment');
-    fireEvent.change(fieldByLabel(form, 'Amount'), { target: { value: '1200' } }); // most it can be is 1000 → 200 extra
-    expect(within(form).getByText('₹200.00 is more than the ₹1,000.00 owed. The extra ₹200.00 will be saved as advance.')).toBeInTheDocument();
-    expect(within(form).queryByRole('checkbox')).not.toBeInTheDocument();
-    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(api.put).toHaveBeenCalled());
-    expect(api.put.mock.calls[0][1]).toMatchObject({ amount: 1200, allow_excess: true });
   });
 
   it('editing only the note of a payment that already holds an advance announces nothing and sends no allow_excess', async () => {

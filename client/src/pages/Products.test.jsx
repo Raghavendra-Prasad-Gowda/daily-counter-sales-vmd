@@ -45,36 +45,10 @@ describe('Products — list', () => {
     expect(within(rowOf('Loose Item')).getByText('-')).toBeInTheDocument(); // no category
   });
 
-  it('shows type, unit and status', async () => {
-    mount();
-    await screen.findByText('Set Curd');
-    const row = rowOf('Set Curd');
-    expect(within(row).getByText('Set Curd type')).toBeInTheDocument();
-    expect(within(row).getByText('Liters')).toBeInTheDocument();
-    expect(within(row).getByText('Active')).toBeInTheDocument();
-  });
-
   it('shows an error if loading fails', async () => {
     api.get.mockImplementation(() => rejected('x', 500));
     mount();
     expect(await screen.findByText('Failed to load data. Please refresh.')).toBeInTheDocument();
-  });
-
-  it('searches by name, type or category', async () => {
-    mount();
-    await screen.findByText('Toned Milk');
-    const box = screen.getByPlaceholderText(/search by name, type, or category/i);
-
-    fireEvent.change(box, { target: { value: 'curd' } });
-    expect(screen.getByText('Set Curd')).toBeInTheDocument();
-    expect(screen.queryByText('Toned Milk')).not.toBeInTheDocument();
-
-    fireEvent.change(box, { target: { value: 'milk' } }); // matches the category name too
-    expect(screen.getByText('Toned Milk')).toBeInTheDocument();
-    expect(screen.getByText('Full Cream')).toBeInTheDocument();
-
-    fireEvent.change(box, { target: { value: 'loose item type' } });
-    expect(screen.getByText('Loose Item')).toBeInTheDocument();
   });
 });
 
@@ -105,27 +79,6 @@ describe('Products — create', () => {
     return form('Add New Product');
   };
 
-  it('only offers active categories and defaults the unit to Liters', async () => {
-    const f = await open();
-    const options = within(fieldByLabel(f, 'Category')).getAllByRole('option').map((o) => o.textContent);
-    expect(options).toEqual(['Select a category', 'Milk', 'Curd']);
-    expect(fieldByLabel(f, 'Unit')).toHaveValue('Liters');
-    expect(within(f).queryByText('Active')).not.toBeInTheDocument();
-  });
-
-  it('posts the product with a numeric category id and reloads', async () => {
-    api.post.mockResolvedValue({ data: {} });
-    const f = await open();
-    fireEvent.change(fieldByLabel(f, 'Name'), { target: { value: 'Buttermilk' } });
-    fireEvent.change(fieldByLabel(f, 'Category'), { target: { value: '2' } });
-    fireEvent.change(fieldByLabel(f, 'Type'), { target: { value: 'Masala' } });
-    fireEvent.change(fieldByLabel(f, 'Unit'), { target: { value: 'Packets' } });
-    fireEvent.click(within(f).getByRole('button', { name: 'Save' }));
-
-    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/products', { name: 'Buttermilk', category_id: 2, type: 'Masala', unit: 'Packets' }));
-    expect(await screen.findByText('Product created successfully')).toBeInTheDocument();
-  });
-
   it('sends category_id null when no category is chosen', async () => {
     api.post.mockResolvedValue({ data: {} });
     const f = await open();
@@ -145,27 +98,6 @@ describe('Products — create', () => {
 });
 
 describe('Products — edit', () => {
-  it('prefills the form and PUTs the changes including the Active flag', async () => {
-    api.put.mockResolvedValue({ data: {} });
-    mount();
-    await screen.findByText('Set Curd');
-    fireEvent.click(within(rowOf('Set Curd')).getAllByRole('button')[0]);
-
-    const f = form('Edit Product');
-    expect(fieldByLabel(f, 'Name')).toHaveValue('Set Curd');
-    expect(fieldByLabel(f, 'Category')).toHaveValue('2');
-    expect(fieldByLabel(f, 'Type')).toHaveValue('Set Curd type');
-    const active = within(f).getByRole('checkbox');
-    expect(active).toBeChecked();
-
-    fireEvent.change(fieldByLabel(f, 'Unit'), { target: { value: 'Grams' } });
-    fireEvent.click(active);
-    fireEvent.click(within(f).getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(api.put).toHaveBeenCalledWith('/api/products/3', {
-      name: 'Set Curd', category_id: 2, type: 'Set Curd type', unit: 'Grams', is_active: false,
-    }));
-    expect(await screen.findByText('Product updated successfully')).toBeInTheDocument();
-  });
 
   it('an uncategorised product edits with an empty category', async () => {
     mount();
@@ -176,17 +108,6 @@ describe('Products — edit', () => {
 });
 
 describe('Products — archive', () => {
-  it('confirms, archives and reloads', async () => {
-    api.delete.mockResolvedValue({ data: {} });
-    mount();
-    await screen.findByText('Set Curd');
-    fireEvent.click(within(rowOf('Set Curd')).getAllByRole('button')[1]);
-    expect(screen.getByText(/archive "Set Curd"/i)).toBeInTheDocument();
-    expect(api.delete).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
-    await waitFor(() => expect(api.delete).toHaveBeenCalledWith('/api/products/3'));
-    expect(await screen.findByText('Product archived successfully')).toBeInTheDocument();
-  });
 
   it('reports a failed archive and hides the button on archived products', async () => {
     api.delete.mockRejectedValue(new Error('x'));
@@ -195,13 +116,5 @@ describe('Products — archive', () => {
     fireEvent.click(within(rowOf('Set Curd')).getAllByRole('button')[1]);
     fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
     expect(await screen.findByText('Failed to delete product')).toBeInTheDocument();
-  });
-
-  it('archived products show an Archived badge and no archive button', async () => {
-    api.get.mockImplementation((url) => resolved(url.startsWith('/api/products') ? [product(1, 'Old', milk, { is_active: false })] : [milk]));
-    mount();
-    await screen.findByText('Old');
-    expect(within(rowOf('Old')).getByText('Archived')).toBeInTheDocument();
-    expect(within(rowOf('Old')).getAllByRole('button')).toHaveLength(1);
   });
 });

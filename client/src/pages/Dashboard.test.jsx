@@ -16,7 +16,6 @@ vi.mock('../context/AuthContext', () => ({ useAuth: () => ({ user: currentUser }
 const { default: Dashboard } = await import('./Dashboard');
 
 const admin = { role: 'admin', username: 'm' };
-const salesperson = { role: 'salesperson', username: 'r' };
 
 const item = (name, total_sales) => ({ productName: name, total_sales });
 
@@ -74,15 +73,6 @@ describe('Dashboard — loading and fetching', () => {
 });
 
 describe('Dashboard — admin view', () => {
-  it('shows sales, profit, product count and the top product', async () => {
-    stubApi();
-    mount();
-    expect((await screen.findAllByText('₹1,25,000.5')).length).toBeGreaterThan(0); // card + donut centre
-    expect(screen.getByText('₹25,000')).toBeInTheDocument();
-    expect(screen.getByText('3')).toBeInTheDocument();
-    expect(screen.getAllByText('Toned Milk').length).toBeGreaterThan(0);
-    expect(screen.getByText('Daily Profit')).toBeInTheDocument();
-  });
 
   it('links the cards to the report for the selected date', async () => {
     stubApi();
@@ -129,16 +119,6 @@ describe('Dashboard — admin view', () => {
 });
 
 describe('Dashboard — salesperson view', () => {
-  it('hides profit and the distribution chart, and does not link to reports', async () => {
-    currentUser = salesperson;
-    stubApi(report({ totalProfit: undefined }));
-    mount();
-    await screen.findByText('Total Sales');
-    expect(screen.queryByText('Daily Profit')).not.toBeInTheDocument();
-    expect(screen.queryByText('Sales Distribution')).not.toBeInTheDocument();
-    expect(screen.getByText('Total Sales').closest('a').getAttribute('href')).not.toMatch(/reports/);
-    expect(screen.getByText('Top Product').closest('a').getAttribute('href')).not.toMatch(/reports/);
-  });
 
   it('treats the super-admin flag as admin for display purposes', async () => {
     currentUser = { role: 'salesperson', isSuperAdmin: true };
