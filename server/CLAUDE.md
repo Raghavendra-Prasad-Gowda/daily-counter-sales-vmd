@@ -508,7 +508,7 @@ Log files rotate at 5 MB, keep 5 files max:
 
 **Run:** `npm test` (sequential, single worker) · `npm run test:coverage` (same + c8 coverage gate, used by CI)
 
-Coverage gate (`.c8rc.json`): lines/statements ≥ 78 %, functions ≥ 78 %, branches ≥ 70 %. Current: ~80 % lines. It was 95 / 90 / 80 until the endpoint-behaviour tests moved to `server/automation-api`; the mocked suite now keeps unit, MFA, failure-injection, clock and internals tests, so raise the gate only with matching mocked tests.
+Coverage gate (`.c8rc.json`): lines/statements ≥ 78 %, functions ≥ 78 %, branches ≥ 70 %. Current: ~79.6 % lines. It was 95 / 90 / 80 until the endpoint-behaviour tests moved to `server/automation-api`; the mocked suite now keeps unit, MFA, failure-injection, clock and internals tests, so raise the gate only with matching mocked tests.
 
 `package.json` `overrides` pins `c8` → `test-exclude`'s `glob` (^15.0.5) and `minimatch` (^11.0.13) to patched versions (npm audit advisories; `npm audit fix --force` would downgrade c8 to 9). Remove the override once a c8 release ships those versions itself.
 

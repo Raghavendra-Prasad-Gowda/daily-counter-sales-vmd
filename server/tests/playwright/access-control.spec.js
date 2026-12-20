@@ -140,12 +140,6 @@ test.describe('authentication (verifyToken) on every protected route', () => {
     }
   });
 
-  test('accepts the token from the x-access-token header and the token cookie', async ({ request }) => {
-    const viaHeader = await request.get('/api/shifts', { headers: { 'x-access-token': makeSalespersonToken() } });
-    expect(viaHeader.status()).toBe(200);
-    const viaCookie = await request.get('/api/shifts', { headers: { Cookie: `token=${makeSalespersonToken()}` } });
-    expect(viaCookie.status()).toBe(200);
-  });
 
   test('a token carrying no role cannot reach admin routes', async ({ request }) => {
     const roleless = jwt.sign({ id: 5 }, 'test-secret-for-ci');

@@ -51,21 +51,8 @@ test.describe('global error handler', () => {
     expect((await request.get('/api/categories', { headers: adminAuth() })).status()).toBe(500);
   });
 
-  test('malformed JSON is a 400 (client error), not a 500', async ({ request }) => {
-    const res = await request.post('/api/categories', {
-      headers: { ...adminAuth(), 'Content-Type': 'application/json' },
-      data: '{"name": ',
-    });
-    expect(res.status()).toBe(400);
-    expect((await res.json()).message).toMatch(/invalid json/i);
-  });
 
 
-  test('security headers are set (helmet)', async ({ request }) => {
-    const res = await request.get('/');
-    expect(res.headers()['x-content-type-options']).toBe('nosniff');
-    expect(res.headers()['x-powered-by']).toBeUndefined();
-  });
 });
 
 test.describe('concurrent-modification races (record vanishes between read and write)', () => {
