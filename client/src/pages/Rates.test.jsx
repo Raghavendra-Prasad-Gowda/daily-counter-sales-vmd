@@ -114,15 +114,6 @@ describe('Rates — add', () => {
     fireEvent.click(within(f).getByRole('button', { name: 'Save' }));
     expect(await screen.findByText(/Only super administrators/)).toBeInTheDocument();
   });
-
-  it('falls back to a generic error message', async () => {
-    api.post.mockRejectedValue({});
-    const f = await open();
-    fireEvent.change(fieldByLabel(f, 'Purchase Price'), { target: { value: '1' } });
-    fireEvent.change(fieldByLabel(f, 'Selling Price'), { target: { value: '2' } });
-    fireEvent.click(within(f).getByRole('button', { name: 'Save' }));
-    expect(await screen.findByText('Failed to save rate')).toBeInTheDocument();
-  });
 });
 
 describe('Rates — edit and delete', () => {

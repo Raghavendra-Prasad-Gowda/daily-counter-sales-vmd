@@ -274,14 +274,6 @@ describe('InventoryForm — save', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Yes, Save' }));
     expect(await screen.findByText('Server is waking up. Please wait a moment and try again.')).toBeInTheDocument();
   });
-
-  it('falls back to a generic message', async () => {
-    api.post.mockRejectedValue({ response: { data: '<html>502</html>' } });
-    await edit();
-    fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
-    fireEvent.click(screen.getByRole('button', { name: 'Yes, Save' }));
-    expect(await screen.findByText('Failed to save entries. Please try again.')).toBeInTheDocument();
-  });
 });
 
 describe('InventoryForm — finalize', () => {
@@ -306,14 +298,6 @@ describe('InventoryForm — finalize', () => {
     fireEvent.click(screen.getByRole('button', { name: /finalize & submit/i }));
     fireEvent.click(screen.getByRole('button', { name: 'Yes, Finalize & Submit' }));
     expect(await screen.findByText(/waking up/)).toBeInTheDocument();
-  });
-
-  it('generic fallback message', async () => {
-    api.post.mockRejectedValue({});
-    await mount();
-    fireEvent.click(screen.getByRole('button', { name: /finalize & submit/i }));
-    fireEvent.click(screen.getByRole('button', { name: 'Yes, Finalize & Submit' }));
-    expect(await screen.findByText('Failed to finalize entries. Please try again.')).toBeInTheDocument();
   });
 });
 

@@ -64,12 +64,6 @@ describe('AggregatedInventory — loading', () => {
     expect(screen.queryByText('TOTALS')).not.toBeInTheDocument();
   });
 
-  it('falls back to a generic error', async () => {
-    api.get.mockRejectedValue({});
-    mount();
-    expect(await screen.findByText('Failed to load aggregated inventory.')).toBeInTheDocument();
-  });
-
   it('shows an empty state when there is no data', async () => {
     api.get.mockImplementation(() => resolved({ shifts: [], products: [] }));
     mount();

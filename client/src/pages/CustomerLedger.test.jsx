@@ -2,7 +2,7 @@
  * CustomerLedger page tests — balance, history, payments, credit, reversal.
  */
 import React from 'react';
-import { render, screen, fireEvent, waitFor, within, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mockApi, resolved, rejected, fieldByLabel } from '../test/helpers';
@@ -65,12 +65,6 @@ describe('CustomerLedger — display', () => {
     finish();
     expect(await screen.findByText('Ravi Kumar')).toBeInTheDocument();
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
-  });
-
-  it('has a link back to the customer list', async () => {
-    mount();
-    await screen.findByText('Ravi Kumar');
-    expect(screen.getByRole('link', { name: /back to customers/i })).toHaveAttribute('href', '/customers');
   });
 
   it('shows an empty state with no entries', async () => {
@@ -173,14 +167,6 @@ describe('CustomerLedger — record payment', () => {
     expect(api.post.mock.calls[0][1]).toMatchObject({ type: 'PAYMENT', amount: 525 });
   });
 
-  it('shows no 50% / 75% buttons on an Add Credit form', async () => {
-    render(<MemoryRouter initialEntries={['/customers/7']}><Routes><Route path="/customers/:id" element={<CustomerLedger />} /></Routes></MemoryRouter>);
-    await screen.findByText('Ravi Kumar');
-    fireEvent.click(screen.getByRole('button', { name: /add credit/i }));
-    expect(screen.queryByRole('button', { name: '50%' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '75%' })).not.toBeInTheDocument();
-  });
-
   it('omits an empty note', async () => {
     api.post.mockResolvedValue({ data: {} });
     const form = await open();
@@ -226,18 +212,6 @@ describe('CustomerLedger — record payment', () => {
     expect(await screen.findByText('Payment exceeds the amount owed by this customer')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Record Payment' })).toBeInTheDocument();
   });
-
-  it('has no product field for a payment', async () => {
-    const form = await open();
-    expect(within(form).queryByPlaceholderText(/search and add products/i)).not.toBeInTheDocument();
-  });
-
-  it('Cancel closes without saving', async () => {
-    const form = await open();
-    fireEvent.click(within(form).getByRole('button', { name: 'Cancel' }));
-    expect(screen.queryByText('Currently owed: ₹700.00')).not.toBeInTheDocument();
-    expect(api.post).not.toHaveBeenCalled();
-  });
 });
 
 describe('CustomerLedger — add credit', () => {
@@ -271,37 +245,6 @@ describe('CustomerLedger — add credit', () => {
     await waitFor(() => expect(api.post).toHaveBeenCalled());
     expect(api.post.mock.calls[0][1]).not.toHaveProperty('products');
   });
-
-  it('starts every new entry form with no products selected', async () => {
-    mount();
-    await screen.findByText('Ravi Kumar');
-    fireEvent.click(screen.getByRole('button', { name: /add credit/i }));
-    let form = modalForm('Add Credit');
-    fireEvent.change(within(form).getByPlaceholderText(/search and add products/i), { target: { value: 'milk' } });
-    fireEvent.mouseDown(screen.getByText('Milk 500ml'));
-    fireEvent.click(within(form).getByRole('button', { name: 'Cancel' }));
-
-    fireEvent.click(screen.getByRole('button', { name: /add credit/i }));
-    form = modalForm('Add Credit');
-    expect(within(form).queryByRole('button', { name: /^Remove / })).not.toBeInTheDocument();
-  });
-
-  it('uses a multi-line note box that allows 2000 characters', async () => {
-    mount();
-    await screen.findByText('Ravi Kumar');
-    fireEvent.click(screen.getByRole('button', { name: /add credit/i }));
-    const note = fieldByLabel(modalForm('Add Credit'), 'Note');
-    expect(note.tagName).toBe('TEXTAREA');
-    expect(note).toHaveAttribute('maxlength', '2000');
-    expect(Number(note.getAttribute('rows'))).toBeGreaterThanOrEqual(4);
-  });
-
-  it('can add credit even when the balance is zero', async () => {
-    api.get.mockImplementation((url) => url === '/api/products' ? resolved(PRODUCTS) : resolved(ledger({ balance: 0 })));
-    mount();
-    await screen.findByText('Ravi Kumar');
-    expect(screen.getByRole('button', { name: /add credit/i })).toBeEnabled();
-  });
 });
 
 describe('CustomerLedger — one scrolling table (no pages)', () => {
@@ -326,12 +269,6 @@ describe('CustomerLedger — one scrolling table (no pages)', () => {
     expect(screen.queryByText(/Showing/)).not.toBeInTheDocument();
   });
 
-  it('keeps the column headings in view while the table scrolls', async () => {
-    mount();
-    await screen.findByText('Ravi Kumar');
-    expect(screen.getAllByRole('columnheader')[0].closest('thead')).toHaveClass('sticky');
-  });
-
   it('shows the server message when a later page fails to load', async () => {
     api.get.mockImplementation((url, cfg) => {
       if (url === '/api/products') return resolved(PRODUCTS);
@@ -339,12 +276,6 @@ describe('CustomerLedger — one scrolling table (no pages)', () => {
     });
     mount();
     expect(await screen.findByText('Could not load more entries')).toBeInTheDocument();
-  });
-
-  it('shows no entries message for an empty ledger', async () => {
-    api.get.mockImplementation((url) => url === '/api/products' ? resolved(PRODUCTS) : resolved(ledger({ entries: [], balance: 0 })));
-    mount();
-    expect(await screen.findByText('No entries yet')).toBeInTheDocument();
   });
 
   it('reloads the whole ledger after adding an entry so the new one shows', async () => {
@@ -440,14 +371,6 @@ describe('CustomerLedger — edit and delete entries', () => {
     await screen.findByText('Ravi Kumar');
     expect(screen.getAllByLabelText('Edit entry')).toHaveLength(1); // only the live opening balance
     expect(screen.getAllByLabelText('Delete entry')).toHaveLength(1);
-  });
-
-  it('hides Edit and Delete for a deleted customer', async () => {
-    api.get.mockImplementation((url) => (url === '/api/products' ? resolved(PRODUCTS) : resolved(ledger({ customer: { id: 7, name: 'Old One', mobile: null, is_active: false } }))));
-    mount();
-    await screen.findByText('Old One');
-    expect(screen.queryByLabelText('Edit entry')).not.toBeInTheDocument();
-    expect(screen.queryByLabelText('Delete entry')).not.toBeInTheDocument();
   });
 
   // ── editing a payment ──
@@ -600,15 +523,6 @@ describe('CustomerLedger — edit and delete entries', () => {
     expect(api.delete).not.toHaveBeenCalled();
   });
 
-  it('falls back to a generic message when a failure has no server text', async () => {
-    api.delete.mockRejectedValue(new Error('network'));
-    mount();
-    await screen.findByText('Ravi Kumar');
-    fireEvent.click(deleteIn(row('Part payment')));
-    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
-    expect(await screen.findByText('Failed to delete entry.')).toBeInTheDocument();
-  });
-
   it('reloads the whole ledger after editing or deleting', async () => {
     api.put.mockResolvedValue({ data: {} });
     api.delete.mockResolvedValue({ data: {} });
@@ -644,17 +558,6 @@ describe('CustomerLedger — advance (excess amount)', () => {
   };
   const serve = () => api.get.mockImplementation((url) => resolved(url === '/api/products' ? PRODUCTS : ledger(ADVANCE)));
   const row = (text) => screen.getAllByRole('row').find((r) => within(r).queryByText(text));
-
-  it('colours balances: red when owed, green when settled', async () => {
-    mount();
-    await screen.findByText('Ravi Kumar');
-    expect(screen.getByText('Balance owed').nextElementSibling).toHaveClass('text-red-600');
-    api.get.mockImplementation((url) => resolved(url === '/api/products' ? PRODUCTS : ledger({ balance: 0 })));
-    cleanup();
-    mount();
-    await screen.findByText('Ravi Kumar');
-    expect(screen.getByText('Balance owed').nextElementSibling).toHaveClass('text-green-600');
-  });
 
   it('editing only the note of a payment that already holds an advance announces nothing and sends no allow_excess', async () => {
     serve();

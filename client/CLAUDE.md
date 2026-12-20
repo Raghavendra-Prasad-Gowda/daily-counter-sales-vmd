@@ -574,7 +574,7 @@ This app uses **local component state only** (no Redux, no Zustand, no MobX).
 
 **Run:** `npm test` · `npm run test:coverage` (same + v8 coverage gate; this is what CI runs on every PR)
 
-Thresholds live in `vite.config.js` (`statements 88 / branches 83 / functions 83 / lines 89`, ~4 points under the measured baseline of 92.1 / 87.3 / 87.3 / 93.3). They were 92 / 82 / 86 / 93 until the happy-path page tests moved to the live UI suite (`automation-ui/`, map in `automation-ui/COVERAGE.md`). Raise them when coverage rises; never lower them to get a PR through.
+Thresholds live in `vite.config.js` (`statements 88 / branches 83 / functions 83 / lines 89`, ~4 points under the measured baseline of 91.8 / 86.5 / 87.0 / 93.0). They were 92 / 82 / 86 / 93 until the happy-path page tests moved to the live UI suite (`automation-ui/`, map in `automation-ui/COVERAGE.md`). Raise them when coverage rises; never lower them to get a PR through.
 
 **Two layers.** Vitest (here) proves component logic against a mocked API. The live suite in `automation-ui/` proves user journeys against the deployed frontend, API and database (create / edit / delete, role navigation, totals from real data). **A mocked test earns its place only if it gives something a live run cannot**: failure / loading / empty states, races ("only the newest request updates the screen"), timers and debounce, MFA, browser quirks, drag-and-drop internals, pure units. A new user-facing flow gets a journey there as well as its Vitest file here.
 

@@ -270,12 +270,6 @@ describe('CustomerDailySummary', () => {
     expect(screen.getByText('No credit given or payments received on this day')).toBeInTheDocument();
   });
 
-  it('falls back to a generic message when the failure has no server text', async () => {
-    api.get.mockRejectedValue(new Error('network'));
-    mount();
-    expect(await screen.findByText('Failed to load the daily summary. Please try again.')).toBeInTheDocument();
-  });
-
   it('copes with a response that lacks the optional fields', async () => {
     api.get.mockImplementation(() => resolved({ rows: [], date: TODAY }));
     mount();

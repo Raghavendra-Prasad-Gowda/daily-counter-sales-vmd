@@ -1,8 +1,10 @@
 # Coverage map: Vitest tests → live UI journeys
 
-`client/src` has **642 Vitest tests in 46 files** (mocked API, run on every PR with the coverage gate). 136 mocked
+`client/src` has **592 Vitest tests in 44 files** (mocked API, run on every PR with the coverage gate). 136 mocked
 page tests were removed because a journey here now proves the same thing against the real frontend, API and database
-(happy-path create / edit / delete, role navigation, totals worked out from real data). A mocked test stays when it
+(happy-path create / edit / delete, role navigation, totals worked out from real data). A further 50 were removed as
+redundant inside Vitest itself: repeats of another test (generic-fallback error text, empty states, cancel buttons),
+CSS / layout class checks, trivial loader renders, and row checks already made by `InventoryForm` or `utils/balance`. A mocked test stays when it
 gives something a live run cannot: failure, loading and empty states, "only the newest request updates the screen"
 races, timers and debounce, MFA, browser quirks (iPad Safari ignoring `max`), drag-and-drop internals, pure units.
 

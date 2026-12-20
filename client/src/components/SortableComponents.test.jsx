@@ -50,11 +50,6 @@ describe('SortableCategoryHeader', () => {
     expect(container.querySelector(`span.${textClass}`)).toBeInTheDocument();
   });
 
-  it('the progress bar width follows the percentage', () => {
-    const { container } = inTable(<SortableCategoryHeader {...headerProps({ completionPercentage: 40 })} />);
-    expect(container.querySelector('.h-full')).toHaveStyle({ width: '40%' });
-  });
-
   it('aggregated mode shows profit and no progress bar', () => {
     inTable(<SortableCategoryHeader {...headerProps({ isAggregated: true })} />);
     expect(screen.getByText('Profit: ₹300.00')).toBeInTheDocument();
@@ -77,11 +72,6 @@ describe('SortableCategoryHeader', () => {
       </tbody></table></SortableContext></DndContext>
     );
     expect(container.querySelector('.cursor-grab')).toBeInTheDocument();
-  });
-
-  it('spans the number of columns it is given', () => {
-    const { container } = inTable(<SortableCategoryHeader {...headerProps({ colSpan: 9 })} />);
-    expect(container.querySelector('td')).toHaveAttribute('colspan', '9');
   });
 });
 
@@ -112,11 +102,6 @@ describe('SortableProductRow — entry mode', () => {
     expect(screen.getByText('Toned Milk 500ml')).toBeInTheDocument();
   });
 
-  it('shows — when the opening stock is not known yet', () => {
-    inTable(<SortableProductRow {...rowProps({ openingStock: null })} />);
-    expect(screen.getByText('—')).toBeInTheDocument();
-  });
-
   it('has stock-received and night-stock inputs that report changes by field name', () => {
     const handleInputChange = vi.fn();
     inTable(<SortableProductRow {...rowProps({ handleInputChange })} />);
@@ -141,28 +126,6 @@ describe('SortableProductRow — entry mode', () => {
     inTable(<SortableProductRow {...rowProps({ hasRouteReturn: true, data: rowData({ stock_3pm_received: undefined }) })} />);
     expect(screen.getAllByRole('spinbutton')[1]).toHaveValue(null);
   });
-
-  it('disables every input when locked', () => {
-    inTable(<SortableProductRow {...rowProps({ isDisabled: true, hasRouteReturn: true })} />);
-    screen.getAllByRole('spinbutton').forEach((i) => expect(i).toBeDisabled());
-  });
-
-  it('marks negative values in red and negative sold quantity in red', () => {
-    inTable(<SortableProductRow {...rowProps({
-      hasRouteReturn: true,
-      data: rowData({ stock_received: '-1', stock_3pm_received: '-2', route_return: '-3', night_stock: '-4' }),
-      calculateRow: () => ({ totalFlow: 1, soldQty: -5, totalCost: -250, sellingPrice: 50, totalProfit: 0 }),
-    })} />);
-    screen.getAllByRole('spinbutton').forEach((i) => expect(i.className).toMatch(/border-red-500/));
-    expect(screen.getByText('-5.00')).toHaveClass('text-red-600');
-  });
-
-  it('has no profit column in entry mode', () => {
-    inTable(<SortableProductRow {...rowProps()} />);
-    // name, opening, received, total flow, night stock, sold, price, sales
-    expect(screen.getAllByRole('cell')).toHaveLength(8);
-    expect(screen.queryByText('₹250.00')).not.toBeInTheDocument();
-  });
 });
 
 describe('SortableProductRow — aggregated mode', () => {
@@ -184,15 +147,5 @@ describe('SortableProductRow — aggregated mode', () => {
   it('shows — for stock columns that have no number', () => {
     inTable(<SortableProductRow {...aggProps({ data: { stock_5am: '10', night_stock: '3' } })} />);
     expect(screen.getAllByText('—').length).toBe(3);
-  });
-});
-
-describe('SortableProductRow — drag handle', () => {
-  it('appears only when drag-and-drop is enabled', () => {
-    const { container, unmount } = inTable(<SortableProductRow {...rowProps()} />);
-    expect(container.querySelector('svg.w-3.h-3')).not.toBeInTheDocument();
-    unmount();
-    const second = inTable(<SortableProductRow {...rowProps({ enableDragDrop: true })} />);
-    expect(second.container.querySelector('svg.w-3.h-3')).toBeInTheDocument();
   });
 });

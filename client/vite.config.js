@@ -41,7 +41,7 @@ export default defineConfig({
         'src/main.jsx',
       ],
       // Thresholds sit a few points below the measured baseline
-      // (92.1 / 87.3 / 87.3 / 93.3 stmts / branches / funcs / lines) so this is a
+      // (91.8 / 86.5 / 87.0 / 93.0 stmts / branches / funcs / lines) so this is a
       // real regression gate: CI fails if coverage meaningfully drops. They were
       // lowered when happy-path page tests moved to the live UI suite
       // (automation-ui/COVERAGE.md); never lower them to get a PR through.

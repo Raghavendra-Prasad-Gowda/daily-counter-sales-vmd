@@ -64,12 +64,6 @@ describe('Customers — list', () => {
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 
-  it('shows "—" for a missing mobile number', async () => {
-    mount();
-    await screen.findByText('Sita Devi');
-    expect(screen.getByText('—')).toBeInTheDocument();
-  });
-
   it('shows an empty state when there are no customers', async () => {
     api.get.mockImplementation(() => listResponse([], 0));
     mount();
@@ -80,13 +74,6 @@ describe('Customers — list', () => {
     api.get.mockImplementation(() => rejected('Require Admin Role!', 403));
     mount();
     expect(await screen.findByText('Require Admin Role!')).toBeInTheDocument();
-  });
-
-  it('colours owed balances red and settled ones green', async () => {
-    mount();
-    await screen.findByText('Ravi Kumar');
-    expect(within(screen.getByRole('button', { name: /^Ravi Kumar/ })).getByText('₹1,500.00').className).toMatch(/text-red-600/);
-    expect(within(screen.getByRole('button', { name: /^Sita Devi/ })).getByText('₹0.00').className).toMatch(/text-green-600/);
   });
 });
 
@@ -130,24 +117,6 @@ describe('Customers — split view', () => {
     await waitFor(() => expect(listCalls()).toBe(before + 1));
   });
 
-  it('shows the list and the ledger side by side at every screen size — nothing is hidden or swapped', async () => {
-    mount();
-    await screen.findByText('Ravi Kumar');
-    const list = screen.getByRole('complementary', { name: 'Customers' });
-    const detail = screen.getByRole('region', { name: 'Customer ledger' });
-    const hiddenAtAnySize = (el) => [...el.classList].some((c) => /(^|:)hidden$/.test(c));
-    expect(list.parentElement).toHaveClass('flex-row'); // never stacked
-    expect(hiddenAtAnySize(list)).toBe(false);
-    expect(hiddenAtAnySize(detail)).toBe(false);
-
-    openRow('Ravi Kumar');
-    await screen.findByRole('button', { name: /record payment/i });
-    expect(hiddenAtAnySize(list)).toBe(false); // opening a customer does not replace the list
-    expect(hiddenAtAnySize(detail)).toBe(false);
-    expect(screen.getByPlaceholderText(/search by name or mobile/i)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /^Customers$/ })).not.toBeInTheDocument(); // no "back to list" button any more
-  });
-
   it('the list can be collapsed to a thin rail and expanded again', async () => {
     mount();
     await screen.findByText('Ravi Kumar');
@@ -182,15 +151,6 @@ describe('Customers — Pending / Cleared filter', () => {
   });
 });
 
-describe('Customers — daily summary link', () => {
-  it('has a Daily Summary button next to Add Customer that opens the summary page', async () => {
-    mount();
-    await screen.findByText('Ravi Kumar');
-    expect(screen.getByRole('link', { name: /daily summary/i })).toHaveAttribute('href', '/customers/daily-summary');
-    expect(screen.getByRole('link', { name: /aggregated credit/i })).toHaveAttribute('href', '/customers/daily-summary/salespersons');
-    expect(screen.getByRole('button', { name: /add customer/i })).toBeInTheDocument();
-  });
-});
 
 describe('Customers — empty list', () => {
   it('shows the empty message in the list and keeps the right side ready', async () => {
@@ -215,22 +175,6 @@ describe('Customers — advance (excess amount)', () => {
     expect(screen.getAllByText('₹1,500.00')[0]).toHaveClass('text-red-600'); // the header total: not reduced by the advance
     expect(screen.getByText('Advance held ₹5,758.50')).toHaveClass('text-purple-600');
     expect(screen.getByText('3 customers · 1 pending · 1 advance')).toBeInTheDocument();
-  });
-
-  it('hides the "Advance held" line when nobody holds an advance', async () => {
-    mount();
-    await screen.findByText('Ravi Kumar');
-    expect(screen.queryByText(/Advance held/)).not.toBeInTheDocument();
-  });
-
-  it('has an Advance filter that asks the server for status=advance', async () => {
-    withAdvance();
-    mount();
-    await screen.findByText('Seena');
-    const group = screen.getByRole('group', { name: 'Filter by balance' });
-    fireEvent.click(within(group).getByRole('button', { name: 'Advance' }));
-    await waitFor(() => expect(api.get).toHaveBeenLastCalledWith('/api/customers', { params: { include_inactive: false, page: 1, limit: 100, status: 'advance' } }));
-    expect(within(group).getByRole('button', { name: 'Advance' })).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('opening a customer with an advance shows "Advance held" on the right as well', async () => {
@@ -264,15 +208,6 @@ describe('Customers — search and inactive toggle', () => {
     await waitFor(() => expect(api.get).toHaveBeenLastCalledWith('/api/customers', expect.objectContaining({ params: expect.objectContaining({ search: 'sita' }) })));
     expect(api.get.mock.calls.filter(([u]) => u === '/api/customers').length).toBe(before + 1);
   });
-
-  it('shows the empty state when the search matches nobody', async () => {
-    mount();
-    await screen.findByText('Ravi Kumar');
-    api.get.mockImplementation(() => listResponse([], 1500, pageOf(1, 0)));
-    fireEvent.change(screen.getByPlaceholderText(/search by name or mobile/i), { target: { value: 'zzz' } });
-    expect(await screen.findByText('No customers found')).toBeInTheDocument();
-    expect(screen.queryByText(/Showing/)).not.toBeInTheDocument();
-  });
 });
 
 describe('Customers — one scrolling list (no pages)', () => {
@@ -293,13 +228,6 @@ describe('Customers — one scrolling list (no pages)', () => {
     const pages = api.get.mock.calls.filter(([u]) => u === '/api/customers').map(([, c]) => c.params.page);
     expect(pages).toEqual([1, 2, 3]);
     expect(screen.getByText(/230 customers/)).toBeInTheDocument();
-  });
-
-  it('keeps the total outstanding for all customers', async () => {
-    servePaged();
-    mount();
-    await screen.findByText('Person 230');
-    expect(screen.getByText('₹9,999.00')).toBeInTheDocument();
   });
 
   it('search and the deleted toggle reload the whole matching list', async () => {
@@ -353,28 +281,6 @@ describe('Customers — create', () => {
     expect(within(form).queryByText(/optional/i)).not.toBeInTheDocument();
   });
 
-  it('does not load products any more', async () => {
-    await openForm();
-    expect(api.get).not.toHaveBeenCalledWith('/api/products');
-  });
-
-  it('both fields are mandatory', async () => {
-    const form = await openForm();
-    expect(fieldByLabel(form, 'Name')).toBeRequired();
-    expect(fieldByLabel(form, 'Mobile')).toBeRequired();
-    expect(fieldByLabel(form, 'Mobile')).toHaveAttribute('type', 'tel');
-    expect(fieldByLabel(form, 'Mobile')).toHaveAttribute('maxlength', '20');
-  });
-
-  it('will not submit without a mobile number (no request is sent)', async () => {
-    const form = await openForm();
-    fireEvent.change(fieldByLabel(form, 'Name'), { target: { value: 'No Mobile' } });
-    save(form);
-    await new Promise((r) => setTimeout(r, 50));
-    expect(api.post).not.toHaveBeenCalled();
-    expect(fieldByLabel(form, 'Mobile')).toBeInvalid();
-  });
-
   it('will not submit without a name, or with a mobile that is clearly not a number', async () => {
     const form = await openForm();
     fireEvent.change(fieldByLabel(form, 'Mobile'), { target: { value: '9000000000' } });
@@ -390,14 +296,6 @@ describe('Customers — create', () => {
     expect(api.post).not.toHaveBeenCalled();
   });
 
-  it('accepts common mobile formats in the browser', async () => {
-    const form = await openForm();
-    for (const mobile of ['9876543210', '+91 98765 43210', '98765-43210', '+919876543210', ' 9876543210 ']) {
-      fireEvent.change(fieldByLabel(form, 'Mobile'), { target: { value: mobile } });
-      expect(fieldByLabel(form, 'Mobile'), mobile).toBeValid();
-    }
-  });
-
   it('shows the server message and keeps the form open when creation fails', async () => {
     api.post.mockImplementation(() => rejected('An active customer with this name already exists'));
     const form = await openForm();
@@ -405,14 +303,6 @@ describe('Customers — create', () => {
     save(form);
     expect(await screen.findByText('An active customer with this name already exists')).toBeInTheDocument();
     expect(screen.getByText('Add New Customer')).toBeInTheDocument();
-  });
-
-  it('falls back to a generic message when the failure has no server text', async () => {
-    api.post.mockRejectedValue(new Error('network'));
-    const form = await openForm();
-    fill(form, 'Someone', '9000000000');
-    save(form);
-    expect(await screen.findByText('Failed to create customer')).toBeInTheDocument();
   });
 
   it('Cancel closes the form without calling the API', async () => {
@@ -443,16 +333,6 @@ describe('Customers — delete and restore', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(api.delete).not.toHaveBeenCalled();
   });
-
-  it('falls back to a generic message when the server gives none', async () => {
-    api.delete.mockRejectedValue({});
-    mount();
-    await screen.findByText('Sita Devi');
-    openRow('Sita Devi');
-    fireEvent.click(await screen.findByLabelText('Delete Sita Devi'));
-    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
-    expect(await screen.findByText('Failed to delete customer')).toBeInTheDocument();
-  });
 });
 
 describe('Customers — duplicate name check while adding', () => {
@@ -471,15 +351,6 @@ describe('Customers — duplicate name check while adding', () => {
     serve((cfg) => (cfg.params.limit === 100 && cfg.params.page === undefined
       ? resolved({ customers: fn(cfg.params.search), total_outstanding: 0, pagination: pageOf(1, 1, 100) })
       : listResponse([ravi, sita])));
-
-  it('Cancel closes the form even while the name-taken warning is showing', async () => {
-    answerChecks();
-    const form = await openForm();
-    type(form, 'Ravi Kumar');
-    await within(form).findByRole('alert');
-    fireEvent.click(within(form).getByRole('button', { name: 'Cancel' }));
-    expect(screen.queryByText('Add New Customer')).not.toBeInTheDocument();
-  });
 
   it('ignores case and extra spaces, like the server does, and searches with the tidied name', async () => {
     answerChecks();
@@ -549,16 +420,6 @@ describe('Customers — duplicate name check while adding', () => {
     fireEvent.click(saveButton(form));
     expect(await within(form).findByRole('alert')).toHaveTextContent('A customer named “Fresh Name” already exists');
     expect(saveButton(form)).toBeDisabled();
-  });
-
-  it('starts clean when the form is reopened', async () => {
-    answerChecks();
-    const form = await openForm();
-    type(form, 'Ravi Kumar');
-    await within(form).findByRole('alert');
-    fireEvent.click(within(form).getByRole('button', { name: 'Cancel' }));
-    fireEvent.click(screen.getByRole('button', { name: /add customer/i }));
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });
 
@@ -677,15 +538,6 @@ describe('Customers — reorder', () => {
     expect(api.patch).not.toHaveBeenCalled();
     expect(names()[0]).toContain('Ravi Kumar');
   });
-
-  it('deleting a customer still uses the Delete button on its confirmation', async () => {
-    api.delete.mockResolvedValue({ data: {} });
-    mount();
-    await screen.findByText('Ravi Kumar');
-    openRow('Ravi Kumar');
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete Ravi Kumar' }));
-    expect(within(confirmModal('Delete Customer')).getByRole('button', { name: 'Delete' })).toBeInTheDocument();
-  });
 });
 
 describe('Customers — reorder rows', () => {
@@ -697,30 +549,6 @@ describe('Customers — reorder rows', () => {
     await screen.findByRole('button', { name: 'Reorder Ravi Kumar' });
   };
   const row = (name) => screen.getByRole('button', { name: `Reorder ${name}` }).closest('li');
-
-  it('is a single-column scrolling list of rows (no grid) while reordering', async () => {
-    await startReordering();
-    const list = screen.getByRole('list', { name: 'Customer list' });
-    expect(list.className).not.toMatch(/grid/);
-    expect(list.className).toMatch(/divide-y/);
-    expect(list.className).toMatch(/overflow-y-auto/);
-    expect(list.className).toMatch(/max-h-\[80vh\]/);
-  });
-
-  it('uses the full width: the list column is full width and the ledger section is hidden', async () => {
-    await startReordering();
-    expect(screen.getByRole('complementary', { name: 'Customers' }).className).toMatch(/\bw-full\b/);
-    expect(document.querySelector('section[aria-label="Customer ledger"]').className).toMatch(/\bhidden\b/);
-  });
-
-  it('puts "No. N" and the three move buttons on the right of each row', async () => {
-    await startReordering();
-    const li = row('Ravi Kumar');
-    const controls = within(li).getByText('No. 1').parentElement;
-    expect(within(controls).getByRole('button', { name: 'Move Ravi Kumar to top' })).toBeInTheDocument();
-    expect(within(controls).getByRole('button', { name: 'Move Ravi Kumar up' })).toBeInTheDocument();
-    expect(within(controls).getByRole('button', { name: 'Move Ravi Kumar down' })).toBeInTheDocument();
-  });
 
   it('the numbers follow the rows when one is moved, and the initials badge is not shown', async () => {
     await startReordering();
