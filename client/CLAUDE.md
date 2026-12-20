@@ -118,7 +118,7 @@ const { user, login, logout, loading } = useAuth();
 | `loading` | `boolean` | `true` while restoring session from localStorage on mount |
 | `login(username, password)` | `async fn` | Authenticates, stores token + user in localStorage, sets `user` state |
 | `verifyMfa(mfaToken, code)` / `setupRequiredMfa(mfaToken)` / `confirmRequiredMfa(mfaToken, code)` / `finishSetup(session)` | `async fn` | MFA login steps (see Login.jsx); `login()` may resolve `{ success: false, mfaVerifyRequired | mfaSetupRequired, mfaToken }` |
-| `logout()` | `async fn` | Calls `POST /api/auth/logout`, clears localStorage, sets `user = null` |
+| `logout()` | `async fn` | Clears localStorage and sets `user = null` **first**, then calls `POST /api/auth/logout` with the old token (callers navigate away at once; a reload before the reply must not restore the session) |
 
 **Session Restore on Reload:**
 1. Read `token` from localStorage
@@ -333,7 +333,7 @@ const { user } = useAuth();
 - Polls shift lock status every 60 seconds (`setInterval` in `useEffect`)
 - **Salespersons:** See only their own shift's inventory
 - **Admins:** Can view any shift/user data
-- Renders `<InventoryForm />` for data entry
+- Renders `<InventoryForm />` for data entry. `InventoryForm` loads products, rates and stock per date; **only the newest load may fill the form** (the page opens on today, then the chosen date — a slower answer for today must not overwrite that date's prices)
 - Disables form when shift is locked. Salesperson banners: "stock entries are locked" once finalized; "Customer credit is locked" when stock is open again but `credit_locked` is still set
 
 ### `AggregatedInventory.jsx` — `/aggregated`

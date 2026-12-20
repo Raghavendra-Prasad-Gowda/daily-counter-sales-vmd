@@ -114,6 +114,28 @@ describe('InventoryForm — loading', () => {
     expect(screen.getByText('cup')).toBeInTheDocument();
   });
 
+  it('only the newest date fills the form: a slower answer for the previous date is ignored', async () => {
+    // The page opens on today, then the user picks another day. Today's rates (where the product is still ₹0)
+    // answer last; they must not overwrite the picked day's ₹70.
+    let releaseOld;
+    api.get.mockImplementation((url) => {
+      if (url.startsWith('/api/products')) return resolved(products());
+      if (url === '/api/rates?date=2026-04-03') {
+        return new Promise((r) => { releaseOld = () => r({ data: rates().map((x) => ({ ...x, selling_price: '0.00' })) }); });
+      }
+      if (url.startsWith('/api/rates')) return resolved(rates().map((x) => ({ ...x, selling_price: '70.00' })));
+      return resolved(inventoryRows);
+    });
+    const p = props();
+    const view = render(<InventoryForm {...p} />);
+    view.rerender(<InventoryForm {...p} date="2026-03-01" />);
+    await screen.findByText('TOTALS');
+    await act(async () => { releaseOld(); });
+    fireEvent.change(inputsOf('Toned')[0], { target: { value: '2' } });
+    // 10 opening + 2 received, nothing left → 12 sold × ₹70 = ₹840
+    expect(within(rowOf('Toned')).getAllByText('₹840.00').length).toBeGreaterThan(0);
+  });
+
   it('shows known opening stock and — where it is not yet known', async () => {
     await mount();
     expandAll();
