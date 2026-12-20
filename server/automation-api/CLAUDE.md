@@ -85,7 +85,7 @@ server/automation-api/
 | `E2E_ROOT_SUPERADMIN_USERNAME` | optional: the environment's `ROOT_SUPER_ADMIN_USERNAME`; enables the "cannot demote the root super admin" test |
 | `E2E_STRICT` | `true` = a missing prerequisite fails instead of skipping |
 | `E2E_INCLUDE_ALL` | `true` = also run `@known-defect` and `@shared-state` |
-| `EXPECTED_COMMIT` | commit `/health` must report |
+| `EXPECTED_COMMIT` | commit(s) `/health` may report, comma-separated (the pipeline passes the accepted build and the pushed SHA) |
 
 ## What NOT to Do
 - Do not write to production: only `@smoke` tests may be pointed at it.

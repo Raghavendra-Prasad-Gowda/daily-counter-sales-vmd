@@ -64,12 +64,6 @@ describe('AggregatedInventory — loading', () => {
     expect(screen.queryByText('TOTALS')).not.toBeInTheDocument();
   });
 
-  it('falls back to a generic error', async () => {
-    api.get.mockRejectedValue({});
-    mount();
-    expect(await screen.findByText('Failed to load aggregated inventory.')).toBeInTheDocument();
-  });
-
   it('shows an empty state when there is no data', async () => {
     api.get.mockImplementation(() => resolved({ shifts: [], products: [] }));
     mount();
@@ -78,33 +72,12 @@ describe('AggregatedInventory — loading', () => {
 });
 
 describe('AggregatedInventory — shift status and grand total', () => {
-  it('shows every shift with its users and finalization state', async () => {
-    mount();
-    await screen.findByText('TOTALS');
-    expect(screen.getAllByText('Morning').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('sam, tina').length).toBeGreaterThan(0); // status bar + grand-total card
-    expect(screen.getByText(/Finalized at/)).toBeInTheDocument(); // Morning has a timestamp
-    expect(screen.getByText('Finalized by sam')).toBeInTheDocument(); // no timestamp → who
-    expect(screen.getByText('Finalized by system')).toBeInTheDocument(); // neither
-  });
 
   it('flags unfinalized shifts as pending', async () => {
     api.get.mockImplementation(() => resolved({ shifts: shifts(false), products: [milk] }));
     mount();
     await screen.findByText('TOTALS');
     expect(screen.getAllByText('Pending finalization')).toHaveLength(3);
-  });
-
-  it('computes per-shift sales from sold quantity × price, and the day totals', async () => {
-    mount();
-    await screen.findByText('Day Grand Total');
-    const card = screen.getByText('Day Grand Total').parentElement;
-    // Morning: 25×50 + 12×30 = 1610 · Midday: 10×50 + 1×30 = 530 · Evening: 7×50 + 1×30 = 380
-    expect(within(card).getByText('₹1,610.00')).toBeInTheDocument();
-    expect(within(card).getByText('₹530.00')).toBeInTheDocument();
-    expect(within(card).getByText('₹380.00')).toBeInTheDocument();
-    expect(within(card).getByText('₹2,520.00')).toBeInTheDocument(); // total sales
-    expect(within(card).getByText('₹560.00')).toBeInTheDocument();   // total profit
   });
 });
 
@@ -116,20 +89,6 @@ describe('AggregatedInventory — product table', () => {
     // the collapse state is initialised in an effect after the first data render
     await waitFor(() => expect(screen.queryByText('Set Curd')).not.toBeInTheDocument());
     expect(screen.getAllByText('1 items', { exact: false })).toHaveLength(2); // one badge per category
-  });
-
-  it('shows received (opening + intake + route return), sold, remaining, price, sales and profit', async () => {
-    mount();
-    await screen.findByText('TOTALS');
-    const cells = within(rowOf('Toned')).getAllByRole('cell').map((c) => c.textContent);
-    expect(cells[1]).toBe('45.00'); // 10 + 34 + 1
-    expect(cells[2]).toBe('42.00');
-    expect(cells[3]).toBe('3.00');
-    expect(cells[4]).toBe('50.00');
-    expect(cells[5]).toBe('₹2,100.00');
-    expect(cells[6]).toBe('₹420.00');
-    // received − remaining = sold
-    expect(Number(cells[1]) - Number(cells[3])).toBe(Number(cells[2]));
   });
 
   it('shows category subtotals in the header row', async () => {

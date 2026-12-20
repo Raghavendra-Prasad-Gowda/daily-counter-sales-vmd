@@ -6,6 +6,12 @@ const { DB_TRANSACTION_TIMEOUT_MS } = require('../utils/constants');
 const { createAuditLog, AUDIT_ACTIONS } = require('../utils/auditLog');
 const { notifySlack, SLACK_EVENTS } = require('../utils/slack');
 
+// "Past" is judged against today's date in India, not the server's clock (UTC on Render):
+// between 00:00 and 05:30 IST the UTC date is still yesterday, which let an admin backdate.
+// Rate dates are calendar days stored at UTC midnight, so their ISO date is the day itself.
+const indiaToday = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+const isBeforeIndiaToday = (date) => new Date(date).toISOString().slice(0, 10) < indiaToday();
+
 const getRates = asyncHandler(async (req, res) => {
     const { date } = req.query;
 
@@ -90,12 +96,8 @@ const createRate = asyncHandler(async (req, res) => {
     if (!product) throw new AppError('Product not found', 404);
 
     // Validate effective date — only super admin can backdate
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
     const effectiveDate = new Date(effective_date);
-    effectiveDate.setHours(0, 0, 0, 0);
-
-    if (effectiveDate < today && !req.user.is_super_admin) {
+    if (isBeforeIndiaToday(effectiveDate) && !req.user.is_super_admin) {
         throw new AppError('Only super administrators can set effective dates in the past', 403);
     }
 
@@ -160,12 +162,7 @@ const updateRate = asyncHandler(async (req, res) => {
     const isEffectiveDateChanging = newEffectiveDate.getTime() !== existingRate.effective_date.getTime();
 
     if (isEffectiveDateChanging) {
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
-        const normalized = new Date(newEffectiveDate);
-        normalized.setHours(0, 0, 0, 0);
-
-        if (normalized < today && !req.user.is_super_admin) {
+        if (isBeforeIndiaToday(newEffectiveDate) && !req.user.is_super_admin) {
             throw new AppError('Only super administrators can set effective dates in the past', 403);
         }
 
@@ -183,7 +180,7 @@ const updateRate = asyncHandler(async (req, res) => {
                     // Prices are optional in the request — inherit them when only the date changes
                     purchase_price: purchase_price ?? existingRate.purchase_price,
                     selling_price: selling_price ?? existingRate.selling_price,
-                    effective_date: normalized,
+                    effective_date: newEffectiveDate,
                     is_current: true
                 }
             });

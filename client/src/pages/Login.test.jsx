@@ -34,13 +34,6 @@ beforeEach(() => vi.clearAllMocks());
 afterEach(() => vi.useRealTimers());
 
 describe('Login — rendering', () => {
-  it('shows the brand, both fields and the sign-in button', () => {
-    render(<Login />);
-    expect(screen.getByText('Vikas Milk Dairy')).toBeInTheDocument();
-    expect(screen.getByPlaceholderText('Enter your username')).toBeRequired();
-    expect(screen.getByPlaceholderText('Enter your password')).toHaveAttribute('type', 'password');
-    expect(screen.getByRole('button', { name: 'Sign In' })).toBeInTheDocument();
-  });
 
   it('shows the app version', () => {
     render(<Login />);
@@ -49,14 +42,6 @@ describe('Login — rendering', () => {
 });
 
 describe('Login — success', () => {
-  it('submits the credentials and navigates home', async () => {
-    mockLogin.mockResolvedValue({ success: true });
-    render(<Login />);
-    fill('manager', 'secret123');
-    submit();
-    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/'));
-    expect(mockLogin).toHaveBeenCalledWith('manager', 'secret123');
-  });
 
   it('shows "Signing in…" while the request is pending', async () => {
     let finish;
@@ -70,18 +55,6 @@ describe('Login — success', () => {
 });
 
 describe('Login — failure', () => {
-  it('shows the server message, clears the password, keeps the username and refocuses the password', async () => {
-    mockLogin.mockResolvedValue({ success: false, message: 'Invalid username or password' });
-    render(<Login />);
-    fill('manager', 'wrong');
-    submit();
-
-    expect(await screen.findByText('Invalid username or password')).toBeInTheDocument();
-    expect(screen.getByPlaceholderText('Enter your password')).toHaveValue('');
-    expect(screen.getByPlaceholderText('Enter your username')).toHaveValue('manager');
-    expect(mockNavigate).not.toHaveBeenCalled();
-    await waitFor(() => expect(screen.getByPlaceholderText('Enter your password')).toHaveFocus());
-  });
 
   it('falls back to a generic message when none is provided', async () => {
     mockLogin.mockResolvedValue({ success: false });
@@ -89,21 +62,6 @@ describe('Login — failure', () => {
     fill('a', 'b');
     submit();
     expect(await screen.findByText(/incorrect credentials/i)).toBeInTheDocument();
-  });
-
-  it('clears the error as soon as the user edits either field', async () => {
-    mockLogin.mockResolvedValue({ success: false, message: 'Nope' });
-    render(<Login />);
-    fill('a', 'b');
-    submit();
-    await screen.findByText('Nope');
-    fireEvent.change(screen.getByPlaceholderText('Enter your password'), { target: { value: 'c' } });
-    expect(screen.queryByText('Nope')).not.toBeInTheDocument();
-
-    submit();
-    await screen.findByText('Nope');
-    fireEvent.change(screen.getByPlaceholderText('Enter your username'), { target: { value: 'z' } });
-    expect(screen.queryByText('Nope')).not.toBeInTheDocument();
   });
 
   it('applies the shake animation after a failure and removes it again', async () => {

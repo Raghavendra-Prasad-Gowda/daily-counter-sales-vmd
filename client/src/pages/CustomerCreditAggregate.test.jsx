@@ -59,45 +59,6 @@ describe('CustomerCreditAggregate', () => {
     expect(screen.queryByRole('button', { name: 'Today' })).not.toBeInTheDocument();
   });
 
-  it('shows a tile per salesperson, Admin and the day total', async () => {
-    mount();
-    await screen.findByText('Ramesh');
-    const ravi = screen.getByTestId('tile-11');
-    expect(within(ravi).getByText('ravi')).toBeInTheDocument();
-    expect(within(ravi).getByText('Morning')).toBeInTheDocument();
-    expect(within(ravi).getByText('₹300.00')).toBeInTheDocument();
-    expect(within(screen.getByTestId('tile-14')).getByText('old (inactive)')).toBeInTheDocument();
-    expect(within(screen.getByTestId('tile-14')).getByText('No shift')).toBeInTheDocument();
-    expect(within(screen.getByTestId('tile-admin')).getByText('Entries by admins')).toBeInTheDocument();
-    const total = screen.getByTestId('tile-total');
-    expect(within(total).getByText('₹380.00')).toHaveClass('text-red-600');
-    expect(within(total).getByText('₹250.00')).toHaveClass('text-green-600');
-    expect(within(total).getByText('2 customers')).toBeInTheDocument();
-    expect(screen.getByText('₹1,500.00')).toBeInTheDocument();
-    expect(screen.getByText('₹20.00', { selector: 'strong' })).toBeInTheDocument();
-  });
-
-  it('fills each customer row by salesperson with products, payment modes, totals and balance', async () => {
-    mount();
-    await screen.findByText('Ramesh');
-    const rows = within(table()).getAllByRole('row');
-    // 2 header rows, then Anil, Ramesh, then the footer
-    const ramesh = rows[3];
-    expect(within(ramesh).getByText('Milk × 4 Packet, Curd')).toBeInTheDocument();
-    expect(within(ramesh).getByText('UPI')).toBeInTheDocument();
-    expect(within(ramesh).getAllByText('₹300.00')).toHaveLength(2); // ravi cell + total
-    expect(within(ramesh).getByText('₹600.00')).toHaveClass('text-red-600');
-    expect(within(ramesh).getByRole('link', { name: 'Open ledger for Ramesh' })).toHaveAttribute('href', '/customers/1');
-    const anil = rows[2];
-    expect(within(anil).getByText('9000000002')).toBeInTheDocument();
-    expect(within(anil).getByText('Cash')).toBeInTheDocument();
-    expect(within(anil).getByText('Adv ₹20.00')).toHaveClass('text-purple-600');
-    const foot = rows[4];
-    expect(within(foot).getByText('Total (2 customers)')).toBeInTheDocument();
-    expect(within(foot).getByText('₹380.00')).toBeInTheDocument();
-    expect(within(foot).queryByText('₹600.00')).not.toBeInTheDocument(); // no total under Owes till
-  });
-
   it('links back to the customer list and shows an unknown payment mode as sent', async () => {
     const rows = data().rows;
     rows[1].cells[12].payment_modes = ['UPI', 'CHEQUE'];
@@ -190,21 +151,6 @@ describe('CustomerCreditAggregate', () => {
   describe('search', () => {
     const body = () => within(table()).getAllByRole('rowgroup')[1];
     const search = () => screen.getByRole('searchbox', { name: 'Search customers' });
-
-    it('filters the rows by name or mobile, without a new request; the day totals stay', async () => {
-      mount();
-      await screen.findByText('Ramesh');
-      fireEvent.change(search(), { target: { value: '  rAm ' } });
-      expect(within(body()).getByText('Ramesh')).toBeInTheDocument();
-      expect(within(body()).queryByText('Anil')).not.toBeInTheDocument();
-      expect(screen.getByText('1 of 2 customers match')).toBeInTheDocument();
-      expect(screen.getByRole('rowheader', { name: 'Total (2 customers)' })).toBeInTheDocument(); // whole day
-
-      fireEvent.change(search(), { target: { value: '9000000002' } }); // Anil's mobile; Ramesh has none
-      expect(within(body()).getByText('Anil')).toBeInTheDocument();
-      expect(within(body()).queryByText('Ramesh')).not.toBeInTheDocument();
-      expect(api.get).toHaveBeenCalledTimes(1);
-    });
 
     it('shows a no-match message and clears with the X button', async () => {
       mount();

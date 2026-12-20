@@ -22,6 +22,20 @@ const AppError = require('../utils/AppError');
  *   startDate   {string}  ISO date string — inclusive lower bound on timestamp
  *   endDate     {string}  ISO date string — inclusive upper bound on timestamp
  */
+// A plain YYYY-MM-DD (what the Audit Logs page sends) is a calendar day in India, so its bounds are IST
+// midnight and 23:59:59.999 IST. Using the server's clock (UTC on Render) filed anything done between
+// 00:00 and 05:30 IST under the previous day. Any other value keeps the old server-local day bounds.
+const IST_DAY = /^\d{4}-\d{2}-\d{2}$/;
+const dayBound = (value, edge) => {
+    if (IST_DAY.test(value)) {
+        return new Date(`${value}T${edge === 'start' ? '00:00:00.000' : '23:59:59.999'}+05:30`);
+    }
+    const d = new Date(value);
+    if (edge === 'start') d.setHours(0, 0, 0, 0);
+    else d.setHours(23, 59, 59, 999);
+    return d;
+};
+
 const getAuditLogs = asyncHandler(async (req, res) => {
     const {
         page = '1',
@@ -57,15 +71,13 @@ const getAuditLogs = asyncHandler(async (req, res) => {
     if (startDate || endDate) {
         where.timestamp = {};
         if (startDate) {
-            const start = new Date(startDate);
+            const start = dayBound(startDate, 'start');
             if (isNaN(start.getTime())) throw new AppError('Invalid startDate', 400);
-            start.setHours(0, 0, 0, 0);
             where.timestamp.gte = start;
         }
         if (endDate) {
-            const end = new Date(endDate);
+            const end = dayBound(endDate, 'end');
             if (isNaN(end.getTime())) throw new AppError('Invalid endDate', 400);
-            end.setHours(23, 59, 59, 999);
             where.timestamp.lte = end;
         }
     }

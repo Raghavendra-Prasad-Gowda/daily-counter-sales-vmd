@@ -109,15 +109,19 @@ export const AuthProvider = ({ children }) => {
     const finishSetup = (session) => startSession(session);
 
     const logout = async () => {
-        try {
-            // Ask the server to clear the httpOnly cookie
-            await api.post('/api/auth/logout');
-        } catch {
-            // Even if the request fails, clear the local session
-        }
+        // Clear the local session first: the caller navigates away at once, and a reload before the server
+        // answered used to restore the session from the token still in localStorage.
+        const token = localStorage.getItem('token');
         localStorage.removeItem('token');
         localStorage.removeItem('user');
         setUser(null);
+        try {
+            // Ask the server to clear the httpOnly cookie (and audit the logout). The token is passed
+            // explicitly because the interceptor no longer finds one in storage.
+            await api.post('/api/auth/logout', null, token ? { headers: { Authorization: `Bearer ${token}` } } : undefined);
+        } catch {
+            // The local session is already gone; a failed call changes nothing for the user
+        }
     };
 
     return (

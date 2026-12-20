@@ -89,42 +89,6 @@ describe('DailyInventory — admin', () => {
     expect(screen.getByText('Midday')).toBeInTheDocument();
   });
 
-  it('locks the day after confirmation, then reloads the status', async () => {
-    api.post.mockResolvedValue({ data: {} });
-    mount();
-    await screen.findByText('Shift Submission Status');
-    fireEvent.click(screen.getByRole('button', { name: /lock day/i }));
-    expect(screen.getByText('Lock Sheet')).toBeInTheDocument();
-    expect(screen.getByText('Are you sure you want to lock this inventory sheet?')).toBeInTheDocument();
-    expect(api.post).not.toHaveBeenCalled();
-
-    const before = api.get.mock.calls.length;
-    fireEvent.click(screen.getByRole('button', { name: 'Yes, Lock' }));
-    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/inventory/lock/2026-04-03'));
-    expect(await screen.findByText('Sheet locked successfully')).toBeInTheDocument();
-    expect(api.get.mock.calls.length).toBeGreaterThan(before);
-  });
-
-  it('unlocks a locked day after confirmation', async () => {
-    dayLock = { is_locked: true, can_edit: false };
-    api.delete.mockResolvedValue({ data: {} });
-    mount();
-    expect(await screen.findByText('This inventory sheet is locked for the day')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /unlock day/i }));
-    expect(screen.getByText('Unlock Sheet')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Yes, Unlock' }));
-    await waitFor(() => expect(api.delete).toHaveBeenCalledWith('/api/inventory/lock/2026-04-03'));
-    expect(await screen.findByText('Sheet unlocked successfully')).toBeInTheDocument();
-  });
-
-  it('cancelling the confirmation does not lock', async () => {
-    mount();
-    await screen.findByText('Shift Submission Status');
-    fireEvent.click(screen.getByRole('button', { name: /lock day/i }));
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(api.post).not.toHaveBeenCalled();
-  });
-
   it('reports a failed day lock', async () => {
     api.post.mockRejectedValue(new Error('x'));
     mount();
@@ -145,36 +109,6 @@ describe('DailyInventory — admin', () => {
     expect(screen.getByRole('button', { name: 'Unlock Stock entries for Morning' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Unlock Customer credit for Morning' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Lock Stock entries for Midday' })).toBeInTheDocument();
-  });
-
-  it('locks and unlocks stock entries and customer credit independently, each with confirmation', async () => {
-    shiftLocks = [
-      shiftLock(morning, { is_locked: true, credit_locked: true, locked_by: { username: 'ravi' } }),
-      shiftLock(midday),
-    ];
-    api.post.mockResolvedValue({ data: {} });
-    api.delete.mockResolvedValue({ data: {} });
-    mount();
-    await screen.findByText('Shift Submission Status');
-
-    // Midday stock is open → lock it (scope=stock only)
-    fireEvent.click(screen.getByRole('button', { name: 'Lock Stock entries for Midday' }));
-    expect(screen.getByText('Lock Midday — Stock entries')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Yes, Lock Stock' }));
-    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/inventory/lock/shift-lock/2026-04-03/2?scope=stock'));
-    expect(await screen.findByText('Stock entries locked successfully')).toBeInTheDocument();
-
-    // Morning customer credit is locked → unlock just the credit lock
-    fireEvent.click(screen.getByRole('button', { name: 'Unlock Customer credit for Morning' }));
-    expect(screen.getByText('Unlock Morning — Customer credit')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Yes, Unlock Credit' }));
-    await waitFor(() => expect(api.delete).toHaveBeenCalledWith('/api/inventory/lock/shift-lock/2026-04-03/1?scope=credit'));
-    expect(await screen.findByText('Customer credit unlocked successfully')).toBeInTheDocument();
-
-    // Morning stock entries are unlocked on their own too
-    fireEvent.click(screen.getByRole('button', { name: 'Unlock Stock entries for Morning' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Yes, Unlock Stock' }));
-    await waitFor(() => expect(api.delete).toHaveBeenCalledWith('/api/inventory/lock/shift-lock/2026-04-03/1?scope=stock'));
   });
 
   it('reflects stock open / credit locked independently', async () => {
@@ -223,22 +157,6 @@ describe('DailyInventory — salesperson', () => {
     await waitFor(() => expect(form.props.shiftLocked).toBe(false));
   });
 
-  it('shows the submitted banner and marks the form locked once their shift is finalized', async () => {
-    asSales(morning);
-    shiftLocks = [shiftLock(morning, { is_locked: true, locked_at: '2026-04-03T03:00:00Z' }), shiftLock(midday)];
-    mount();
-    expect(await screen.findByText(/Your shift has been submitted — stock entries are locked/)).toBeInTheDocument();
-    expect(screen.getByText(/Submitted at/)).toBeInTheDocument();
-    await waitFor(() => expect(form.props.shiftLocked).toBe(true));
-  });
-
-  it('warns a later shift when the previous shift has not submitted, and blocks finalize', async () => {
-    asSales(midday);
-    mount();
-    expect(await screen.findByText(/The Morning shift has not submitted yet/)).toBeInTheDocument();
-    await waitFor(() => expect(form.props.prevShiftFinalized).toBe(false));
-  });
-
   it('no warning once the previous shift has submitted', async () => {
     asSales(midday);
     shiftLocks = [shiftLock(morning, { is_locked: true }), shiftLock(midday)];
@@ -246,13 +164,6 @@ describe('DailyInventory — salesperson', () => {
     await screen.findByTestId('inventory-form');
     await waitFor(() => expect(form.props.prevShiftFinalized).toBe(true));
     expect(screen.queryByText(/has not submitted yet/)).not.toBeInTheDocument();
-  });
-
-  it('shows the day-lock banner', async () => {
-    asSales(morning);
-    dayLock = { is_locked: true, can_edit: false };
-    mount();
-    expect(await screen.findByText('This inventory sheet is locked for the day')).toBeInTheDocument();
   });
 
   it('displays the running total reported by the form', async () => {

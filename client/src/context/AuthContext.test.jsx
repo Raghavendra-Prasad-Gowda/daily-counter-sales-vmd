@@ -191,13 +191,26 @@ describe('logout', () => {
     await waitFor(() => expect(screen.getByTestId('user')).toHaveTextContent('manager'));
   };
 
-  it('asks the server to clear the cookie, then clears the local session', async () => {
+  it('clears the local session, then asks the server to clear the cookie with the old token', async () => {
     api.post.mockResolvedValue({});
     await startLoggedIn();
+    const token = localStorage.getItem('token');
     await act(async () => { await auth.logout(); });
-    expect(api.post).toHaveBeenCalledWith('/api/auth/logout');
+    expect(api.post).toHaveBeenCalledWith('/api/auth/logout', null, { headers: { Authorization: `Bearer ${token}` } });
     expect(localStorage.getItem('token')).toBeNull();
     expect(screen.getByTestId('user')).toHaveTextContent('anonymous');
+  });
+
+  it('the session is gone before the server answers, so a reload straight after logout stays signed out', async () => {
+    let answer;
+    api.post.mockImplementation(() => new Promise((r) => { answer = r; }));
+    await startLoggedIn();
+    let pending;
+    act(() => { pending = auth.logout(); });
+    expect(localStorage.getItem('token')).toBeNull();
+    expect(localStorage.getItem('user')).toBeNull();
+    await waitFor(() => expect(screen.getByTestId('user')).toHaveTextContent('anonymous'));
+    await act(async () => { answer({}); await pending; });
   });
 
   it('still clears the local session when the server call fails', async () => {

@@ -118,7 +118,7 @@ const { user, login, logout, loading } = useAuth();
 | `loading` | `boolean` | `true` while restoring session from localStorage on mount |
 | `login(username, password)` | `async fn` | Authenticates, stores token + user in localStorage, sets `user` state |
 | `verifyMfa(mfaToken, code)` / `setupRequiredMfa(mfaToken)` / `confirmRequiredMfa(mfaToken, code)` / `finishSetup(session)` | `async fn` | MFA login steps (see Login.jsx); `login()` may resolve `{ success: false, mfaVerifyRequired | mfaSetupRequired, mfaToken }` |
-| `logout()` | `async fn` | Calls `POST /api/auth/logout`, clears localStorage, sets `user = null` |
+| `logout()` | `async fn` | Clears localStorage and sets `user = null` **first**, then calls `POST /api/auth/logout` with the old token (callers navigate away at once; a reload before the reply must not restore the session) |
 
 **Session Restore on Reload:**
 1. Read `token` from localStorage
@@ -143,7 +143,7 @@ import api from '../api/axios';  // always this import — never create new inst
 **Request interceptor:** Reads `localStorage.getItem('token')` and sets `Authorization: Bearer <token>`.
 
 **Response interceptor:**
-- HTTP `401` → clears localStorage, redirects to `/login`
+- HTTP `401` → clears localStorage, redirects to `/login` — except a 401 from `/api/auth/login` or `/api/auth/mfa/*` (a wrong password or code), which stays on the form so its message is shown
 - HTTP `403` with message `"No token provided!"` → same (session expired)
 - HTTP `403` with message `"Require Admin Role!"` → **does NOT redirect** (valid user hitting admin route)
 
@@ -333,7 +333,7 @@ const { user } = useAuth();
 - Polls shift lock status every 60 seconds (`setInterval` in `useEffect`)
 - **Salespersons:** See only their own shift's inventory
 - **Admins:** Can view any shift/user data
-- Renders `<InventoryForm />` for data entry
+- Renders `<InventoryForm />` for data entry. `InventoryForm` loads products, rates and stock per date; **only the newest load may fill the form** (the page opens on today, then the chosen date — a slower answer for today must not overwrite that date's prices)
 - Disables form when shift is locked. Salesperson banners: "stock entries are locked" once finalized; "Customer credit is locked" when stock is open again but `credit_locked` is still set
 
 ### `AggregatedInventory.jsx` — `/aggregated`
@@ -574,14 +574,16 @@ This app uses **local component state only** (no Redux, no Zustand, no MobX).
 
 **Run:** `npm test` · `npm run test:coverage` (same + v8 coverage gate; this is what CI runs on every PR)
 
-Thresholds live in `vite.config.js` (`statements 92 / branches 82 / functions 86 / lines 93`, ~4 points under the measured baseline of 96 / 89 / 92 / 98). Raise them when coverage rises; never lower them to get a PR through.
+Thresholds live in `vite.config.js` (`statements 88 / branches 83 / functions 83 / lines 89`, ~4 points under the measured baseline of 91.8 / 86.5 / 87.0 / 93.0). They were 92 / 82 / 86 / 93 until the happy-path page tests moved to the live UI suite (`automation-ui/`, map in `automation-ui/COVERAGE.md`). Raise them when coverage rises; never lower them to get a PR through.
+
+**Two layers.** Vitest (here) proves component logic against a mocked API. The live suite in `automation-ui/` proves user journeys against the deployed frontend, API and database (create / edit / delete, role navigation, totals from real data). **A mocked test earns its place only if it gives something a live run cannot**: failure / loading / empty states, races ("only the newest request updates the screen"), timers and debounce, MFA, browser quirks, drag-and-drop internals, pure units. A new user-facing flow gets a journey there as well as its Vitest file here.
 
 | Layer | Where | What is asserted |
 |-------|-------|------------------|
 | Utilities | `src/utils/*.test.js` | India-timezone dates (time frozen), money formatting |
 | API / auth | `src/api/axios.test.js`, `src/context/AuthContext.test.jsx` | 90 s timeout contract, bearer token, forced logout only on 401 / "No token provided!", session restore / expiry |
 | Components | `src/components/*.test.jsx` | Layout navigation per role, Notification sanitising, InventoryForm calculations / save / finalize / layout editor, dnd-kit rows |
-| Pages | `src/pages/*.test.jsx` | Every page: loading, error, empty, role-based visibility, create / edit / delete flows against a mocked API |
+| Pages | `src/pages/*.test.jsx` | Every page: loading, error, empty states, races, payload details and edge cases a live run cannot reach (happy-path flows live in `automation-ui/`) |
 | Routing | `src/App.test.jsx` | `ProtectedRoute` / `AdminRoute` / `SuperAdminRoute` for logged-out, salesperson, admin, super admin |
 
 **Conventions**

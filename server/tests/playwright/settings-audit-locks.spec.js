@@ -42,6 +42,26 @@ test.describe('GET /api/audit-logs/filters', () => {
   });
 });
 
+test.describe('GET /api/audit-logs: date filters', () => {
+  // The page sends India calendar days. On a UTC server the old bounds dropped anything done between
+  // 00:00 and 05:30 IST into the previous day; a live run only shows it inside that window.
+  test('a YYYY-MM-DD range covers that whole day in India time', async ({ request }) => {
+    const finder = recorder(async () => []);
+    ctx.mockPrisma.auditLog.findMany.mockImplementation(finder);
+    ctx.mockPrisma.auditLog.count.mockResolvedValue(0);
+    const res = await request.get('/api/audit-logs?startDate=2025-03-10&endDate=2025-03-11', as(makeSuperAdminToken()));
+    expect(res.status()).toBe(200);
+    const { timestamp } = finder.calls[0][0].where;
+    expect(timestamp.gte.toISOString()).toBe('2025-03-09T18:30:00.000Z'); // 10 Mar 00:00 IST
+    expect(timestamp.lte.toISOString()).toBe('2025-03-11T18:29:59.999Z'); // 11 Mar 23:59:59.999 IST
+  });
+
+  test('an unreadable date is a 400', async ({ request }) => {
+    expect((await request.get('/api/audit-logs?startDate=2025-13-45', as(makeSuperAdminToken()))).status()).toBe(400);
+    expect((await request.get('/api/audit-logs?endDate=nope', as(makeSuperAdminToken()))).status()).toBe(400);
+  });
+});
+
 // ─── Day lock / unlock ────────────────────────────────────────────────────────
 
 test.describe('Day lock endpoints', () => {

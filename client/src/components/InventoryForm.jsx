@@ -62,6 +62,9 @@ const InventoryForm = ({
     );
 
     useEffect(() => {
+        // Only the newest load may fill the form: switching dates (or StrictMode's double run) leaves an older
+        // request in flight, and if it answered last it would overwrite the new date's rates and stock.
+        let stale = false;
         const fetchData = async () => {
             setLoading(true);
             try {
@@ -74,6 +77,7 @@ const InventoryForm = ({
                     api.get(`/api/rates?date=${date}`),
                     api.get(inventoryUrl)
                 ]);
+                if (stale) return;
 
                 const productsData = productsRes.data;
                 const ratesData = ratesRes.data;
@@ -133,14 +137,16 @@ const InventoryForm = ({
                 setIsDirty(false);
                 onDirtyChange(false);
             } catch (err) {
+                if (stale) return;
                 console.error(err);
                 setError('Failed to load data');
             } finally {
-                setLoading(false);
+                if (!stale) setLoading(false);
             }
         };
 
         fetchData();
+        return () => { stale = true; };
         // eslint-disable-next-line react-hooks/exhaustive-deps -- reload only when the date or view changes, not on parent callback identity
     }, [date, isAggregated]);
 
