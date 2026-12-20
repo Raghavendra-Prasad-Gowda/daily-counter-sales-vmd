@@ -5,8 +5,8 @@
   "exclude": ["tests/**", "coverage/**", "**/*.spec.js"],
   "reporter": ["text", "lcov"],
   "check-coverage": true,
-  "lines": 78,
-  "statements": 78,
-  "functions": 78,
+  "lines": 68,
+  "statements": 68,
+  "functions": 77,
   "branches": 70
 }

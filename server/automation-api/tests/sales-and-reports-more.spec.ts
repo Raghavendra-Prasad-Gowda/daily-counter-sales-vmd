@@ -159,3 +159,25 @@ test.describe('Products without a category', () => {
     }
   });
 });
+
+test.describe('Entry sheet and credit summary edge cases', () => {
+  test('a product with no rate on the date is not offered on the entry sheet', async ({ sales, make }) => {
+    const product = await make.product(); // its default rate starts today, so a far-past day has none
+    const rows = (await sales.get(`/api/inventory/daily/${isolatedDay()}`)).body as any[];
+    expect(rows.find((r) => r.product_id === product.id)).toBeUndefined();
+    const today = (await sales.get(`/api/inventory/daily/${istDate()}`)).body as any[];
+    expect(today.find((r) => r.product_id === product.id)).toBeDefined();
+  });
+
+  test('a salesperson who was deactivated after recording credit still has a column in the split, flagged inactive', async ({ admin, make, run, onCleanup }) => {
+    const sp = await salespersonWithoutShift(admin, run, onCleanup);
+    const customer = await make.customer();
+    expect((await entry(sp.api, customer.id, { amount: 80 })).status).toBe(201);
+    expect((await admin.put(`/api/users/${sp.id}`, { is_active: false })).status).toBe(200);
+    const res = await admin.get(`/api/customers/daily-summary/by-salesperson?date=${istDate()}`);
+    expect(res.status).toBe(200);
+    const column = (res.body.columns as any[]).find((c) => c.key === String(sp.id));
+    expect(column).toMatchObject({ name: sp.username, is_active: false, credit_given: 80, customers: 1 });
+    expect((res.body.columns as any[]).at(-1).key).toBe('admin');
+  });
+});

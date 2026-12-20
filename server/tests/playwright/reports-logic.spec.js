@@ -89,14 +89,6 @@ test.describe('GET /api/reports/salespersons/:fromDate/:toDate', () => {
   });
 
 
-  test('falls back to "User <id>" and a null shift when the user relation is missing', async ({ request }) => {
-    ctx.mockPrisma.dailyInventory.findMany.mockResolvedValue([
-      sale({ id: 77 }, 1, 4, product(1, 'Milk')),
-    ]);
-    const body = await (await get(request)).json();
-    expect(body.salespersons[0]).toMatchObject({ username: 'User 77', shift: null });
-  });
-
 
 
 

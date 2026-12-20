@@ -508,7 +508,7 @@ Log files rotate at 5 MB, keep 5 files max:
 
 **Run:** `npm test` (sequential, single worker) · `npm run test:coverage` (same + c8 coverage gate, used by CI)
 
-Coverage gate (`.c8rc.json`): lines/statements ≥ 78 %, functions ≥ 78 %, branches ≥ 70 %. Current: ~79.6 % lines. It was 95 / 90 / 80 until the endpoint-behaviour tests moved to `server/automation-api`; the mocked suite now keeps unit, MFA, failure-injection, clock and internals tests, so raise the gate only with matching mocked tests.
+Coverage gate (`.c8rc.json`): lines/statements ≥ 68 %, functions ≥ 77 %, branches ≥ 70 %. Current: ~68.8 % lines, 72.3 % branches. It was 95 / 90 / 80, then 78 / 78 / 70, as endpoint-behaviour and low-value tests were removed in favour of `server/automation-api`. **A mocked test earns its place only if it adds business value a live API test cannot give** (failure injection / rollback, frozen clock, startup scripts, MFA, rate limits, pure maths, data the API can no longer create). Never add a mocked test just to lift the gate; raise the gate only when matching valuable tests exist.
 
 `package.json` `overrides` pins `c8` → `test-exclude`'s `glob` (^15.0.5) and `minimatch` (^11.0.13) to patched versions (npm audit advisories; `npm audit fix --force` would downgrade c8 to 9). Remove the override once a c8 release ships those versions itself.
 
@@ -516,10 +516,14 @@ Tests run the real Express app **in-process against a mocked Prisma client** —
 
 | Style | Files | Purpose |
 |-------|-------|---------|
-| Status-code specs (one per resource) | `auth`, `users`, `products`, `categories`, `rates`, `inventory`, `inventory-lock`, `reports`, `settings`, `shifts`, `audit-logs`, `health`, `customers`, `mfa` `.spec.js` | Per-endpoint contract: auth guard, validation, happy path, 404s |
-| Behavioural specs on an in-memory DB (`helpers/fake-db.js`) | `inventory-flow`, `reports-flow`, `rates-flow`, `catalog-flow`, `accounts-flow`, `locks-audit-flow` `.spec.js` | Real business rules end to end: shift hand-off, finalization chain, propagation, aggregation maths, privilege rules, cascades, audit trail |
-| Extra unit/logic specs | `app`, `auth-users`, `catalog`, `inventory-logic`, `rates-logic`, `reports-logic`, `settings-audit-locks`, `scripts`, `slack`, `unit-utils` `.spec.js` | Assert on what is *written* (Prisma call args, audit rows); auto-lock with a frozen India clock; startup scripts; Slack day-summary maths. `test.fixme` marks a known open bug with the desired behaviour encoded — flip to `test` when fixed |
-| Cross-cutting | `access-control.spec.js` (every route × every guard; fails if a route is added without a row), `error-handling.spec.js` (global handler, no leaks, races), `slack-events.spec.js` (every event renders a card), `utils-unit.spec.js` (pure helpers, schemas, constants) | Guarantees that don't belong to one resource |
+| Failure injection, clock and startup | `app`, `auth-users`, `catalog`, `inventory-logic`, `rates-logic`, `reports-logic`, `settings-audit-locks`, `scripts`, `sales-credit`, `accounts-flow`, `customer-credit-aggregate`, `reports-flow` `.spec.js` | What a live server cannot be made to do: atomic lock + propagation rollback, a failed rate write leaves the old rate, auto-lock with a frozen India clock, startup scripts, rate limits, role re-check on DB failure |
+| Old data and customers | `customers`, `ledger-filters` `.spec.js` | Legacy `REVERSAL` rows the API can no longer create; ledger filter edge cases |
+| MFA | `mfa.spec.js` | Needs live TOTP codes; stays mocked by decision |
+| Slack | `slack`, `slack-events` `.spec.js` | Delivery never breaks a request, ID resolution, shift / day-summary maths. Card layout is deliberately not tested |
+| Pure units | `unit-utils`, `utils-unit` `.spec.js` | `calculateInventoryStats`, ledger maths, rate resolution, schemas, middleware, `limitFromEnv`, dates |
+| Cross-cutting | `access-control.spec.js` (every route × every guard; **fails if a route is added without a row**) | The pre-merge guard against an unprotected route |
+
+Endpoint behaviour (status codes, validation, happy paths, flows) lives in `automation-api/` as live tests, not here.
 
 **Rules**
 - New endpoint ⇒ add a row to `ROUTES` in `access-control.spec.js` **and** behaviour tests; the route-inventory test fails otherwise.

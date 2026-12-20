@@ -1,10 +1,7 @@
 # Coverage map: mocked specs → realtime specs
 
-`server/tests/playwright` has **404 tests in 33 files** (mocked Prisma, run on every PR; the tests that duplicate a live test were removed, so a row's count below may be higher than what remains). This suite has **418**
-(417 in the gate, plus one `@known-defect`: `type: null` on a product edit is a 400). It is **not** a one-to-one conversion: it covers the core of each area, so this file says, per
-mocked spec, what is covered and what is still missing.
-
-Keep it current: when a mocked spec is added, removed, or its tests move here, update the row in the same PR.
+`server/tests/playwright` has **308 tests in 20 files** (mocked Prisma, run on every PR). A mocked test stays only if it adds business value a live test cannot give; the rest were deleted or moved here. This suite has **420**
+(419 in the gate, plus one `@known-defect`: `type: null` on a product edit is a 400). Tests that were removed for having no business value (Slack card layout, version label, "record vanishes mid-request" races, repeated Prisma error mapping, duplicated unit tests) are not tracked below.
 
 | Status | Meaning |
 |---|---|
@@ -58,16 +55,15 @@ Keep it current: when a mocked spec is added, removed, or its tests move here, u
 
 ## Stays mocked by design
 
-| Mocked spec (tests) | Why |
+| Mocked spec | Why it adds value and cannot be live |
 |---|---|
-| `unit-utils` (55), `utils-unit` (25) | Pure functions (stats, `parseId`, schemas, middleware, ledger maths): fast, exact, no environment needed |
-| `slack` (60), `slack-events` (6) | Slack card shapes and delivery; a live run would post to a real channel |
-| `scripts` (13) | `lock-previous-dates` and `seed-super-admin` run at server start |
-| `mfa` (32) | Needs live TOTP codes |
-| `error-handling` races (6), login/sales-credit rate limits (2) | Cannot be triggered safely against a shared environment |
-
-About 220 of the 404 mocked tests stay mocked by design. For the rest, every area now has realtime coverage of its
-API behaviour; what is left in the 🟡 rows is stated in each row.
+| `unit-utils`, `utils-unit`, `ledger-filters` | Pure functions (stats, `parseId`, schemas, middleware, ledger maths, filters): exact and fast |
+| `settings-audit-locks`, `scripts` | Lock + propagation rolling back as one transaction, unlock, auto-lock on the India calendar day, `lock-previous-dates` and `seed-super-admin` at startup |
+| `rates-logic`, `catalog`, `inventory-logic`, `app`, `sales-credit` | A failed rate write leaves the old rate, product + rate in one transaction, null / missing-shift openings, dev-only stack traces, DB failure while checking a role, login and sales-credit rate limits, an old duplicate entry (needs a 60 s wait live) |
+| `access-control` | Fails when a route is added without a guard row; a deployed server cannot list its routes |
+| `slack`, `slack-events` | Delivery never breaks a request, ID resolution, shift / day-summary maths. A live run would post to a real channel |
+| `customers` (legacy reversals) | `REVERSAL` rows can no longer be created through the API |
+| `mfa` | Needs live TOTP codes |
 
 ## Status
 

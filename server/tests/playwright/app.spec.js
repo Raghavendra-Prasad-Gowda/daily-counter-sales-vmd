@@ -118,12 +118,6 @@ test.describe('Routing', () => {
 
 
 
-  test('a failing health check returns 503 without leaking the DB error', async ({ request }) => {
-    ctx.mockPrisma.$queryRaw.mockRejectedValue(new Error('password authentication failed for user postgres'));
-    const res = await request.get('/health');
-    expect(res.status()).toBe(503);
-    expect(await res.text()).not.toMatch(/postgres|password/);
-  });
 });
 
 test.describe('Request parsing', () => {

@@ -1,18 +1,14 @@
 'use strict';
 
 /**
- * Unit tests for pure utilities: calculations, ledger maths, validation
- * schemas, AppError, asyncHandler and the engineering-contract constants.
+ * Unit tests for pure utilities not covered in unit-utils.spec.js: date
+ * helpers, validation rules and schema limits, and rate-limit env parsing.
  * No server or database involved.
  */
 
 const { test, expect } = require('@playwright/test');
-const { calculateInventoryStats } = require('../../utils/calculations');
-const ledger = require('../../utils/customerLedger');
-const { schemas, validate, parseId, parseDateParam, isRealCalendarDate } = require('../../utils/validate');
+const { schemas, validate, parseDateParam, isRealCalendarDate } = require('../../utils/validate');
 const AppError = require('../../utils/AppError');
-const asyncHandler = require('../../middleware/asyncHandler');
-const constants = require('../../utils/constants');
 
 const fakeRes = () => {
   const res = { statusCode: null, body: null };
@@ -22,76 +18,7 @@ const fakeRes = () => {
 };
 const parse = (schema, data) => schema.safeParse(data);
 
-// ─── calculations ────────────────────────────────────────────────────────────
-
-test.describe('calculateInventoryStats', () => {
-  test('applies total_flow = opening + 5am + 12pm + 3pm + route_return and sold = flow − night', () => {
-    const s = calculateInventoryStats({ opening_stock: 10, stock_5am: 20, stock_12pm: 8, stock_3pm: 6, route_return: 1, night_stock: 3 }, 50, 40);
-    expect(s).toEqual({ totalFlow: 45, soldQty: 42, totalSales: 2100, totalProfit: 420 });
-  });
-
-  test('accepts Decimal-like strings and treats missing values as zero', () => {
-    const s = calculateInventoryStats({ opening_stock: '1.5', stock_5am: '2.25', night_stock: null }, 10);
-    expect(s.totalFlow).toBeCloseTo(3.75);
-    expect(s.soldQty).toBeCloseTo(3.75);
-    expect(s.totalProfit).toBeCloseTo(37.5); // purchase price defaults to 0
-  });
-
-  test('negative sold quantity (more left than received) yields negative sales, not an error', () => {
-    const s = calculateInventoryStats({ stock_5am: 2, night_stock: 5 }, 10, 6);
-    expect(s).toMatchObject({ soldQty: -3, totalSales: -30, totalProfit: -12 });
-  });
-
-  test('no prices → zero money', () => {
-    expect(calculateInventoryStats({ stock_5am: 4 })).toMatchObject({ soldQty: 4, totalSales: 0, totalProfit: 0 });
-  });
-});
-
-// ─── customer ledger maths ───────────────────────────────────────────────────
-
-test.describe('customerLedger helpers', () => {
-  const e = (id, date, amt) => ({ id, entry_date: new Date(date), signed_amount: amt });
-
-  test('toPaise/fromPaise avoid floating-point drift', () => {
-    expect(ledger.toPaise(0.1) + ledger.toPaise(0.2)).toBe(30);
-    expect(ledger.toPaise('19.99')).toBe(1999);
-    expect(ledger.fromPaise(1999)).toBe(19.99);
-    expect(ledger.sumBalance([e(1, '2026-01-01', 0.1), e(2, '2026-01-01', 0.2)])).toBe(0.3);
-  });
-
-  test('entries sort by date then id; running balance follows that order', () => {
-    const rows = [e(3, '2026-01-02', -50), e(1, '2026-01-02', 100), e(2, '2026-01-01', 30)];
-    expect(ledger.sortEntries(rows).map((r) => r.id)).toEqual([2, 1, 3]);
-    expect(ledger.withRunningBalance(rows).map((r) => r.running_balance)).toEqual([30, 130, 80]);
-  });
-
-  test('isLedgerNonNegative: zero is fine, any dip below zero (even if later repaid) is not', () => {
-    expect(ledger.isLedgerNonNegative([])).toBe(true);
-    expect(ledger.isLedgerNonNegative([e(1, '2026-01-01', 100), e(2, '2026-01-02', -100)])).toBe(true);
-    expect(ledger.isLedgerNonNegative([e(1, '2026-01-01', 100), e(2, '2026-01-02', -100.01)])).toBe(false);
-    // payment backdated before the credit it pays
-    expect(ledger.isLedgerNonNegative([e(1, '2026-01-05', 100), e(2, '2026-01-01', -40), e(3, '2026-01-06', 40)])).toBe(false);
-  });
-});
-
 // ─── validation helpers ──────────────────────────────────────────────────────
-
-test.describe('parseId', () => {
-  test('accepts positive integers (numeric strings included)', () => {
-    expect(parseId('7')).toBe(7);
-    expect(parseId(12)).toBe(12);
-  });
-
-  test('rejects zero, negatives, NaN and empty with a 400 AppError naming the parameter', () => {
-    for (const bad of ['0', '-3', 'abc', '', undefined, null]) {
-      let err;
-      try { parseId(bad, 'Widget ID'); } catch (e) { err = e; }
-      expect(err, String(bad)).toBeInstanceOf(AppError);
-      expect(err.statusCode).toBe(400);
-      expect(err.message).toBe('Invalid Widget ID: must be a positive integer');
-    }
-  });
-});
 
 test.describe('date helpers', () => {
   test('isRealCalendarDate rejects roll-over dates but ignores other formats', () => {
@@ -117,20 +44,6 @@ test.describe('date helpers', () => {
 });
 
 test.describe('validate()', () => {
-  test('returns parsed data on success', () => {
-    const req = { body: { username: 'a', password: 'b' } };
-    const res = fakeRes();
-    expect(validate(schemas.login, req, res)).toEqual({ username: 'a', password: 'b' });
-    expect(res.statusCode).toBeNull();
-  });
-
-  test('sends 400 with the first issue message and returns null on failure', () => {
-    const res = fakeRes();
-    expect(validate(schemas.login, { body: {} }, res)).toBeNull();
-    expect(res.statusCode).toBe(400);
-    expect(res.body.message).toMatch(/expected string/); // zod's wording for a missing field
-  });
-
   test('strips unknown keys (no mass assignment)', () => {
     const out = validate(schemas.login, { body: { username: 'a', password: 'b', role: 'admin', is_super_admin: true } }, fakeRes());
     expect(out).toEqual({ username: 'a', password: 'b' });
@@ -243,44 +156,6 @@ test.describe('schemas', () => {
 });
 
 // ─── AppError / asyncHandler / constants ─────────────────────────────────────
-
-test.describe('AppError and asyncHandler', () => {
-  test('AppError is an operational Error carrying its status code', () => {
-    const err = new AppError('nope', 418);
-    expect(err).toBeInstanceOf(Error);
-    expect(err).toMatchObject({ message: 'nope', statusCode: 418, isOperational: true });
-  });
-
-  test('asyncHandler forwards rejections to next() and does not call next on success', async () => {
-    const boom = new AppError('boom', 400);
-    let forwarded = null;
-    await asyncHandler(async () => { throw boom; })({}, {}, (e) => { forwarded = e; });
-    expect(forwarded).toBe(boom);
-
-    let called = false;
-    await asyncHandler(async (req, res) => { res.sent = true; })({}, {}, () => { called = true; });
-    expect(called).toBe(false);
-  });
-
-  test('asyncHandler also catches synchronous throws inside the handler promise chain', async () => {
-    let forwarded = null;
-    await asyncHandler(() => Promise.reject(new Error('x')))({}, {}, (e) => { forwarded = e; });
-    expect(forwarded.message).toBe('x');
-  });
-});
-
-test.describe('engineering-contract constants', () => {
-  test('values the rest of the system depends on have not drifted', () => {
-    expect(constants.SYSTEM_USER_ID).toBe(1);
-    expect(constants.BCRYPT_ROUNDS).toBe(10);
-    expect(constants.MIN_PASSWORD_LENGTH).toBe(8);
-    expect(constants.JWT_EXPIRES_IN).toBe(7200);
-    expect(constants.AUTO_LOCK_HOUR).toBe(1);
-    expect(constants.DB_TRANSACTION_TIMEOUT_MS).toBe(30000);
-    expect(constants.PAYMENT_MODES).toEqual(['CASH', 'UPI', 'BANK']);
-    expect(constants.LEDGER_TYPES).toEqual({ OPENING: 'OPENING', CREDIT_GIVEN: 'CREDIT_GIVEN', PAYMENT: 'PAYMENT', REVERSAL: 'REVERSAL' });
-  });
-});
 
 test.describe('limitFromEnv (rate-limit ceilings)', () => {
   const { limitFromEnv } = require('../../utils/rateLimitConfig');

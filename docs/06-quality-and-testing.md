@@ -12,7 +12,7 @@ flowchart TB
 | Layer | Tool | Runs | Proves |
 |---|---|---|---|
 | Client unit / component | Vitest + React Testing Library | every PR, coverage gate | components, pages, utilities |
-| Server mocked API | Playwright against the real Express app with a mocked Prisma | every PR, coverage gate | code logic and every branch, including rate-limit exhaustion and Slack cards |
+| Server mocked API | Playwright against the real Express app with a mocked Prisma | every PR, coverage gate | only what a live API test cannot give: failure injection and rollback, frozen clock, startup scripts, MFA, rate limits, pure maths |
 | Live API | Playwright + TypeScript against the deployed backend and its real database | after a merge to `develop`; `@smoke` after a merge to `main` | endpoint behaviour on the real system |
 | Live UI | Playwright against the deployed frontend | after the API suite passes | the app as a user sees it |
 
@@ -34,7 +34,9 @@ cd server/automation-api && npx tsc --noEmit
 
 ## What stays mocked on purpose
 
-Pure unit logic, Slack delivery, startup scripts, MFA flows, rate-limit exhaustion and races between a read and a
-write. The map is in [`server/automation-api/COVERAGE.md`](../server/automation-api/COVERAGE.md).
+Pure unit logic, Slack delivery (not card layout), startup scripts, MFA flows, rate-limit exhaustion, and failure injection
+(a lock or rate write that fails and must roll back). A mocked test is kept only if it adds business value a live API test
+cannot give; endpoint behaviour is a live test in `server/automation-api`, and the mocked coverage gate is never a reason to
+keep or add a test. The map is in [`server/automation-api/COVERAGE.md`](../server/automation-api/COVERAGE.md).
 
 Next: [07 — CI/CD & release management](07-ci-cd-and-release.md)
