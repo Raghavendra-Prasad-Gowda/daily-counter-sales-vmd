@@ -242,10 +242,14 @@ describe('InventoryForm — calculations', () => {
 
   it('warns about negative values and marks them in red', async () => {
     await mount();
-    expect(screen.queryByText(/Negative values detected/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Negative values are not allowed/)).not.toBeInTheDocument();
     type('Toned', 0, '-3');
-    expect(screen.getByText(/Negative values detected/)).toBeInTheDocument();
+    expect(screen.getByText(/Negative values are not allowed/)).toBeInTheDocument();
     expect(inputsOf('Toned')[0].className).toMatch(/border-red-500/);
+    expect(screen.getByRole('button', { name: /^Save$/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Finalize & Submit/ })).toBeDisabled();
+    type('Toned', 0, '3');
+    expect(screen.getByRole('button', { name: /^Save$/ })).toBeEnabled();
   });
 
   it('prefills quantities saved earlier', async () => {

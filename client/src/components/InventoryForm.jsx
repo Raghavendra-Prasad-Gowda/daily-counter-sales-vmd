@@ -468,7 +468,7 @@ const InventoryForm = ({
                 <div className="bg-orange-50 border-l-4 border-orange-500 p-4 rounded-xl flex items-center gap-3">
                     <AlertCircle className="w-5 h-5 text-orange-500" />
                     <span className="text-sm font-semibold text-orange-700">
-                        Negative values detected (marked in red). Please verify before saving.
+                        Negative values are not allowed (marked in red). Correct them to 0 or more before saving.
                     </span>
                 </div>
             )}
@@ -506,7 +506,7 @@ const InventoryForm = ({
                                     {/* Save (interim, no lock) */}
                                     <button
                                         onClick={() => setShowSaveConfirm(true)}
-                                        disabled={saving || isDisabled}
+                                        disabled={saving || isDisabled || hasNegativeValues}
                                         className="flex items-center gap-2 px-5 py-2.5 bg-gray-700 text-white hover:bg-gray-800 rounded-lg font-semibold shadow-md disabled:opacity-50"
                                     >
                                         <Save className="w-4 h-4" />
@@ -516,7 +516,7 @@ const InventoryForm = ({
                                     {/* Finalize & Submit (saves + locks shift) */}
                                     <button
                                         onClick={() => setShowFinalizeConfirm(true)}
-                                        disabled={finalizing || isDisabled || !prevShiftFinalized}
+                                        disabled={finalizing || isDisabled || !prevShiftFinalized || hasNegativeValues}
                                         title={!prevShiftFinalized ? 'Previous shift must be finalized first' : undefined}
                                         className="flex items-center gap-2 px-5 py-2.5 bg-blue-600 text-white hover:bg-blue-700 rounded-lg font-semibold shadow-md disabled:opacity-50"
                                     >
@@ -554,13 +554,13 @@ const InventoryForm = ({
                         </button>
                         {!isAggregated && !hideSaveButton && !shiftLocked && (
                             <>
-                                <button onClick={() => setShowSaveConfirm(true)} disabled={saving || isDisabled}
+                                <button onClick={() => setShowSaveConfirm(true)} disabled={saving || isDisabled || hasNegativeValues}
                                     className="flex items-center gap-2 px-5 py-2.5 bg-gray-700 text-white hover:bg-gray-800 rounded-lg font-semibold shadow-md disabled:opacity-50">
                                     <Save className="w-4 h-4" /> Save
                                 </button>
                                 <button
                                     onClick={() => setShowFinalizeConfirm(true)}
-                                    disabled={finalizing || isDisabled || !prevShiftFinalized}
+                                    disabled={finalizing || isDisabled || !prevShiftFinalized || hasNegativeValues}
                                     title={!prevShiftFinalized ? 'Previous shift must be finalized first' : undefined}
                                     className="flex items-center gap-2 px-5 py-2.5 bg-blue-600 text-white hover:bg-blue-700 rounded-lg font-semibold shadow-md disabled:opacity-50">
                                     <Lock className="w-4 h-4" /> {finalizing ? 'Finalizing...' : 'Finalize & Submit'}
