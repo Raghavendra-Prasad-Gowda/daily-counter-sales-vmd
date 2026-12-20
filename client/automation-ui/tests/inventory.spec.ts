@@ -29,7 +29,7 @@ test.describe('Stock entry (salesperson)', () => {
     await expect.poll(() => sheet.cells(p)).toMatchObject({ sold: '28.00', sales: '₹420.00' });
   });
 
-  test('more left than was in play shows a negative sale; a negative quantity is flagged and refused', async ({ day }) => {
+  test('more left than was in play shows a negative sale; a negative quantity is flagged but can be saved', async ({ day }) => {
     const page = await day.open('morning');
     const sheet = new InventoryPage(page);
     const p = day.product.name;
@@ -40,16 +40,17 @@ test.describe('Stock entry (salesperson)', () => {
     await sheet.remaining(p).fill('25');
     await expect.poll(() => sheet.cells(p)).toMatchObject({ sold: '-15.00', sales: '-₹225.00' });
 
-    // A negative quantity is flagged on screen, and the server refuses to store it.
+    // A negative quantity (e.g. a correction) is flagged in red but accepted: -3 in, 2 left → −5 sold.
     await sheet.received(p).fill('-3');
+    await sheet.remaining(p).fill('2');
     await expect(page.getByText('Negative values detected (marked in red). Please verify before saving.')).toBeVisible();
-    await sheet.saveButton().click();
-    await sheet.common.confirm('Save Entries?', 'Yes, Save');
-    await sheet.common.expectError(/Stock quantities must be numbers from 0 to/);
+    await sheet.save();
+    await sheet.expectDone('Entries saved. You can continue editing until you Finalize.');
 
     await page.reload();
     await sheet.open(day.date);
-    await expect(sheet.received(p)).toHaveValue('');
+    await expect(sheet.received(p)).toHaveValue('-3');
+    await expect.poll(() => sheet.cells(p)).toMatchObject({ sold: '-5.00', sales: '-₹75.00' });
   });
 
   test('a shift cannot finalise before the one before it; then it opens with that shift\'s closing stock', async ({ day }) => {

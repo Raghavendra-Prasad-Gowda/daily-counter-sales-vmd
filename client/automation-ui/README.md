@@ -29,7 +29,7 @@ Without a super admin the stock, reports and audit journeys skip.
 | `ledger` (9) | credit with products and quantities, payments with 50% / 75% / Full, payment modes, excess payment kept as advance, edit credit / payment, delete with confirmation, refused delete, column filters, deep link |
 | `sales-credit` (4) | salesperson records credit and payment (read-only ledger, no edit / delete), advance, locked date refused / open date saves; today's credit lock (`@shared-state`) |
 | `credit-summaries` (4) | admin Daily Summary with views, past quiet day, Aggregated Credit per salesperson with totals and search, salesperson Daily Summary |
-| `inventory` (5) | Morning enters stock, row maths and persistence; negative sale shown, negative quantity flagged and refused; finalise chain Morning → Midday → Evening with opening stock handed on; day locked by admin is read-only; admin locks day and shift stock / credit separately |
+| `inventory` (5) | Morning enters stock, row maths and persistence; negative sale shown, negative quantity flagged in red but saved; finalise chain Morning → Midday → Evening with opening stock handed on; day locked by admin is read-only; admin locks day and shift stock / credit separately |
 | `sales-reports` (5) | one finalised day read back on Aggregated Sales, Sales Breakdown, Counter Sales Report (day and range), Salesperson Report and the Dashboard (admin vs salesperson) |
 | `audit` (1) | super admin finds a customer creation by user and action, sees its new values; an empty day |
 
