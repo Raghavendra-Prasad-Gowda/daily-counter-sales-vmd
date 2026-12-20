@@ -675,7 +675,8 @@ test.describe('Customer credit report', () => {
     expect((outside.body.rows as any[]).some((r) => r.id === entry.body.id)).toBe(false);
 
     const inside = await admin.get(`/api/customers/report?from=${twoDaysAgo}&to=${twoDaysAgo}&limit=100`);
-    const creatorId = inside.body.filter_options.users[0].id;
+    const creatorId = entry.body.created_by; // the entry's own creator: other users also add entries on a shared staging day
+    expect((inside.body.filter_options.users as any[]).some((u) => u.id === creatorId)).toBe(true);
     const mine = await admin.get(`/api/customers/report?from=${twoDaysAgo}&to=${twoDaysAgo}&created_by=${creatorId}&limit=100`);
     expect(mine.body.created_by).toBe(creatorId);
     expect((mine.body.rows as any[]).some((r) => r.id === entry.body.id)).toBe(true);

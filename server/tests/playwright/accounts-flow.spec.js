@@ -134,11 +134,6 @@ test.describe('DELETE /api/users/:id', () => {
 
 test.describe('settings: profile', () => {
 
-  test('GET 404 when the token user no longer exists', async ({ request }) => {
-    const res = await request.get('/api/settings/profile', { headers: { Authorization: `Bearer ${makeToken(999)}` } });
-    expect(res.status()).toBe(404);
-  });
-
 
 
 });

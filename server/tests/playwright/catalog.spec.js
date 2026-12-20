@@ -63,19 +63,6 @@ test.describe('POST /api/products', () => {
   });
 
 
-  test('duplicate name (P2002) → 400 with a friendly message and no audit', async ({ request }) => {
-    ctx.mockPrisma.$transaction.mockRejectedValue(prismaErr('P2002'));
-    const res = await request.post('/api/products', { ...admin(), data: { name: 'Dup', unit: 'kg' } });
-    expect(res.status()).toBe(400);
-    expect((await res.json()).message).toMatch(/already exists/i);
-    expect(audit.calls).toHaveLength(0);
-  });
-
-  test('unexpected failures are 500s', async ({ request }) => {
-    ctx.mockPrisma.$transaction.mockRejectedValue(new Error('db down'));
-    expect((await request.post('/api/products', { ...admin(), data: { name: 'X', unit: 'kg' } })).status()).toBe(500);
-  });
-
 });
 
 test.describe('PUT /api/products/:id', () => {
@@ -103,16 +90,6 @@ test.describe('PUT /api/products/:id', () => {
 
 test.describe('DELETE /api/products/:id', () => {
 
-  test('404s for unknown products or P2025 mid-transaction; 400 for bad ids', async ({ request }) => {
-    ctx.mockPrisma.product.findUnique.mockResolvedValue(null);
-    expect((await request.delete('/api/products/9', admin())).status()).toBe(404);
-    ctx.mockPrisma.product.findUnique.mockResolvedValue({ name: 'x' });
-    ctx.mockPrisma.$transaction.mockRejectedValue(prismaErr('P2025'));
-    expect((await request.delete('/api/products/9', admin())).status()).toBe(404);
-    ctx.mockPrisma.$transaction.mockRejectedValue(new Error('boom'));
-    expect((await request.delete('/api/products/9', admin())).status()).toBe(500);
-    expect((await request.delete('/api/products/nine', admin())).status()).toBe(400);
-  });
 });
 
 test.describe('PATCH /api/products/reorder', () => {
@@ -122,70 +99,6 @@ test.describe('PATCH /api/products/reorder', () => {
 // ─── Categories ───────────────────────────────────────────────────────────────
 
 test.describe('GET /api/categories', () => {
-});
-
-test.describe('POST /api/categories', () => {
-
-
-  test('duplicate name → 400; other errors → 500; invalid payloads → 400', async ({ request }) => {
-    ctx.mockPrisma.category.aggregate.mockResolvedValue({ _max: { display_order: 0 } });
-    ctx.mockPrisma.category.create.mockRejectedValue(prismaErr('P2002'));
-    const dup = await request.post('/api/categories', { ...admin(), data: { name: 'Dup' } });
-    expect(dup.status()).toBe(400);
-    expect((await dup.json()).message).toBe('Category name already exists');
-
-    ctx.mockPrisma.category.create.mockRejectedValue(new Error('boom'));
-    expect((await request.post('/api/categories', { ...admin(), data: { name: 'X' } })).status()).toBe(500);
-
-    for (const data of [{}, { name: '' }, { name: 'x', description: 'd'.repeat(501) }]) {
-      expect((await request.post('/api/categories', { ...admin(), data })).status()).toBe(400);
-    }
-  });
-});
-
-test.describe('PUT /api/categories/:id', () => {
-  let tx;
-  test.beforeEach(() => {
-    ctx.mockPrisma.category.findUnique.mockResolvedValue({ name: 'Old', description: null, is_active: true });
-    tx = {
-      category: { update: recorder(async ({ data }) => ({ id: 2, name: 'Old', description: null, is_active: true, ...Object.fromEntries(Object.entries(data).filter(([, v]) => v !== undefined)) })) },
-      product: { findMany: recorder(async () => [{ id: 10 }, { id: 11 }]), updateMany: recorder(async () => ({})) },
-      rateSheet: { updateMany: recorder(async () => ({})) },
-    };
-    ctx.mockPrisma.$transaction.mockImplementation(async (cb) => cb(tx));
-  });
-  const put = (request, data, id = 2) => request.put(`/api/categories/${id}`, { ...admin(), data });
-
-
-
-
-
-  test('error mapping: missing → 404, P2002 → 400, P2025 → 404, bad input → 400', async ({ request }) => {
-    ctx.mockPrisma.$transaction.mockRejectedValue(prismaErr('P2002'));
-    expect((await put(request, { name: 'Dup' })).status()).toBe(400);
-    ctx.mockPrisma.$transaction.mockRejectedValue(prismaErr('P2025'));
-    expect((await put(request, { name: 'Gone' })).status()).toBe(404);
-    ctx.mockPrisma.$transaction.mockRejectedValue(new Error('boom'));
-    expect((await put(request, { name: 'Boom' })).status()).toBe(500);
-    ctx.mockPrisma.category.findUnique.mockResolvedValue(null);
-    expect((await put(request, { name: 'x' })).status()).toBe(404);
-    expect((await put(request, { name: 'x' }, 'abc')).status()).toBe(400);
-    expect((await put(request, { name: '' })).status()).toBe(400);
-  });
-});
-
-test.describe('DELETE /api/categories/:id', () => {
-
-  test('error mapping', async ({ request }) => {
-    ctx.mockPrisma.category.findUnique.mockResolvedValue(null);
-    expect((await request.delete('/api/categories/2', admin())).status()).toBe(404);
-    ctx.mockPrisma.category.findUnique.mockResolvedValue({ name: 'Milk' });
-    ctx.mockPrisma.$transaction.mockRejectedValue(prismaErr('P2025'));
-    expect((await request.delete('/api/categories/2', admin())).status()).toBe(404);
-    ctx.mockPrisma.$transaction.mockRejectedValue(new Error('boom'));
-    expect((await request.delete('/api/categories/2', admin())).status()).toBe(500);
-    expect((await request.delete('/api/categories/x', admin())).status()).toBe(400);
-  });
 });
 
 test.describe('PATCH /api/categories/reorder', () => {

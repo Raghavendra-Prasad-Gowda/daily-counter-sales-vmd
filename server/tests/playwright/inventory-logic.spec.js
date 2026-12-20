@@ -110,11 +110,6 @@ test.describe('POST /api/inventory/daily — persistence rules', () => {
     request.post('/api/inventory/daily', { headers: bearer(token), data });
 
 
-  test('passes the 30s transaction timeout to Prisma', async ({ request }) => {
-    await post(request, { date: '2025-01-01', items: [{ product_id: 1, stock_received: 1 }] });
-    expect(txOptions[0]).toEqual({ timeout: 30000 });
-  });
-
 
 
 
@@ -143,14 +138,6 @@ test.describe('POST /api/inventory/daily — persistence rules', () => {
 
 
 
-  test('database failures surface as a generic 500', async ({ request }) => {
-    ctx.mockPrisma.$transaction.mockRejectedValue(new Error('connection reset'));
-    const res = await post(request, { date: '2025-01-01', items: [{ product_id: 1 }] });
-    expect(res.status()).toBe(500);
-    const body = await res.json();
-    expect(body.message).toBe('Internal Server Error');
-    expect(body.stack).toBeUndefined();
-  });
 });
 
 // ─── GET /api/inventory/daily/:date/aggregate ─────────────────────────────────

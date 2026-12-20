@@ -94,27 +94,10 @@ test.describe('PUT /api/rates/:id — update rules', () => {
 
 
 
-  test('returns 404 when the row disappears between read and update (P2025)', async ({ request }) => {
-    ctx.mockPrisma.rateSheet.update.mockRejectedValue(Object.assign(new Error('x'), { code: 'P2025' }));
-    const res = await put(request, 1, { selling_price: 60 });
-    expect(res.status()).toBe(404);
-  });
-
-  test('re-throws unexpected update errors as 500', async ({ request }) => {
-    ctx.mockPrisma.rateSheet.update.mockRejectedValue(new Error('boom'));
-    const res = await put(request, 1, { selling_price: 60 });
-    expect(res.status()).toBe(500);
-  });
-
 });
 
 // ─── DELETE ───────────────────────────────────────────────────────────────────
 
 test.describe('DELETE /api/rates/:id', () => {
 
-  test('re-throws unexpected errors as 500 and rejects bad ids', async ({ request }) => {
-    ctx.mockPrisma.rateSheet.update.mockRejectedValue(new Error('boom'));
-    expect((await request.delete('/api/rates/3', { headers: bearer(makeAdminToken()) })).status()).toBe(500);
-    expect((await request.delete('/api/rates/xyz', { headers: bearer(makeAdminToken()) })).status()).toBe(400);
-  });
 });

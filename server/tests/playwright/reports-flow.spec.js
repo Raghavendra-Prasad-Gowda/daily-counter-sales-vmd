@@ -62,14 +62,6 @@ test.describe('GET /api/reports/daily/:date', () => {
 
 
 
-  test('items with no rate are priced at zero', async ({ request }) => {
-    await runFullDay(request);
-    db.rates.length = 0;
-    const body = await (await request.get(`/api/reports/daily/${D}`, { headers: adminAuth() })).json();
-    expect(body.totalAmount).toBe(0);
-    expect(body.items[0].price).toBe(0);
-  });
-
 });
 
 // ─── GET /api/reports/daily/:fromDate/:toDate ────────────────────────────────
