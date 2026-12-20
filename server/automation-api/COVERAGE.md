@@ -1,7 +1,7 @@
 # Coverage map: mocked specs → realtime specs
 
-`server/tests/playwright` has **296 tests in 15 files** (mocked Prisma, run on every PR). A mocked test stays only if it adds business value a live test cannot give; the rest were deleted or moved here. This suite has **424**
-(423 in the gate, plus one `@known-defect`: `type: null` on a product edit is a 400). Tests that were removed for having no business value (Slack card layout, version label, "record vanishes mid-request" races, repeated Prisma error mapping, duplicated unit tests) are not tracked below.
+`server/tests/playwright` has **296 tests in 15 files** (mocked Prisma, run on every PR). A mocked test stays only if it adds business value a live test cannot give; the rest were deleted or moved here. This suite has **428**
+(427 in the gate, plus one `@known-defect`: `type: null` on a product edit is a 400). Tests that were removed for having no business value (Slack card layout, version label, "record vanishes mid-request" races, repeated Prisma error mapping, duplicated unit tests) are not tracked below.
 
 | Status | Meaning |
 |---|---|
@@ -31,7 +31,7 @@
 
 | Mocked spec (tests) | Status | Realtime spec | Still missing |
 |---|---|---|---|
-| `categories` (20), `catalog` (31), `catalog-flow` (21), `products` (27) | ✅ | `catalog`, `catalog-rules` | Limits, rename clash, reactivation (a product cannot come back while an active product holds its name), soft delete, cascade (a category switched off by edit or delete takes its products and their current rates with it), reorder, salesperson refusals. Product names are **not unique** in the real database (the mocked suite asserts a 400 by faking the DB error), so a duplicate product name is accepted |
+| `categories` (20), `catalog` (31), `catalog-flow` (21), `products` (27) | ✅ | `catalog`, `catalog-rules` | Limits, rename clash, reactivation (a product cannot come back while an active product holds its name), soft delete, cascade (a category switched off by edit or delete takes its products and their current rates with it), taking a product out of its category (`category_id: null`), reorder, salesperson refusals. Product names are **not unique** in the real database (the mocked suite asserts a 400 by faking the DB error), so a duplicate product name is accepted |
 | `rates` (18), `rates-flow` (19), `rates-logic` (21) | ✅ | `catalog`, `catalog-rules` | Current vs history, in-place price edit, date change creates a new row, removal, historical lookup, purchase price hidden, super-admin backdating |
 
 ## Inventory, locks, reports
@@ -41,8 +41,8 @@
 | `inventory` (19) | ✅ | `inventory`, `inventory-flow`, `inventory-logic` | — |
 | `inventory-flow` (30) | ✅ | `inventory`, `locks`, `inventory-flow` | Done in batch 2 on an isolated far-past day (no `@shared-state` needed): full day, chain, locks, propagation. Not covered: Slack events, audit rows |
 | `inventory-logic` (47) | ✅ | `inventory-flow`, `inventory-logic` | Computed values, per-shift columns, several salespersons on one shift, user-filtered chain, unfinalised view, multi-day range sums |
-| `inventory-lock` (20), `locks-audit-flow` (25) | ✅ | `locks`, `locks-rules`, `inventory-flow` | Lock / unlock / re-lock propagation, auto-lock, shift-lock scopes, audit rows |
-| `reports` (15), `reports-flow` (17), `reports-logic` (21) | ✅ | `reports`, `reports-rules` | A day worked out by hand through every report, last-shift-only night stock, range rule, rate on the end date, role filtering, date validation |
+| `inventory-lock` (20), `locks-audit-flow` (25) | ✅ | `locks`, `locks-rules`, `inventory-flow` | Lock / unlock / re-lock propagation (also read back through the next day's shifts summary), auto-lock, shift-lock scopes, audit rows |
+| `reports` (15), `reports-flow` (17), `reports-logic` (21) | ✅ | `reports`, `reports-rules` | A day worked out by hand through every report, last-shift-only night stock, range rule, rate on the end date, role filtering (`?userId=` on a day and on a range), item order by category then product position (day and per-salesperson reports, with products created out of order), date validation |
 
 ## Customer credit
 
@@ -64,6 +64,20 @@
 | `slack`, `slack-events` | Delivery never breaks a request, ID resolution, shift / day-summary maths. A live run would post to a real channel |
 | `customers`, `customer-credit-aggregate` (legacy data) | `REVERSAL` and `OPENING` rows, and customers with no recorded creator, can no longer be created through the API |
 | `mfa` | Needs live TOTP codes |
+
+## Server code the live suite does not reach
+
+Measured by running the deployed server under `NODE_V8_COVERAGE` for a full live run (separate admin, non-root super admin and
+root accounts, `E2E_INCLUDE_ALL=true`) and merging with the mocked suite's coverage: live 84.6 % lines / 91.6 % branches,
+mocked 71.1 % / 73.1 %, together 96.8 % / 95.9 % (routes and middleware 100 %). What neither suite reaches is left on purpose:
+
+| Code | Why it is not tested |
+|---|---|
+| `utils/slack.js` card rendering | Card layout is deliberately untested; delivery and maths are mocked |
+| `P2025` catches after a `findUnique` check (products, categories, rates) | Only a record deleted between two queries reaches them |
+| Non-admin `?userId=` refusals in the inventory aggregate and range views | Unreachable: both routes are guarded by `isAdmin` first |
+| `\|\| 0`, `?? 999`, `\|\| 'Uncategorized'` fallbacks in reports and inventory | Columns are `NOT NULL` with defaults; the API cannot store the missing value |
+| Production cookie `sameSite: 'none'`, admin-logout Slack card, audit-log JSON parse fallback | Production-only setting, a Slack post, and a malformed stored value |
 
 ## Status
 

@@ -211,6 +211,9 @@ test.describe('Customers: reorder', () => {
     expect(res.status).toBe(200);
     expect(res.body.message).toBe('Customer order updated successfully');
     expect(await order()).toEqual([c.id, a.id, b.id]);
+    // A customer already in its place keeps it; only the others move.
+    expect((await admin.patch('/api/customers/reorder', { customerIds: [c.id, b.id, a.id] })).status).toBe(200);
+    expect(await order()).toEqual([c.id, b.id, a.id]);
   });
 
   test('an unknown id is 404, a duplicate or empty list is 400, and nothing changes', async ({ admin, make }) => {

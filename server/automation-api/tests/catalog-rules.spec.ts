@@ -114,6 +114,14 @@ test.describe('Products: rules', () => {
     expect(read.body.category_id).toBe(target.id);
   });
 
+  test('an admin takes a product out of its category with category_id: null', async ({ admin, make }) => {
+    const product = await make.product();
+    const res = await admin.put(`/api/products/${product.id}`, { category_id: null });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ category_id: null, category: null });
+    expect((await admin.get(`/api/products/${product.id}`)).body.category_id).toBeNull();
+  });
+
   test('deactivating a product switches off its current rate; reactivating the product brings it back as a product', async ({ admin, make }) => {
     const product = await make.product();
     const rates = async () => ((await admin.get('/api/rates')).body as any[]).filter((r) => r.product_id === product.id);

@@ -17,6 +17,17 @@ test.describe('Day lock rules', () => {
     expect((await day.save(day.evening, { night_stock: 7 })).status).toBe(403);
   });
 
+  test('after a lock, the next day\'s shifts summary opens the Morning shift with the carried stock', async ({ day, admin }) => {
+    await day.save(day.evening, { stock_received: 7, night_stock: 6 });
+    expect((await admin.post(`/api/inventory/lock/${day.date}`)).status).toBe(200);
+    const summary = await admin.get(`/api/inventory/daily/${day.nextDate}/shifts-summary`);
+    expect(summary.status).toBe(200);
+    const shifts = Object.values(summary.body) as any[];
+    const morning = shifts.find((s) => s.shift_id === day.shifts.morning);
+    const row = morning.items.find((i: any) => i.product_id === day.product.id);
+    expect(row).toMatchObject({ opening_stock: 6, stock_received: 0, night_stock: 0, total_stock: 6, sold_qty: 6 });
+  });
+
   test('re-locking after more stock was saved refreshes the next day\'s opening (idempotent upsert)', async ({ day, admin }) => {
     await day.save(day.evening, { night_stock: 2 });
     await admin.post(`/api/inventory/lock/${day.date}`);

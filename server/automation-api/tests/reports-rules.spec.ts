@@ -15,6 +15,24 @@ async function fullDay(day: any) {
   await day.save(day.evening, { stock_received: 8, night_stock: 3 }, true);
 }
 
+/** A further product on the day, with its own type (the per-salesperson report names products by type) and the day's rate. */
+async function extraProduct(make: any, superAdmin: any, day: any, category: any) {
+  const product = await make.product({ category_id: typeof category === 'number' ? category : category.id, type: make.name('type') });
+  const rate = await superAdmin.post('/api/rates', {
+    product_id: product.id, purchase_price: 10, selling_price: 15, effective_date: addDays(day.date, -5),
+  });
+  expect(rate.status, JSON.stringify(rate.body)).toBe(201);
+  return product;
+}
+
+/** The Morning salesperson sells 2 of each product (stock not finalised, so the day stays open). */
+async function saveMore(day: any, products: any[]) {
+  const res = await day.morning.post('/api/inventory/daily', {
+    date: day.date, items: products.map((p) => ({ product_id: p.id, stock_received: 3, night_stock: 1 })),
+  });
+  expect(res.status, JSON.stringify(res.body)).toBe(200);
+}
+
 test.describe('Reports on a worked-out day', () => {
   test('the admin day report counts only the last shift\'s closing stock', async ({ day, admin }) => {
     await fullDay(day);
@@ -90,17 +108,26 @@ test.describe('Reports on a worked-out day', () => {
     expect(item(res.body, day.product.id)).toBeUndefined();
   });
 
-  test('items are ordered by category, then by product position', async ({ day, admin }) => {
-    await fullDay(day);
+  test('items are ordered by category, then by product position', async ({ day, admin, make, superAdmin }) => {
+    // Created so that id order differs from report order: a product in a LATER category first, then a second product in
+    // the day product's own category. The report must still put both of the day's category first.
+    const later = await extraProduct(make, superAdmin, day, await make.category());
+    const sameCat = await extraProduct(make, superAdmin, day, day.product.category_id);
+    await day.save(day.morning, { stock_received: 5, night_stock: 1 });
+    await saveMore(day, [later, sameCat]);
     const res = await admin.get(`/api/reports/daily/${day.date}`);
-    const items = res.body.items as any[];
-    for (let i = 1; i < items.length; i++) {
-      const a = items[i - 1];
-      const b = items[i];
-      const ordered = a.category_display_order < b.category_display_order ||
-        (a.category_display_order === b.category_display_order && a.product_display_order <= b.product_display_order);
-      expect(ordered, `${a.productName} before ${b.productName}`).toBe(true);
-    }
+    const ids = (res.body.items as any[]).map((i) => i.id).filter((id) => [day.product.id, later.id, sameCat.id].includes(id));
+    expect(ids).toEqual([day.product.id, sameCat.id, later.id]);
+  });
+
+  test('an admin can narrow a date range to one salesperson with ?userId=', async ({ day, admin, run }) => {
+    await fullDay(day);
+    const range = `/api/reports/daily/${addDays(day.date, -1)}/${day.date}`;
+    const mine = await admin.get(`${range}?userId=${run.salesperson!.id}`);
+    expect(mine.status).toBe(200);
+    expect(item(mine.body, day.product.id)).toMatchObject({ stock_5am: 20, stock_12pm: 0, night_stock: 5, sold_qty: 15, total_sales: 225, total_profit: 75 });
+    const none = await admin.get(`${range}?userId=99999999`);
+    expect(item(none.body, day.product.id)).toBeUndefined();
   });
 
   test('a day with no entries is an empty report, not an error', async ({ admin }) => {
@@ -137,6 +164,22 @@ test.describe('Per-salesperson report on the same day', () => {
     await fullDay(day);
     const names = ((await admin.get(`/api/reports/salespersons/${day.date}/${day.date}`)).body.salespersons as any[]).map((s) => s.username);
     expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b)));
+  });
+
+  test('each salesperson\'s products are ordered by category, then by product position', async ({ day, admin, make, superAdmin, run }) => {
+    const later = await extraProduct(make, superAdmin, day, await make.category());
+    const sameCat = await extraProduct(make, superAdmin, day, day.product.category_id);
+    const first = await extraProduct(make, superAdmin, day, day.product.category_id);
+    // `first` is created last but moved to the top of its category; the day product is left out (no stock).
+    const reorder = await admin.patch('/api/products/reorder', { productOrders: [
+      { id: first.id, display_order: 0 }, { id: day.product.id, display_order: 1 }, { id: sameCat.id, display_order: 2 },
+    ] });
+    expect(reorder.status, JSON.stringify(reorder.body)).toBe(200);
+    await saveMore(day, [later, sameCat, first]);
+    const res = await admin.get(`/api/reports/salespersons/${day.date}/${day.date}`);
+    const me = (res.body.salespersons as any[]).find((s) => s.userId === run.salesperson!.id);
+    const names = (me.products as any[]).map((p) => p.productName).filter((n) => [later.type, sameCat.type, first.type].includes(n));
+    expect(names).toEqual([first.type, sameCat.type, later.type]);
   });
 
   test('a salesperson cannot read it', async ({ sales }) => {
