@@ -82,10 +82,10 @@ test.describe('Navigation and access per role', () => {
     await expect(superPage).toHaveURL(/\/audit-logs$/);
   });
 
-  test('a salesperson sees only Dashboard, Daily Sales Counter, Customer Credit and Settings', async ({ salesPage }) => {
+  test('a salesperson sees only Dashboard, Daily Sales Counter, Customer Credit, My Credit Report and Settings', async ({ salesPage }) => {
     await salesPage.goto('/');
     const nav = new Common(salesPage).nav();
-    await expect(nav.getByRole('link')).toHaveText(['Dashboard', 'Daily Sales Counter', 'Customer Credit', 'Settings']);
+    await expect(nav.getByRole('link')).toHaveText(['Dashboard', 'Daily Sales Counter', 'Customer Credit', 'My Credit Report', 'Settings']);
     await expect(nav.getByRole('link', { name: 'Customer Credit' })).toHaveAttribute('href', '/sales-credit');
   });
 
