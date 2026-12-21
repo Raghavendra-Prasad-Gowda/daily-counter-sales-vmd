@@ -27,16 +27,17 @@ env:
   DASHBOARD_URL: ${{ vars.DASHBOARD_URL || format('https://{0}.github.io/{1}/', github.repository_owner, github.event.repository.name) }}
 
 jobs:
-  wait-for-deploy:
-    name: wait-for-testing-deploy
+  # Render (backend) and Vercel (frontend) deploy independently, so they are awaited in parallel jobs:
+  # the API suite starts as soon as the backend is live and does not wait for the frontend.
+  wait-for-backend:
+    name: wait-for-testing-backend
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 25
     outputs:
       # Commit the backend is really running (== pushed SHA unless Render skipped the deploy).
       backend_commit: ${{ steps.render.outputs.commit }}
     permissions:
       contents: read
-      deployments: read
       statuses: write
     steps:
       - uses: actions/checkout@v7
@@ -57,15 +58,24 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: .github/scripts/wait-for-backend.sh "$API_URL" "${{ github.sha }}"
 
+  wait-for-frontend:
+    name: wait-for-testing-frontend
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      deployments: read
+    steps:
+      - uses: actions/checkout@v7
+
       - name: Wait for Vercel (frontend)
         env:
           GH_TOKEN: ${{ github.token }}
-          VERCEL_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
         run: .github/scripts/wait-for-vercel.sh "${{ github.repository }}" "${{ github.sha }}" "$VERCEL_PROJECT" "$WEB_URL"
 
   api-e2e:
     name: api-automation
-    needs: wait-for-deploy
+    needs: wait-for-backend
     runs-on: ubuntu-latest
     # One worker against the Render free tier: ~5 s a test, 424 tests. 30 min cancelled a run at test 338, and 60 min
     # left too little room for cold starts and the credit rate-limit waits.
@@ -90,7 +100,7 @@ jobs:
           # The build /health must report: the commit Render runs, which is not the pushed SHA
           # when the push changed nothing under server/ and Render skipped the deploy.
           # The accepted build and the pushed SHA (same server/ code; Render may still roll out the latter).
-          EXPECTED_COMMIT: ${{ needs.wait-for-deploy.outputs.backend_commit }},${{ github.sha }}
+          EXPECTED_COMMIT: ${{ needs.wait-for-backend.outputs.backend_commit }},${{ github.sha }}
           # An admin WITHOUT MFA on the testing backend. Every authenticated scenario uses it; the suite creates its own
           # throwaway salesperson, so no salesperson secret is needed. Login is limited to 20/hour/IP: the suite signs in
           # about 10 times per run.
@@ -123,7 +133,8 @@ jobs:
 
   ui-e2e:
     name: ui-automation
-    needs: api-e2e
+    # Needs the new frontend as well as a green API suite.
+    needs: [wait-for-frontend, api-e2e]
     # Pinned: ubuntu-latest moved to 26.04, where Playwright 1.63 refuses to install Chromium
     # ("Playwright does not support chromium on ubuntu26.04-x64"). Move on once Playwright supports it.
     runs-on: ubuntu-24.04
@@ -173,7 +184,7 @@ jobs:
 
   finalize:
     name: report-staging-verified
-    needs: [wait-for-deploy, api-e2e, ui-e2e]
+    needs: [wait-for-backend, wait-for-frontend, api-e2e, ui-e2e]
     # Runs on failure too (so the status turns red), but not when this run was superseded.
     if: ${{ always() && !cancelled() }}
     runs-on: ubuntu-latest
