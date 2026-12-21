@@ -177,3 +177,51 @@ describe('CustomerCreditReport', () => {
     expect(screen.getByText('Entries', { selector: 'p.text-sm' }).nextSibling).toHaveTextContent('7');
   });
 });
+
+describe('CustomerCreditReport — salesperson mode', () => {
+  const mineRows = () => report().rows.map((r) => ({ ...r, created_by: 5, created_by_name: 'priya' }));
+  const mountMine = () => render(<CustomerCreditReport endpoint="/api/sales-credit/report" salesperson />);
+
+  it('reads the salesperson endpoint over the month so far, ending today', async () => {
+    const { container } = mountMine();
+    await screen.findByText('All entries');
+    expect(api.get).toHaveBeenCalledWith('/api/sales-credit/report', { params: { from: '2026-10-01', to: '2026-10-16', page: 1, limit: 25 } });
+    const [from, to] = dateInputs(container);
+    expect(from).toHaveValue('2026-10-01');
+    expect(to).toHaveValue('2026-10-16');
+    expect(to).toHaveAttribute('max', '2026-10-16');
+  });
+
+  it('has no "Added by" filter or column and says the entries are theirs', async () => {
+    api.get.mockImplementation(() => resolved(report({ rows: mineRows(), filter_options: undefined })));
+    mountMine();
+    await screen.findByText('All entries');
+    expect(screen.queryByLabelText('Added by:')).not.toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'Added by' })).not.toBeInTheDocument();
+    expect(screen.queryByText('priya')).not.toBeInTheDocument();
+    expect(screen.getByText('Your entries')).toBeInTheDocument();
+    expect(lastParams()).not.toHaveProperty('created_by');
+  });
+
+  it('shows what they gave and what they recovered for the month', async () => {
+    mountMine();
+    await screen.findByText('All entries');
+    const card = (label) => screen.getByText(label, { selector: 'p.text-sm' }).nextSibling;
+    expect(card('Credit given')).toHaveTextContent('₹380.00');
+    expect(card('Recovered')).toHaveTextContent('₹120.00');
+  });
+
+  it('reloads when the range changes, keeping the salesperson endpoint', async () => {
+    const { container } = mountMine();
+    await screen.findByText('All entries');
+    fireEvent.change(dateInputs(container)[0], { target: { value: '2026-09-15' } });
+    await waitFor(() => expect(lastParams()).toMatchObject({ from: '2026-09-15', to: '2026-10-16', page: 1 }));
+    expect(api.get.mock.calls.at(-1)[0]).toBe('/api/sales-credit/report');
+  });
+
+  it('says so when they recorded nothing in the period', async () => {
+    api.get.mockImplementation(() => resolved(report({ rows: [], totals: { credit_given: 0, recovered: 0, entries: 0 }, pagination: { total: 0, page: 1, limit: 25, totalPages: 1 } })));
+    mountMine();
+    expect(await screen.findByText('No credit given or payments received by you in this period.')).toBeInTheDocument();
+  });
+});

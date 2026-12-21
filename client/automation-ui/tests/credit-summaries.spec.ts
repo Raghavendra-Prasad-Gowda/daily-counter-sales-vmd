@@ -113,6 +113,37 @@ t.describe('Credit summaries', () => {
     await expect(row.getByRole('link')).toHaveCount(0);
     expect(await (await rowAcrossPages(page, others.name)).count()).toBe(0);
   });
+  t('My Credit Report shows the salesperson\'s own month so far: credit given, recovered and their entries only', async ({ salesPage, salesApi, make, run }) => {
+    const customer = await make.customer();
+    await make.entry(customer.id, { type: 'CREDIT_GIVEN', amount: 900 }); // the admin's — must not appear
+    await salesApi.must('POST', `/api/sales-credit/customers/${customer.id}/entries`, { type: 'CREDIT_GIVEN', amount: 250, note: 'E2E hotel order' });
+    await salesApi.must('POST', `/api/sales-credit/customers/${customer.id}/entries`, { type: 'PAYMENT', amount: 100, payment_mode: 'UPI' });
+    const page = salesPage;
+    await page.goto('/sales-credit');
+    await page.getByRole('navigation').getByRole('link', { name: 'My Credit Report' }).click();
+    await expect(page).toHaveURL(/\/sales-credit\/report$/);
+    await expect(page.getByRole('heading', { name: 'My Credit Report' })).toBeVisible();
+
+    // From the 1st of this month to today, with no "Added by" choice (it is always them).
+    await expect(page.getByLabel('From date')).toHaveValue(`${istDate().slice(0, 7)}-01`);
+    await expect(page.getByLabel('To date')).toHaveValue(istDate());
+    await expect(page.getByLabel('Added by:')).toHaveCount(0);
+    await expect(page.getByText('Your entries')).toBeVisible();
+    await expect(page.getByText('Credit given', { exact: true }).first()).toBeVisible();
+
+    const rows = page.getByRole('row').filter({ hasText: new RegExp(escapeRe(customer.name)) });
+    await expect(rows).toHaveCount(2); // the admin's ₹900 credit is not theirs
+    await expect(rows.filter({ hasText: 'E2E hotel order' })).toContainText('+₹250.00');
+    await expect(rows.filter({ hasText: 'UPI' })).toContainText('−₹100.00');
+    await expect(page.getByText('₹900.00')).toHaveCount(0);
+    void run;
+  });
+
+  t('My Credit Report is for salespersons only', async ({ adminPage }) => {
+    await adminPage.goto('/sales-credit/report');
+    await expect(adminPage).not.toHaveURL(/sales-credit/);
+    await expect(adminPage.getByRole('navigation').getByRole('link', { name: 'My Credit Report' })).toHaveCount(0);
+  });
 });
 
 

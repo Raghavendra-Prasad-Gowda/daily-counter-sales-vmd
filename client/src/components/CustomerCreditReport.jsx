@@ -6,7 +6,7 @@ import DateRangePicker from './DateRangePicker';
 import InlineLoader from './InlineLoader';
 import Pagination from './Pagination';
 import { formatRupees } from '../utils/constants';
-import { getIndiaDate, formatShortDate } from '../utils/dateUtils';
+import { getIndiaDate, getMonthStart, formatShortDate } from '../utils/dateUtils';
 
 const PAGE_SIZE = 25;
 const TH = 'px-3 md:px-4 py-3 text-xs font-bold text-blue-800 uppercase tracking-wide';
@@ -19,12 +19,15 @@ const Card = ({ label, value, tone = 'text-gray-900' }) => (
 );
 
 /**
- * Customer credit report (admin): every credit given and payment recovered between two dates, optionally for
- * one "added by" person — who gave credit to whom, with products, quantities and notes, and what was recovered.
+ * Customer credit report: every credit given and payment recovered between two dates — who gave credit to
+ * whom, with products, quantities and notes, and what was recovered.
+ * Admin (default): today's range, optionally filtered to one "added by" person.
+ * `salesperson`: the caller's own entries only (the server enforces it) over the month so far, with no
+ * "added by" filter or column; pass the salesperson endpoint as `endpoint`.
  */
-const CustomerCreditReport = () => {
+const CustomerCreditReport = ({ endpoint = '/api/customers/report', salesperson = false }) => {
     const today = getIndiaDate();
-    const [fromDate, setFromDate] = useState(today);
+    const [fromDate, setFromDate] = useState(salesperson ? getMonthStart() : today);
     const [toDate, setToDate] = useState(today);
     const [createdBy, setCreatedBy] = useState('');
     const [page, setPage] = useState(1);
@@ -38,7 +41,7 @@ const CustomerCreditReport = () => {
         const mine = ++latest.current;
         setLoading(true);
         try {
-            const res = await api.get('/api/customers/report', {
+            const res = await api.get(endpoint, {
                 params: { from: fromDate, to: toDate, page, limit: PAGE_SIZE, ...(createdBy && { created_by: createdBy }) },
             });
             if (mine !== latest.current) return;
@@ -52,7 +55,7 @@ const CustomerCreditReport = () => {
         } finally {
             if (mine === latest.current) setLoading(false);
         }
-    }, [fromDate, toDate, createdBy, page]);
+    }, [endpoint, fromDate, toDate, createdBy, page]);
 
     useEffect(() => {
         fetchReport();
@@ -75,6 +78,7 @@ const CustomerCreditReport = () => {
 
             <div className="bg-slate-50/80 rounded-xl shadow-sm border border-slate-200 p-4 md:p-6 space-y-4">
                 <DateRangePicker fromDate={fromDate} toDate={toDate} maxDate={today} onChange={changeRange} />
+                {!salesperson && (
                 <div className="flex flex-wrap items-center gap-2">
                     <User className="w-4 h-4 text-gray-400" />
                     <label htmlFor="credit-report-person" className="text-sm font-medium text-gray-600">Added by:</label>
@@ -84,9 +88,10 @@ const CustomerCreditReport = () => {
                         {people.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
                     </select>
                 </div>
+                )}
                 <p className="text-sm text-gray-600">
                     {fromDate === toDate ? formatShortDate(fromDate) : `${formatShortDate(fromDate)} — ${formatShortDate(toDate)}`}
-                    {' · '}<span className="font-semibold text-blue-800">{selectedName || 'Everyone'}</span>
+                    {' · '}<span className="font-semibold text-blue-800">{salesperson ? 'Your entries' : (selectedName || 'Everyone')}</span>
                 </p>
             </div>
 
@@ -99,7 +104,7 @@ const CustomerCreditReport = () => {
             {empty && (
                 <div className="flex flex-col items-center justify-center py-16 text-gray-400 bg-white rounded-2xl border border-gray-200 shadow-md">
                     <AlertCircle className="w-10 h-10 mb-2" />
-                    <p className="text-lg font-medium">No credit given or payments received{selectedName ? ` by ${selectedName}` : ''} in this period.</p>
+                    <p className="text-lg font-medium">No credit given or payments received{salesperson ? ' by you' : (selectedName ? ` by ${selectedName}` : '')} in this period.</p>
                 </div>
             )}
 
@@ -121,7 +126,7 @@ const CustomerCreditReport = () => {
                                     <th className={`${TH} text-left`}>Type</th>
                                     <th className={`${TH} text-left`}>Products</th>
                                     <th className={`${TH} text-left`}>Note</th>
-                                    <th className={`${TH} text-left`}>Added by</th>
+                                    {!salesperson && <th className={`${TH} text-left`}>Added by</th>}
                                     <th className={`${TH} text-right`}>Amount</th>
                                 </tr>
                             </thead>
@@ -149,11 +154,13 @@ const CustomerCreditReport = () => {
                                             ) : '—'}
                                         </td>
                                         <td className="px-3 md:px-4 py-3 text-sm whitespace-pre-wrap break-words max-w-xs">{e.note || '—'}</td>
-                                        <td className="px-3 md:px-4 py-3 text-sm whitespace-nowrap">
-                                            {e.created_by_name ? (
-                                                <span className="px-2 py-0.5 text-xs font-medium rounded-full bg-purple-100 text-purple-800">{e.created_by_name}</span>
-                                            ) : '—'}
-                                        </td>
+                                        {!salesperson && (
+                                            <td className="px-3 md:px-4 py-3 text-sm whitespace-nowrap">
+                                                {e.created_by_name ? (
+                                                    <span className="px-2 py-0.5 text-xs font-medium rounded-full bg-purple-100 text-purple-800">{e.created_by_name}</span>
+                                                ) : '—'}
+                                            </td>
+                                        )}
                                         <td className={`px-3 md:px-4 py-3 text-sm text-right font-semibold whitespace-nowrap ${e.type === 'PAYMENT' ? 'text-green-600' : 'text-red-600'}`}>
                                             {e.type === 'PAYMENT' ? '−' : '+'}{formatRupees(e.amount)}
                                         </td>

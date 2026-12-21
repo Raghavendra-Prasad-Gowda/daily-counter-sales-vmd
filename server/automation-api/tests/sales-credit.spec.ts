@@ -115,4 +115,47 @@ test.describe('Customer credit (salesperson)', () => {
     expect(col.credit_given).toBeGreaterThanOrEqual(22);
     expect((res.body.columns as any[]).some((c) => c.key === 'admin')).toBe(true);
   });
+  test('the credit report is the salesperson\'s own month: their credit and recoveries, never the admin\'s', async ({ sales, admin, make, run }) => {
+    const customer = await make.customer();
+    await admin.post(`/api/customers/${customer.id}/entries`, { type: 'CREDIT_GIVEN', amount: 11 });
+    await sales.post(`/api/sales-credit/customers/${customer.id}/entries`, { type: 'CREDIT_GIVEN', amount: 70 });
+    await sales.post(`/api/sales-credit/customers/${customer.id}/entries`, { type: 'PAYMENT', amount: 20, payment_mode: 'UPI' });
+
+    const monthStart = `${today.slice(0, 7)}-01`;
+    // created_by in the query cannot widen it to someone else's entries.
+    const res = await sales.get(`/api/sales-credit/report?from=${monthStart}&to=${today}&limit=100&created_by=1`);
+    expect(res.status).toBe(200);
+    expect(res.body.from).toBe(monthStart);
+    expect(res.body.to).toBe(today);
+    expect(res.body.filter_options).toBeUndefined();
+    const mine = (res.body.rows as any[]).filter((r) => r.customer_id === customer.id);
+    expect(mine.map((r) => [r.type, r.amount, r.payment_mode]).sort()).toEqual([['CREDIT_GIVEN', 70, null], ['PAYMENT', 20, 'UPI']]);
+    expect((res.body.rows as any[]).every((r) => r.created_by_name === run.salesperson!.username)).toBe(true);
+    expect(res.body.totals.credit_given).toBeGreaterThanOrEqual(70);
+    expect(res.body.totals.recovered).toBeGreaterThanOrEqual(20);
+    expect(res.body.totals.entries).toBe(res.body.pagination.total);
+
+    // The admin's report for the same range does include the admin's own credit.
+    const adminRes = await admin.get(`/api/customers/report?from=${today}&to=${today}&limit=100`);
+    expect((adminRes.body.rows as any[]).filter((r) => r.customer_id === customer.id)).toHaveLength(3);
+  });
+
+  test('the credit report defaults to today and pages its rows while totalling the whole range', async ({ sales, make }) => {
+    const customer = await make.customer();
+    await sales.post(`/api/sales-credit/customers/${customer.id}/entries`, { type: 'CREDIT_GIVEN', amount: 5 });
+    await sales.post(`/api/sales-credit/customers/${customer.id}/entries`, { type: 'CREDIT_GIVEN', amount: 6 });
+    const res = await sales.get('/api/sales-credit/report?limit=1');
+    expect(res.status).toBe(200);
+    expect(res.body.from).toBe(today);
+    expect(res.body.to).toBe(today);
+    expect(res.body.rows).toHaveLength(1);
+    expect(res.body.pagination.limit).toBe(1);
+    expect(res.body.totals.entries).toBeGreaterThanOrEqual(2);
+  });
+
+  test('the credit report refuses a bad, reversed or future range', async ({ sales }) => {
+    expect((await sales.get('/api/sales-credit/report?from=01-02-2026')).status).toBe(400);
+    expect((await sales.get(`/api/sales-credit/report?from=${today}&to=2020-01-01`)).status).toBe(400);
+    expect((await sales.get(`/api/sales-credit/report?to=${istDate(2)}`)).status).toBe(400);
+  });
 });

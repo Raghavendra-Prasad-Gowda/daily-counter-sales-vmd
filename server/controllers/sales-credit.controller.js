@@ -18,6 +18,7 @@ const { parsePaging, buildPagination } = require('../utils/pagination');
 const { toPaise, fromPaise } = require('../utils/customerLedger');
 const { getIndiaDate, toDbDate, formatEntry, recordLedgerEntry, loadLedgerView } = require('../services/customerLedgerService');
 const { loadDailySummary } = require('../services/dailySummaryService');
+const { loadCreditReport } = require('../services/creditReportService');
 
 const DUPLICATE_WINDOW_MS = 60 * 1000;
 const MAX_SEARCH_LENGTH = 100;
@@ -109,4 +110,12 @@ const getDailySummary = asyncHandler(async (req, res) => {
     res.status(200).json(await loadDailySummary(req.query, { activeOnly: true, createdBy: req.user.id }));
 });
 
-module.exports = { getCustomers, getCustomerLedger, createEntry, getDailySummary };
+/**
+ * The caller's own credit given and payments recovered between two dates (default today), with totals for the
+ * whole range — so a salesperson can track a month. Only entries they recorded; never anyone else's.
+ */
+const getReport = asyncHandler(async (req, res) => {
+    res.status(200).json(await loadCreditReport(req.query, { createdBy: req.user.id }));
+});
+
+module.exports = { getCustomers, getCustomerLedger, createEntry, getDailySummary, getReport };

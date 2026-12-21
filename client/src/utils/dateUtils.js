@@ -13,6 +13,11 @@ export const getIndiaDate = () => {
 };
 
 /**
+ * Returns the first day of the current India month as a YYYY-MM-DD string (e.g. "2026-12-01").
+ */
+export const getMonthStart = () => `${getIndiaDate().slice(0, 7)}-01`;
+
+/**
  * Returns yesterday's date in India timezone as a YYYY-MM-DD string.
  */
 export const getYesterday = () => {

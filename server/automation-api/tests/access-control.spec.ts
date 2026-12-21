@@ -50,6 +50,7 @@ const salespersonOnly: Row[] = [
   { method: 'GET', path: '/api/sales-credit/customers' },
   { method: 'GET', path: '/api/sales-credit/customers/1/ledger' },
   { method: 'GET', path: '/api/sales-credit/daily-summary' },
+  { method: 'GET', path: '/api/sales-credit/report' },
   { method: 'POST', path: '/api/sales-credit/customers/1/entries' },
 ];
 
@@ -119,7 +120,7 @@ test.describe('Access control: who is let through', () => {
   });
 
   test('a salesperson can read the salesperson credit screens', async ({ sales }) => {
-    for (const path of ['/api/sales-credit/customers', '/api/sales-credit/daily-summary']) {
+    for (const path of ['/api/sales-credit/customers', '/api/sales-credit/daily-summary', '/api/sales-credit/report']) {
       const res = await sales.get(path);
       expect(res.status, path).toBe(200);
     }
