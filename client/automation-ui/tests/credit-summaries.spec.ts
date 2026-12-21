@@ -122,7 +122,8 @@ t.describe('Credit summaries', () => {
     await page.goto('/sales-credit');
     await page.getByRole('navigation').getByRole('link', { name: 'My Credit Report' }).click();
     await expect(page).toHaveURL(/\/sales-credit\/report$/);
-    await expect(page.getByRole('heading', { name: 'My Credit Report' })).toBeVisible();
+    // The mobile top bar repeats the page title, so look in the page body only.
+    await expect(page.getByRole('main').getByRole('heading', { name: 'My Credit Report' })).toBeVisible();
 
     // From the 1st of this month to today, with no "Added by" choice (it is always them).
     await expect(page.getByLabel('From date')).toHaveValue(`${istDate().slice(0, 7)}-01`);

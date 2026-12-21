@@ -28,6 +28,21 @@ env:
   VERCEL_PROJECT: ${{ vars.PROD_VERCEL_PROJECT || 'daily-counter-sales-vmd' }}
 
 jobs:
+  # Render and Vercel deploy independently: the frontend is awaited in its own job, in parallel.
+  verify-frontend:
+    name: wait-for-production-frontend
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      deployments: read
+    steps:
+      - uses: actions/checkout@v7
+      - name: Wait for Vercel (frontend)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/wait-for-vercel.sh "${{ github.repository }}" "${{ github.sha }}" "$VERCEL_PROJECT" "$WEB_URL"
+
   verify:
     name: wait-for-deploy-and-smoke-test
     runs-on: ubuntu-latest
@@ -43,11 +58,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: .github/scripts/wait-for-backend.sh "$API_URL" "${{ github.sha }}"
-
-      - name: Wait for Vercel (frontend)
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: .github/scripts/wait-for-vercel.sh "${{ github.repository }}" "${{ github.sha }}" "$VERCEL_PROJECT" "$WEB_URL"
 
       - uses: actions/setup-node@v7
         with:
@@ -79,7 +89,7 @@ jobs:
 
   release:
     name: tag-release
-    needs: verify
+    needs: [verify, verify-frontend]
     runs-on: ubuntu-latest
     permissions:
       contents: write
