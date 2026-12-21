@@ -24,10 +24,11 @@ const reportDate = (raw, fallback, label) => {
 
 /**
  * @param {object} query      req.query: from, to (YYYY-MM-DD, default today), page, limit
- * @param {{createdBy?: number}} options  only entries recorded by this user when set
- * @returns {{from, to, rows, pagination, totals}}
+ * @param {{createdBy?: number, withPeople?: boolean}} options  only entries recorded by createdBy when set;
+ *        withPeople also returns `by_person` (credit / recovered per person for the whole range, ignoring createdBy)
+ * @returns {{from, to, rows, pagination, totals, by_person?}}
  */
-const loadCreditReport = async (query, { createdBy } = {}) => {
+const loadCreditReport = async (query, { createdBy, withPeople = false } = {}) => {
     const today = getIndiaDate();
     const from = reportDate(query.from, today, 'From date');
     const to = reportDate(query.to, today, 'To date');
@@ -38,7 +39,8 @@ const loadCreditReport = async (query, { createdBy } = {}) => {
         where: {
             type: { in: [LEDGER_TYPES.CREDIT_GIVEN, LEDGER_TYPES.PAYMENT] },
             entry_date: { gte: toDbDate(from), lte: toDbDate(to) },
-            ...(createdBy && { created_by: createdBy })
+            // With the per-person summary the whole range is read once and narrowed below.
+            ...(createdBy && !withPeople && { created_by: createdBy })
         },
         include: {
             ...ENTRY_INCLUDE,
@@ -54,7 +56,20 @@ const loadCreditReport = async (query, { createdBy } = {}) => {
         })
         : [];
     const cancelled = new Set(reversals.map(r => r.reverses_entry_id));
-    const live = found.filter(e => !cancelled.has(e.id));
+    const everyone = found.filter(e => !cancelled.has(e.id));
+
+    const people = new Map();
+    if (withPeople) {
+        everyone.forEach((e) => {
+            const row = people.get(e.created_by) || { user_id: e.created_by, name: e.creator?.username ?? 'Unknown', credit: 0, recovered: 0, entries: 0 };
+            const paise = Math.abs(toPaise(e.signed_amount));
+            if (e.type === LEDGER_TYPES.PAYMENT) row.recovered += paise; else row.credit += paise;
+            row.entries += 1;
+            people.set(e.created_by, row);
+        });
+    }
+
+    const live = createdBy && withPeople ? everyone.filter(e => e.created_by === createdBy) : everyone;
 
     let credit = 0;
     let recovered = 0;
@@ -76,7 +91,12 @@ const loadCreditReport = async (query, { createdBy } = {}) => {
             customer_mobile: e.customer.mobile
         })),
         pagination,
-        totals: { credit_given: fromPaise(credit), recovered: fromPaise(recovered), entries: live.length }
+        totals: { credit_given: fromPaise(credit), recovered: fromPaise(recovered), entries: live.length },
+        ...(withPeople && {
+            by_person: [...people.values()]
+                .sort((a, b) => a.name.localeCompare(b.name))
+                .map(p => ({ user_id: p.user_id, name: p.name, credit_given: fromPaise(p.credit), recovered: fromPaise(p.recovered), entries: p.entries }))
+        })
     };
 };
 

@@ -21,13 +21,14 @@ const Card = ({ label, value, tone = 'text-gray-900' }) => (
 /**
  * Customer credit report: every credit given and payment recovered between two dates — who gave credit to
  * whom, with products, quantities and notes, and what was recovered.
- * Admin (default): today's range, optionally filtered to one "added by" person.
- * `salesperson`: the caller's own entries only (the server enforces it) over the month so far, with no
+ * Both open on the month so far (1st of this India month → today); the range can be changed.
+ * Admin (default): a per-salesperson summary (click a row to filter to that person) and an "added by" filter.
+ * `salesperson`: the caller's own entries only (the server enforces it), with no summary,
  * "added by" filter or column; pass the salesperson endpoint as `endpoint`.
  */
 const CustomerCreditReport = ({ endpoint = '/api/customers/report', salesperson = false }) => {
     const today = getIndiaDate();
-    const [fromDate, setFromDate] = useState(salesperson ? getMonthStart() : today);
+    const [fromDate, setFromDate] = useState(getMonthStart());
     const [toDate, setToDate] = useState(today);
     const [createdBy, setCreatedBy] = useState('');
     const [page, setPage] = useState(1);
@@ -67,6 +68,7 @@ const CustomerCreditReport = ({ endpoint = '/api/customers/report', salesperson 
     const rows = data?.rows || [];
     const totals = data?.totals || { credit_given: 0, recovered: 0, entries: 0 };
     const people = data?.filter_options?.users || [];
+    const byPerson = data?.by_person || [];
     const selectedName = people.find((u) => String(u.id) === createdBy)?.name;
     const empty = !loading && data !== null && totals.entries === 0;
 
@@ -110,6 +112,40 @@ const CustomerCreditReport = ({ endpoint = '/api/customers/report', salesperson 
 
             {!loading && data !== null && totals.entries > 0 && (
                 <>
+                    {!salesperson && byPerson.length > 0 && (
+                        <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-x-auto">
+                            <h3 className="px-4 pt-4 text-sm font-bold text-gray-700">By salesperson <span className="font-normal text-gray-500">— select a row to see only their entries</span></h3>
+                            <table aria-label="Credit by salesperson" className="min-w-full divide-y divide-gray-200 mt-2">
+                                <thead className="bg-blue-50 border-b border-blue-100">
+                                    <tr>
+                                        <th className={`${TH} text-left`}>Salesperson</th>
+                                        <th className={`${TH} text-right`}>Credit given</th>
+                                        <th className={`${TH} text-right`}>Recovered</th>
+                                        <th className={`${TH} text-right`}>Recovered %</th>
+                                        <th className={`${TH} text-right`}>Entries</th>
+                                    </tr>
+                                </thead>
+                                <tbody className="divide-y divide-gray-200">
+                                    {byPerson.map((p) => {
+                                        const chosen = String(p.user_id) === createdBy;
+                                        return (
+                                            <tr key={p.user_id} className={`${chosen ? 'bg-blue-50' : 'hover:bg-gray-50'}`}>
+                                                <td className="px-3 md:px-4 py-3 text-sm">
+                                                    <button type="button" aria-pressed={chosen} onClick={() => changePerson(chosen ? '' : String(p.user_id))}
+                                                        className="font-medium text-blue-700 hover:underline text-left">{p.name}</button>
+                                                </td>
+                                                <td className="px-3 md:px-4 py-3 text-sm text-right font-semibold text-red-600 whitespace-nowrap">{formatRupees(p.credit_given)}</td>
+                                                <td className="px-3 md:px-4 py-3 text-sm text-right font-semibold text-green-600 whitespace-nowrap">{formatRupees(p.recovered)}</td>
+                                                <td className="px-3 md:px-4 py-3 text-sm text-right whitespace-nowrap">{p.credit_given > 0 ? `${Math.round((p.recovered / p.credit_given) * 100)}%` : '—'}</td>
+                                                <td className="px-3 md:px-4 py-3 text-sm text-right whitespace-nowrap">{p.entries}</td>
+                                            </tr>
+                                        );
+                                    })}
+                                </tbody>
+                            </table>
+                        </div>
+                    )}
+
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                         <Card label="Credit given" value={formatRupees(totals.credit_given)} tone="text-red-600" />
                         <Card label="Recovered" value={formatRupees(totals.recovered)} tone="text-green-600" />

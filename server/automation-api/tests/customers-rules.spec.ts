@@ -700,6 +700,25 @@ test.describe('Customer credit report', () => {
     expect(nobody.body.totals).toEqual({ credit_given: 0, recovered: 0, entries: 0 });
   });
 
+  test('breaks the range down by who recorded it, and keeps every person listed when one is chosen', async ({ admin, make, run }) => {
+    const customer = await make.customer();
+    const mine = await credit(admin, customer.id, { amount: 41, entry_date: twoDaysAgo });
+    const range = `from=${twoDaysAgo}&to=${twoDaysAgo}&limit=100`;
+    const all = await admin.get(`/api/customers/report?${range}`);
+    const row = (all.body.by_person as any[]).find((p) => p.user_id === mine.body.created_by);
+    expect(row.credit_given).toBeGreaterThanOrEqual(41);
+    expect(row.entries).toBeGreaterThanOrEqual(1);
+    expect(typeof row.name).toBe('string');
+    const sum = (key: string) => (all.body.by_person as any[]).reduce((t, p) => t + p[key], 0);
+    expect(Math.round(sum('credit_given') * 100)).toBe(Math.round(all.body.totals.credit_given * 100)); // people add up to the totals
+    expect(sum('entries')).toBe(all.body.totals.entries);
+
+    const one = await admin.get(`/api/customers/report?${range}&created_by=${mine.body.created_by}`);
+    expect((one.body.rows as any[]).every((r) => r.created_by === mine.body.created_by)).toBe(true);
+    expect(one.body.by_person).toEqual(all.body.by_person); // the summary ignores the filter
+    void run;
+  });
+
   test('only the rows are paged; the totals cover the range', async ({ admin, make }) => {
     const customer = await make.customer();
     await credit(admin, customer.id, { amount: 10, entry_date: twoDaysAgo });

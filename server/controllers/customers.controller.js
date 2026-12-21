@@ -193,7 +193,7 @@ const getCustomerReport = asyncHandler(async (req, res) => {
         if (!Number.isInteger(createdBy) || createdBy <= 0) throw new AppError('Added by filter is invalid', 400);
     }
 
-    const report = await loadCreditReport(req.query, { createdBy });
+    const report = await loadCreditReport(req.query, { createdBy, withPeople: true });
 
     // Everyone who has ever recorded a credit or payment — the "added by" dropdown.
     const creators = await prisma.customerLedgerEntry.groupBy({

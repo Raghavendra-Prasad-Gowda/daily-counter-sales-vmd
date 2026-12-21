@@ -144,6 +144,27 @@ t.describe('Credit summaries', () => {
     await expect(adminPage).not.toHaveURL(/sales-credit/);
     await expect(adminPage.getByRole('navigation').getByRole('link', { name: 'My Credit Report' })).toHaveCount(0);
   });
+
+  t('the admin Customer Credit Report opens on the month so far, totals each salesperson and filters to one on click', async ({ adminPage, salesApi, make, run }) => {
+    const customer = await make.customer();
+    await make.entry(customer.id, { type: 'CREDIT_GIVEN', amount: 300 });
+    await salesApi.must('POST', `/api/sales-credit/customers/${customer.id}/entries`, { type: 'CREDIT_GIVEN', amount: 120, note: 'E2E sales credit' });
+    await salesApi.must('POST', `/api/sales-credit/customers/${customer.id}/entries`, { type: 'PAYMENT', amount: 60, payment_mode: 'CASH' });
+    const page = adminPage;
+    await page.goto('/reports');
+    await page.getByRole('button', { name: 'Customer Credit Report' }).click();
+    await expect(page.getByLabel('From date')).toHaveValue(`${istDate().slice(0, 7)}-01`);
+    await expect(page.getByLabel('To date')).toHaveValue(istDate());
+
+    const summary = page.getByRole('table', { name: 'Credit by salesperson' });
+    const mine = summary.getByRole('row').filter({ hasText: run.sales!.username });
+    await expect(mine).toHaveCount(1);
+    await mine.getByRole('button', { name: run.sales!.username }).click();
+    await expect(page.getByLabel('Added by:')).toHaveText(new RegExp(run.sales!.username));
+    const entries = page.getByRole('row').filter({ hasText: new RegExp(escapeRe(customer.name)) });
+    await expect(entries.filter({ hasText: 'E2E sales credit' })).toContainText('+₹120.00');
+    await expect(entries.filter({ hasText: '₹300.00' })).toHaveCount(0); // the admin's own credit is filtered out
+  });
 });
 
 
