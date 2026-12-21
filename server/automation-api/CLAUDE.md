@@ -33,7 +33,7 @@ server/automation-api/
 │   ├── api.ts                # Api: the one place a request is built; retries a short 429 on credit entries
 │   ├── dates.ts              # IST date helpers
 │   ├── state.ts              # RunState shared between setup and specs
-│   └── fixtures.ts           # anon, admin, superAdmin, sales, run, make.*, shiftUsers, day, onCleanup
+│   └── fixtures.ts           # anon, admin, superAdmin, sales, run, make.*, shiftUsers, day, dayOn, openDay, onCleanup
 └── tests/*.spec.ts           # one file per area (see README.md → What it covers)
 ```
 
@@ -66,6 +66,11 @@ server/automation-api/
 11. Read configuration only through `src/env.ts`; never hard-code a URL or credential.
 12. **Every branch of a changed endpoint is covered**: per role (allowed and refused), per validation rule and its
     boundary, per data state (not found, duplicate, in use, empty, locked). List what cannot be reached in `COVERAGE.md`.
+13. **Never pick your own far-past date for a salesperson to write on.** Past days pile up locked (auto-lock on read, startup lock),
+    so a bare random date is refused with 403 more often the older the database is. Use `day`, `dayOn(date)` or `openDay()`: they
+    open the date first. A fixed date also meets the rows of earlier runs: use a random year (`farDate` in `business-regression`).
+    A cleanup undo must not use a fixture client (`admin`, `sales`): those are closed before the undo actions run; create one.
+14. **Assert the status of every setup request** (a save that was refused hides behind a later "expected 7, got null").
 
 ## Adding a spec
 

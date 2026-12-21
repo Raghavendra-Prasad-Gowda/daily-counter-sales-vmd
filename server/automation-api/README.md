@@ -74,6 +74,7 @@ restart a local backend to reset the limiter.
 | `sales-and-reports-more.spec.ts` | salesperson access re-checks, attribution and audit, a salesperson without a shift, report openings and uncategorised products |
 | `edge-http.spec.ts` | rate-limit headers, every API prefix protected, public health, cookie-only authentication |
 | `regression-gaps.spec.ts` | edge cases moved from the mocked suite: report filters and negative sold quantities, rate and catalog id checks, malformed or oversized bodies, sign-out cookie |
+| `business-regression.spec.ts` | the scenarios a regression most often breaks: opening stock handed over on month end, year end and leap day; a three-day chain; next-day entries surviving lock / unlock / re-lock; re-finalising after an admin reopens a shift; the same request sent twice or at once (stock saves, Finalise, day lock, two salespersons, credit entries, payments); a deactivated salesperson's old token |
 | `sales-credit-rules.spec.ts` | salesperson list and ledger, entry rules, credit locks, own-entries summary |
 | `customers-rules.spec.ts` | customer credit rules: create/update/delete/restore, filters and paging, reorder, entry create/edit/delete limits, ledger filters, statement, report, daily summaries |
 | `sales-credit.spec.ts` | the salesperson's customer credit: entries, strict body, no edit/delete, own-entries summary, split by salesperson |

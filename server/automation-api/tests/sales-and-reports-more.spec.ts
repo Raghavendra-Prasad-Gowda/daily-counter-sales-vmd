@@ -147,12 +147,12 @@ test.describe('Admin edits and report openings', () => {
 });
 
 test.describe('Products without a category', () => {
-  test('the admin day view groups them under Other, last', async ({ admin, superAdmin, sales, make }) => {
+  test('the admin day view groups them under Other, last', async ({ admin, superAdmin, sales, make, openDay }) => {
     const created = await admin.post('/api/products', { name: make.name('nocat'), unit: 'Liters' });
     expect(created.status, JSON.stringify(created.body)).toBe(201);
     const product = created.body;
     try {
-      const date = isolatedDay();
+      const date = await openDay();
       const back = new Date(Date.parse(`${date}T00:00:00Z`) - 5 * 86_400_000).toISOString().slice(0, 10);
       expect((await superAdmin.post('/api/rates', { product_id: product.id, purchase_price: 5, selling_price: 8, effective_date: back })).status).toBe(201);
       expect((await sales.post('/api/inventory/daily', { date, items: [{ product_id: product.id, stock_received: 2, night_stock: 1 }] })).status).toBe(200);

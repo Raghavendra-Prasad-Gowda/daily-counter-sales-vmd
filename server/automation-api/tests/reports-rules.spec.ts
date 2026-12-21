@@ -228,8 +228,8 @@ test.describe('Products with missing details', () => {
     return created.body;
   }
 
-  test('a product with no type and no category is named by its name, grouped last, and priced in every report', async ({ admin, superAdmin, sales, make, onCleanup, run }) => {
-    const date = addDays(istDate(), -(3650 + Math.floor(Math.random() * 30000)));
+  test('a product with no type and no category is named by its name, grouped last, and priced in every report', async ({ admin, superAdmin, sales, make, onCleanup, run, openDay }) => {
+    const date = await openDay();
     const product = await bareProduct(admin, superAdmin, make, onCleanup, date);
     // 6 in, 2 left: 4 sold at 8 = 32 sales, 4 x (8 - 5) = 12 profit.
     const save = await sales.post('/api/inventory/daily', { date, items: [{ product_id: product.id, stock_received: 6, night_stock: 2 }] });
@@ -258,9 +258,9 @@ test.describe('Products with missing details', () => {
     });
   });
 
-  test('a product with no rate on the day keeps its sold quantity in the per-salesperson report, priced at zero', async ({ admin, sales, make, run }) => {
+  test('a product with no rate on the day keeps its sold quantity in the per-salesperson report, priced at zero', async ({ admin, sales, make, run, openDay }) => {
     const product = await make.product(); // its default rate starts today, so a far-past day has none
-    const date = addDays(istDate(), -(3650 + Math.floor(Math.random() * 30000)));
+    const date = await openDay();
     expect((await sales.post('/api/inventory/daily', { date, items: [{ product_id: product.id, stock_received: 5, night_stock: 1 }] })).status).toBe(200);
     const per = (await admin.get(`/api/reports/salespersons/${date}/${date}`)).body.salespersons as any[];
     const mine = per.find((s) => s.userId === run.salesperson!.id);

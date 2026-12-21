@@ -51,6 +51,13 @@ interface WorkerFixtures {
 interface Fixtures {
   /** A fresh far-past business day with its own product, rate and per-shift salespersons. Needs a super admin (backdated rate). */
   day: Day;
+  /** The same day on a date of your choosing (month end, year end, leap day, ...). Several can be opened in one scenario. */
+  dayOn: (date: string, opts?: { reopen?: boolean }) => Promise<Day>;
+  /**
+   * A random far-past date (or the one given), opened first (an admin unlock). For a scenario that picks its own day and has
+   * a salesperson write on it: an earlier run's day may be locked (auto-lock, startup lock) and the salesperson would be refused with 403.
+   */
+  openDay: (date?: string) => Promise<string>;
   /** Anonymous: no token. */
   anon: Api;
   /** Admin (E2E_ADMIN_*). Skips the scenario when not configured, or fails it under E2E_STRICT. */
@@ -167,13 +174,13 @@ export const test = base.extend<Fixtures, WorkerFixtures>({
     if (failures.length) testInfo.annotations.push({ type: 'cleanup-warning', description: failures.join(' | ') });
   },
 
-  day: async ({ run, shiftUsers, make, onCleanup }, use, testInfo) => {
+  dayOn: async ({ run, shiftUsers, make, onCleanup }, use, testInfo) => {
+   await use(async (date: string, { reopen = true } = {}): Promise<Day> => {
     need(Boolean(run.superToken), 'E2E super admin credentials (a backdated rate is needed)', (c, r) => testInfo.skip(c, r));
     need(Boolean(shiftUsers), 'E2E admin credentials and three shifts', (c, r) => testInfo.skip(c, r));
     const users = shiftUsers!;
-    // 10 to 100 years back: no real user works there, and the date is not repeated run to run. Each test also owns its product,
-    // so stock left from an earlier run on the same date can never enter a sum.
-    const date = istDate(-(3650 + crypto.randomInt(0, 33000)));
+    // The caller picks a far-past date: no real user works there. Each test also owns its product, so stock left from an
+    // earlier run on the same date can never enter a sum.
     const nextDate = new Date(Date.parse(`${date}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
     const sup = await Api.create(run.superToken);
     const admin = await Api.create(run.adminToken);
@@ -190,9 +197,23 @@ export const test = base.extend<Fixtures, WorkerFixtures>({
       // Unlock the shifts and the day (this also clears the next day's opening-stock rows the run created).
       for (const id of Object.values(users.shifts)) await admin.del(`/api/inventory/lock/shift-lock/${date}/${id}`);
       await admin.del(`/api/inventory/lock/${date}`);
+      // Reading a past day auto-locks it, and the scenario reads the next day: release that too, so a later run that meets
+      // the same date finds it open (a manual unlock is respected by the auto-lock).
+      await admin.del(`/api/inventory/lock/${nextDate}`);
       await sup.dispose();
       await admin.dispose();
     });
+
+    // Start from an open day. Reading a past day auto-locks it and the server locks every past day with stock when it starts,
+    // so the far-past days earlier runs used pile up locked (a past scenario that read the next day leaves it auto-locked).
+    // A fresh random date lands on one of them more and more often, and the salesperson's first save is refused with 403.
+    // An admin unlock is a manual unlock: the auto-lock and the startup lock both respect it. A scenario that needs an
+    // untouched day (the auto-lock itself) passes `reopen: false`.
+    if (reopen) {
+      for (const id of Object.values(users.shifts)) await admin.del(`/api/inventory/lock/shift-lock/${date}/${id}`);
+      await admin.del(`/api/inventory/lock/${date}`);
+      await admin.del(`/api/inventory/lock/${nextDate}`);
+    }
 
     const morning = await Api.create(run.salesToken);
     onCleanup(() => morning.dispose());
@@ -201,8 +222,27 @@ export const test = base.extend<Fixtures, WorkerFixtures>({
     const read = async (who: Api) => ((await who.get(`/api/inventory/daily/${date}`)).body as any[]).find((r) => r.product_id === product.id);
     const aggregate = async (on = date) =>
       ((await admin.get(`/api/inventory/daily/${on}/aggregate`)).body.products as any[]).find((p) => p.product_id === product.id);
-    await use({ date, nextDate, product, morning, midday: users.midday, evening: users.evening, shifts: users.shifts, save, read, aggregate });
+    return { date, nextDate, product, morning, midday: users.midday, evening: users.evening, shifts: users.shifts, save, read, aggregate };
+   });
   },
+
+  openDay: async ({ run, onCleanup }, use, testInfo) => {
+    await use(async (given?: string) => {
+      need(Boolean(run.adminToken), 'E2E admin credentials', (c, r) => testInfo.skip(c, r));
+      const admin = await Api.create(run.adminToken);
+      onCleanup(() => admin.dispose());
+      const date = given ?? istDate(-(3650 + crypto.randomInt(0, 33000)));
+      const res = await admin.del(`/api/inventory/lock/${date}`);
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      return date;
+    });
+  },
+
+  day: async ({ dayOn }, use) => {
+    // 10 to 100 years back: not repeated run to run.
+    await use(await dayOn(istDate(-(3650 + crypto.randomInt(0, 33000)))));
+  },
+
 
   make: async ({ run, onCleanup }, use, testInfo) => {
     // Random suffix: a worker restart after a failure must never reuse a name.

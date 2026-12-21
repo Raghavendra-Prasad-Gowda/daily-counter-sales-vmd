@@ -1,7 +1,7 @@
 # Coverage map: mocked specs → realtime specs
 
-`server/tests/playwright` has **296 tests in 15 files** (mocked Prisma, run on every PR). A mocked test stays only if it adds business value a live test cannot give; the rest were deleted or moved here. This suite has **436**
-(435 in the gate, plus one `@known-defect`: `type: null` on a product edit is a 400). Tests that were removed for having no business value (Slack card layout, version label, "record vanishes mid-request" races, repeated Prisma error mapping, duplicated unit tests) are not tracked below.
+`server/tests/playwright` has **296 tests in 15 files** (mocked Prisma, run on every PR). A mocked test stays only if it adds business value a live test cannot give; the rest were deleted or moved here. This suite has **458**
+(454 in the gate, plus one `@shared-state` and three `@known-defect`: `type: null` on a product edit is a 400, a deactivated salesperson's token still works, a double-clicked Finalise can answer "already exists"). Tests that were removed for having no business value (Slack card layout, version label, "record vanishes mid-request" races, repeated Prisma error mapping, duplicated unit tests) are not tracked below.
 
 | Status | Meaning |
 |---|---|
@@ -91,6 +91,41 @@ status and message, `if (row) expect(...)` became a hard expectation, "the list 
 id, and refused writes check that nothing changed (ledger untouched, no product created, no shift locked, reorder rolled back).
 New: same-day rate re-activation wins the dated lookup; a typeless, uncategorised product through the daily, range,
 per-salesperson and range-aggregate views; a product with no rate in the per-salesperson report; a salesperson payment with products.
+
+## Business regression scenarios (December 2026)
+
+An audit of every live spec against the business rules (shift chain, stock hand-over, locks, rates, reports, credit, roles) found the
+rules themselves well covered and these scenarios not covered at all. They live in `business-regression.spec.ts`:
+
+| Scenario | Why it matters |
+|---|---|
+| Opening stock on the next calendar day for end of a 30-day month, end of a 31-day month, 28 Feb (normal year), 29 Feb, 28 Feb before a leap day, 31 Dec; unlock clears it, lock brings it back | The server works out "the next day" itself (`setDate(getDate() + 1)`); nothing checked it away from a mid-month date. Mutation check: a "+2 days on the 30th" change is caught |
+| A chain of three days across New Year (each day opens with the last closing, totals and the range view add up) | Day-to-day carry was only tested for one hop |
+| Stock the next day's Morning already entered survives lock, unlock and re-lock of the previous day | The unlock rewrites next-day rows; nothing proved it leaves a salesperson's own numbers alone. Mutation check: widening that update is caught |
+| A day locked by hand with nobody's closing stock opens the next day at 0 | Propagation writes a zero for every active product |
+| Re-finalising after an admin reopens the last shift replaces the hand-over; reopening the first shift leaves later shifts' numbers | Edits after the fact are the usual source of a wrong opening stock |
+| A double-clicked stock save, several day locks at once, two salespersons saving at once | One row, one lock, the sum of both |
+| The same credit sent three times at once is recorded once; two payments that together exceed the balance are not both taken | Money. Both hold today |
+| A double-clicked Finalise | Data is right (one lock, one hand-over, never a 5xx); see the defect below |
+
+The fixtures gained `dayOn(date)` (a business day on a chosen date) and `openDay(date?)` (a random far-past date, opened first).
+
+### Defects found (open, tagged `@known-defect`)
+
+| Area | Behaviour | Test |
+|---|---|---|
+| Deactivated salesperson | Sign-in is refused, but the token already issued (2 h) keeps reading **and writing** stock, rates, reports and settings. Only `/api/sales-credit` re-checks the account (`isSalesperson`); `verifyToken` does not | `business-regression.spec.ts` |
+| `POST /api/inventory/daily` with `finalize` sent several times at once | About 4 % of rounds one copy answers 400 "A record with those values already exists" (a unique-key race in a concurrent upsert, probably the shift lock; not pinned down). The data ends right, the user is told their save failed | `business-regression.spec.ts` |
+
+### A flaky-suite cause fixed (not a product bug)
+
+The old random-day fixtures failed more often the longer a database lived. Reading a past day auto-locks it, and the server locks
+every past day with stock when it starts, so each run left more locked far-past days behind (the old cleanup released only the
+scenario's own date, never the next day it read). A later random date that landed on one was refused with 403 on the first save.
+Measured on a database after a few dozen runs: 4 to 6 % of random days locked, 1 to 3 failures in most full runs, always a
+different test. `day` and `dayOn` now open their dates first and release the next day afterwards (an admin unlock is respected by
+the auto-lock and the startup lock); scenarios that pick their own date use `openDay()`. The one auto-lock scenario needs a day
+nobody unlocked, so it draws from a 400-year pool and skips itself in the rare case of a date unlocked in an earlier run.
 
 ## Defects found while converting (all fixed)
 

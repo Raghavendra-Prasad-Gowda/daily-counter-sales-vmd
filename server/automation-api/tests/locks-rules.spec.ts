@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { test, expect } from '../src/fixtures';
 import { istDate } from '../src/dates';
 
@@ -47,10 +48,14 @@ test.describe('Day lock rules', () => {
     expect(unlock.body.is_locked).toBe(false);
   });
 
-  test('a past day is auto-locked on the first status read after 1 AM India; today and the future are not', async ({ day, admin }) => {
+  test('a past day is auto-locked on the first status read after 1 AM India; today and the future are not', async ({ dayOn, admin }) => {
     test.skip(indiaHour() < 1, 'before 1 AM India nothing is auto-locked');
+    // A day nobody has touched or unlocked: `day` opens its date first, and a manual unlock switches the auto-lock off. A
+    // pool of 400 years keeps an earlier run's date (left manually unlocked afterwards) very unlikely.
+    const day = await dayOn(istDate(-(3650 + crypto.randomInt(0, 142_000))), { reopen: false });
     const past = await admin.get(`/api/inventory/lock/${day.date}`);
     expect(past.status).toBe(200);
+    test.skip(!past.body.is_locked && past.body.locked_by !== null, 'this date was unlocked by hand in an earlier run; run again');
     expect(past.body.is_locked).toBe(true);
     expect((await admin.get(`/api/inventory/lock/${istDate()}`)).body.is_locked).toBe(false);
     expect((await admin.get(`/api/inventory/lock/${istDate(3)}`)).body.is_locked).toBe(false);
