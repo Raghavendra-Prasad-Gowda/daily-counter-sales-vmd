@@ -3,9 +3,23 @@
  * Time is frozen with fake timers so the assertions are exact.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { getIndiaDate, getYesterday, formatDateDisplay, formatShortDate } from './dateUtils';
+import { getIndiaDate, getMonthStart, getYesterday, formatDateDisplay, formatShortDate } from './dateUtils';
 
 afterEach(() => vi.useRealTimers());
+
+describe('getMonthStart', () => {
+  it('is the 1st of the current India month', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-21T06:00:00Z'));
+    expect(getMonthStart()).toBe('2026-12-01');
+  });
+
+  it('follows India, not UTC, across a month boundary', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-10-31T20:00:00Z')); // 01:30 IST on 1 November
+    expect(getMonthStart()).toBe('2026-11-01');
+  });
+});
 
 describe('getIndiaDate', () => {
   it('uses the India calendar day even when UTC is still on the previous day', () => {

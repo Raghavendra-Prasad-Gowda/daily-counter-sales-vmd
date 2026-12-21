@@ -453,6 +453,8 @@ Supabase (PostgreSQL)
 | `server/controllers/inventory-lock.controller.js` | Day-level lock + auto-lock logic |
 | `server/controllers/customers.controller.js` | Admin-only customer credit ledger (balance = SUM of `signed_amount`, negative = advance from a confirmed excess payment; every entry is corrected by edit or delete, audited; no reversals) |
 | `server/controllers/sales-credit.controller.js` + `routes/sales-credit.routes.js` | Salesperson customer credit: read customers/ledger, create credit/payment entries only (today-dated, overpayment kept as advance, no edit/delete, closed once the shift or day is locked); guarded by `isSalesperson` |
+| `server/services/creditReportService.js` | `loadCreditReport()`: credit given / recovered between two dates, shared by the admin report (`GET /api/customers/report`) and the salesperson's own `GET /api/sales-credit/report` |
+| `client/src/pages/SalesCreditReport.jsx` | Salesperson "My Credit Report" tab at `/sales-credit/report`: the credit report for the month so far, own entries only |
 | `server/services/customerLedgerService.js` | Shared ledger helpers + `recordLedgerEntry` / `loadLedgerView`, used by admin and salesperson controllers |
 | `server/utils/pagination.js` | `parsePaging()` / `buildPagination()` — shared page/limit contract for list endpoints |
 | `server/utils/ledgerFilters.js` | Ledger column filters: `parseLedgerFilters()`, `applyLedgerFilters()`, `buildFilterOptions()` |

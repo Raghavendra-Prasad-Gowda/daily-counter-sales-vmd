@@ -3,7 +3,7 @@
  * (Nav links render twice: desktop sidebar + mobile drawer.)
  */
 import React from 'react';
-import { render, screen, fireEvent, within } from '@testing-library/react';
+import { render, screen, fireEvent, within, cleanup } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import Layout from './Layout';
@@ -67,6 +67,17 @@ describe('Layout — navigation by role', () => {
     mount();
     expect(screen.getAllByRole('link', { name: 'Customer Credit' })[0]).toHaveAttribute('href', '/customers');
     expect(screen.getAllByRole('link', { name: 'Rate Sheet' })[0]).toHaveAttribute('href', '/rates');
+  });
+
+  it('gives a salesperson a My Credit Report tab (and nobody else)', () => {
+    currentUser = salesperson;
+    mount();
+    expect(screen.getAllByRole('link', { name: 'My Credit Report' })[0]).toHaveAttribute('href', '/sales-credit/report');
+    expect(screen.getAllByRole('link', { name: 'Customer Credit' })[0]).toHaveAttribute('href', '/sales-credit');
+    cleanup();
+    currentUser = admin;
+    mount();
+    expect(screen.queryByRole('link', { name: 'My Credit Report' })).not.toBeInTheDocument();
   });
 
   it('shows the active page title in the top bar', () => {

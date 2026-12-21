@@ -56,6 +56,7 @@ const Layout = () => {
         { path: '/reports', label: 'Reports', icon: FileText, roles: ['admin'] },
         { path: '/customers', label: 'Customer Credit', icon: Wallet, roles: ['admin'] },
         { path: '/sales-credit', label: 'Customer Credit', icon: Wallet, roles: ['salesperson'] },
+        { path: '/sales-credit/report', label: 'My Credit Report', icon: HandCoins, roles: ['salesperson'] },
         { path: '/users', label: 'Users', icon: Users, roles: ['admin'] },
         { path: '/settings', label: 'Settings', icon: SettingsIcon, roles: ['admin', 'user', 'salesperson'] },
         { path: '/audit-logs', label: 'Audit Logs', icon: ShieldCheck, roles: ['admin'], superAdminOnly: true },

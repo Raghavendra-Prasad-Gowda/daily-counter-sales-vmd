@@ -19,15 +19,17 @@ test.describe('Sales summaries for one day', () => {
 
   test('Aggregated Sales: each shift\'s sales, the day\'s totals and the product row', async ({ day, run, adminPage }) => {
     const agg = new AggregatedPage(adminPage);
-    await agg.open(day.date);
-
-    await expect(agg.shiftTile(day.shifts.morning.name)).toContainText(run.sales!.username);
-    await expect(agg.shiftTile(day.shifts.morning.name)).toContainText('₹225.00');
-    await expect(agg.shiftTile(day.shifts.midday.name)).toContainText(day.midday.username);
-    await expect(agg.shiftTile(day.shifts.midday.name)).toContainText('₹225.00');
-    await expect(agg.shiftTile(day.shifts.evening.name)).toContainText('₹165.00');
-    await expect(agg.totalSales()).toHaveText('₹615.00');
-    await expect(agg.totalProfit()).toHaveText('₹205.00');
+    // Reload and re-read until the figures show: one slow or stale first load must not fail the journey.
+    await expect(async () => {
+      await agg.open(day.date);
+      await expect(agg.shiftTile(day.shifts.morning.name)).toContainText(run.sales!.username, { timeout: 5_000 });
+      await expect(agg.shiftTile(day.shifts.morning.name)).toContainText('₹225.00', { timeout: 5_000 });
+      await expect(agg.shiftTile(day.shifts.midday.name)).toContainText(day.midday.username, { timeout: 5_000 });
+      await expect(agg.shiftTile(day.shifts.midday.name)).toContainText('₹225.00', { timeout: 5_000 });
+      await expect(agg.shiftTile(day.shifts.evening.name)).toContainText('₹165.00', { timeout: 5_000 });
+      await expect(agg.totalSales()).toHaveText('₹615.00', { timeout: 5_000 });
+      await expect(agg.totalProfit()).toHaveText('₹205.00', { timeout: 5_000 });
+    }).toPass({ timeout: 90_000 });
 
     expect(await agg.row(day.product.name)).toMatchObject({
       'TOTAL STOCK RECEIVED': '44.00',

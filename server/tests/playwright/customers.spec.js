@@ -226,6 +226,18 @@ test.describe('GET /api/customers/report', () => {
     expect(body.rows.map((r) => r.type)).not.toContain('REVERSAL');
     expect(body.totals).toEqual({ credit_given: 720, recovered: 250, entries: 5 });
   });
+
+  test('breaks the range down by who recorded it, and keeps every person listed when one is chosen', async ({ request }) => {
+    const all = await report(request, '?from=2026-10-10&to=2026-10-16');
+    expect(all.by_person).toEqual([
+      { user_id: 1, name: 'admin', credit_given: 720, recovered: 200, entries: 4 },
+      { user_id: 5, name: 'priya', credit_given: 100, recovered: 50, entries: 2 },
+    ]);
+    const priya = await report(request, '?from=2026-10-10&to=2026-10-16&created_by=5');
+    expect(priya.totals).toEqual({ credit_given: 100, recovered: 50, entries: 2 });
+    expect(priya.rows.every((r) => r.created_by === 5)).toBe(true);
+    expect(priya.by_person).toEqual(all.by_person); // the summary ignores the filter so people can be switched between
+  });
 });
 
 // ─── Customer statement ───────────────────────────────────────────────────────
