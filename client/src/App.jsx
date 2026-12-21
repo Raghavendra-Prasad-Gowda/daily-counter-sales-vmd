@@ -24,6 +24,7 @@ import CustomerDailySummary from './pages/CustomerDailySummary';
 import CustomerCreditAggregate from './pages/CustomerCreditAggregate';
 import SalesDailySummary from './pages/SalesDailySummary';
 import SalesCredit from './pages/SalesCredit';
+import SalesCreditReport from './pages/SalesCreditReport';
 
 
 const ProtectedRoute = ({ children }) => {
@@ -136,6 +137,11 @@ function App() {
             <Route path="sales-credit/daily-summary" element={
               <SalespersonRoute>
                 <SalesDailySummary />
+              </SalespersonRoute>
+            } />
+            <Route path="sales-credit/report" element={
+              <SalespersonRoute>
+                <SalesCreditReport />
               </SalespersonRoute>
             } />
             <Route path="sales-credit" element={
