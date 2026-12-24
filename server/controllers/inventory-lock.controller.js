@@ -1,77 +1,17 @@
 const prisma = require('../lib/prisma');
 const asyncHandler = require('../middleware/asyncHandler');
-const { AUTO_LOCK_HOUR, SYSTEM_USER_ID, DB_TRANSACTION_TIMEOUT_MS } = require('../utils/constants');
+const { DB_TRANSACTION_TIMEOUT_MS } = require('../utils/constants');
 const { propagateOpeningStockFromLastShift } = require('./inventory.controller');
 const { createAuditLog, AUDIT_ACTIONS } = require('../utils/auditLog');
 const { notifySlack, SLACK_EVENTS } = require('../utils/slack');
 const { parseDateParam } = require('../utils/validate');
+const { autoLockDate } = require('../services/autoLockService');
 
 const getLockStatus = asyncHandler(async (req, res) => {
     const { date } = req.params;
-    const lockDate = parseDateParam(date);
+    parseDateParam(date);
 
-    // Get current time in India (Asia/Kolkata)
-    const indiaTimeStr = new Intl.DateTimeFormat('en-US', {
-        timeZone: 'Asia/Kolkata',
-        year: 'numeric', month: '2-digit', day: '2-digit',
-        hour: '2-digit', minute: '2-digit', second: '2-digit',
-        hour12: false
-    }).format(new Date());
-
-    // Parse: "MM/DD/YYYY, HH:mm:ss"
-    const [mdy, hms] = indiaTimeStr.split(', ');
-    const [month, day, year] = mdy.split('/');
-    const [hour] = hms.split(':');
-
-    const indiaTodayStr = `${year}-${month}-${day}`;
-    const indiaHour = parseInt(hour);
-
-    const isBeforeToday = date < indiaTodayStr;
-
-    // Auto-lock if it's past AUTO_LOCK_HOUR in India and the date is in the past
-    const shouldAutoLock = indiaHour >= AUTO_LOCK_HOUR && isBeforeToday;
-
-    let lock = await prisma.inventoryLock.findUnique({
-        where: { date: lockDate }
-    });
-
-    // Respect manual unlocks: only auto-lock if never locked or if it was a system lock
-    const isManuallyUnlocked = lock && !lock.is_locked && lock.locked_by !== null;
-
-    if (shouldAutoLock && (!lock || (!lock.is_locked && !isManuallyUnlocked))) {
-        // Lock upsert and stock propagation are a single atomic operation so a
-        // server crash between the two can never leave the day locked but with
-        // no opening stock written for the next day.
-        lock = await prisma.$transaction(async (tx) => {
-            const updatedLock = await tx.inventoryLock.upsert({
-                where: { date: lockDate },
-                update: {
-                    is_locked: true,
-                    locked_by: null, // System auto-lock
-                    locked_at: new Date()
-                },
-                create: {
-                    date: lockDate,
-                    is_locked: true,
-                    locked_by: null,
-                    locked_at: new Date()
-                }
-            });
-
-            await propagateOpeningStockFromLastShift(lockDate, tx);
-
-            await createAuditLog({
-                userId: SYSTEM_USER_ID,
-                action: AUDIT_ACTIONS.AUTO_LOCKED,
-                tableName: 'inventory_locks',
-                recordId: updatedLock.id,
-                newValues: { date: date, locked_by: 'system' },
-                tx
-            });
-
-            return updatedLock;
-        }, { timeout: DB_TRANSACTION_TIMEOUT_MS });
-    }
+    const { lock } = await autoLockDate(date);
 
     res.status(200).json({
         is_locked: lock?.is_locked || false,

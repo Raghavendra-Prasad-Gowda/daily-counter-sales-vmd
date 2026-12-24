@@ -38,6 +38,8 @@ test.beforeEach(() => {
     return { ok: hookStatus < 400, status: hookStatus, text: async () => 'webhook says no' };
   };
   installFakeDb(ctx.mockPrisma, standardSeed({
+    // D is in the past: an admin has just unlocked it, so salespersons can still finalize.
+    dayLocks: [{ id: 900, date: new Date(D), is_locked: false, locked_by: 1, updated_at: new Date() }],
     inventory: [{ id: 901, product_id: 1, date: new Date(D), opening_stock: 10, created_by: 1, is_system_row: true }],
   }));
 });

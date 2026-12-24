@@ -30,7 +30,7 @@ flowchart LR
 - A shift can finalise only after every earlier shift is locked.
 - Locking a day and creating tomorrow's opening rows are one transaction; if either fails, neither happens.
 - Unlocking a day clears the next day's opening stock again.
-- At or after 1 AM India, the server auto-locks past unlocked days at startup and when a lock is read.
+- At 1 AM India every earlier day is closed for salespersons: the day and each shift's stock and customer credit are locked, submitted or not. An admin can unlock; the unlock lasts until the next 1 AM.
 
 ## Customer credit
 

@@ -49,7 +49,9 @@ test.describe('Day lock rules', () => {
 
   test('a past day is auto-locked on the first status read after 1 AM India; today and the future are not', async ({ day, admin }) => {
     test.skip(indiaHour() < 1, 'before 1 AM India nothing is auto-locked');
-    const past = await admin.get(`/api/inventory/lock/${day.date}`);
+    // A date nobody has unlocked (the fixture's own day is unlocked so its salespersons can work on it).
+    const untouched = new Date(Date.parse(`${day.date}T00:00:00Z`) - 40 * 86_400_000).toISOString().slice(0, 10);
+    const past = await admin.get(`/api/inventory/lock/${untouched}`);
     expect(past.status).toBe(200);
     expect(past.body.is_locked).toBe(true);
     expect((await admin.get(`/api/inventory/lock/${istDate()}`)).body.is_locked).toBe(false);

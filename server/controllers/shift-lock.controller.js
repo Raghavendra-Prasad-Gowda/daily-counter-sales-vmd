@@ -4,6 +4,7 @@ const AppError = require('../utils/AppError');
 const { parseId } = require('../utils/validate');
 const { createAuditLog, AUDIT_ACTIONS } = require('../utils/auditLog');
 const { notifySlack, SLACK_EVENTS } = require('../utils/slack');
+const { autoLockDate } = require('../services/autoLockService');
 
 /**
  * Parses and validates the :date and :shiftId route params shared by lockShift/unlockShift.
@@ -43,6 +44,8 @@ const getShiftLockStatus = asyncHandler(async (req, res) => {
     const { date } = req.params;
     const targetDate = new Date(date);
     if (isNaN(targetDate.getTime())) throw new AppError('Invalid date format. Use YYYY-MM-DD', 400);
+
+    await autoLockDate(targetDate.toISOString().slice(0, 10));
 
     const shifts = await prisma.shift.findMany({ orderBy: { display_order: 'asc' } });
 

@@ -289,12 +289,12 @@ All routes are under `/api/`. All routes require `verifyToken` unless explicitly
 | GET | `/daily/:date/aggregate` | verifyToken, isAdmin | All shifts side-by-side with purchase price + profit |
 | GET | `/daily/:date/shifts-summary` | verifyToken, isAdmin | Per-shift named breakdown; exposes all salesperson stock |
 | GET | `/range/aggregate` | verifyToken, isAdmin | `?startDate=&endDate=[&userId=]`; includes purchase price + profit |
-| POST | `/daily` | verifyToken | Upsert; `finalize=true` triggers shift finalization chain. Salespersons: 400 for a future date (India), 403 if the day is locked (`InventoryLock`, even when their own shift is open) or their shift is locked (`is_locked`); admins are not blocked. Quantities (`stock_received`, `stock_3pm_received`, `route_return`, `night_stock`) must be blank (= 0) or a number from -9,999,999 to 9,999,999 (`stockQuantity` in `validate.js`): negatives are accepted and flow through the sums; non-numeric or oversized values are 400. Every `product_id` must exist: 400 `Unknown product: <ids>` |
+| POST | `/daily` | verifyToken | Upsert; `finalize=true` triggers shift finalization chain. Salespersons: a past date is auto-locked first (§9.7); 400 for a future date (India), 403 if the day is locked (`InventoryLock`, even when their own shift is open) or their shift is locked (`is_locked`); admins are not blocked. Quantities (`stock_received`, `stock_3pm_received`, `route_return`, `night_stock`) must be blank (= 0) or a number from -9,999,999 to 9,999,999 (`stockQuantity` in `validate.js`): negatives are accepted and flow through the sums; non-numeric or oversized values are 400. Every `product_id` must exist: 400 `Unknown product: <ids>` |
 
 ### Inventory Locks — `/api/inventory/lock`
 | Method | Path | Middleware | Notes |
 |--------|------|-----------|-------|
-| GET | `/:date` | verifyToken | Returns lock status; auto-locks past dates at 1 AM India time |
+| GET | `/:date` | verifyToken | Returns lock status; applies the auto-lock (§9.7) to past dates |
 | POST | `/:date` | verifyToken, isAdmin | Lock day + propagate opening stock to next day (atomic) |
 | DELETE | `/:date` | verifyToken, isAdmin | Unlock day + clear next day's system rows (atomic) |
 | GET | `/shift-lock/:date` | verifyToken | All shifts' lock status for a date (`is_locked` = stock entries, `credit_locked` = customer credit) |
@@ -444,10 +444,10 @@ totalProfit  = soldQty × (sellingPrice - purchasePrice)
 ```
 
 ### 9.7 Auto-Lock Mechanism
-- Trigger: Every `GET /api/inventory/lock/:date` checks India time
-- Condition: India time ≥ `AUTO_LOCK_HOUR` (1 AM) AND date < today AND not already locked
-- Action: Lock day + propagate opening stock (same as manual lock)
-- Also runs at server startup via `scripts/lock-previous-dates.js`
+One rule, in `services/autoLockService.js` (`autoLockDate`): at `AUTO_LOCK_HOUR` (1 AM India) every earlier date is closed for salespersons.
+- Action (one transaction): lock the day, propagate opening stock, lock **every shift's stock and customer credit** (`locked_by` null), whether or not anyone submitted; audit `AUTO_LOCKED`
+- An admin unlock (day or shift) holds **until the next 1 AM India**, then it is closed again (judged by the lock row's `updated_at`). Shift rows are created when the job locks the day; on a day already locked, only existing rows are re-closed
+- Triggers: before every salesperson write (stock save, credit create / edit / delete), on `GET /lock/:date` and `GET /lock/shift-lock/:date`, at server startup and once after each 1 AM (`scripts/lock-previous-dates.js`, timer in `index.js`). Enforcement never depends on the timer
 
 ---
 
@@ -520,7 +520,7 @@ Tests run the real Express app **in-process against a mocked Prisma client** —
 
 | Style | Files | Purpose |
 |-------|-------|---------|
-| Failure injection, clock and startup | `app`, `catalog`, `inventory-logic`, `rates-logic`, `settings-audit-locks`, `scripts`, `sales-credit` `.spec.js` | What a live server cannot be made to do: atomic lock + propagation rollback, product + rate in one transaction, a failed rate write leaves the old rate, rate backdating judged by the India date (frozen just after IST midnight), auto-lock with a frozen India clock (before 1 AM, today, manual vs system unlock), startup scripts, CORS from `CLIENT_URL`, rate limits, role re-check on DB failure, shift states a shared database cannot hold (a shift with no users) |
+| Failure injection, clock and startup | `app`, `catalog`, `inventory-logic`, `rates-logic`, `settings-audit-locks`, `scripts`, `sales-credit` `.spec.js` | What a live server cannot be made to do: atomic lock + propagation rollback, product + rate in one transaction, a failed rate write leaves the old rate, rate backdating judged by the India date (frozen just after IST midnight), auto-lock with a frozen India clock (before 1 AM, today, fresh vs expired unlock), startup scripts, CORS from `CLIENT_URL`, rate limits, role re-check on DB failure, shift states a shared database cannot hold (a shift with no users) |
 | Old data and customers | `customers`, `customer-credit-aggregate`, `ledger-filters` `.spec.js` | Legacy `REVERSAL` / `OPENING` rows and creator-less customers the API can no longer create; ledger filter edge cases |
 | MFA | `mfa.spec.js` | Needs live TOTP codes; stays mocked by decision |
 | Slack | `slack`, `slack-events` `.spec.js` | Delivery never breaks a request, ID resolution, shift / day-summary maths. Card layout is deliberately not tested |

@@ -108,6 +108,12 @@ test.describe('editing and deleting own entries', () => {
 
   test.beforeEach(() => {
     const m = ctx.mockPrisma;
+    m.shift.findMany.mockResolvedValue([{ id: 2 }]);
+    m.shiftLock.findMany.mockImplementation(async ({ where }) => shiftLocks.filter((l) => l.date.getTime() === where.date.getTime()));
+    m.shiftLock.upsert.mockImplementation(async ({ create }) => { shiftLocks.push({ updated_at: new Date(), ...create }); return create; });
+    m.inventoryLock.upsert.mockImplementation(async ({ create }) => { dayLocks.push({ updated_at: new Date(), ...create }); return create; });
+    m.dailyInventory.groupBy.mockResolvedValue([]);
+    m.product.findMany.mockResolvedValue([]);
     m.customerLedgerEntry.findUnique.mockImplementation(async ({ where }) => entries.find((e) => e.id === where.id) || null);
     m.customerLedgerEntry.findFirst.mockResolvedValue(null);
     m.customerLedgerEntry.update.mockImplementation(async ({ where, data }) => Object.assign(entries.find((e) => e.id === where.id), data));
@@ -134,7 +140,7 @@ test.describe('editing and deleting own entries', () => {
 
   test('a finalized shift or a locked day closes it', async ({ request }) => {
     entries.push(own(today()));
-    shiftLocks.push({ shift_id: 2, date: dbDate(today()), credit_locked: true });
+    shiftLocks.push({ shift_id: 2, date: dbDate(today()), credit_locked: true, updated_at: new Date() });
     expect(await canEdit(request)).toEqual([false]);
     expect((await put(request)).status()).toBe(403);
     shiftLocks.length = 0;
@@ -143,24 +149,31 @@ test.describe('editing and deleting own entries', () => {
     expect(entries.some((e) => e.id === 20)).toBe(true);
   });
 
-  test('a past date stays closed until an admin unlocks it', async ({ request }) => {
+  const manualDay = (extra = {}) => ({ date: dbDate(PAST), is_locked: false, locked_by: 1, updated_at: new Date(), ...extra });
+
+  test('a past date is closed until an admin unlocks it, and the day lock still wins', async ({ request }) => {
     entries.push(own(PAST));
     expect(await canEdit(request)).toEqual([false]);
-    const res = await put(request);
-    expect(res.status()).toBe(403);
-    expect((await res.json()).message).toMatch(/only today/i);
+    expect((await put(request)).status()).toBe(403); // the first write closes the day and every shift
+    expect(dayLocks[0].is_locked).toBe(true);
+    expect(shiftLocks[0]).toMatchObject({ is_locked: true, credit_locked: true });
 
-    shiftLocks.push({ shift_id: 2, date: dbDate(PAST), credit_locked: false }); // admin released the credit lock
+    Object.assign(shiftLocks[0], { credit_locked: false, updated_at: new Date() }); // shift credit released
+    expect((await put(request)).status()).toBe(403);
+    Object.assign(dayLocks[0], manualDay()); // and the day
     expect(await canEdit(request)).toEqual([true]);
     expect((await put(request)).status()).toBe(200);
-
-    dayLocks.push({ date: dbDate(PAST), is_locked: true, locked_by: null }); // the day lock still wins
-    expect((await put(request, { amount: 30 })).status()).toBe(403);
   });
 
-  test('a past day unlocked by hand is open', async ({ request }) => {
+  test('an unlock from before the last 1 AM no longer counts', async ({ request }) => {
     entries.push(own(PAST));
-    dayLocks.push({ date: dbDate(PAST), is_locked: false, locked_by: 1 });
+    dayLocks.push(manualDay({ updated_at: new Date('2026-01-03T00:00:00Z') }));
+    expect(await canEdit(request)).toEqual([false]);
+  });
+
+  test('a past day just unlocked by hand is open', async ({ request }) => {
+    entries.push(own(PAST));
+    dayLocks.push(manualDay());
     expect((await del(request)).status()).toBe(200);
   });
 

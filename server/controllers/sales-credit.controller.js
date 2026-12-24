@@ -21,6 +21,7 @@ const { toPaise, fromPaise } = require('../utils/customerLedger');
 const { getIndiaDate, toDbDate, formatEntry, recordLedgerEntry, changeLedgerEntry, removeLedgerEntry, loadLedgerView, toDateString } = require('../services/customerLedgerService');
 const { loadDailySummary } = require('../services/dailySummaryService');
 const { loadCreditReport } = require('../services/creditReportService');
+const { autoLockDate, lastCutoff, isStale } = require('../services/autoLockService');
 
 const DUPLICATE_WINDOW_MS = 60 * 1000;
 const MAX_SEARCH_LENGTH = 100;
@@ -42,6 +43,10 @@ const lockedReason = (shiftLock, dayLock) => {
  * hand): a past day that simply has not been auto-locked yet stays read-only.
  */
 const changeClosedReason = (date, shiftLock, dayLock) => {
+    const cutoff = lastCutoff();
+    // An unlock of a past date lasts until the next 1 AM.
+    const expired = date < cutoff.day && [shiftLock, dayLock].some(l => l && isStale(l, cutoff));
+    if (expired) return 'This date has been locked by admin or the auto-lock. Contact admin to record more entries.';
     const reason = lockedReason(shiftLock, dayLock);
     if (reason || date === getIndiaDate()) return reason;
     const unlockedByAdmin = Boolean(shiftLock) || (dayLock?.locked_by ?? null) !== null;
@@ -70,6 +75,12 @@ const ownOpenEntry = (tx, user) => async (entry) => {
     const { shiftLock, dayLock } = await readLocks(tx, user.shift_id, date);
     const reason = changeClosedReason(date, shiftLock, dayLock);
     if (reason) throw new AppError(reason, 403);
+};
+
+/** Closes the entry's date first when it is due (outside the change transaction). */
+const autoLockEntryDate = async (entryId) => {
+    const entry = await prisma.customerLedgerEntry.findUnique({ where: { id: entryId }, select: { entry_date: true } });
+    if (entry) await autoLockDate(toDateString(entry.entry_date));
 };
 
 /** Marks each entry with `can_edit`, reading the locks once per distinct date of the caller's own entries. */
@@ -133,6 +144,7 @@ const createEntry = asyncHandler(async (req, res) => {
     const today = getIndiaDate();
     const entryDate = data.entry_date || today;
     if (entryDate > today) throw new AppError('Entry date cannot be in the future', 400);
+    await autoLockDate(entryDate);
     await assertEntriesOpen(req.user.shift_id, entryDate); // the chosen date's lock, whether set by admin or by the auto-lock
 
     const entry = await prisma.$transaction(
@@ -157,6 +169,7 @@ const updateEntry = asyncHandler(async (req, res) => {
     const entryId = parseId(req.params.entryId, 'Entry ID');
     const data = validate(schemas.salesUpdateLedgerEntry, req, res);
     if (!data) return;
+    await autoLockEntryDate(entryId);
 
     const updated = await prisma.$transaction(
         (tx) => changeLedgerEntry(tx, {
@@ -173,6 +186,7 @@ const deleteEntry = asyncHandler(async (req, res) => {
     const id = parseId(req.params.id, 'Customer ID');
     const entryId = parseId(req.params.entryId, 'Entry ID');
 
+    await autoLockEntryDate(entryId);
     await prisma.$transaction(
         (tx) => removeLedgerEntry(tx, {
             customerId: id, entryId, user: req.user, ip: req.ip,
