@@ -452,7 +452,7 @@ Supabase (PostgreSQL)
 | `server/controllers/inventory.controller.js` | Core domain logic (907 lines) |
 | `server/controllers/inventory-lock.controller.js` | Day-level lock + auto-lock logic |
 | `server/controllers/customers.controller.js` | Admin-only customer credit ledger (balance = SUM of `signed_amount`, negative = advance from a confirmed excess payment; every entry is corrected by edit or delete, audited; no reversals) |
-| `server/controllers/sales-credit.controller.js` + `routes/sales-credit.routes.js` | Salesperson customer credit: read customers/ledger, create credit/payment entries only (today-dated, overpayment kept as advance, no edit/delete, closed once the shift or day is locked); guarded by `isSalesperson` |
+| `server/controllers/sales-credit.controller.js` + `routes/sales-credit.routes.js` | Salesperson customer credit: read customers/ledger, create credit/payment entries (today by default, overpayment kept as advance, closed once the shift or day is locked) and edit/delete their own (today's, or an admin-unlocked date); guarded by `isSalesperson` |
 | `server/services/creditReportService.js` | `loadCreditReport()`: credit given / recovered between two dates, shared by the admin report (`GET /api/customers/report`) and the salesperson's own `GET /api/sales-credit/report` |
 | `client/src/pages/SalesCreditReport.jsx` | Salesperson "My Credit Report" tab at `/sales-credit/report`: the credit report for the month so far, own entries only |
 | `server/services/customerLedgerService.js` | Shared ledger helpers + `recordLedgerEntry` / `loadLedgerView`, used by admin and salesperson controllers |
@@ -473,7 +473,7 @@ Supabase (PostgreSQL)
 | `client/src/pages/Customers.jsx` | Customer Credit split view: collapsible customer list (search, All/Pending/Cleared) + the open customer's ledger |
 | `client/src/components/CustomerLedgerPanel.jsx` | One customer's balance, Record Payment / Add Credit and ledger — used by the split view and `/customers/:id` |
 | `client/src/pages/CustomerCreditAggregate.jsx` | Admin Aggregated Credit: one day's customer credit split by salesperson (+ Admin) with totals; data from `GET /api/customers/daily-summary/by-salesperson` (`server/services/dailySummaryService.js`) |
-| `client/src/pages/SalesCredit.jsx` | Salesperson view at `/sales-credit`: customer list, read-only ledger, Record Payment / Add Credit |
+| `client/src/pages/SalesCredit.jsx` | Salesperson view at `/sales-credit`: customer list, ledger, Record Payment / Add Credit, edit / delete own open entries |
 | `client/src/utils/balance.js` | Customer balance presentation: owed red / settled green / advance (excess payment) purple, `formatBalance()` |
 
 ---

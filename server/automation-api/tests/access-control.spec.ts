@@ -52,6 +52,8 @@ const salespersonOnly: Row[] = [
   { method: 'GET', path: '/api/sales-credit/daily-summary' },
   { method: 'GET', path: '/api/sales-credit/report' },
   { method: 'POST', path: '/api/sales-credit/customers/1/entries' },
+  { method: 'PUT', path: '/api/sales-credit/customers/1/entries/1' },
+  { method: 'DELETE', path: '/api/sales-credit/customers/1/entries/1' },
 ];
 
 // Any signed-in user may read these (purchase prices are hidden from non-admins: see catalog.spec.ts).

@@ -61,6 +61,8 @@ const ROUTES = [
   ['GET', '/api/sales-credit/report', 'sales'],
   ['GET', '/api/sales-credit/customers/1/ledger', 'sales'],
   ['POST', '/api/sales-credit/customers/1/entries', 'sales'],
+  ['PUT', '/api/sales-credit/customers/1/entries/1', 'sales'],
+  ['DELETE', '/api/sales-credit/customers/1/entries/1', 'sales'],
   // inventory
   ['GET', `/api/inventory/daily/${D}`, 'user'],
   ['GET', `/api/inventory/daily/${D}/aggregate`, 'admin'],

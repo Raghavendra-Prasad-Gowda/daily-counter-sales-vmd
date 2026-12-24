@@ -256,6 +256,15 @@ const schemas = {
         }
     }),
 
+    // Salesperson edit of their own entry: the date cannot be moved; any other field is a 400.
+    salesUpdateLedgerEntry: z.object({
+        amount: moneyAmount.optional(),
+        payment_mode: z.enum(PAYMENT_MODES, { errorMap: () => ({ message: 'Payment mode must be CASH, UPI or BANK' }) }).optional(),
+        note: z.string().trim().max(2000, 'Note cannot exceed 2000 characters').nullable().optional(),
+        products: productItems.optional(),
+        allow_excess: z.boolean({ invalid_type_error: 'allow_excess must be true or false' }).optional(),
+    }).strict().refine((v) => Object.keys(v).some((k) => k !== 'allow_excess'), { message: 'Nothing to update' }),
+
     // Edit any entry: every field optional, but at least one must be sent. Which fields make sense
     // depends on the entry's type (payment_mode → payments, product_ids → credits), checked in the controller.
     updateLedgerEntry: z.object({
