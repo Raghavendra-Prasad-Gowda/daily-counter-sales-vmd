@@ -294,6 +294,13 @@ describe('SalesCredit — editing own entries', () => {
     expect(screen.getAllByRole('button', { name: 'Delete entry' })).toHaveLength(2);
   });
 
+  it('shows the values of entries locked for editing in bold', async () => {
+    api.get.mockImplementation((url) => route(url, { ledger: OWN }));
+    await openRavi();
+    const rows = within(screen.getByLabelText('Ledger entries')).getAllByRole('row').slice(1);
+    expect(rows.map((r) => r.classList.contains('font-bold'))).toEqual([false, false, true]);
+  });
+
   it('saves a payment edit with the date fixed, confirming any excess', async () => {
     api.put.mockImplementation(() => resolved({}));
     await open('Edit entry');

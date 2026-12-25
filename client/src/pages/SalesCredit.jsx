@@ -330,7 +330,8 @@ const SalesCredit = () => {
                                         <tr><td colSpan="8" className="px-6 py-8 text-center text-gray-500">No entries yet</td></tr>
                                     )}
                                     {ledger?.entries.map(e => (
-                                        <tr key={e.id} className={e.is_reversed || e.type === 'REVERSAL' ? 'bg-gray-50 text-gray-400' : ''}>
+                                        <tr key={e.id} data-locked={!e.can_edit}
+                                            className={`${e.is_reversed || e.type === 'REVERSAL' ? 'bg-gray-50 text-gray-400' : ''} ${e.can_edit ? '' : 'font-bold [&_*]:font-bold'}`}>
                                             <td className="px-4 py-3 text-sm whitespace-nowrap">{formatShortDate(e.entry_date)}</td>
                                             <td className="px-4 py-3 text-sm whitespace-nowrap">
                                                 {TYPE_LABELS[e.type]}
