@@ -244,6 +244,8 @@ All routes are under `/api/`. All routes require `verifyToken` unless explicitly
 | POST | `/mfa/setup-required` | — (pending `mfaToken`; 30 req / 15 min) | Forced enrollment step 1 (account has `mfa_required`, not enrolled): returns `{ otpauth, qrCodeDataUrl }`, stores an encrypted pending secret |
 | POST | `/mfa/confirm-required` | — (pending `mfaToken`; 15 req / 15 min) | Forced enrollment step 2: `{ mfaToken, code }`; enables MFA and returns the login body plus one-time `backupCodes` |
 
+**CSRF** (`middleware/csrf.middleware.js`): a `POST`/`PUT`/`PATCH`/`DELETE` authenticated only by the session cookie must send `X-CSRF-Token` equal to the `csrfToken` cookie set at login (403 otherwise). Requests with `Authorization` / `x-access-token` (the web client) and the sign-in endpoints are exempt.
+
 **MFA login flow (admins only; salespersons never):** after a correct password, `POST /login` returns `{ mfaVerifyRequired: true, mfaToken }` (`mfa_enabled`) or `{ mfaSetupRequired: true, mfaToken }` (`mfa_required` but not enrolled) **instead of a session** — no cookie, no `accessToken`. `mfaToken` is a 5-minute JWT `{ mfaUserId, mfaPending }`; `verifyToken` rejects any token carrying `mfaPending` (401), so it can only be redeemed at the `/mfa/*` endpoints above. TOTP secrets are AES-256-GCM encrypted at rest (`utils/mfaCrypto.js`, key derived from `JWT_SECRET` — rotating it forces re-enrollment); backup codes are bcrypt-hashed. Wrong codes write an `MFA_FAILED` audit row + Slack card. There is no account lockout; brute force is limited by the per-endpoint rate limiters.
 
 ### MFA — `/api/mfa` (self-service, calling super admin only) and policy

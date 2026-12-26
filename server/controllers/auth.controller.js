@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcrypt');
 const prisma = require('../lib/prisma');
@@ -167,6 +168,8 @@ async function respondWithSession(req, res, user, extra = {}) {
 
     // Set token as httpOnly cookie (defence-in-depth for browsers that honour it).
     res.cookie('token', token, cookieOptions);
+    // Readable by script on purpose: cookie-only callers echo it in X-CSRF-Token (middleware/csrf.middleware.js).
+    res.cookie('csrfToken', crypto.randomBytes(32).toString('hex'), { ...cookieOptions, httpOnly: false });
 
     await createAuditLog({
         userId: user.id,
@@ -380,6 +383,10 @@ const logout = asyncHandler(async (req, res) => {
     // Clear the cookie by overwriting it with an already-expired one
     res.clearCookie('token', {
         httpOnly: true,
+        secure: process.env.NODE_ENV === 'production',
+        sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax'
+    });
+    res.clearCookie('csrfToken', {
         secure: process.env.NODE_ENV === 'production',
         sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax'
     });

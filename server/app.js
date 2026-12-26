@@ -17,6 +17,7 @@ const { notifySlack, SLACK_EVENTS } = require('./utils/slack');
 
 const app = express();
 app.set('trust proxy', 1);
+const csrfProtection = require('./middleware/csrf.middleware');
 
 // Security Headers
 app.use(helmet());
@@ -59,6 +60,7 @@ const authLimiter = rateLimit({
 app.use('/api/auth/login', authLimiter);
 
 app.use(cookieParser());
+app.use(csrfProtection);
 app.use(express.json());
 
 const authRoutes = require('./routes/auth.routes');
