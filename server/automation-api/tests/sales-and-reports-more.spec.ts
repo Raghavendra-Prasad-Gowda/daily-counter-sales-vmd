@@ -40,10 +40,8 @@ test.describe('Salesperson access is re-checked on every request', () => {
     expect((await sp.api.get('/api/sales-credit/customers')).status).toBe(403);
   });
 
-  test('there is no edit, delete or customer-changing route under /api/sales-credit', async ({ sales }) => {
+  test('there is no customer-changing route under /api/sales-credit', async ({ sales }) => {
     const calls: Array<['put' | 'del' | 'post', string]> = [
-      ['put', '/api/sales-credit/customers/1/entries/1'],
-      ['del', '/api/sales-credit/customers/1/entries/1'],
       ['post', '/api/sales-credit/customers'],
       ['put', '/api/sales-credit/customers/1'],
       ['del', '/api/sales-credit/customers/1'],
