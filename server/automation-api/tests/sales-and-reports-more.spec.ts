@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { test, expect } from '../src/fixtures';
+import { test, expect, openDay } from '../src/fixtures';
 import { Api } from '../src/api';
 import { istDate } from '../src/dates';
 
@@ -154,8 +154,7 @@ test.describe('Products without a category', () => {
       const back = new Date(Date.parse(`${date}T00:00:00Z`) - 5 * 86_400_000).toISOString().slice(0, 10);
       expect((await superAdmin.post('/api/rates', { product_id: product.id, purchase_price: 5, selling_price: 8, effective_date: back })).status).toBe(201);
       // A past day is closed to salespersons until an admin unlocks it.
-      expect((await admin.post(`/api/inventory/lock/${date}`)).status).toBe(200);
-      expect((await admin.del(`/api/inventory/lock/${date}`)).status).toBe(200);
+      await openDay(admin, date);
       expect((await sales.post('/api/inventory/daily', { date, items: [{ product_id: product.id, stock_received: 2, night_stock: 1 }] })).status).toBe(200);
       const row = ((await admin.get(`/api/inventory/daily/${date}/aggregate`)).body.products as any[]).find((p) => p.product_id === product.id);
       expect(row).toMatchObject({ category: 'Other', category_order: 999 });

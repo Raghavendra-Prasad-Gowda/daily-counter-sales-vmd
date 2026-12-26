@@ -127,7 +127,7 @@ test.describe('Auto-lock', () => {
     const sheet = new InventoryPage(salesPage);
     await sheet.open(date);
     await expect(banner).toBeVisible();
-    await expect(sheet.saveButton()).toBeDisabled();
+    await expect(sheet.saveButton()).toHaveCount(0); // a finalized shift shows "Shift Finalized" instead
 
     await adminApi.must('DELETE', `/api/inventory/lock/${date}`);
     await adminApi.must('DELETE', `/api/inventory/lock/shift-lock/${date}/${run.sales!.shiftId}`);

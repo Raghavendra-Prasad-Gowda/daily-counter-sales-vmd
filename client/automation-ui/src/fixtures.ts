@@ -9,6 +9,19 @@ import { removeSalesperson } from '../global-teardown';
 
 export { expect };
 
+/**
+ * Opens a past date for salespersons: lock then unlock the day, then every shift. A date an earlier run used can
+ * still carry shift locks from the auto-lock, and unlocking the day does not release them.
+ * The unlock lasts until the next 1 AM India time.
+ */
+export async function openDay(admin: Api, date: string): Promise<void> {
+  await admin.must('POST', `/api/inventory/lock/${date}`);
+  await admin.must('DELETE', `/api/inventory/lock/${date}`);
+  for (const shift of (await admin.must('GET', '/api/shifts')) as { id: number }[]) {
+    await admin.must('DELETE', `/api/inventory/lock/shift-lock/${date}/${shift.id}`);
+  }
+}
+
 type Undo = () => Promise<unknown>;
 
 export interface Factories {
@@ -280,10 +293,7 @@ export const test = base.extend<Fixtures, WorkerFixtures>({
     await make.rate(product.id, rate.purchase, rate.selling, addDays(date, -5));
 
     const admin = await Api.create(run.admin!.token);
-    // A past day locks itself the first time anyone looks it up; an admin unlock is respected, so lock then unlock
-    // to leave it open for the salespersons.
-    await admin.must('POST', `/api/inventory/lock/${date}`);
-    await admin.must('DELETE', `/api/inventory/lock/${date}`);
+    await openDay(admin, date);
     onCleanup(async () => {
       // Unlock the shifts and the day (this also clears the next day's opening-stock rows the journey created).
       for (const shift of Object.values(users.shifts)) await admin.del(`/api/inventory/lock/shift-lock/${date}/${shift.id}`);

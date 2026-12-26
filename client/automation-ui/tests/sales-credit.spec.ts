@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { test, expect } from '../src/fixtures';
+import { test, expect, openDay } from '../src/fixtures';
 import { Common, field } from '../src/pages/common';
 import { CustomersPage } from '../src/pages/customers';
 import { istDate } from '../src/dates';
@@ -73,14 +73,12 @@ test.describe('Salesperson customer credit', () => {
 
   test('a locked earlier date blocks saving in the form; an open earlier date saves', async ({ salesPage, adminApi, make, onCleanup }) => {
     const customer = await make.customer();
-    // Two far-past dates nobody works on. Looking up a past day locks it (the on-demand auto-lock), so the open one is
-    // locked and then unlocked by the admin, which the auto-lock respects.
+    // Two far-past dates nobody works on. Past days are auto-locked, so the admin opens one of them.
     const locked = istDate(-(3650 + crypto.randomInt(0, 33000)));
     const open = istDate(-(3650 + crypto.randomInt(0, 33000)));
     test.skip(locked === open, 'picked the same date twice');
     await adminApi.must('POST', `/api/inventory/lock/${locked}`);
-    await adminApi.must('POST', `/api/inventory/lock/${open}`);
-    await adminApi.must('DELETE', `/api/inventory/lock/${open}`);
+    await openDay(adminApi, open);
     onCleanup(() => adminApi.del(`/api/inventory/lock/${locked}`));
 
     const page = salesPage;
