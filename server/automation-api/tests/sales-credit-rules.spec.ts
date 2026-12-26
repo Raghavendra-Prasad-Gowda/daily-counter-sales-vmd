@@ -1,17 +1,11 @@
-import { test, expect } from '../src/fixtures';
+import { test, expect, openDay } from '../src/fixtures';
 import { istDate } from '../src/dates';
-import type { Api } from '../src/api';
 
 const today = istDate();
 const url = (id: number) => `/api/sales-credit/customers/${id}/entries`;
 const addDays = (date: string, n: number) => new Date(Date.parse(`${date}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 /** A random far-past day. Past days are closed to salespersons, so open it with openDay() first. */
 const pastOpenDay = () => istDate(-(3650 + Math.floor(Math.random() * 30000)));
-/** Lock then unlock as admin: the unlock holds until the next 1 AM India time. */
-async function openDay(admin: Api, date: string) {
-  expect((await admin.post(`/api/inventory/lock/${date}`)).status).toBe(200);
-  expect((await admin.del(`/api/inventory/lock/${date}`)).status).toBe(200);
-}
 
 test.describe('Salesperson customer list and ledger', () => {
   test('rows carry only id, name, mobile and balance; search and paging work', async ({ sales, make }) => {
