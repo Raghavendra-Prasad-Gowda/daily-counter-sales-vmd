@@ -1,5 +1,6 @@
 const prisma = require('../lib/prisma');
 const asyncHandler = require('../middleware/asyncHandler');
+const { autoLockDate } = require('../services/autoLockService');
 const AppError = require('../utils/AppError');
 const { getRatesMapForDate } = require('../utils/ratesHelper');
 const { schemas, validate, parseDateParam } = require('../utils/validate');
@@ -194,6 +195,7 @@ const upsertInventory = asyncHandler(async (req, res) => {
         if (date > getIndiaDate()) {
             throw new AppError('You cannot enter inventory for a future date.', 400);
         }
+        await autoLockDate(date); // a past day is closed even if nothing has looked at it yet
         // The whole-day lock applies to every salesperson, whether or not their own shift is open
         const dayLock = await prisma.inventoryLock.findUnique({
             where: { date: inventoryDate }

@@ -142,7 +142,9 @@ test.describe('GET /api/inventory/lock/:date — auto-lock', () => {
 
   let tx;
   let lockUpsert;
+  let shiftUpsert;
   test.beforeEach(() => {
+    shiftUpsert = recorder(async () => ({}));
     lockUpsert = recorder(async ({ create }) => ({ id: 7, ...create }));
     tx = {
       inventoryLock: { upsert: lockUpsert },
@@ -151,7 +153,10 @@ test.describe('GET /api/inventory/lock/:date — auto-lock', () => {
       user: { findMany: async () => [] },
       product: { findMany: async () => [{ id: 1 }] },
       auditLog: { create: audit },
+      shiftLock: { upsert: shiftUpsert },
     };
+    ctx.mockPrisma.shift.findMany.mockResolvedValue([{ id: 1 }]);
+    ctx.mockPrisma.shiftLock.findMany.mockResolvedValue([]);
     ctx.mockPrisma.$transaction.mockImplementation(async (cb) => cb(tx));
   });
 
@@ -175,14 +180,26 @@ test.describe('GET /api/inventory/lock/:date — auto-lock', () => {
     expect(lockUpsert.calls).toHaveLength(0);
   });
 
-  test('respects a manual unlock by an admin, but re-locks a system-only unlock', async () => {
-    ctx.mockPrisma.inventoryLock.findUnique.mockResolvedValue({ is_locked: false, locked_by: 1, locked_at: null });
+  test('respects an unlock made since 1 AM, but not an older one', async () => {
+    ctx.mockPrisma.inventoryLock.findUnique.mockResolvedValue({ is_locked: false, locked_by: 1, locked_at: null, updated_at: new RealDate(AFTERNOON_IST) });
     expect((await withNow(AFTERNOON_IST, () => call('2025-03-01'))).body).toMatchObject({ is_locked: false, locked_by: 1, can_edit: true });
     expect(lockUpsert.calls).toHaveLength(0);
 
-    ctx.mockPrisma.inventoryLock.findUnique.mockResolvedValue({ is_locked: false, locked_by: null });
+    ctx.mockPrisma.inventoryLock.findUnique.mockResolvedValue({ is_locked: false, locked_by: 1, updated_at: new RealDate('2025-03-09T10:00:00Z') });
     expect((await withNow(AFTERNOON_IST, () => call('2025-03-01'))).body.is_locked).toBe(true);
     expect(lockUpsert.calls).toHaveLength(1);
+  });
+
+  test('closes an expired shift unlock even when the day is already locked, leaving a fresh one', async () => {
+    ctx.mockPrisma.inventoryLock.findUnique.mockResolvedValue({ is_locked: true });
+    ctx.mockPrisma.shift.findMany.mockResolvedValue([{ id: 1 }, { id: 2 }, { id: 3 }]);
+    ctx.mockPrisma.shiftLock.findMany.mockResolvedValue([
+      { shift_id: 1, is_locked: true, credit_locked: false, updated_at: new RealDate('2025-03-09T10:00:00Z') },
+      { shift_id: 2, is_locked: false, credit_locked: false, updated_at: new RealDate(AFTERNOON_IST) },
+    ]);
+    await withNow(AFTERNOON_IST, () => call('2025-03-01'));
+    expect(lockUpsert.calls).toHaveLength(0);
+    expect(shiftUpsert.calls.map(([a]) => a.where.date_shift_id.shift_id)).toEqual([1]);
   });
 
   test('uses the India calendar day, not UTC, to decide what is "past"', async () => {

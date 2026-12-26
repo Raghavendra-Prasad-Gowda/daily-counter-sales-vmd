@@ -62,8 +62,8 @@ Adding tests later = adding `*.spec.ts` files to the two automation folders. Tag
    The `/health` endpoint reports `commit`, which `wait-for-backend.sh` compares with the pushed SHA.
    It waits up to `GRACE_SECONDS` (default 10 min) for that exact commit; only then does it accept an older build
    whose `server/` code is identical. Render can roll out a commit that touched no `server/` file, and a deploy that
-   lands mid-run restarts the server, whose startup auto-lock then locks the suite's far-past test day (stock saves
-   start returning 403). `wait-for-vercel.sh` likewise accepts an older frontend only when `client/` is identical, never on an HTTP 200 alone; Render and Vercel are awaited in parallel jobs. The smoke test accepts either the accepted build or the pushed SHA.
+   lands mid-run restarts the server, and a run that crosses 1 AM India has its unlocked far-past test days closed again
+   (stock saves start returning 403). `wait-for-vercel.sh` likewise accepts an older frontend only when `client/` is identical, never on an HTTP 200 alone; Render and Vercel are awaited in parallel jobs. The smoke test accepts either the accepted build or the pushed SHA.
 8. **Dashboard** (optional): Settings → Pages → Source = GitHub Actions (needs a public repo or a plan with Pages),
    then run `pipeline-dashboard` once. Skip it and the workflow just fails harmlessly.
 9. **Code scanning / dependency graph** (optional): CodeQL (`codeql.yml`) needs code scanning enabled (Settings → Advanced Security → CodeQL → Set up → Advanced) or it

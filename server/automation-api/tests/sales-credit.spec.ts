@@ -50,20 +50,32 @@ test.describe('Customer credit (salesperson)', () => {
     void run;
   });
 
-  test('a salesperson cannot edit or delete entries', async ({ sales, make }) => {
+  test("a salesperson edits and deletes their own entry of today", async ({ sales, make }) => {
     const customer = await make.customer();
     const entry = await sales.post(`/api/sales-credit/customers/${customer.id}/entries`, { type: 'CREDIT_GIVEN', amount: 15 });
     expect(entry.status).toBe(201);
-    // No such routes for a salesperson, and the admin routes refuse them.
-    expect((await sales.put(`/api/sales-credit/customers/${customer.id}/entries/${entry.body.id}`, { amount: 1 })).status).toBe(404);
-    expect((await sales.del(`/api/sales-credit/customers/${customer.id}/entries/${entry.body.id}`)).status).toBe(404);
+    const path = `/api/sales-credit/customers/${customer.id}/entries/${entry.body.id}`;
+    const edited = await sales.put(path, { amount: 12 });
+    expect(edited.status).toBe(200);
+    expect(edited.body.amount).toBe(12);
+    const ledger = (await sales.get(`/api/sales-credit/customers/${customer.id}/ledger`)).body;
+    expect(ledger.entries.map((e: any) => [e.id, e.can_edit])).toEqual([[entry.body.id, true]]);
+    expect((await sales.del(path)).status).toBe(200);
+    expect((await sales.get(`/api/sales-credit/customers/${customer.id}/ledger`)).body.balance).toBe(0);
+  });
+
+  test("a salesperson cannot change an admin's entry or use the admin routes", async ({ sales, admin, make }) => {
+    const customer = await make.customer();
+    const entry = await admin.post(`/api/customers/${customer.id}/entries`, { type: 'CREDIT_GIVEN', amount: 15 });
+    expect(entry.status).toBe(201);
+    const path = `/api/sales-credit/customers/${customer.id}/entries/${entry.body.id}`;
+    expect((await sales.put(path, { amount: 1 })).status).toBe(403);
+    expect((await sales.del(path)).status).toBe(403);
     const adminRoute = await sales.del(`/api/customers/${customer.id}/entries/${entry.body.id}`);
     expect(adminRoute.status).toBe(403);
     expect(adminRoute.body.message).toBe('Require Admin Role!');
     // The entry is untouched.
-    const ledger = (await sales.get(`/api/sales-credit/customers/${customer.id}/ledger`)).body;
-    expect(ledger.balance).toBe(15);
-    expect(ledger.entries.map((e: any) => [e.id, e.amount])).toEqual([[entry.body.id, 15]]);
+    expect((await sales.get(`/api/sales-credit/customers/${customer.id}/ledger`)).body.balance).toBe(15);
   });
 
   test('a deleted customer is gone for the salesperson', async ({ sales, admin, make }) => {

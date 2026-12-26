@@ -18,6 +18,9 @@ vi.mock('@dnd-kit/core', async (importOriginal) => {
 });
 const dragEnd = (activeId, overId) => act(async () => { await dnd.props.onDragEnd({ active: { id: activeId }, over: overId === null ? null : { id: overId } }); });
 
+const auth = { user: { isSuperAdmin: false } };
+vi.mock('../context/AuthContext', () => ({ useAuth: () => auth }));
+
 const { default: Customers } = await import('./Customers');
 
 const ravi = { id: 1, name: 'Ravi Kumar', mobile: '9876543210', is_active: true, balance: 1500, created_by_name: 'admin' };
@@ -50,6 +53,7 @@ const ledgerCalls = () => api.get.mock.calls.filter(([u]) => /\/ledger$/.test(u)
 
 beforeEach(() => {
   vi.clearAllMocks();
+  auth.user = { isSuperAdmin: false };
   serve();
 });
 
@@ -618,5 +622,77 @@ describe('Customers — reorder across pages', { timeout: 20000 }, () => { // 13
     fireEvent.click(screen.getByRole('button', { name: 'Start reordering' }));
     expect(await screen.findByText('Customers are unavailable right now')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Save order' })).not.toBeInTheDocument();
+  });
+});
+
+describe('Customers — reset balances (super admin)', () => {
+  const openDialog = async () => {
+    auth.user = { isSuperAdmin: true };
+    mount();
+    await screen.findByText('Ravi Kumar');
+    fireEvent.click(screen.getByRole('button', { name: 'Reset Balances' }));
+    const dialog = screen.getByRole('dialog', { name: 'Reset credit balances' });
+    await within(dialog).findByRole('option', { name: 'All customers' });
+    return dialog;
+  };
+  const choose = (dialog, value, word = 'RESET') => {
+    fireEvent.change(within(dialog).getByLabelText('Customer'), { target: { value } });
+    fireEvent.change(within(dialog).getByLabelText('Type RESET to confirm'), { target: { value: word } });
+  };
+  const submit = (dialog) => within(dialog).getByRole('button', { name: 'Delete entries' });
+
+  it('is not offered to an ordinary admin', async () => {
+    mount();
+    await screen.findByText('Ravi Kumar');
+    expect(screen.queryByRole('button', { name: 'Reset Balances' })).not.toBeInTheDocument();
+  });
+
+  it('needs both a choice and the word RESET', async () => {
+    const dialog = await openDialog();
+    expect(submit(dialog)).toBeDisabled();
+    choose(dialog, '1', 'reset');
+    expect(submit(dialog)).toBeDisabled();
+    choose(dialog, '1');
+    expect(submit(dialog)).toBeEnabled();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog', { name: 'Reset credit balances' })).not.toBeInTheDocument();
+    expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it('resets one customer and reports how many entries went', async () => {
+    api.post.mockReturnValue(resolved({ customers_reset: 1, entries_deleted: 1 }));
+    const dialog = await openDialog();
+    choose(dialog, '1');
+    fireEvent.click(submit(dialog));
+    expect(await screen.findByText('Balances reset: 1 entry deleted')).toBeInTheDocument();
+    expect(api.post).toHaveBeenCalledWith('/api/customers/reset', { customer_id: 1, confirm: 'RESET' });
+    expect(screen.queryByRole('dialog', { name: 'Reset credit balances' })).not.toBeInTheDocument();
+  });
+
+  it('resets all customers, deleted ones listed too', async () => {
+    api.post.mockReturnValue(resolved({ customers_reset: 2, entries_deleted: 5 }));
+    const dialog = await openDialog();
+    choose(dialog, 'all');
+    fireEvent.click(submit(dialog));
+    expect(await screen.findByText('Balances reset: 5 entries deleted')).toBeInTheDocument();
+    expect(api.post).toHaveBeenCalledWith('/api/customers/reset', { all: true, confirm: 'RESET' });
+  });
+
+  it('keeps the dialog open and shows the server message when the reset fails', async () => {
+    api.post.mockImplementation(() => rejected('Require Super Admin Role!'));
+    const dialog = await openDialog();
+    choose(dialog, 'all');
+    fireEvent.click(submit(dialog));
+    expect(await screen.findByText('Require Super Admin Role!')).toBeInTheDocument();
+    expect(submit(dialog)).toBeEnabled();
+  });
+
+  it('says so when the customer list cannot be loaded', async () => {
+    auth.user = { isSuperAdmin: true };
+    mount();
+    await screen.findByText('Ravi Kumar');
+    api.get.mockImplementation(() => rejected('Could not read customers'));
+    fireEvent.click(screen.getByRole('button', { name: 'Reset Balances' }));
+    expect(await screen.findByText('Could not read customers')).toBeInTheDocument();
   });
 });

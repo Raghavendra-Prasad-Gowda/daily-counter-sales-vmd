@@ -8,6 +8,19 @@ import { removeSalesperson } from '../global-teardown';
 
 export { expect };
 
+/**
+ * Opens a past date for salespersons: lock then unlock the day, then every shift. A date an earlier run used can
+ * still carry shift locks from the auto-lock, and unlocking the day does not release them.
+ * The unlock lasts until the next 1 AM India time.
+ */
+export async function openDay(admin: Api, date: string): Promise<void> {
+  expect((await admin.post(`/api/inventory/lock/${date}`)).status).toBe(200);
+  expect((await admin.del(`/api/inventory/lock/${date}`)).status).toBe(200);
+  for (const shift of (await admin.get('/api/shifts')).body as { id: number }[]) {
+    expect((await admin.del(`/api/inventory/lock/shift-lock/${date}/${shift.id}`)).status).toBe(200);
+  }
+}
+
 type Undo = () => Promise<unknown>;
 
 let shiftUsersFailure: Error | null = null;
@@ -193,6 +206,9 @@ export const test = base.extend<Fixtures, WorkerFixtures>({
       await sup.dispose();
       await admin.dispose();
     });
+
+    // A past day is closed to salespersons until an admin unlocks it (the unlock holds until the next 1 AM India time).
+    for (const open of [date, nextDate]) await openDay(admin, open);
 
     const morning = await Api.create(run.salesToken);
     onCleanup(() => morning.dispose());

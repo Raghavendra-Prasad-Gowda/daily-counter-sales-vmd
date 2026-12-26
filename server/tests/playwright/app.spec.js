@@ -110,3 +110,25 @@ test.describe('Login rate limiting', () => {
   });
 });
 
+
+test.describe('CSRF protection for cookie sessions', () => {
+  const cookie = 'token=abc; csrfToken=s3cret';
+  const lock = (request, headers) => request.post('/api/inventory/lock/2025-01-01', { headers });
+
+  test('a cookie-only write without the matching token is refused', async ({ request }) => {
+    for (const extra of [{}, { 'X-CSRF-Token': 'wrong!' }]) {
+      const res = await lock(request, { Cookie: cookie, ...extra });
+      expect(res.status()).toBe(403);
+      expect((await res.json()).message).toBe('CSRF token missing or invalid');
+    }
+  });
+
+  test('the matching token, a header credential, a read or signing in are not affected', async ({ request }) => {
+    const passed = await lock(request, { Cookie: cookie, 'X-CSRF-Token': 's3cret' });
+    expect(passed.status()).toBe(401); // reached verifyToken, which rejects the fake session
+    expect((await lock(request, { Cookie: cookie, Authorization: 'Bearer abc' })).status()).toBe(401);
+    expect((await request.get('/api/shifts', { headers: { Cookie: cookie } })).status()).toBe(401);
+    const login = await request.post('/api/auth/login', { headers: { Cookie: cookie }, data: {} });
+    expect(login.status()).not.toBe(403); // may be 400 or rate limited (429)
+  });
+});

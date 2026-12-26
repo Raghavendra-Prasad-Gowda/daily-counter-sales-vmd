@@ -81,7 +81,7 @@ daily-counter-sales-vmd/
 │   │   └── seed.js                    # Seeds 44 dairy products
 │   ├── scripts/
 │   │   ├── seed-super-admin.js        # Idempotent super-admin seed on startup
-│   │   ├── lock-previous-dates.js     # Runs at startup to auto-lock past dates
+│   │   ├── lock-previous-dates.js     # Auto-locks past dates (startup + daily)
 │   │   └── copy-prod-data.js          # Dev utility to copy production data
 │   ├── tests/
 │   │   └── playwright/                # 15 specs: failure injection, units, MFA, Slack, access-control (see server/CLAUDE.md §13); `npm run test:coverage` gates CI
@@ -424,7 +424,7 @@ Supabase (PostgreSQL)
 
 **Cold-start tolerance:** The Axios instance has a 90-second timeout (`client/src/api/axios.js`) to handle Render free-tier cold starts. Do not reduce this.
 
-**Auto-lock on startup:** `server/scripts/lock-previous-dates.js` runs at server startup to lock all past unlocked dates. This is idempotent.
+**Auto-lock:** at 1 AM India every earlier date is closed for salespersons (day, and each shift's stock and customer credit), submitted or not; an admin unlock lasts until the next 1 AM. The rule is `server/services/autoLockService.js`, applied before salesperson writes, on lock reads, at startup and once a day. Idempotent.
 
 **Build version:** the git tag (falls back to `package.json` version) and short commit are shown in the sidebar footer and login page (`client/src/components/VersionTag.jsx`), in `GET /health` (`version`, `commit`, `builtAt`), boot logs and the "Server Online" Slack card.
 - **Server:** `utils/version.js` reads `server/version.json` (written by `npm run build` via `scripts/write-version.js`, gitignored), else detects live from `RENDER_GIT_COMMIT` / git. `APP_VERSION` env overrides the tag.
@@ -452,7 +452,8 @@ Supabase (PostgreSQL)
 | `server/controllers/inventory.controller.js` | Core domain logic (907 lines) |
 | `server/controllers/inventory-lock.controller.js` | Day-level lock + auto-lock logic |
 | `server/controllers/customers.controller.js` | Admin-only customer credit ledger (balance = SUM of `signed_amount`, negative = advance from a confirmed excess payment; every entry is corrected by edit or delete, audited; no reversals) |
-| `server/controllers/sales-credit.controller.js` + `routes/sales-credit.routes.js` | Salesperson customer credit: read customers/ledger, create credit/payment entries only (today-dated, overpayment kept as advance, no edit/delete, closed once the shift or day is locked); guarded by `isSalesperson` |
+| `server/controllers/sales-credit.controller.js` + `routes/sales-credit.routes.js` | Salesperson customer credit: read customers/ledger, create credit/payment entries (today by default, overpayment kept as advance, closed once the shift or day is locked) and edit/delete their own (today's, or an admin-unlocked date); guarded by `isSalesperson` |
+| `server/services/autoLockService.js` | `autoLockDate()`: the 1 AM rule that closes past days and shifts for salespersons |
 | `server/services/creditReportService.js` | `loadCreditReport()`: credit given / recovered between two dates, shared by the admin report (`GET /api/customers/report`) and the salesperson's own `GET /api/sales-credit/report` |
 | `client/src/pages/SalesCreditReport.jsx` | Salesperson "My Credit Report" tab at `/sales-credit/report`: the credit report for the month so far, own entries only |
 | `server/services/customerLedgerService.js` | Shared ledger helpers + `recordLedgerEntry` / `loadLedgerView`, used by admin and salesperson controllers |
@@ -473,7 +474,7 @@ Supabase (PostgreSQL)
 | `client/src/pages/Customers.jsx` | Customer Credit split view: collapsible customer list (search, All/Pending/Cleared) + the open customer's ledger |
 | `client/src/components/CustomerLedgerPanel.jsx` | One customer's balance, Record Payment / Add Credit and ledger — used by the split view and `/customers/:id` |
 | `client/src/pages/CustomerCreditAggregate.jsx` | Admin Aggregated Credit: one day's customer credit split by salesperson (+ Admin) with totals; data from `GET /api/customers/daily-summary/by-salesperson` (`server/services/dailySummaryService.js`) |
-| `client/src/pages/SalesCredit.jsx` | Salesperson view at `/sales-credit`: customer list, read-only ledger, Record Payment / Add Credit |
+| `client/src/pages/SalesCredit.jsx` | Salesperson view at `/sales-credit`: customer list, ledger, Record Payment / Add Credit, edit / delete own open entries |
 | `client/src/utils/balance.js` | Customer balance presentation: owed red / settled green / advance (excess payment) purple, `formatBalance()` |
 
 ---

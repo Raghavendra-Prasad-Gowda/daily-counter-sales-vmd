@@ -90,6 +90,101 @@ test.describe('POST /api/sales-credit/customers/:id/entries', () => {
   });
 });
 
+// The India date and lock states cannot be chosen at will on a shared database.
+test.describe('editing and deleting own entries', () => {
+  const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  const PAST = '2026-01-02';
+  const url = (entryId) => `/api/sales-credit/customers/2/entries/${entryId}`;
+  const own = (date, extra = {}) => ({
+    id: 20, customer_id: 2, type: 'CREDIT_GIVEN', signed_amount: 40, payment_mode: null, note: null, entry_date: dbDate(date),
+    reverses_entry_id: null, created_by: currentUserId, created_at: new Date(), products: [], creator: { username: 'priya' }, ...extra,
+  });
+  const put = (request, data = { amount: 25 }, id = 20) => request.put(url(id), { headers: asSales(), data });
+  const del = (request, id = 20) => request.delete(url(id), { headers: asSales() });
+  const canEdit = async (request) => {
+    const res = await request.get('/api/sales-credit/customers/2/ledger', { headers: asSales() });
+    return (await res.json()).entries.map((e) => e.can_edit);
+  };
+
+  test.beforeEach(() => {
+    const m = ctx.mockPrisma;
+    m.shift.findMany.mockResolvedValue([{ id: 2 }]);
+    m.shiftLock.findMany.mockImplementation(async ({ where }) => shiftLocks.filter((l) => l.date.getTime() === where.date.getTime()));
+    m.shiftLock.upsert.mockImplementation(async ({ create }) => { shiftLocks.push({ updated_at: new Date(), ...create }); return create; });
+    m.inventoryLock.upsert.mockImplementation(async ({ create }) => { dayLocks.push({ updated_at: new Date(), ...create }); return create; });
+    m.dailyInventory.groupBy.mockResolvedValue([]);
+    m.product.findMany.mockResolvedValue([]);
+    m.customerLedgerEntry.findUnique.mockImplementation(async ({ where }) => entries.find((e) => e.id === where.id) || null);
+    m.customerLedgerEntry.findFirst.mockResolvedValue(null);
+    m.customerLedgerEntry.update.mockImplementation(async ({ where, data }) => Object.assign(entries.find((e) => e.id === where.id), data));
+    m.customerLedgerEntry.delete.mockImplementation(async ({ where }) => { entries = entries.filter((e) => e.id !== where.id); return {}; });
+  });
+
+  test("today's own entry can be edited and deleted, and both are audited", async ({ request }) => {
+    entries.push(own(today()));
+    expect(await canEdit(request)).toEqual([true]);
+    const res = await put(request);
+    expect(res.status()).toBe(200);
+    expect((await res.json()).amount).toBe(25);
+    expect((await del(request)).status()).toBe(200);
+    expect(entries.some((e) => e.id === 20)).toBe(false);
+    expect(auditLogs.map((a) => a.action)).toEqual(['LEDGER_ENTRY_UPDATED', 'LEDGER_ENTRY_DELETED']);
+  });
+
+  test("another user's entry is refused", async ({ request }) => {
+    entries.push(own(today(), { created_by: 1 }));
+    expect(await canEdit(request)).toEqual([false]);
+    expect((await put(request)).status()).toBe(403);
+    expect((await del(request)).status()).toBe(403);
+  });
+
+  test('a finalized shift or a locked day closes it', async ({ request }) => {
+    entries.push(own(today()));
+    shiftLocks.push({ shift_id: 2, date: dbDate(today()), credit_locked: true, updated_at: new Date() });
+    expect(await canEdit(request)).toEqual([false]);
+    expect((await put(request)).status()).toBe(403);
+    shiftLocks.length = 0;
+    dayLocks.push({ date: dbDate(today()), is_locked: true, locked_by: 1 });
+    expect((await del(request)).status()).toBe(403);
+    expect(entries.some((e) => e.id === 20)).toBe(true);
+  });
+
+  const manualDay = (extra = {}) => ({ date: dbDate(PAST), is_locked: false, locked_by: 1, updated_at: new Date(), ...extra });
+
+  test('a past date is closed until an admin unlocks it, and the day lock still wins', async ({ request }) => {
+    entries.push(own(PAST));
+    expect(await canEdit(request)).toEqual([false]);
+    expect((await put(request)).status()).toBe(403); // the first write closes the day and every shift
+    expect(dayLocks[0].is_locked).toBe(true);
+    expect(shiftLocks[0]).toMatchObject({ is_locked: true, credit_locked: true });
+
+    Object.assign(shiftLocks[0], { credit_locked: false, updated_at: new Date() }); // shift credit released
+    expect((await put(request)).status()).toBe(403);
+    Object.assign(dayLocks[0], manualDay()); // and the day
+    expect(await canEdit(request)).toEqual([true]);
+    expect((await put(request)).status()).toBe(200);
+  });
+
+  test('an unlock from before the last 1 AM no longer counts', async ({ request }) => {
+    entries.push(own(PAST));
+    dayLocks.push(manualDay({ updated_at: new Date('2026-01-03T00:00:00Z') }));
+    expect(await canEdit(request)).toEqual([false]);
+  });
+
+  test('a past day just unlocked by hand is open', async ({ request }) => {
+    entries.push(own(PAST));
+    dayLocks.push(manualDay());
+    expect((await del(request)).status()).toBe(200);
+  });
+
+  test('the date cannot be moved and an empty edit is refused', async ({ request }) => {
+    entries.push(own(today()));
+    expect((await put(request, { entry_date: PAST })).status()).toBe(400);
+    expect((await put(request, {})).status()).toBe(400);
+    expect((await put(request, { amount: 5 }, 999)).status()).toBe(404);
+  });
+});
+
 test.describe('rate limit', () => {
   test('entries are limited per salesperson (20 a minute), not per IP', async ({ request }) => {
     for (let i = 1; i <= 20; i++) {

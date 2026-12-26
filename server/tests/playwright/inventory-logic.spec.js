@@ -54,6 +54,9 @@ test.describe('GET /api/inventory/daily/:date — midday opening stock', () => {
 });
 
 test('POST /api/inventory/daily: finalizing a non-first shift is allowed when the previous shift is missing from the database', async ({ request }) => {
+  ctx.mockPrisma.inventoryLock.findUnique.mockResolvedValue({ is_locked: false, locked_by: 1, updated_at: new Date() }); // past date an admin unlocked
+  ctx.mockPrisma.shift.findMany.mockResolvedValue([]);
+  ctx.mockPrisma.shiftLock.findMany.mockResolvedValue([]);
   ctx.mockPrisma.product.findMany.mockImplementation(async ({ where } = {}) => (where?.id?.in ? where.id.in.map((id) => ({ id })) : [MILK]));
   ctx.mockPrisma.$transaction.mockImplementation(async (cb) =>
     cb({ dailyInventory: { upsert: async (a) => ({ id: 1, ...a.create }) }, shiftLock: { upsert: async () => ({ id: 9 }) } }));

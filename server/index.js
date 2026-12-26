@@ -40,4 +40,16 @@ app.listen(PORT, async () => {
         logger.warn('⚠️  Warning: Auto-lock on startup failed:', error.message);
         logger.info('   Server will continue running. Opening stock may be missing for some dates.');
     }
+
+    // Close the previous day soon after each 1 AM India time, without waiting for someone to open it.
+    // (lockPreviousDates logs its own errors.)
+    const { lockPreviousDates } = require('./scripts/lock-previous-dates');
+    const { lastCutoff } = require('./services/autoLockService');
+    let lockedFor = lastCutoff().day;
+    setInterval(() => {
+        const { day } = lastCutoff();
+        if (day === lockedFor) return;
+        lockedFor = day;
+        void lockPreviousDates({ triggeredBy: 'daily_timer' });
+    }, 5 * 60 * 1000).unref();
 });

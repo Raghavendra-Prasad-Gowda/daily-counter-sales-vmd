@@ -137,6 +137,134 @@ const recordLedgerEntry = async (tx, { customerId, data, entryDate, allowExcess 
     return created;
 };
 
+/**
+ * Loads an entry that may still be changed: it must belong to the customer and be a live PAYMENT,
+ * CREDIT_GIVEN or OPENING entry. Legacy REVERSAL rows, and entries that an old reversal already
+ * cancelled, are history and stay as they are.
+ */
+const loadChangeableEntry = async (tx, customerId, entryId) => {
+    const entry = await tx.customerLedgerEntry.findUnique({
+        where: { id: entryId },
+        include: { products: { select: { product_id: true, quantity: true } } }
+    });
+    if (!entry || entry.customer_id !== customerId) throw new AppError('Ledger entry not found', 404);
+    if (entry.type === LEDGER_TYPES.REVERSAL) throw new AppError('Reversal entries are history and cannot be changed', 400);
+
+    const reversal = await tx.customerLedgerEntry.findFirst({ where: { reverses_entry_id: entry.id }, select: { id: true } });
+    if (reversal) throw new AppError('This entry was already reversed, so it can no longer be changed', 400);
+    return entry;
+};
+
+const entrySnapshot = (e) => ({
+    type: e.type,
+    amount: Math.abs(Number(e.signed_amount)),
+    payment_mode: e.payment_mode,
+    note: e.note,
+    entry_date: toDateString(e.entry_date),
+    product_ids: (e.products || []).map(p => p.product_id),
+    products: (e.products || []).map(p => ({ product_id: p.product_id, quantity: p.quantity == null ? null : Number(p.quantity) }))
+});
+
+/** What a failed balance check means for this entry type, in words the person editing can act on. */
+const NEGATIVE_BALANCE_MESSAGE = {
+    [LEDGER_TYPES.PAYMENT]: 'Payment exceeds the amount owed by this customer',
+    default: 'This change would leave a payment larger than the amount owed at that date. Adjust or delete that payment first.'
+};
+const negativeBalanceMessage = (type) => NEGATIVE_BALANCE_MESSAGE[type] || NEGATIVE_BALANCE_MESSAGE.default;
+
+/** Locks the customer and loads the entry to change; `authorize(entry)` may throw to refuse the caller. */
+const openForChange = async (tx, customerId, entryId, authorize) => {
+    const customer = await lockCustomer(tx, customerId);
+    if (!customer.is_active) throw new AppError('Customer is deleted. Restore the customer first.', 400);
+
+    const entry = await loadChangeableEntry(tx, customerId, entryId);
+    if (authorize) await authorize(entry);
+    return entry;
+};
+
+/**
+ * Edits one entry inside the open transaction `tx`, with the balance rule and audit row.
+ * `source` is added to the audit row when given.
+ */
+const changeLedgerEntry = async (tx, { customerId, entryId, data, user, ip, source, authorize }) => {
+    const entry = await openForChange(tx, customerId, entryId, authorize);
+    const isPayment = entry.type === LEDGER_TYPES.PAYMENT;
+    if (!isPayment && data.payment_mode !== undefined) throw new AppError('Payment mode applies to payments only', 400);
+    const items = productItemsFrom(data);
+    if (isPayment && items !== undefined) throw new AppError('Products apply to credits, not payments', 400);
+    if (!isPayment && data.allow_excess) throw new AppError('Excess amount applies to payments only', 400);
+
+    const before = entrySnapshot(entry); // taken first so the audit trail always shows the true old values
+
+    const changes = {};
+    if (data.amount !== undefined) changes.signed_amount = isPayment ? -data.amount : data.amount;
+    if (data.entry_date !== undefined) changes.entry_date = toDbDate(data.entry_date);
+    if (data.payment_mode !== undefined) changes.payment_mode = data.payment_mode;
+    if ('note' in data) changes.note = data.note || null;
+
+    // Products already on the entry stay allowed even if the product was switched off since;
+    // only products being newly added have to be active.
+    if (items !== undefined) {
+        const already = new Set(before.product_ids);
+        await assertActiveProducts(tx, items.map(i => i.product_id).filter(pid => !already.has(pid)));
+        changes.products = { deleteMany: {}, create: linkRows(items) };
+    }
+
+    // The ledger may not go further below zero than it already was — unless a payment is being
+    // edited with allow_excess, i.e. the caller confirmed the extra is kept as an advance.
+    const all = await tx.customerLedgerEntry.findMany({
+        where: { customer_id: customerId },
+        select: { id: true, entry_date: true, signed_amount: true }
+    });
+    const after = all.map(e => (e.id === entryId ? { ...e, ...changes } : e));
+    const confirmedExcess = isPayment && data.allow_excess;
+    if (!confirmedExcess && ledgerFloor(after) < ledgerFloor(all)) throw new AppError(negativeBalanceMessage(entry.type), 400);
+
+    const result = await tx.customerLedgerEntry.update({ where: { id: entryId }, data: changes, include: ENTRY_INCLUDE });
+
+    await createAuditLog({
+        userId: user.id,
+        action: AUDIT_ACTIONS.LEDGER_ENTRY_UPDATED,
+        tableName: 'customer_ledger_entries',
+        recordId: entryId,
+        oldValues: { customer_id: customerId, ...before },
+        newValues: { customer_id: customerId, ...entrySnapshot(result), ...(source && { source }) },
+        ipAddress: ip,
+        tx
+    });
+
+    return result;
+};
+
+/** Hard-deletes one entry inside the open transaction `tx`, with the balance rule and audit row. */
+const removeLedgerEntry = async (tx, { customerId, entryId, user, ip, source, authorize }) => {
+    const entry = await openForChange(tx, customerId, entryId, authorize);
+
+    // Removing money owed (a credit or the opening balance) can leave a later payment larger than
+    // what was owed at that date; removing a payment only ever raises the balance, so it always passes.
+    const all = await tx.customerLedgerEntry.findMany({
+        where: { customer_id: customerId },
+        select: { id: true, entry_date: true, signed_amount: true }
+    });
+    if (ledgerFloor(all.filter(e => e.id !== entryId)) < ledgerFloor(all)) {
+        throw new AppError('Cannot delete: a later payment would then be larger than the amount owed. Adjust or delete that payment first.', 400);
+    }
+
+    // Product links go with the entry (ON DELETE CASCADE).
+    await tx.customerLedgerEntry.delete({ where: { id: entryId } });
+
+    await createAuditLog({
+        userId: user.id,
+        action: AUDIT_ACTIONS.LEDGER_ENTRY_DELETED,
+        tableName: 'customer_ledger_entries',
+        recordId: entryId,
+        oldValues: { customer_id: customerId, created_by: entry.created_by, ...entrySnapshot(entry) },
+        ...(source && { newValues: { source } }),
+        ipAddress: ip,
+        tx
+    });
+};
+
 /** A customer's ledger page: balance, filtered newest-first entries with running balances, paging and filter options. */
 const loadLedgerView = async (client, customerId, query) => {
     const paging = parsePaging(query);
@@ -169,5 +297,6 @@ const loadLedgerView = async (client, customerId, query) => {
 
 module.exports = {
     getIndiaDate, toDbDate, toDateString, ENTRY_INCLUDE, assertActiveProducts, productItemsFrom,
-    linkRows, productLinks, formatEntry, lockCustomer, recordLedgerEntry, loadLedgerView
+    linkRows, productLinks, formatEntry, lockCustomer, recordLedgerEntry, changeLedgerEntry, removeLedgerEntry,
+    loadLedgerView
 };

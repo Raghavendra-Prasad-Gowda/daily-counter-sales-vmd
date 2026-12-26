@@ -39,6 +39,7 @@ const ACTION_META = {
     CUSTOMER_DELETED:      { label: 'Customer Deleted',      color: 'bg-red-100 text-red-700' },
     CUSTOMER_RESTORED:     { label: 'Customer Restored',     color: 'bg-green-100 text-green-700' },
     CUSTOMER_REORDERED:    { label: 'Customer Reordered',    color: 'bg-gray-100 text-gray-600' },
+    CUSTOMER_CREDIT_RESET: { label: 'Credit Balances Reset', color: 'bg-red-100 text-red-700' },
     LEDGER_ENTRY_CREATED:  { label: 'Ledger Entry Added',    color: 'bg-blue-100 text-blue-700' },
     LEDGER_ENTRY_REVERSED: { label: 'Ledger Entry Reversed', color: 'bg-orange-100 text-orange-700' },
     LEDGER_ENTRY_UPDATED:  { label: 'Payment Edited',        color: 'bg-yellow-100 text-yellow-700' },

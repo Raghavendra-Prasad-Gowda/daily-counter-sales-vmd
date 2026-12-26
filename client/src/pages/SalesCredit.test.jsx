@@ -1,6 +1,6 @@
 /**
  * SalesCredit page tests — a salesperson finds a customer, reads the ledger and records a
- * payment or credit. There is no edit, delete or add-customer anywhere on this page.
+ * payment or credit, and edits or deletes their own open entries (`can_edit`). There is no add-customer here.
  */
 import React from 'react';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
@@ -269,5 +269,72 @@ describe('SalesCredit — recording entries', () => {
   it('links to the salesperson Daily Summary', async () => {
     render(<MemoryRouter><SalesCredit /></MemoryRouter>);
     expect(await screen.findByRole('link', { name: /Daily Summary/ })).toHaveAttribute('href', '/sales-credit/daily-summary');
+  });
+});
+
+describe('SalesCredit — editing own entries', () => {
+  const OWN = {
+    ...LEDGER,
+    entries: [
+      entry({ id: 2, type: 'PAYMENT', amount: 300, signed_amount: -300, payment_mode: 'UPI', note: 'Part', running_balance: 700, can_edit: true }),
+      entry({ can_edit: true, products: [{ id: 99, name: 'Old Curd', unit: 'Cups', quantity: 2 }] }),
+      entry({ id: 3, can_edit: false }),
+    ],
+  };
+  const open = async (action, row = 0) => {
+    api.get.mockImplementation((url) => route(url, { ledger: OWN }));
+    await openRavi();
+    fireEvent.click(screen.getAllByRole('button', { name: action })[row]);
+  };
+
+  it('offers edit and delete only on entries the server marks editable', async () => {
+    api.get.mockImplementation((url) => route(url, { ledger: OWN }));
+    await openRavi();
+    expect(screen.getAllByRole('button', { name: 'Edit entry' })).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: 'Delete entry' })).toHaveLength(2);
+  });
+
+  it('shows the values of entries locked for editing in bold', async () => {
+    api.get.mockImplementation((url) => route(url, { ledger: OWN }));
+    await openRavi();
+    const rows = within(screen.getByLabelText('Ledger entries')).getAllByRole('row').slice(1);
+    expect(rows.map((r) => r.classList.contains('font-bold'))).toEqual([false, false, true]);
+  });
+
+  it('saves a payment edit with the date fixed, confirming any excess', async () => {
+    api.put.mockImplementation(() => resolved({}));
+    await open('Edit entry');
+    const form = modalForm('Edit Payment');
+    expect(fieldByLabel(form, 'Date')).toBeDisabled();
+    expect(fieldByLabel(form, 'Amount')).toHaveValue(300);
+    expect(screen.queryByText(/saved as advance/)).not.toBeInTheDocument();
+    fireEvent.change(fieldByLabel(form, 'Amount'), { target: { value: '1200' } });
+    expect(screen.getByText(/extra ₹200.00 will be saved as advance/)).toBeInTheDocument();
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.put).toHaveBeenCalledWith('/api/sales-credit/customers/7/entries/2', { amount: 1200, note: 'Part', payment_mode: 'UPI', allow_excess: true }));
+    expect(await screen.findByText('Entry updated')).toBeInTheDocument();
+  });
+
+  it('saves a credit edit, keeping a product that is switched off', async () => {
+    api.put.mockImplementation(() => resolved({}));
+    await open('Edit entry', 1);
+    fireEvent.click(within(modalForm('Edit Credit')).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.put).toHaveBeenCalledWith('/api/sales-credit/customers/7/entries/1', { amount: 1000, note: '', products: [{ product_id: 99, quantity: 2 }] }));
+  });
+
+  it('deletes after confirmation', async () => {
+    api.delete.mockImplementation(() => resolved({}));
+    await open('Delete entry');
+    expect(api.delete).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(api.delete).toHaveBeenCalledWith('/api/sales-credit/customers/7/entries/2'));
+    expect(await screen.findByText('Entry deleted')).toBeInTheDocument();
+  });
+
+  it('shows the server refusal when a delete is no longer allowed', async () => {
+    api.delete.mockImplementation(() => rejected('Your shift has been finalized', 403));
+    await open('Delete entry');
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(await screen.findByText('Your shift has been finalized')).toBeInTheDocument();
   });
 });

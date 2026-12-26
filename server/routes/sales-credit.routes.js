@@ -5,7 +5,7 @@ const controller = require('../controllers/sales-credit.controller');
 const { verifyToken, isSalesperson } = require('../middleware/auth.middleware');
 const { limitFromEnv } = require('../utils/rateLimitConfig');
 
-// Salesperson customer credit: read customers + ledger, create entries. No edit, no delete, no customer changes.
+// Salesperson customer credit: read customers + ledger, create entries, edit / delete their own while the date is open. No customer changes.
 // Money-recording writes are also limited per user (not per IP — shop devices share one).
 const entryLimiter = rateLimit({
     windowMs: 60 * 1000,
@@ -23,5 +23,7 @@ router.get('/daily-summary', [verifyToken, isSalesperson], controller.getDailySu
 router.get('/report', [verifyToken, isSalesperson], controller.getReport);
 router.get('/customers/:id/ledger', [verifyToken, isSalesperson], controller.getCustomerLedger);
 router.post('/customers/:id/entries', [verifyToken, isSalesperson, entryLimiter], controller.createEntry);
+router.put('/customers/:id/entries/:entryId', [verifyToken, isSalesperson, entryLimiter], controller.updateEntry);
+router.delete('/customers/:id/entries/:entryId', [verifyToken, isSalesperson, entryLimiter], controller.deleteEntry);
 
 module.exports = router;
