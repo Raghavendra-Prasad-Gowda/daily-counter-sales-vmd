@@ -344,3 +344,31 @@ test.describe('PUT and DELETE /api/customers/:id/entries/:entryId — credits an
   });
 });
 
+
+test.describe('POST /api/customers/reset — the all-customers wipe (never run against a live database)', () => {
+  test('deletes every entry and audits each customer\'s old balance', async ({ request }) => {
+    ctx.mockPrisma.user.count.mockResolvedValue(1); // the super admin flag is re-checked in the database
+    ctx.mockPrisma.customerLedgerEntry.deleteMany = async ({ where }) => {
+      const before = entries.length;
+      entries = entries.filter((e) => !matchesWhere(e, where));
+      return { count: before - entries.length };
+    };
+    let audit;
+    ctx.mockPrisma.auditLog.create.mockImplementation(async ({ data }) => { audit = data; });
+    entries.push(
+      { id: 1, customer_id: 1, signed_amount: 100 },
+      { id: 2, customer_id: 1, signed_amount: -40 },
+      { id: 3, customer_id: 2, signed_amount: -5 },
+    );
+    const headers = { Authorization: `Bearer ${makeToken(1, 'admin', true)}` };
+    const res = await request.post('/api/customers/reset', { headers, data: { all: true, confirm: 'RESET' } });
+    expect(res.status()).toBe(200);
+    expect(await res.json()).toEqual({ customers_reset: 2, entries_deleted: 3 });
+    expect(entries).toHaveLength(0);
+    expect(audit.action).toBe('CUSTOMER_CREDIT_RESET');
+    expect(JSON.parse(audit.old_values).customers).toEqual([
+      { customer_id: 1, entries: 2, balance: 60 },
+      { customer_id: 2, entries: 1, balance: -5 },
+    ]);
+  });
+});

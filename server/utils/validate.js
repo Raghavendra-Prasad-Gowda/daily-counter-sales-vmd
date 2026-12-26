@@ -190,6 +190,13 @@ const schemas = {
         mobile: customerMobile,
     }).strict(), // an old client still sending opening_balance gets a clear 400 instead of silently losing it
 
+    // Wipe ledger history: exactly one of one customer or all of them, with the word RESET typed.
+    resetCustomerCredit: z.object({
+        customer_id: z.number().int().positive().optional(),
+        all: z.literal(true).optional(),
+        confirm: z.literal('RESET', { errorMap: () => ({ message: 'Type RESET to confirm' }) }),
+    }).strict().refine((v) => (v.customer_id === undefined) !== (v.all === undefined), { message: 'Send either customer_id or all: true' }),
+
     // The customers in their new top-to-bottom order (the whole list while reordering, or any subset).
     reorderCustomers: z.object({
         customerIds: z.array(z.number().int().positive('Customer ID must be a positive integer'))

@@ -420,6 +420,45 @@ const restoreCustomer = asyncHandler(async (req, res) => {
     res.status(200).json(result);
 });
 
+/**
+ * Super admin only: permanently delete every ledger entry of one customer, or of every customer
+ * (inactive ones included), leaving the balance at zero. The customers themselves are kept.
+ */
+const resetCredit = asyncHandler(async (req, res) => {
+    const data = validate(schemas.resetCustomerCredit, req, res);
+    if (!data) return;
+
+    const result = await prisma.$transaction(async (tx) => {
+        // Row locks stop an entry being recorded between reading the totals and deleting.
+        if (data.all) await tx.$queryRaw`SELECT id FROM customers FOR UPDATE`;
+        else await lockCustomer(tx, data.customer_id);
+
+        const where = data.all ? {} : { customer_id: data.customer_id };
+        const entries = await tx.customerLedgerEntry.findMany({ where, select: { customer_id: true, signed_amount: true } });
+        const byCustomer = new Map();
+        for (const e of entries) byCustomer.set(e.customer_id, [...(byCustomer.get(e.customer_id) || []), e]);
+
+        const { count } = await tx.customerLedgerEntry.deleteMany({ where });
+
+        await createAuditLog({
+            userId: req.user.id,
+            action: AUDIT_ACTIONS.CUSTOMER_CREDIT_RESET,
+            tableName: 'customer_ledger_entries',
+            recordId: data.all ? null : data.customer_id,
+            oldValues: {
+                customers: [...byCustomer].map(([id, rows]) => ({ customer_id: id, entries: rows.length, balance: sumBalance(rows) }))
+            },
+            newValues: { scope: data.all ? 'all' : 'customer', entries_deleted: count },
+            ipAddress: req.ip,
+            tx
+        });
+
+        return { customers_reset: byCustomer.size, entries_deleted: count };
+    }, { timeout: DB_TRANSACTION_TIMEOUT_MS });
+
+    res.status(200).json(result);
+});
+
 const getCustomerLedger = asyncHandler(async (req, res) => {
     const id = parseId(req.params.id, 'Customer ID');
     res.status(200).json(await loadLedgerView(prisma, id, req.query));
@@ -485,5 +524,6 @@ module.exports = {
     getCustomerLedger,
     createLedgerEntry,
     updateLedgerEntry,
-    deleteLedgerEntry
+    deleteLedgerEntry,
+    resetCredit
 };

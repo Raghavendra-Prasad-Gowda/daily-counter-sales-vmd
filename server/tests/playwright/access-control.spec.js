@@ -50,6 +50,7 @@ const ROUTES = [
   ['PUT', '/api/customers/1', 'admin'],
   ['DELETE', '/api/customers/1', 'admin'],
   ['PATCH', '/api/customers/reorder', 'admin'],
+  ['POST', '/api/customers/reset', 'super'],
   ['PATCH', '/api/customers/1/restore', 'admin'],
   ['GET', '/api/customers/1/ledger', 'admin'],
   ['POST', '/api/customers/1/entries', 'admin'],

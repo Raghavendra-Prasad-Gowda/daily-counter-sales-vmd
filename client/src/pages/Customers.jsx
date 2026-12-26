@@ -9,6 +9,8 @@ import Notification from '../components/Notification';
 import InlineLoader from '../components/InlineLoader';
 import ConfirmationModal from '../components/ConfirmationModal';
 import CustomerLedgerPanel from '../components/CustomerLedgerPanel';
+import ResetBalancesModal from '../components/ResetBalancesModal';
+import { useAuth } from '../context/AuthContext';
 import { formatRupees } from '../utils/constants';
 import { balanceTextClass, balanceAvatarClass, formatBalance } from '../utils/balance';
 
@@ -66,6 +68,8 @@ const SortableCustomerItem = ({ customer, reorder, position, total, onMove, chil
 };
 
 const Customers = () => {
+    const isSuperAdmin = useAuth()?.user?.isSuperAdmin;
+    const [resetOpen, setResetOpen] = useState(false);
     const [customers, setCustomers] = useState([]);
     const [totalOutstanding, setTotalOutstanding] = useState(0);
     const [pendingCount, setPendingCount] = useState(0);
@@ -353,6 +357,16 @@ const Customers = () => {
                             <Plus className="w-4 h-4 sm:w-5 sm:h-5 mr-1 sm:mr-2" />
                             Add Customer
                         </button>
+                        {isSuperAdmin && (
+                            <button
+                                onClick={() => setResetOpen(true)}
+                                disabled={reorderMode}
+                                className="flex-1 sm:flex-none flex items-center justify-center whitespace-nowrap text-sm sm:text-base px-3 sm:px-4 py-2 bg-white text-red-700 border border-red-200 rounded-lg hover:bg-red-50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                            >
+                                <RotateCcw className="w-4 h-4 sm:w-5 sm:h-5 mr-1 sm:mr-2" />
+                                Reset Balances
+                            </button>
+                        )}
                     </div>
                 </div>
             </div>
@@ -597,6 +611,19 @@ const Customers = () => {
 
             {notification && (
                 <Notification type={notification.type} message={notification.message} onClose={() => setNotification(null)} />
+            )}
+
+            {resetOpen && (
+                <ResetBalancesModal
+                    onClose={() => setResetOpen(false)}
+                    onError={(message) => setNotification({ type: 'error', message })}
+                    onDone={({ entries_deleted: count }) => {
+                        setResetOpen(false);
+                        setNotification({ type: 'success', message: `Balances reset: ${count} ${count === 1 ? 'entry' : 'entries'} deleted` });
+                        setLedgerVersion((v) => v + 1);
+                        fetchCustomers();
+                    }}
+                />
             )}
 
             <ConfirmationModal

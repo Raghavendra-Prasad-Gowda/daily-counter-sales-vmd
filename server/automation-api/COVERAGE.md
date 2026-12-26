@@ -46,6 +46,8 @@
 
 ## Customer credit
 
+`customers-reset.spec.ts`: super admin reset of one customer, role and body refusals, auto-lock refusal and admin unlock. The all-customers reset is mocked only (`server/tests/playwright/customers.spec.js`), because run live it would wipe the target database.
+
 | Mocked spec (tests) | Status | Realtime spec | Still missing |
 |---|---|---|---|
 | `customers` (157) | ✅ | `customers`, `customers-rules` | Done in batch 1: create/update/delete/restore rules, search, status and activity filters, paging, list totals, reorder, entry create/edit/delete rules (balance floor, `allow_excess`, products and quantities), ledger paging and column filters, statement, report, daily-summary (views, totals, advance), by-salesperson. Audit rows for entry edit / delete and customer delete / restore are asserted, and the removed `…/reverse` route is a 404 that changes nothing. Not covered: legacy `REVERSAL` rows and `OPENING` entries (cannot be created through the API, so they stay mocked) |

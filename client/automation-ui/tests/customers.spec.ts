@@ -170,3 +170,30 @@ test.describe('Customer list', () => {
     void first;
   });
 });
+
+// Resetting deletes history for good: only ever choose a customer this test created, never "All customers".
+test.describe('Reset balances (super admin)', () => {
+  test('the super admin clears one customer\'s history; an ordinary admin has no such button', async ({ superPage, adminPage, adminApi, make }) => {
+    const customer = await make.customer();
+    await make.entry(customer.id, { type: 'CREDIT_GIVEN', amount: 450 });
+
+    const plain = new CustomersPage(adminPage);
+    await plain.open();
+    await expect(adminPage.getByRole('button', { name: 'Add Customer' })).toBeVisible();
+    await expect(adminPage.getByRole('button', { name: 'Reset Balances' })).toHaveCount(0);
+
+    const customers = new CustomersPage(superPage);
+    await customers.open();
+    await customers.openCustomer(customer.name);
+    await customers.ledger.expectBalance('Balance owed', '₹450.00');
+    await superPage.getByRole('button', { name: 'Reset Balances' }).click();
+    const dialog = superPage.getByRole('dialog', { name: 'Reset credit balances' });
+    await dialog.getByLabel('Customer').selectOption({ label: customer.name });
+    await expect(dialog.getByRole('button', { name: 'Delete entries' })).toBeDisabled();
+    await dialog.getByLabel('Type RESET to confirm').fill('RESET');
+    await dialog.getByRole('button', { name: 'Delete entries' }).click();
+    await new Common(superPage).expectSuccess('Balances reset: 1 entry deleted');
+    await expect(customers.item(customer.name)).toContainText('₹0.00');
+    expect((await adminApi.must('GET', `/api/customers/${customer.id}/ledger`)).entries).toHaveLength(0);
+  });
+});

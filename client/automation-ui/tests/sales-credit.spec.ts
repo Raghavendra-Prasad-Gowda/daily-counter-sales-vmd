@@ -101,6 +101,22 @@ test.describe('Salesperson customer credit', () => {
     await expect(page.getByTestId('balance')).toHaveText('₹60.00');
   });
 
+  test('entries the salesperson cannot edit are shown in bold; their own open entry is not', async ({ salesPage, make }) => {
+    const customer = await make.customer();
+    await make.entry(customer.id, { type: 'CREDIT_GIVEN', amount: 90 }); // added by the admin: locked for the salesperson
+
+    const customers = new CustomersPage(salesPage);
+    await customers.open('/sales-credit');
+    await customers.openCustomer(customer.name);
+    const form = await customers.ledger.addCredit('30');
+    await form.getByRole('button', { name: 'Save' }).click();
+    await new Common(salesPage).expectSuccess('Credit recorded');
+
+    const rows = salesPage.getByLabel('Ledger entries').getByRole('row');
+    await expect(rows.filter({ hasText: '+₹90.00' })).toHaveCSS('font-weight', '700');
+    await expect(rows.filter({ hasText: '+₹30.00' })).toHaveCSS('font-weight', '400');
+  });
+
   test('when the admin locks customer credit for the shift today, the page is read-only @shared-state', async ({ salesPage, adminApi, make, run, onCleanup }) => {
     const customer = await make.customer();
     const today = istDate();
