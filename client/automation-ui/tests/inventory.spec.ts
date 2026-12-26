@@ -1,3 +1,5 @@
+import crypto from 'node:crypto';
+import { istDate } from '../src/dates';
 import { test, expect } from '../src/fixtures';
 import { InventoryPage } from '../src/pages/inventory';
 
@@ -111,6 +113,28 @@ test.describe('Stock entry (salesperson)', () => {
     await expect(sheet.received(day.product.name)).toBeDisabled();
     await expect(sheet.received(day.product.name)).toHaveValue('6');
     await expect(sheet.saveButton()).toBeDisabled();
+  });
+});
+
+test.describe('Auto-lock', () => {
+  test('a past date nobody unlocked is closed to the salesperson until the admin unlocks the day and the shift', async ({ salesPage, adminApi, run, onCleanup }) => {
+    const indiaHour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', hour12: false }).format(new Date()));
+    test.skip(indiaHour < 1, 'before 1 AM India nothing is auto-locked');
+    const date = istDate(-(3650 + crypto.randomInt(0, 33000)));
+    onCleanup(() => adminApi.del(`/api/inventory/lock/${date}`));
+    const banner = salesPage.getByText('This inventory sheet is locked for the day');
+
+    const sheet = new InventoryPage(salesPage);
+    await sheet.open(date);
+    await expect(banner).toBeVisible();
+    await expect(sheet.saveButton()).toBeDisabled();
+
+    await adminApi.must('DELETE', `/api/inventory/lock/${date}`);
+    await adminApi.must('DELETE', `/api/inventory/lock/shift-lock/${date}/${run.sales!.shiftId}`);
+    await salesPage.reload();
+    await sheet.open(date);
+    await expect(banner).toHaveCount(0);
+    await expect(sheet.saveButton()).toBeEnabled();
   });
 });
 

@@ -194,6 +194,12 @@ export const test = base.extend<Fixtures, WorkerFixtures>({
       await admin.dispose();
     });
 
+    // A past day is closed to salespersons until an admin unlocks it (the unlock holds until the next 1 AM India time).
+    for (const open of [date, nextDate]) {
+      expect((await admin.post(`/api/inventory/lock/${open}`)).status).toBe(200);
+      expect((await admin.del(`/api/inventory/lock/${open}`)).status).toBe(200);
+    }
+
     const morning = await Api.create(run.salesToken);
     onCleanup(() => morning.dispose());
     const save = (who: Api, fields: Record<string, unknown>, finalize = false) =>

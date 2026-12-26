@@ -4,9 +4,9 @@ import { Common, field } from '../src/pages/common';
 import { CustomersPage } from '../src/pages/customers';
 import { istDate } from '../src/dates';
 
-// The salesperson's Customer Credit page (/sales-credit): read every customer, record credit and payments, never edit.
+// The salesperson's Customer Credit page (/sales-credit): read every customer, record credit and payments, correct their own open entries.
 test.describe('Salesperson customer credit', () => {
-  test('a salesperson records a credit and a payment; the ledger is read-only and the admin sees who added them', async ({ salesPage, adminPage, make, run }) => {
+  test('a salesperson records a credit and a payment; can correct them, and the admin sees who added them', async ({ salesPage, adminPage, make, run }) => {
     const customer = await make.customer();
     const product = await make.product({ unit: 'Packets' });
     const page = salesPage;
@@ -35,18 +35,26 @@ test.describe('Salesperson customer credit', () => {
     await expect(customers.ledger.row(0).nth(5)).toHaveText('−₹200.00');
     await expect(customers.ledger.row(1).nth(2)).toHaveText(`${product.name} × 12 Packets`);
     await expect(customers.ledger.row(1).nth(4)).toHaveText(run.sales!.username);
-    // No corrections from the salesperson side.
-    await expect(page.getByRole('button', { name: 'Edit entry' })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Delete entry' })).toHaveCount(0);
+    // Their own entries of today can be corrected.
+    await expect(page.getByRole('button', { name: 'Edit entry' })).toHaveCount(2);
+    await page.getByRole('button', { name: 'Edit entry' }).first().click();
+    const edit = customers.ledger.form('Edit Payment');
+    await customers.ledger.amount(edit).fill('220');
+    await edit.getByRole('button', { name: 'Save' }).click();
+    await new Common(page).expectSuccess('Entry updated');
+    await expect(page.getByTestId('balance')).toHaveText('₹260.00');
+    await page.getByRole('button', { name: 'Delete entry' }).first().click();
+    await page.getByRole('button', { name: 'Delete', exact: true }).click();
+    await new Common(page).expectSuccess('Entry deleted');
+    await expect(page.getByTestId('balance')).toHaveText('₹480.00');
     await expect(page.getByRole('button', { name: 'Add Customer' })).toHaveCount(0);
 
     // The admin sees the same two entries, credited to the salesperson.
     const admin = new CustomersPage(adminPage);
     await admin.open();
     await admin.openCustomer(customer.name);
-    await admin.ledger.expectBalance('Balance owed', '₹280.00');
+    await admin.ledger.expectBalance('Balance owed', '₹480.00');
     await expect(admin.ledger.row(0).nth(4)).toHaveText(run.sales!.username);
-    await expect(admin.ledger.row(1).nth(4)).toHaveText(run.sales!.username);
   });
 
   test('a salesperson collecting more than is owed is told the extra becomes an advance', async ({ salesPage, make }) => {
@@ -91,6 +99,22 @@ test.describe('Salesperson customer credit', () => {
     await form.getByRole('button', { name: 'Save' }).click();
     await new Common(page).expectSuccess('Credit recorded');
     await expect(page.getByTestId('balance')).toHaveText('₹60.00');
+  });
+
+  test('entries the salesperson cannot edit are shown in bold; their own open entry is not', async ({ salesPage, make }) => {
+    const customer = await make.customer();
+    await make.entry(customer.id, { type: 'CREDIT_GIVEN', amount: 90 }); // added by the admin: locked for the salesperson
+
+    const customers = new CustomersPage(salesPage);
+    await customers.open('/sales-credit');
+    await customers.openCustomer(customer.name);
+    const form = await customers.ledger.addCredit('30');
+    await form.getByRole('button', { name: 'Save' }).click();
+    await new Common(salesPage).expectSuccess('Credit recorded');
+
+    const rows = salesPage.getByLabel('Ledger entries').getByRole('row');
+    await expect(rows.filter({ hasText: '+₹90.00' })).toHaveCSS('font-weight', '700');
+    await expect(rows.filter({ hasText: '+₹30.00' })).toHaveCSS('font-weight', '400');
   });
 
   test('when the admin locks customer credit for the shift today, the page is read-only @shared-state', async ({ salesPage, adminApi, make, run, onCleanup }) => {

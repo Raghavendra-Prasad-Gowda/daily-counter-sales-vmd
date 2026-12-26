@@ -23,13 +23,13 @@ const { DB_TRANSACTION_TIMEOUT_MS, LEDGER_TYPES } = require('../utils/constants'
 const { createAuditLog, AUDIT_ACTIONS } = require('../utils/auditLog');
 const { parsePaging, buildPagination } = require('../utils/pagination');
 const { parseLedgerFilters, applyLedgerFilters, buildFilterOptions } = require('../utils/ledgerFilters');
-const { toPaise, fromPaise, withRunningBalance, sumBalance, ledgerFloor } = require('../utils/customerLedger');
+const { toPaise, fromPaise, withRunningBalance, sumBalance } = require('../utils/customerLedger');
 
 const { loadDailySummary, loadDailySummaryBySalesperson } = require('../services/dailySummaryService');
 const { loadCreditReport, reportDate } = require('../services/creditReportService');
 const {
-    getIndiaDate, toDbDate, toDateString, ENTRY_INCLUDE, assertActiveProducts, productItemsFrom,
-    linkRows, productLinks, formatEntry, lockCustomer, recordLedgerEntry, loadLedgerView
+    getIndiaDate, toDbDate, ENTRY_INCLUDE, formatEntry, lockCustomer, recordLedgerEntry, changeLedgerEntry,
+    removeLedgerEntry, loadLedgerView
 } = require('../services/customerLedgerService');
 
 const assertNameAvailable = async (tx, name, excludeId = null) => {
@@ -420,6 +420,45 @@ const restoreCustomer = asyncHandler(async (req, res) => {
     res.status(200).json(result);
 });
 
+/**
+ * Super admin only: permanently delete every ledger entry of one customer, or of every customer
+ * (inactive ones included), leaving the balance at zero. The customers themselves are kept.
+ */
+const resetCredit = asyncHandler(async (req, res) => {
+    const data = validate(schemas.resetCustomerCredit, req, res);
+    if (!data) return;
+
+    const result = await prisma.$transaction(async (tx) => {
+        // Row locks stop an entry being recorded between reading the totals and deleting.
+        if (data.all) await tx.$queryRaw`SELECT id FROM customers FOR UPDATE`;
+        else await lockCustomer(tx, data.customer_id);
+
+        const where = data.all ? {} : { customer_id: data.customer_id };
+        const entries = await tx.customerLedgerEntry.findMany({ where, select: { customer_id: true, signed_amount: true } });
+        const byCustomer = new Map();
+        for (const e of entries) byCustomer.set(e.customer_id, [...(byCustomer.get(e.customer_id) || []), e]);
+
+        const { count } = await tx.customerLedgerEntry.deleteMany({ where });
+
+        await createAuditLog({
+            userId: req.user.id,
+            action: AUDIT_ACTIONS.CUSTOMER_CREDIT_RESET,
+            tableName: 'customer_ledger_entries',
+            recordId: data.all ? null : data.customer_id,
+            oldValues: {
+                customers: [...byCustomer].map(([id, rows]) => ({ customer_id: id, entries: rows.length, balance: sumBalance(rows) }))
+            },
+            newValues: { scope: data.all ? 'all' : 'customer', entries_deleted: count },
+            ipAddress: req.ip,
+            tx
+        });
+
+        return { customers_reset: byCustomer.size, entries_deleted: count };
+    }, { timeout: DB_TRANSACTION_TIMEOUT_MS });
+
+    res.status(200).json(result);
+});
+
 const getCustomerLedger = asyncHandler(async (req, res) => {
     const id = parseId(req.params.id, 'Customer ID');
     res.status(200).json(await loadLedgerView(prisma, id, req.query));
@@ -443,41 +482,6 @@ const createLedgerEntry = asyncHandler(async (req, res) => {
     res.status(201).json(formatEntry(entry));
 });
 
-/**
- * Loads an entry that may still be changed: it must belong to the customer and be a live PAYMENT,
- * CREDIT_GIVEN or OPENING entry. Legacy REVERSAL rows, and entries that an old reversal already
- * cancelled, are history and stay as they are.
- */
-const loadChangeableEntry = async (tx, customerId, entryId) => {
-    const entry = await tx.customerLedgerEntry.findUnique({
-        where: { id: entryId },
-        include: { products: { select: { product_id: true, quantity: true } } }
-    });
-    if (!entry || entry.customer_id !== customerId) throw new AppError('Ledger entry not found', 404);
-    if (entry.type === LEDGER_TYPES.REVERSAL) throw new AppError('Reversal entries are history and cannot be changed', 400);
-
-    const reversal = await tx.customerLedgerEntry.findFirst({ where: { reverses_entry_id: entry.id }, select: { id: true } });
-    if (reversal) throw new AppError('This entry was already reversed, so it can no longer be changed', 400);
-    return entry;
-};
-
-const entrySnapshot = (e) => ({
-    type: e.type,
-    amount: Math.abs(Number(e.signed_amount)),
-    payment_mode: e.payment_mode,
-    note: e.note,
-    entry_date: toDateString(e.entry_date),
-    product_ids: (e.products || []).map(p => p.product_id),
-    products: (e.products || []).map(p => ({ product_id: p.product_id, quantity: p.quantity == null ? null : Number(p.quantity) }))
-});
-
-/** What a failed balance check means for this entry type, in words the person editing can act on. */
-const NEGATIVE_BALANCE_MESSAGE = {
-    [LEDGER_TYPES.PAYMENT]: 'Payment exceeds the amount owed by this customer',
-    default: 'This change would leave a payment larger than the amount owed at that date. Adjust or delete that payment first.'
-};
-const negativeBalanceMessage = (type) => NEGATIVE_BALANCE_MESSAGE[type] || NEGATIVE_BALANCE_MESSAGE.default;
-
 const updateLedgerEntry = asyncHandler(async (req, res) => {
     const id = parseId(req.params.id, 'Customer ID');
     const entryId = parseId(req.params.entryId, 'Entry ID');
@@ -486,58 +490,10 @@ const updateLedgerEntry = asyncHandler(async (req, res) => {
 
     if (data.entry_date && data.entry_date > getIndiaDate()) throw new AppError('Entry date cannot be in the future', 400);
 
-    const updated = await prisma.$transaction(async (tx) => {
-        const customer = await lockCustomer(tx, id);
-        if (!customer.is_active) throw new AppError('Customer is deleted. Restore the customer first.', 400);
-
-        const entry = await loadChangeableEntry(tx, id, entryId);
-        const isPayment = entry.type === LEDGER_TYPES.PAYMENT;
-        if (!isPayment && data.payment_mode !== undefined) throw new AppError('Payment mode applies to payments only', 400);
-        const items = productItemsFrom(data);
-        if (isPayment && items !== undefined) throw new AppError('Products apply to credits, not payments', 400);
-        if (!isPayment && data.allow_excess) throw new AppError('Excess amount applies to payments only', 400);
-
-        const before = entrySnapshot(entry); // taken first so the audit trail always shows the true old values
-
-        const changes = {};
-        if (data.amount !== undefined) changes.signed_amount = isPayment ? -data.amount : data.amount;
-        if (data.entry_date !== undefined) changes.entry_date = toDbDate(data.entry_date);
-        if (data.payment_mode !== undefined) changes.payment_mode = data.payment_mode;
-        if ('note' in data) changes.note = data.note || null;
-
-        // Products already on the entry stay allowed even if the product was switched off since;
-        // only products being newly added have to be active.
-        if (items !== undefined) {
-            const already = new Set(before.product_ids);
-            await assertActiveProducts(tx, items.map(i => i.product_id).filter(pid => !already.has(pid)));
-            changes.products = { deleteMany: {}, create: linkRows(items) };
-        }
-
-        // The ledger may not go further below zero than it already was — unless a payment is being
-        // edited with allow_excess, i.e. the caller confirmed the extra is kept as an advance.
-        const all = await tx.customerLedgerEntry.findMany({
-            where: { customer_id: id },
-            select: { id: true, entry_date: true, signed_amount: true }
-        });
-        const after = all.map(e => (e.id === entryId ? { ...e, ...changes } : e));
-        const confirmedExcess = isPayment && data.allow_excess;
-        if (!confirmedExcess && ledgerFloor(after) < ledgerFloor(all)) throw new AppError(negativeBalanceMessage(entry.type), 400);
-
-        const result = await tx.customerLedgerEntry.update({ where: { id: entryId }, data: changes, include: ENTRY_INCLUDE });
-
-        await createAuditLog({
-            userId: req.user.id,
-            action: AUDIT_ACTIONS.LEDGER_ENTRY_UPDATED,
-            tableName: 'customer_ledger_entries',
-            recordId: entryId,
-            oldValues: { customer_id: id, ...before },
-            newValues: { customer_id: id, ...entrySnapshot(result) },
-            ipAddress: req.ip,
-            tx
-        });
-
-        return result;
-    }, { timeout: DB_TRANSACTION_TIMEOUT_MS });
+    const updated = await prisma.$transaction(
+        (tx) => changeLedgerEntry(tx, { customerId: id, entryId, data, user: req.user, ip: req.ip }),
+        { timeout: DB_TRANSACTION_TIMEOUT_MS }
+    );
 
     res.status(200).json(formatEntry(updated));
 });
@@ -546,35 +502,10 @@ const deleteLedgerEntry = asyncHandler(async (req, res) => {
     const id = parseId(req.params.id, 'Customer ID');
     const entryId = parseId(req.params.entryId, 'Entry ID');
 
-    await prisma.$transaction(async (tx) => {
-        const customer = await lockCustomer(tx, id);
-        if (!customer.is_active) throw new AppError('Customer is deleted. Restore the customer first.', 400);
-
-        const entry = await loadChangeableEntry(tx, id, entryId);
-
-        // Removing money owed (a credit or the opening balance) can leave a later payment larger than
-        // what was owed at that date; removing a payment only ever raises the balance, so it always passes.
-        const all = await tx.customerLedgerEntry.findMany({
-            where: { customer_id: id },
-            select: { id: true, entry_date: true, signed_amount: true }
-        });
-        if (ledgerFloor(all.filter(e => e.id !== entryId)) < ledgerFloor(all)) {
-            throw new AppError('Cannot delete: a later payment would then be larger than the amount owed. Adjust or delete that payment first.', 400);
-        }
-
-        // Product links go with the entry (ON DELETE CASCADE).
-        await tx.customerLedgerEntry.delete({ where: { id: entryId } });
-
-        await createAuditLog({
-            userId: req.user.id,
-            action: AUDIT_ACTIONS.LEDGER_ENTRY_DELETED,
-            tableName: 'customer_ledger_entries',
-            recordId: entryId,
-            oldValues: { customer_id: id, created_by: entry.created_by, ...entrySnapshot(entry) },
-            ipAddress: req.ip,
-            tx
-        });
-    }, { timeout: DB_TRANSACTION_TIMEOUT_MS });
+    await prisma.$transaction(
+        (tx) => removeLedgerEntry(tx, { customerId: id, entryId, user: req.user, ip: req.ip }),
+        { timeout: DB_TRANSACTION_TIMEOUT_MS }
+    );
 
     res.status(200).json({ message: 'Entry deleted' });
 });
@@ -593,5 +524,6 @@ module.exports = {
     getCustomerLedger,
     createLedgerEntry,
     updateLedgerEntry,
-    deleteLedgerEntry
+    deleteLedgerEntry,
+    resetCredit
 };

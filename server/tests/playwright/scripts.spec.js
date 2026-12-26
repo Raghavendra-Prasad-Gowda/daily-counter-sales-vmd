@@ -32,6 +32,7 @@ test.describe('lock-previous-dates', () => {
 
   let lockUpserts;
   let invUpserts;
+  let shiftUpserts;
   let audit;
   let batches;
 
@@ -46,10 +47,14 @@ test.describe('lock-previous-dates', () => {
     p.dailyInventory.upsert.mockImplementation(invUpserts);
     p.dailyInventory.groupBy.mockResolvedValue([{ product_id: 1, _sum: { night_stock: '9' } }]);
     p.shift.findFirst.mockResolvedValue(SHIFTS.evening);
+    p.shift.findMany.mockResolvedValue([{ id: 1 }, { id: 2 }]);
+    p.shiftLock.findMany.mockResolvedValue([]);
+    shiftUpserts = recorder(async () => ({}));
+    p.shiftLock.upsert.mockImplementation(shiftUpserts);
     p.user.findMany.mockResolvedValue([{ id: 30 }]);
     p.product.findMany.mockResolvedValue([{ id: 1 }, { id: 2 }]);
     p.auditLog.create.mockImplementation(audit);
-    p.$transaction.mockImplementation(async (ops, opts) => { batches.push(opts); return Promise.all(ops); });
+    p.$transaction.mockImplementation(async (cb, opts) => { batches.push(opts); return cb(p); });
   });
 
   const dates = (...ds) => ctx.mockPrisma.dailyInventory.findMany.mockResolvedValue(ds.map((d) => ({ date: new RealDate(d) })));
@@ -72,7 +77,10 @@ test.describe('lock-previous-dates', () => {
 
     expect(audit.calls).toHaveLength(2);
     expect(audit.calls[0][0].data).toMatchObject({ action: 'AUTO_LOCKED', user_id: 1 });
-    expect(JSON.parse(audit.calls[0][0].data.new_values)).toEqual({ date: '2025-03-07', triggered_by: 'server_startup' });
+    expect(JSON.parse(audit.calls[0][0].data.new_values)).toEqual({ date: '2025-03-07', triggered_by: 'server_startup', shift_ids: [1, 2] });
+    // every shift of each day is closed for stock and credit, submitted or not
+    expect(shiftUpserts.calls).toHaveLength(4);
+    expect(shiftUpserts.calls[0][0].create).toMatchObject({ is_locked: true, credit_locked: true, locked_by: null });
   });
 
   test('uses only the last shift\'s users for the propagated night stock', async () => {
@@ -84,12 +92,12 @@ test.describe('lock-previous-dates', () => {
     expect(grouped.calls[0][0].where.is_system_row).toBe(false);
   });
 
-  test('skips today, future dates, already-locked dates and manually unlocked dates', async () => {
+  test('skips today, future dates, already-locked dates and days unlocked since 1 AM', async () => {
     dates('2025-03-10', '2025-03-11', '2025-03-05', '2025-03-06', '2025-03-04');
     ctx.mockPrisma.inventoryLock.findUnique.mockImplementation(async ({ where }) => {
       const d = where.date.toISOString().slice(0, 10);
       if (d === '2025-03-05') return { is_locked: true };
-      if (d === '2025-03-06') return { is_locked: false, locked_by: 1 }; // admin unlocked on purpose
+      if (d === '2025-03-06') return { is_locked: false, locked_by: 1, updated_at: new RealDate(AFTERNOON_IST) }; // admin unlocked since 1 AM
       return null;
     });
     await withNow(AFTERNOON_IST, run);
@@ -113,12 +121,11 @@ test.describe('lock-previous-dates', () => {
     expect(audit.calls).toHaveLength(0);
   });
 
-  test('does nothing before 1 AM India time', async () => {
-    const finder = recorder(async () => []);
-    ctx.mockPrisma.dailyInventory.findMany.mockImplementation(finder);
-    await withNow('2025-03-09T19:00:00Z', run); // 00:30 IST
-    expect(finder.calls).toHaveLength(0);
+  test('before 1 AM India time yesterday stays open', async () => {
+    dates('2025-03-09');
+    await withNow('2025-03-09T19:00:00Z', run); // 00:30 IST on the 10th
     expect(lockUpserts.calls).toHaveLength(0);
+    expect(shiftUpserts.calls).toHaveLength(0);
   });
 
   test('propagation without a last shift falls back to all non-system rows', async () => {

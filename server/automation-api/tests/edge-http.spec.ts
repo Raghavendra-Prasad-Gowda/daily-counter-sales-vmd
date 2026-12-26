@@ -27,6 +27,13 @@ test.describe('HTTP edge behaviour', () => {
     expect(typeof res.body.uptime).toBe('number');
   });
 
+  test('a state-changing request that relies on the cookie needs the CSRF token', async ({ anon, run }) => {
+    const session = run.salesLogin!.setCookie.match(/token=[^;]+/)![0];
+    const refused = await anon.post('/api/auth/logout', {}, { Cookie: session });
+    expect(refused.status).toBe(403);
+    expect(refused.body.message).toBe('CSRF token missing or invalid');
+  });
+
   test('the sign-in cookie alone authenticates a request', async ({ anon, run }) => {
     test.skip(!run.salesLogin, 'E2E admin credentials are not configured');
     const cookie = run.salesLogin!.setCookie.split(';')[0];

@@ -50,6 +50,7 @@ const ROUTES = [
   ['PUT', '/api/customers/1', 'admin'],
   ['DELETE', '/api/customers/1', 'admin'],
   ['PATCH', '/api/customers/reorder', 'admin'],
+  ['POST', '/api/customers/reset', 'super'],
   ['PATCH', '/api/customers/1/restore', 'admin'],
   ['GET', '/api/customers/1/ledger', 'admin'],
   ['POST', '/api/customers/1/entries', 'admin'],
@@ -61,6 +62,8 @@ const ROUTES = [
   ['GET', '/api/sales-credit/report', 'sales'],
   ['GET', '/api/sales-credit/customers/1/ledger', 'sales'],
   ['POST', '/api/sales-credit/customers/1/entries', 'sales'],
+  ['PUT', '/api/sales-credit/customers/1/entries/1', 'sales'],
+  ['DELETE', '/api/sales-credit/customers/1/entries/1', 'sales'],
   // inventory
   ['GET', `/api/inventory/daily/${D}`, 'user'],
   ['GET', `/api/inventory/daily/${D}/aggregate`, 'admin'],
