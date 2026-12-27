@@ -320,12 +320,14 @@ test.describe('Ledger entries: create rules', () => {
     expect(await balance(admin, customer.id)).toBe(30);
   });
 
-  test('a payment dated before the credit it settles is excess at that date', async ({ admin, make }) => {
+  test('an admin can date a payment before the credit it settles, when the total owed covers it', async ({ admin, make }) => {
     const customer = await make.customer();
     await credit(admin, customer.id, { amount: 50, entry_date: yesterday });
     const early = await pay(admin, customer.id, { amount: 20, entry_date: twoDaysAgo });
-    expect(early.status).toBe(400);
-    expect(early.body.message).toBe('Payment exceeds the amount owed by this customer');
+    expect(early.status, JSON.stringify(early.body)).toBe(201);
+    const moved = await admin.put(`/api/customers/${customer.id}/entries/${early.body.id}`, { entry_date: istDate(-30) });
+    expect(moved.status).toBe(200);
+    expect(await balance(admin, customer.id)).toBe(30);
   });
 });
 
