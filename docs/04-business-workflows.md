@@ -37,7 +37,7 @@ flowchart LR
 | Step | Admin | Salesperson |
 |---|---|---|
 | Add a customer | ✅ | — |
-| Give credit / record payment | ✅ (any date) | ✅ (today only, while the shift and day are open) |
+| Give credit / record payment | ✅ (any date up to today, no locks) | ✅ (today, or an earlier date that is still open) |
 | Overpayment | Kept as an **advance** after confirmation | Kept as an advance |
 | Edit / delete an entry | ✅, audited | — |
 | Statement, report, daily summary | ✅ | Own entries only |

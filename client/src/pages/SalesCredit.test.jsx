@@ -301,11 +301,11 @@ describe('SalesCredit — editing own entries', () => {
     expect(rows.map((r) => r.classList.contains('font-bold'))).toEqual([false, false, true]);
   });
 
-  it('saves a payment edit with the date fixed, confirming any excess', async () => {
+  it('saves a payment edit, confirming any excess', async () => {
     api.put.mockImplementation(() => resolved({}));
     await open('Edit entry');
     const form = modalForm('Edit Payment');
-    expect(fieldByLabel(form, 'Date')).toBeDisabled();
+    expect(fieldByLabel(form, 'Date')).toHaveValue('2026-03-01');
     expect(fieldByLabel(form, 'Amount')).toHaveValue(300);
     expect(screen.queryByText(/saved as advance/)).not.toBeInTheDocument();
     fireEvent.change(fieldByLabel(form, 'Amount'), { target: { value: '1200' } });
@@ -313,6 +313,28 @@ describe('SalesCredit — editing own entries', () => {
     fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(api.put).toHaveBeenCalledWith('/api/sales-credit/customers/7/entries/2', { amount: 1200, note: 'Part', payment_mode: 'UPI', allow_excess: true }));
     expect(await screen.findByText('Entry updated')).toBeInTheDocument();
+  });
+
+  it('moves an entry to another open date', async () => {
+    api.put.mockImplementation(() => resolved({}));
+    await open('Edit entry');
+    const form = modalForm('Edit Payment');
+    fireEvent.change(fieldByLabel(form, 'Date'), { target: { value: '2026-03-02' } });
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith('/api/inventory/lock/2026-03-02'));
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.put).toHaveBeenCalledWith('/api/sales-credit/customers/7/entries/2', { amount: 300, note: 'Part', payment_mode: 'UPI', entry_date: '2026-03-02' }));
+  });
+
+  it('blocks moving an entry to a locked date', async () => {
+    api.get.mockImplementation((url) => (url === '/api/inventory/lock/2026-03-02' ? resolved({ is_locked: true }) : route(url, { ledger: OWN })));
+    await openRavi();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit entry' })[0]);
+    const form = modalForm('Edit Payment');
+    fireEvent.change(fieldByLabel(form, 'Date'), { target: { value: '2026-03-02' } });
+    expect(await screen.findByText(/This date is locked/)).toBeInTheDocument();
+    expect(within(form).getByRole('button', { name: 'Save' })).toBeDisabled();
+    fireEvent.change(fieldByLabel(form, 'Date'), { target: { value: '2026-03-01' } });
+    expect(within(form).getByRole('button', { name: 'Save' })).toBeEnabled();
   });
 
   it('saves a credit edit, keeping a product that is switched off', async () => {

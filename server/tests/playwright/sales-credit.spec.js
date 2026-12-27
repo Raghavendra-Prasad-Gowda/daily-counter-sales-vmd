@@ -177,9 +177,26 @@ test.describe('editing and deleting own entries', () => {
     expect((await del(request)).status()).toBe(200);
   });
 
-  test('the date cannot be moved and an empty edit is refused', async ({ request }) => {
+  test('moving the date needs the new date open too', async ({ request }) => {
     entries.push(own(today()));
-    expect((await put(request, { entry_date: PAST })).status()).toBe(400);
+    const refused = await put(request, { entry_date: PAST });
+    expect(refused.status()).toBe(403);
+    expect((await refused.json()).message).toContain(`Cannot move this entry to ${PAST}`);
+    // The refusal auto-locked the past date; replace that with an admin's unlock.
+    shiftLocks = [{ date: dbDate(PAST), shift_id: 2, is_locked: false, credit_locked: false, updated_at: new Date() }];
+    dayLocks = [manualDay()];
+    expect((await put(request, { entry_date: PAST })).status()).toBe(200);
+    expect(entries.find((e) => e.id === 20).entry_date).toEqual(dbDate(PAST));
+  });
+
+  test('an entry on a closed date cannot be moved to an open one', async ({ request }) => {
+    entries.push(own(PAST));
+    expect((await put(request, { entry_date: today() })).status()).toBe(403);
+  });
+
+  test('a future date and an empty edit are refused', async ({ request }) => {
+    entries.push(own(today()));
+    expect((await put(request, { entry_date: '2999-01-01' })).status()).toBe(400);
     expect((await put(request, {})).status()).toBe(400);
     expect((await put(request, { amount: 5 }, 999)).status()).toBe(404);
   });
