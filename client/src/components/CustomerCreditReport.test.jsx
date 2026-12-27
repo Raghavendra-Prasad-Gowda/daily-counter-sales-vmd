@@ -46,12 +46,12 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe('CustomerCreditReport', () => {
-  it('loads the month so far (India) for everyone by default', async () => {
+  it('loads today (India) for everyone by default', async () => {
     const { container } = mount();
     await screen.findByText('All entries');
-    expect(api.get).toHaveBeenCalledWith('/api/customers/report', { params: { from: '2026-10-01', to: '2026-10-16', page: 1, limit: 25 } });
+    expect(api.get).toHaveBeenCalledWith('/api/customers/report', { params: { from: '2026-10-16', to: '2026-10-16', page: 1, limit: 25 } });
     const [from, to] = dateInputs(container);
-    expect(from).toHaveValue('2026-10-01');
+    expect(from).toHaveValue('2026-10-16');
     expect(to).toHaveValue('2026-10-16');
     expect(from).toHaveAttribute('max', '2026-10-16');
     expect(screen.getByLabelText('Added by:')).toHaveValue('');

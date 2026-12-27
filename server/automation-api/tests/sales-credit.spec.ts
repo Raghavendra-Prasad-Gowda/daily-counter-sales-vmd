@@ -1,4 +1,4 @@
-import { test, expect } from '../src/fixtures';
+import { test, expect, openDay } from '../src/fixtures';
 import { istDate } from '../src/dates';
 
 const today = istDate();
@@ -62,6 +62,22 @@ test.describe('Customer credit (salesperson)', () => {
     expect(ledger.entries.map((e: any) => [e.id, e.can_edit])).toEqual([[entry.body.id, true]]);
     expect((await sales.del(path)).status).toBe(200);
     expect((await sales.get(`/api/sales-credit/customers/${customer.id}/ledger`)).body.balance).toBe(0);
+  });
+
+  test('a salesperson moves their entry to another date only when both dates are open', async ({ sales, admin, make }) => {
+    const customer = await make.customer();
+    const base = `/api/sales-credit/customers/${customer.id}/entries`;
+    const entry = await sales.post(base, { type: 'CREDIT_GIVEN', amount: 15 });
+    expect(entry.status).toBe(201);
+    // A random far-past day: auto-locked until the admin opens it.
+    const past = istDate(-(3650 + Math.floor(Math.random() * 30000)));
+    const path = `${base}/${entry.body.id}`;
+    expect((await sales.put(path, { entry_date: past })).status).toBe(403);
+    await openDay(admin, past);
+    const moved = await sales.put(path, { entry_date: past });
+    expect(moved.status, JSON.stringify(moved.body)).toBe(200);
+    expect(String(moved.body.entry_date).slice(0, 10)).toBe(past);
+    expect((await sales.put(path, { entry_date: istDate(1) })).status).toBe(400);
   });
 
   test("a salesperson cannot change an admin's entry or use the admin routes", async ({ sales, admin, make }) => {

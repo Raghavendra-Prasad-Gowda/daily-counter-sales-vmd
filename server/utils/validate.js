@@ -263,9 +263,11 @@ const schemas = {
         }
     }),
 
-    // Salesperson edit of their own entry: the date cannot be moved; any other field is a 400.
+    // Salesperson edit of their own entry (moving the date needs both dates open, checked in the
+    // controller); any other field is a 400.
     salesUpdateLedgerEntry: z.object({
         amount: moneyAmount.optional(),
+        entry_date: dateString.optional(),
         payment_mode: z.enum(PAYMENT_MODES, { errorMap: () => ({ message: 'Payment mode must be CASH, UPI or BANK' }) }).optional(),
         note: z.string().trim().max(2000, 'Note cannot exceed 2000 characters').nullable().optional(),
         products: productItems.optional(),

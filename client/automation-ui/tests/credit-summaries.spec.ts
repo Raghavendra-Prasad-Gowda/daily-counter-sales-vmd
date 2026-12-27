@@ -146,7 +146,7 @@ t.describe('Credit summaries', () => {
     await expect(adminPage.getByRole('navigation').getByRole('link', { name: 'My Credit Report' })).toHaveCount(0);
   });
 
-  t('the admin Customer Credit Report opens on the month so far, totals each salesperson and filters to one on click', async ({ adminPage, salesApi, make, run }) => {
+  t('the admin Customer Credit Report opens on today, totals each salesperson and filters to one on click', async ({ adminPage, salesApi, make, run }) => {
     const customer = await make.customer();
     await make.entry(customer.id, { type: 'CREDIT_GIVEN', amount: 300 });
     await salesApi.must('POST', `/api/sales-credit/customers/${customer.id}/entries`, { type: 'CREDIT_GIVEN', amount: 120, note: 'E2E sales credit' });
@@ -154,7 +154,7 @@ t.describe('Credit summaries', () => {
     const page = adminPage;
     await page.goto('/reports');
     await page.getByRole('button', { name: 'Customer Credit Report' }).click();
-    await expect(page.getByLabel('From date')).toHaveValue(`${istDate().slice(0, 7)}-01`);
+    await expect(page.getByLabel('From date')).toHaveValue(istDate());
     await expect(page.getByLabel('To date')).toHaveValue(istDate());
 
     const summary = page.getByRole('table', { name: 'Credit by salesperson' });

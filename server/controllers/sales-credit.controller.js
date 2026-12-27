@@ -7,7 +7,7 @@
  *   - entries: create only — dated today unless the salesperson picks an earlier date (never a future one); refused when that date is locked (admin or auto-lock), a payment above what is owed is kept as an advance only when confirmed (allow_excess), refused once their shift or the day is locked, and an identical
  *     entry repeated within a minute is refused
  *   - edit / delete: only entries the caller recorded, only while the entry's date is open (see assertEntriesOpen)
- *     and only for today, or for an earlier date an admin has unlocked. The date of an entry cannot be changed.
+ *     and only for today, or for an earlier date an admin has unlocked. Moving an entry to another date needs both dates open by that rule.
  * Customers can never be created or changed from here.
  */
 
@@ -68,13 +68,20 @@ const assertEntriesOpen = async (shiftId, date) => {
     if (reason) throw new AppError(reason, 403);
 };
 
-/** Guard for edit / delete: the caller's own entry, on a date that is open for changes. */
-const ownOpenEntry = (tx, user) => async (entry) => {
+/**
+ * Guard for edit / delete: the caller's own entry, on a date that is open for changes. An edit that moves the
+ * entry (`newDate`) needs that date open by the same rule.
+ */
+const ownOpenEntry = (tx, user, newDate) => async (entry) => {
     if (entry.created_by !== user.id) throw new AppError('You can only change entries you recorded', 403);
     const date = toDateString(entry.entry_date);
     const { shiftLock, dayLock } = await readLocks(tx, user.shift_id, date);
     const reason = changeClosedReason(date, shiftLock, dayLock);
     if (reason) throw new AppError(reason, 403);
+    if (!newDate || newDate === date) return;
+    const target = await readLocks(tx, user.shift_id, newDate);
+    const targetReason = changeClosedReason(newDate, target.shiftLock, target.dayLock);
+    if (targetReason) throw new AppError(`Cannot move this entry to ${newDate}. ${targetReason}`, 403);
 };
 
 /** Closes the entry's date first when it is due (outside the change transaction). */
@@ -169,12 +176,14 @@ const updateEntry = asyncHandler(async (req, res) => {
     const entryId = parseId(req.params.entryId, 'Entry ID');
     const data = validate(schemas.salesUpdateLedgerEntry, req, res);
     if (!data) return;
+    if (data.entry_date > getIndiaDate()) throw new AppError('Entry date cannot be in the future', 400);
     await autoLockEntryDate(entryId);
+    if (data.entry_date) await autoLockDate(data.entry_date);
 
     const updated = await prisma.$transaction(
         (tx) => changeLedgerEntry(tx, {
             customerId: id, entryId, data, user: req.user, ip: req.ip,
-            source: 'salesperson', authorize: ownOpenEntry(tx, req.user)
+            source: 'salesperson', authorize: ownOpenEntry(tx, req.user, data.entry_date)
         }),
         { timeout: DB_TRANSACTION_TIMEOUT_MS }
     );

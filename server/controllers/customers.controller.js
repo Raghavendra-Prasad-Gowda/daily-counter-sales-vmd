@@ -474,7 +474,7 @@ const createLedgerEntry = asyncHandler(async (req, res) => {
 
     const entry = await prisma.$transaction(
         (tx) => recordLedgerEntry(tx, {
-            customerId: id, data, entryDate, allowExcess: data.allow_excess, source: 'admin', user: req.user, ip: req.ip
+            customerId: id, data, entryDate, allowExcess: data.allow_excess, anyDate: true, source: 'admin', user: req.user, ip: req.ip
         }),
         { timeout: DB_TRANSACTION_TIMEOUT_MS }
     );
@@ -491,7 +491,7 @@ const updateLedgerEntry = asyncHandler(async (req, res) => {
     if (data.entry_date && data.entry_date > getIndiaDate()) throw new AppError('Entry date cannot be in the future', 400);
 
     const updated = await prisma.$transaction(
-        (tx) => changeLedgerEntry(tx, { customerId: id, entryId, data, user: req.user, ip: req.ip }),
+        (tx) => changeLedgerEntry(tx, { customerId: id, entryId, data, anyDate: true, user: req.user, ip: req.ip }),
         { timeout: DB_TRANSACTION_TIMEOUT_MS }
     );
 

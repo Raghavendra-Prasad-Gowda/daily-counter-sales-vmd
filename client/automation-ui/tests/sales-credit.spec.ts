@@ -99,6 +99,27 @@ test.describe('Salesperson customer credit', () => {
     await expect(page.getByTestId('balance')).toHaveText('₹60.00');
   });
 
+  test('a salesperson moves their own entry to another date the admin has opened', async ({ salesPage, adminApi, make }) => {
+    const customer = await make.customer();
+    const open = istDate(-(3650 + crypto.randomInt(0, 33000)));
+    await openDay(adminApi, open);
+
+    const customers = new CustomersPage(salesPage);
+    await customers.open('/sales-credit');
+    await customers.openCustomer(customer.name);
+    const form = await customers.ledger.addCredit('45');
+    await form.getByRole('button', { name: 'Save' }).click();
+    await new Common(salesPage).expectSuccess('Credit recorded');
+
+    await salesPage.getByRole('button', { name: 'Edit entry' }).click();
+    const edit = customers.ledger.form('Edit Credit');
+    await edit.getByLabel('Date').fill(open);
+    await edit.getByRole('button', { name: 'Save' }).click();
+    await new Common(salesPage).expectSuccess('Entry updated');
+    const ledger = (await adminApi.must('GET', `/api/customers/${customer.id}/ledger`)) as any;
+    expect(String(ledger.entries[0].entry_date).slice(0, 10)).toBe(open);
+  });
+
   test('entries the salesperson cannot edit are shown in bold; their own open entry is not', async ({ salesPage, make }) => {
     const customer = await make.customer();
     await make.entry(customer.id, { type: 'CREDIT_GIVEN', amount: 90 }); // added by the admin: locked for the salesperson

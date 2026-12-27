@@ -24,7 +24,7 @@ const toPayloadProducts = (items) => items.map(({ id, quantity }) => (
 
 // Salesperson view of customer credit: find a customer, read the ledger, record a payment collected or a
 // credit given, and edit or delete their own entries where the server marks them `can_edit` (today's until
-// the shift is finalized, or a date an admin has unlocked). There is no add-customer here. Entries default to today; the salesperson may pick an earlier date (never a future one). When today's credit is locked everything is read-only; a locked past date blocks saving too.
+// the shift is finalized, or a date an admin has unlocked); an edit may move an entry to another open date. There is no add-customer here. Entries default to today; the salesperson may pick an earlier date (never a future one). When today's credit is locked everything is read-only; a locked past date blocks saving too.
 const SalesCredit = () => {
     const shiftId = useAuth()?.user?.shift?.id ?? null;
     // Credit entries stop once this shift's credit lock is on (or the whole day is locked); the server enforces it, this only explains it.
@@ -62,8 +62,10 @@ const SalesCredit = () => {
     // The date picked in the form may be a locked day even when today is open: look it up and block saving.
     const [dateLocked, setDateLocked] = useState(false);
     useEffect(() => {
-        if (!entryType || editing) return undefined; // an edit keeps its date, which the server already marked editable
+        if (!entryType) return undefined;
         const date = form.entry_date;
+        // The date an edited entry already has was marked editable by the server.
+        if (date === editing?.entry_date) { setDateLocked(false); return undefined; }
         if (date === getIndiaDate()) { setDateLocked(creditLocked); return undefined; }
         let stale = false;
         readLocked(date).then((locked) => { if (!stale) setDateLocked(locked); });
@@ -154,6 +156,7 @@ const SalesCredit = () => {
         try {
             if (editing) {
                 const changes = { amount: Number(form.amount), note: form.note.trim() };
+                if (form.entry_date !== editing.entry_date) changes.entry_date = form.entry_date;
                 if (entryType === 'PAYMENT') {
                     changes.payment_mode = form.payment_mode;
                     if (excess > 0) changes.allow_excess = true;
@@ -385,8 +388,8 @@ const SalesCredit = () => {
                                 <label htmlFor="sales-entry-date" className="block text-sm font-medium text-gray-700">Date</label>
                                 <input
                                     id="sales-entry-date" type="date" max={getIndiaDate()}
-                                    value={form.entry_date} onChange={e => setForm({ ...form, entry_date: e.target.value })} disabled={Boolean(editing)}
-                                    className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 disabled:bg-gray-100" required
+                                    value={form.entry_date} onChange={e => setForm({ ...form, entry_date: e.target.value })}
+                                    className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2" required
                                 />
                                 {dateLocked && (
                                     <p role="alert" className="mt-1 text-sm font-medium text-red-700">This date is locked. Pick another date or contact admin.</p>
@@ -429,7 +432,7 @@ const SalesCredit = () => {
                                 <textarea rows={3} maxLength={2000} value={form.note} onChange={e => setForm({ ...form, note: e.target.value })}
                                     className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 resize-y" />
                             </div>
-                            <p className="text-xs text-gray-500">{editing ? 'The date of an entry cannot be changed.' : 'You can edit or delete it while its date is open for you.'}</p>
+                            <p className="text-xs text-gray-500">{editing ? 'You can move it to another date that is open for you.' : 'You can edit or delete it while its date is open for you.'}</p>
                             <div className="flex justify-end space-x-3">
                                 <button type="button" onClick={closeEntry} className="px-4 py-2 border border-gray-300 rounded-md text-gray-700 hover:bg-gray-50">Cancel</button>
                                 <button type="submit" disabled={submitting || dateLocked} className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50">Save</button>

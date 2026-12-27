@@ -21,14 +21,14 @@ const Card = ({ label, value, tone = 'text-gray-900' }) => (
 /**
  * Customer credit report: every credit given and payment recovered between two dates — who gave credit to
  * whom, with products, quantities and notes, and what was recovered.
- * Both open on the month so far (1st of this India month → today); the range can be changed.
+ * Admin opens on today only; a salesperson on the month so far (1st of this India month → today). The range can be changed.
  * Admin (default): a per-salesperson summary (click a row to filter to that person) and an "added by" filter.
  * `salesperson`: the caller's own entries only (the server enforces it), with no summary,
  * "added by" filter or column; pass the salesperson endpoint as `endpoint`.
  */
 const CustomerCreditReport = ({ endpoint = '/api/customers/report', salesperson = false }) => {
     const today = getIndiaDate();
-    const [fromDate, setFromDate] = useState(getMonthStart());
+    const [fromDate, setFromDate] = useState(salesperson ? getMonthStart() : today);
     const [toDate, setToDate] = useState(today);
     const [createdBy, setCreatedBy] = useState('');
     const [page, setPage] = useState(1);

@@ -57,6 +57,14 @@ const formatEntry = (e, reversedIds = new Set()) => ({
     ...(e.running_balance !== undefined && { running_balance: e.running_balance })
 });
 
+/**
+ * True when the ledger `after` a change is overdrawn beyond what it was `before`. The closing balance must not
+ * go further below zero. Unless `anyDate` (admin), nor may the balance on any earlier date, so a salesperson
+ * cannot date a payment before the credit it settles.
+ */
+const overdraws = (before, after, anyDate) => Math.min(sumBalance(after), 0) < Math.min(sumBalance(before), 0)
+    || (!anyDate && ledgerFloor(after) < ledgerFloor(before));
+
 /** Locks the customer row for the duration of the transaction and returns it. */
 const lockCustomer = async (tx, id) => {
     await tx.$queryRaw`SELECT id FROM customers WHERE id = ${id} FOR UPDATE`;
@@ -72,9 +80,10 @@ const lockCustomer = async (tx, id) => {
  *   allowExcess       — whether a payment may exceed what is owed (kept as an advance)
  *   duplicateWindowMs — when set, an identical entry by the same user within this window is refused
  *   source            — tag stored in the audit trail ('admin' | 'salesperson')
+ *   anyDate           — skip the date-order part of the balance rule (admin; see overdraws)
  * `tx` is the open transaction client.
  */
-const recordLedgerEntry = async (tx, { customerId, data, entryDate, allowExcess = false, duplicateWindowMs = 0, source, user, ip }) => {
+const recordLedgerEntry = async (tx, { customerId, data, entryDate, allowExcess = false, duplicateWindowMs = 0, anyDate = false, source, user, ip }) => {
     const customer = await lockCustomer(tx, customerId);
     if (!customer.is_active) throw new AppError('Customer is deleted. Restore the customer first.', 400);
 
@@ -95,9 +104,9 @@ const recordLedgerEntry = async (tx, { customerId, data, entryDate, allowExcess 
     }
 
     const candidate = { id: Number.MAX_SAFE_INTEGER, entry_date: toDbDate(entryDate), signed_amount: signed };
-    // Excess = this entry takes the ledger lower than it already went (a credit never does, so a customer
-    // holding an advance can still take goods on credit, and each extra payment on an advance is excess again).
-    const isExcess = ledgerFloor([...existing, candidate]) < ledgerFloor(existing);
+    // A credit is never excess, so a customer holding an advance can still take goods on credit, and each
+    // extra payment on an advance is excess again.
+    const isExcess = overdraws(existing, [...existing, candidate], anyDate);
     if (isExcess && !allowExcess) throw new AppError('Payment exceeds the amount owed by this customer', 400);
 
     const created = await tx.customerLedgerEntry.create({
@@ -186,7 +195,7 @@ const openForChange = async (tx, customerId, entryId, authorize) => {
  * Edits one entry inside the open transaction `tx`, with the balance rule and audit row.
  * `source` is added to the audit row when given.
  */
-const changeLedgerEntry = async (tx, { customerId, entryId, data, user, ip, source, authorize }) => {
+const changeLedgerEntry = async (tx, { customerId, entryId, data, user, ip, source, authorize, anyDate = false }) => {
     const entry = await openForChange(tx, customerId, entryId, authorize);
     const isPayment = entry.type === LEDGER_TYPES.PAYMENT;
     if (!isPayment && data.payment_mode !== undefined) throw new AppError('Payment mode applies to payments only', 400);
@@ -210,7 +219,7 @@ const changeLedgerEntry = async (tx, { customerId, entryId, data, user, ip, sour
         changes.products = { deleteMany: {}, create: linkRows(items) };
     }
 
-    // The ledger may not go further below zero than it already was — unless a payment is being
+    // The ledger may not be overdrawn further than it already was — unless a payment is being
     // edited with allow_excess, i.e. the caller confirmed the extra is kept as an advance.
     const all = await tx.customerLedgerEntry.findMany({
         where: { customer_id: customerId },
@@ -218,7 +227,7 @@ const changeLedgerEntry = async (tx, { customerId, entryId, data, user, ip, sour
     });
     const after = all.map(e => (e.id === entryId ? { ...e, ...changes } : e));
     const confirmedExcess = isPayment && data.allow_excess;
-    if (!confirmedExcess && ledgerFloor(after) < ledgerFloor(all)) throw new AppError(negativeBalanceMessage(entry.type), 400);
+    if (!confirmedExcess && overdraws(all, after, anyDate)) throw new AppError(negativeBalanceMessage(entry.type), 400);
 
     const result = await tx.customerLedgerEntry.update({ where: { id: entryId }, data: changes, include: ENTRY_INCLUDE });
 
