@@ -456,6 +456,7 @@ Supabase (PostgreSQL)
 | `server/services/autoLockService.js` | `autoLockDate()`: the 1 AM rule that closes past days and shifts for salespersons |
 | `server/services/creditReportService.js` | `loadCreditReport()`: credit given / recovered between two dates, shared by the admin report (`GET /api/customers/report`) and the salesperson's own `GET /api/sales-credit/report` |
 | `client/src/pages/SalesCreditReport.jsx` | Salesperson "My Credit Report" tab at `/sales-credit/report`: the credit report for the month so far, own entries only |
+| `client/src/pages/BulkEntry.jsx` + `server/services/bulkEntryService.js` | Bulk credit / recovery entry for many customers at once (admin `/customers/bulk`, salesperson `/sales-credit/bulk`); one transaction, all or nothing |
 | `server/services/customerLedgerService.js` | Shared ledger helpers + `recordLedgerEntry` / `loadLedgerView`, used by admin and salesperson controllers |
 | `server/utils/pagination.js` | `parsePaging()` / `buildPagination()` — shared page/limit contract for list endpoints |
 | `server/utils/ledgerFilters.js` | Ledger column filters: `parseLedgerFilters()`, `applyLedgerFilters()`, `buildFilterOptions()` |

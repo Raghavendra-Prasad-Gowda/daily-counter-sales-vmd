@@ -187,3 +187,52 @@ test.describe('Customer credit (salesperson)', () => {
     expect((await sales.get(`/api/sales-credit/report?to=${istDate(2)}`)).status).toBe(400);
   });
 });
+
+test.describe('Bulk credit and recovery entry', () => {
+  test('a salesperson saves several customers at once, all or nothing', async ({ sales, make }) => {
+    const a = await make.customer();
+    const b = await make.customer();
+    const product = await make.product({ unit: 'Packets' });
+    const bulk = (type: string, entries: Record<string, unknown>[]) => sales.post('/api/sales-credit/entries/bulk', { type, entries });
+    const balance = async (id: number) => (await sales.get(`/api/sales-credit/customers/${id}/ledger`)).body.balance;
+
+    const credit = await bulk('CREDIT_GIVEN', [
+      { customer_id: a.id, amount: 100, products: [{ product_id: product.id, quantity: 2 }] },
+      { customer_id: b.id, amount: 60, note: 'bulk' },
+    ]);
+    expect(credit.status).toBe(201);
+    expect((credit.body.entries as any[]).map((e) => [e.customer_id, e.amount])).toEqual([[a.id, 100], [b.id, 60]]);
+
+    // The second row overdraws: nothing is saved, and the reply says which customer.
+    const rows = [
+      { customer_id: a.id, amount: 40, payment_mode: 'CASH' },
+      { customer_id: b.id, amount: 90, payment_mode: 'UPI' },
+    ];
+    const refused = await bulk('PAYMENT', rows);
+    expect(refused.status).toBe(400);
+    expect(refused.body.customer_id).toBe(b.id);
+    expect(await balance(a.id)).toBe(100);
+
+    expect((await bulk('PAYMENT', [rows[0], { ...rows[1], allow_excess: true }])).status).toBe(201);
+    expect(await balance(a.id)).toBe(60);
+    expect(await balance(b.id)).toBe(-30);
+
+    const repeated = await bulk('PAYMENT', [rows[0]]);
+    expect(repeated.status).toBe(409);
+    expect(repeated.body.customer_id).toBe(a.id);
+  });
+
+  test('the body is validated, and each route is for its own role', async ({ sales, admin, make }) => {
+    const customer = await make.customer();
+    const body = { type: 'CREDIT_GIVEN', entries: [{ customer_id: customer.id, amount: 5 }] };
+    expect((await sales.post('/api/sales-credit/entries/bulk', { ...body, entries: [] })).status).toBe(400);
+    expect((await sales.post('/api/sales-credit/entries/bulk', { ...body, entries: [...body.entries, ...body.entries] })).status).toBe(400);
+    expect((await sales.post('/api/sales-credit/entries/bulk', { ...body, entry_date: istDate(2) })).status).toBe(400);
+    expect((await sales.post('/api/sales-credit/entries/bulk', { type: 'PAYMENT', entries: body.entries })).status).toBe(400);
+    expect((await sales.post('/api/customers/entries/bulk', body)).status).toBe(403);
+    expect((await admin.post('/api/sales-credit/entries/bulk', body)).status).toBe(403);
+    const saved = await admin.post('/api/customers/entries/bulk', { ...body, entry_date: istDate(-3) });
+    expect(saved.status).toBe(201);
+    expect(saved.body.entries[0].entry_date).toBe(istDate(-3));
+  });
+});

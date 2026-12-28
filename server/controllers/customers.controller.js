@@ -25,6 +25,7 @@ const { parsePaging, buildPagination } = require('../utils/pagination');
 const { parseLedgerFilters, applyLedgerFilters, buildFilterOptions } = require('../utils/ledgerFilters');
 const { toPaise, fromPaise, withRunningBalance, sumBalance } = require('../utils/customerLedger');
 
+const { recordBulkEntries } = require('../services/bulkEntryService');
 const { loadDailySummary, loadDailySummaryBySalesperson } = require('../services/dailySummaryService');
 const { loadCreditReport, reportDate } = require('../services/creditReportService');
 const {
@@ -482,6 +483,17 @@ const createLedgerEntry = asyncHandler(async (req, res) => {
     res.status(201).json(formatEntry(entry));
 });
 
+const createBulkLedgerEntries = asyncHandler(async (req, res) => {
+    const data = validate(schemas.bulkLedgerEntries, req, res);
+    if (!data) return;
+
+    const entryDate = data.entry_date || getIndiaDate();
+    if (entryDate > getIndiaDate()) throw new AppError('Entry date cannot be in the future', 400);
+
+    const entries = await recordBulkEntries(data, { entryDate, anyDate: true, source: 'admin', user: req.user, ip: req.ip });
+    res.status(201).json({ entries });
+});
+
 const updateLedgerEntry = asyncHandler(async (req, res) => {
     const id = parseId(req.params.id, 'Customer ID');
     const entryId = parseId(req.params.entryId, 'Entry ID');
@@ -523,6 +535,7 @@ module.exports = {
     restoreCustomer,
     getCustomerLedger,
     createLedgerEntry,
+    createBulkLedgerEntries,
     updateLedgerEntry,
     deleteLedgerEntry,
     resetCredit

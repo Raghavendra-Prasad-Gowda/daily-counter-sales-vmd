@@ -12,6 +12,7 @@ router.post('/', [verifyToken, isAdmin], controller.createCustomer);
 router.patch('/reorder', [verifyToken, isAdmin], controller.reorderCustomers);
 // Irreversible: wipes ledger history.
 router.post('/reset', [verifyToken, isSuperAdmin], controller.resetCredit);
+router.post('/entries/bulk', [verifyToken, isAdmin], controller.createBulkLedgerEntries);
 router.put('/:id', [verifyToken, isAdmin], controller.updateCustomer);
 router.delete('/:id', [verifyToken, isAdmin], controller.deleteCustomer);
 router.patch('/:id/restore', [verifyToken, isAdmin], controller.restoreCustomer);

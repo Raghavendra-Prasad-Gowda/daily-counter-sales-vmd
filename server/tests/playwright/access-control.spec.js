@@ -54,6 +54,7 @@ const ROUTES = [
   ['PATCH', '/api/customers/1/restore', 'admin'],
   ['GET', '/api/customers/1/ledger', 'admin'],
   ['POST', '/api/customers/1/entries', 'admin'],
+  ['POST', '/api/customers/entries/bulk', 'admin'],
   ['PUT', '/api/customers/1/entries/1', 'admin'],
   ['DELETE', '/api/customers/1/entries/1', 'admin'],
   // salesperson customer credit (salesperson only)
@@ -62,6 +63,7 @@ const ROUTES = [
   ['GET', '/api/sales-credit/report', 'sales'],
   ['GET', '/api/sales-credit/customers/1/ledger', 'sales'],
   ['POST', '/api/sales-credit/customers/1/entries', 'sales'],
+  ['POST', '/api/sales-credit/entries/bulk', 'sales'],
   ['PUT', '/api/sales-credit/customers/1/entries/1', 'sales'],
   ['DELETE', '/api/sales-credit/customers/1/entries/1', 'sales'],
   // inventory
