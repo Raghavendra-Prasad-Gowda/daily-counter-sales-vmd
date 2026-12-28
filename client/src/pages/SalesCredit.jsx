@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../api/axios';
-import { Plus, Search, Wallet, Pencil, Trash2, ChevronsLeft, ChevronsRight, Users, CalendarDays } from 'lucide-react';
+import { Plus, Search, Wallet, ListPlus, Pencil, Trash2, ChevronsLeft, ChevronsRight, Users, CalendarDays } from 'lucide-react';
 import Notification from '../components/Notification';
 import InlineLoader from '../components/InlineLoader';
 import ConfirmationModal from '../components/ConfirmationModal';
@@ -11,6 +11,7 @@ import { balanceTextClass, balanceAvatarClass, formatBalance } from '../utils/ba
 import { formatShortDate, getIndiaDate } from '../utils/dateUtils';
 import { useAuth } from '../context/AuthContext';
 import { fetchAllPages } from '../utils/fetchAllPages';
+import { readCreditLock } from '../utils/creditLock';
 
 const LIST_FETCH_SIZE = 100; // the server's largest page; the whole list is read in pages of this size and shown in one scrolling list
 const SEARCH_DEBOUNCE_MS = 300;
@@ -46,16 +47,7 @@ const SalesCredit = () => {
     const [editing, setEditing] = useState(null); // the own entry being edited, or null when adding
     const [deleting, setDeleting] = useState(null); // the own entry awaiting delete confirmation
 
-    // Whether customer credit is closed for a date: this shift's credit lock, or the whole day locked (by an admin or the auto-lock).
-    // Status is informational (the server still refuses a locked save), so one failing lookup must not hide the other.
-    const readLocked = useCallback((date) => {
-        const read = (url) => api.get(url).then((res) => res?.data).catch(() => null);
-        return Promise.all([read(`/api/inventory/lock/shift-lock/${date}`), read(`/api/inventory/lock/${date}`)])
-            .then(([shiftLocks, dayLock]) => {
-                const mine = Array.isArray(shiftLocks) ? shiftLocks.find(sl => sl.shift_id === shiftId) : null;
-                return Boolean(mine?.credit_locked) || Boolean(dayLock?.is_locked);
-            });
-    }, [shiftId]);
+    const readLocked = useCallback((date) => readCreditLock(date, shiftId), [shiftId]);
 
     useEffect(() => { readLocked(getIndiaDate()).then(setCreditLocked); }, [readLocked]);
 
@@ -210,10 +202,16 @@ const SalesCredit = () => {
                     <h2 className="text-xl sm:text-2xl md:text-3xl font-extrabold text-gray-900 tracking-tight">Customer Credit</h2>
                     <p className="text-xs sm:text-sm text-gray-500 mt-1">Pick a customer to record a payment or credit. You can edit or delete your own entries of today until you finalize your shift.</p>
                 </div>
-                <Link to="/sales-credit/daily-summary"
-                    className="flex items-center justify-center whitespace-nowrap text-sm sm:text-base px-4 py-2 bg-white text-blue-700 border border-blue-200 rounded-lg hover:bg-blue-50">
-                    <CalendarDays className="w-4 h-4 sm:w-5 sm:h-5 mr-2" /> Daily Summary
-                </Link>
+                <div className="flex gap-3">
+                    <Link to="/sales-credit/daily-summary"
+                        className="flex-1 sm:flex-none flex items-center justify-center whitespace-nowrap text-sm sm:text-base px-4 py-2 bg-white text-blue-700 border border-blue-200 rounded-lg hover:bg-blue-50">
+                        <CalendarDays className="w-4 h-4 sm:w-5 sm:h-5 mr-2" /> Daily Summary
+                    </Link>
+                    <Link to="/sales-credit/bulk"
+                        className="flex-1 sm:flex-none flex items-center justify-center whitespace-nowrap text-sm sm:text-base px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700">
+                        <ListPlus className="w-4 h-4 sm:w-5 sm:h-5 mr-2" /> Bulk Entry
+                    </Link>
+                </div>
             </div>
 
             {creditLocked && (

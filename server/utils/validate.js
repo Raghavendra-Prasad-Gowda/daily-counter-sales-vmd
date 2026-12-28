@@ -1,5 +1,5 @@
 const { z } = require('zod');
-const { MIN_PASSWORD_LENGTH, PAYMENT_MODES } = require('./constants');
+const { MIN_PASSWORD_LENGTH, PAYMENT_MODES, BULK_ENTRY_MAX_ROWS } = require('./constants');
 const AppError = require('./AppError');
 
 const dateString = z.string()
@@ -260,6 +260,33 @@ const schemas = {
         }
         if (v.type === 'CREDIT_GIVEN' && v.payment_mode) {
             ctx.addIssue({ code: 'custom', path: ['payment_mode'], message: 'Payment mode applies to payments only' });
+        }
+    }),
+
+    // Bulk entry: one type and one date for up to BULK_ENTRY_MAX_ROWS customers, saved all together. Each row follows
+    // the single-entry rules; .strict() refuses anything else.
+    bulkLedgerEntries: z.object({
+        type: z.enum(['CREDIT_GIVEN', 'PAYMENT'], { errorMap: () => ({ message: 'Type must be CREDIT_GIVEN or PAYMENT' }) }),
+        entry_date: dateString.optional(),
+        entries: z.array(z.object({
+            customer_id: z.number().int().positive('Customer ID must be a positive integer'),
+            amount: moneyAmount,
+            payment_mode: z.enum(PAYMENT_MODES, { errorMap: () => ({ message: 'Payment mode must be CASH, UPI or BANK' }) }).optional(),
+            note: z.string().trim().max(2000, 'Note cannot exceed 2000 characters').optional(),
+            products: productItems.optional(),
+            allow_excess: z.boolean({ invalid_type_error: 'allow_excess must be true or false' }).optional(),
+        }).strict())
+            .min(1, 'Add at least one customer')
+            .max(BULK_ENTRY_MAX_ROWS, `No more than ${BULK_ENTRY_MAX_ROWS} customers can be saved at once`)
+            .refine((rows) => new Set(rows.map((r) => r.customer_id)).size === rows.length, 'A customer can only appear once'),
+    }).strict().superRefine((v, ctx) => {
+        const issue = (message) => ctx.addIssue({ code: 'custom', path: ['entries'], message });
+        if (v.type === 'PAYMENT') {
+            if (v.entries.some((e) => !e.payment_mode)) issue('Payment mode is required for a payment');
+            if (v.entries.some((e) => e.products?.length)) issue('Products apply to credit entries only');
+        } else {
+            if (v.entries.some((e) => e.payment_mode)) issue('Payment mode applies to payments only');
+            if (v.entries.some((e) => e.allow_excess)) issue('Excess amount applies to payments only');
         }
     }),
 

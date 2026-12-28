@@ -19,6 +19,7 @@ const { DB_TRANSACTION_TIMEOUT_MS } = require('../utils/constants');
 const { parsePaging, buildPagination } = require('../utils/pagination');
 const { toPaise, fromPaise } = require('../utils/customerLedger');
 const { getIndiaDate, toDbDate, formatEntry, recordLedgerEntry, changeLedgerEntry, removeLedgerEntry, loadLedgerView, toDateString } = require('../services/customerLedgerService');
+const { recordBulkEntries } = require('../services/bulkEntryService');
 const { loadDailySummary } = require('../services/dailySummaryService');
 const { loadCreditReport } = require('../services/creditReportService');
 const { autoLockDate, lastCutoff, isStale } = require('../services/autoLockService');
@@ -171,6 +172,20 @@ const createEntry = asyncHandler(async (req, res) => {
     res.status(201).json(formatEntry(entry));
 });
 
+/** Many customers at once, under the same date and lock rules as createEntry. */
+const createBulkEntries = asyncHandler(async (req, res) => {
+    const data = validate(schemas.bulkLedgerEntries, req, res);
+    if (!data) return;
+
+    const today = getIndiaDate();
+    const entryDate = data.entry_date || today;
+    if (entryDate > today) throw new AppError('Entry date cannot be in the future', 400);
+    await autoLockDate(entryDate);
+    await assertEntriesOpen(req.user.shift_id, entryDate);
+
+    res.status(201).json({ entries: await recordBulkEntries(data, { entryDate, source: 'salesperson', user: req.user, ip: req.ip }) });
+});
+
 const updateEntry = asyncHandler(async (req, res) => {
     const id = parseId(req.params.id, 'Customer ID');
     const entryId = parseId(req.params.entryId, 'Entry ID');
@@ -223,4 +238,4 @@ const getReport = asyncHandler(async (req, res) => {
     res.status(200).json(await loadCreditReport(req.query, { createdBy: req.user.id }));
 });
 
-module.exports = { getCustomers, getCustomerLedger, createEntry, updateEntry, deleteEntry, getDailySummary, getReport };
+module.exports = { getCustomers, getCustomerLedger, createEntry, createBulkEntries, updateEntry, deleteEntry, getDailySummary, getReport };
