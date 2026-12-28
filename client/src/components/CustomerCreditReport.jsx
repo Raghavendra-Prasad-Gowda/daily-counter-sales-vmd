@@ -122,12 +122,14 @@ const CustomerCreditReport = ({ endpoint = '/api/customers/report', salesperson 
                                         <th className={`${TH} text-right`}>Credit given</th>
                                         <th className={`${TH} text-right`}>Recovered</th>
                                         <th className={`${TH} text-right`}>Recovered %</th>
-                                        <th className={`${TH} text-right`}>Entries</th>
+                                        <th className={`${TH} text-right`}>Balance</th>
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-gray-200">
                                     {byPerson.map((p) => {
                                         const chosen = String(p.user_id) === createdBy;
+                                        // Whole paise, so the subtraction carries no floating-point residue.
+                                        const balance = (Math.round(p.credit_given * 100) - Math.round(p.recovered * 100)) / 100;
                                         return (
                                             <tr key={p.user_id} className={`${chosen ? 'bg-blue-50' : 'hover:bg-gray-50'}`}>
                                                 <td className="px-3 md:px-4 py-3 text-sm">
@@ -137,7 +139,7 @@ const CustomerCreditReport = ({ endpoint = '/api/customers/report', salesperson 
                                                 <td className="px-3 md:px-4 py-3 text-sm text-right font-semibold text-red-600 whitespace-nowrap">{formatRupees(p.credit_given)}</td>
                                                 <td className="px-3 md:px-4 py-3 text-sm text-right font-semibold text-green-600 whitespace-nowrap">{formatRupees(p.recovered)}</td>
                                                 <td className="px-3 md:px-4 py-3 text-sm text-right whitespace-nowrap">{p.credit_given > 0 ? `${Math.round((p.recovered / p.credit_given) * 100)}%` : '—'}</td>
-                                                <td className="px-3 md:px-4 py-3 text-sm text-right whitespace-nowrap">{p.entries}</td>
+                                                <td className={`px-3 md:px-4 py-3 text-sm text-right font-semibold whitespace-nowrap ${balance > 0 ? 'text-red-600' : 'text-green-600'}`}>{balance < 0 && '−'}{formatRupees(Math.abs(balance))}</td>
                                             </tr>
                                         );
                                     })}

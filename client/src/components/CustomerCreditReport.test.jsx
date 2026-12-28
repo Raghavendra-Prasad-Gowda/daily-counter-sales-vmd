@@ -233,7 +233,7 @@ describe('CustomerCreditReport — salesperson mode', () => {
 describe('CustomerCreditReport — per-salesperson summary (admin)', () => {
   const summary = () => within(screen.getByRole('table', { name: 'Credit by salesperson' }));
 
-  it('lists each salesperson with credit, recovered, percent recovered and entries', async () => {
+  it('lists each salesperson with credit, recovered, percent recovered and balance', async () => {
     api.get.mockImplementation(() => resolved(report({
       by_person: [
         { user_id: 1, name: 'admin', credit_given: 0, recovered: 50, entries: 1 },
@@ -244,8 +244,8 @@ describe('CustomerCreditReport — per-salesperson summary (admin)', () => {
     await screen.findByText('All entries');
     const rows = summary().getAllByRole('row');
     expect(rows).toHaveLength(3);
-    expect(within(rows[1]).getAllByRole('cell').map((c) => c.textContent)).toEqual(['admin', '₹0.00', '₹50.00', '—', '1']); // no credit: no percentage
-    expect(within(rows[2]).getAllByRole('cell').map((c) => c.textContent)).toEqual(['priya', '₹800.00', '₹200.00', '25%', '3']); // 200 / 800
+    expect(within(rows[1]).getAllByRole('cell').map((c) => c.textContent)).toEqual(['admin', '₹0.00', '₹50.00', '—', '−₹50.00']); // no credit: no percentage
+    expect(within(rows[2]).getAllByRole('cell').map((c) => c.textContent)).toEqual(['priya', '₹800.00', '₹200.00', '25%', '₹600.00']); // 200 / 800
   });
 
   it('filters to a salesperson when their row is chosen, and back to everyone when chosen again', async () => {
