@@ -10,13 +10,16 @@ import { fetchAllPages } from '../utils/fetchAllPages';
 import { getIndiaDate, formatShortDate } from '../utils/dateUtils';
 
 const LIST_FETCH_SIZE = 100; // the server's largest page; the whole customer list is read in pages of this size
-const TH = 'px-3 md:px-4 py-3 text-xs font-bold text-blue-800 uppercase tracking-wide';
+// Print classes keep all five columns inside a portrait page (iPad prints portrait whatever @page asks for).
+const CELL = 'px-2 md:px-4 py-3 text-sm align-top print:px-1.5 print:py-1 print:text-[11px] print:leading-tight';
+const MONEY = `${CELL} text-right whitespace-nowrap font-semibold`;
+const TH = 'px-2 md:px-4 py-3 text-xs font-bold text-blue-800 uppercase tracking-wide align-bottom print:px-1.5 print:py-1 print:text-[10px]';
 const TYPE_LABELS = { OPENING: 'Opening balance', CREDIT_GIVEN: 'Credit given', PAYMENT: 'Payment received', REVERSAL: 'Reversal' };
 
 const Card = ({ label, value, tone = 'text-gray-900' }) => (
-    <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4 md:p-5">
-        <p className="text-sm font-medium text-gray-500">{label}</p>
-        <p className={`text-2xl md:text-3xl font-extrabold mt-1 ${tone}`}>{value}</p>
+    <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4 md:p-5 print:p-2 print:rounded-md print:shadow-none">
+        <p className="text-sm font-medium text-gray-500 print:text-[10px]">{label}</p>
+        <p className={`text-2xl md:text-3xl font-extrabold mt-1 print:text-sm print:mt-0 ${tone}`}>{value}</p>
     </div>
 );
 
@@ -73,7 +76,7 @@ const CustomerStatementReport = () => {
     const period = fromDate === toDate ? formatShortDate(fromDate) : `${formatShortDate(fromDate)} — ${formatShortDate(toDate)}`;
 
     return (
-        <div className="space-y-5">
+        <div className="space-y-5 print:space-y-3">
             {notification && (
                 <Notification type={notification.type} message={notification.message} onClose={() => setNotification(null)} />
             )}
@@ -108,6 +111,7 @@ const CustomerStatementReport = () => {
                 <>
                     <div className="flex flex-wrap items-start justify-between gap-3">
                         <div>
+                            <p className="print-only text-xs font-semibold text-gray-500">Vikas Milk Dairy</p>
                             <h3 className="text-xl font-extrabold text-gray-900">Statement — {data.customer.name}</h3>
                             <p className="text-sm text-gray-600">{data.customer.mobile ? `${data.customer.mobile} · ` : ''}{period}</p>
                         </div>
@@ -117,62 +121,71 @@ const CustomerStatementReport = () => {
                         </button>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 print:grid-cols-4 print:gap-2">
                         <Card label="Opening balance" value={formatBalance(data.opening_balance)} tone={balanceTextClass(data.opening_balance)} />
                         <Card label="Credit given" value={formatRupees(totals.credit_given)} tone="text-red-600" />
                         <Card label="Received" value={formatRupees(totals.received)} tone="text-green-600" />
                         <Card label="Closing balance" value={formatBalance(data.closing_balance)} tone={balanceTextClass(data.closing_balance)} />
                     </div>
 
-                    <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-x-auto">
-                        <table className="min-w-full divide-y divide-gray-200">
+                    <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-x-auto print:overflow-visible print:shadow-none print:rounded-none">
+                        <table className="w-full divide-y divide-gray-200">
                             <thead className="bg-blue-50 border-b border-blue-100">
                                 <tr>
                                     <th className={`${TH} text-left`}>Date</th>
-                                    <th className={`${TH} text-left`}>Type</th>
-                                    <th className={`${TH} text-left`}>Details</th>
+                                    <th className={`${TH} text-left w-full`}>Details</th>
                                     <th className={`${TH} text-right`}>Credit given</th>
                                     <th className={`${TH} text-right`}>Received</th>
                                     <th className={`${TH} text-right`}>Balance</th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-gray-200">
-                                <tr className="bg-gray-50">
-                                    <td className="px-3 md:px-4 py-3 text-sm whitespace-nowrap">{formatShortDate(fromDate)}</td>
-                                    <td colSpan={4} className="px-3 md:px-4 py-3 text-sm font-semibold text-gray-700">Balance brought forward</td>
-                                    <td className={`px-3 md:px-4 py-3 text-sm text-right font-semibold whitespace-nowrap ${balanceTextClass(data.opening_balance)}`}>{formatBalance(data.opening_balance)}</td>
+                                <tr className="bg-gray-50 print:break-inside-avoid">
+                                    <td className={`${CELL} whitespace-nowrap`}>{formatShortDate(fromDate)}</td>
+                                    <td colSpan={3} className={`${CELL} font-semibold text-gray-700`}>Balance brought forward</td>
+                                    <td className={`${MONEY} ${balanceTextClass(data.opening_balance)}`}>{formatBalance(data.opening_balance)}</td>
                                 </tr>
                                 {entries.length === 0 && (
                                     <tr>
-                                        <td colSpan={6} className="px-4 py-8 text-center text-gray-500">
+                                        <td colSpan={5} className="px-4 py-8 text-center text-gray-500">
                                             <AlertCircle className="inline w-4 h-4 mr-1 -mt-0.5" aria-hidden="true" />No entries in this period.
                                         </td>
                                     </tr>
                                 )}
                                 {entries.map((e) => {
                                     const received = e.signed_amount < 0;
-                                    const details = [
-                                        e.payment_mode,
-                                        ...(e.products || []).map((p) => `${p.name}${p.quantity != null ? ` × ${p.quantity}${p.unit ? ` ${p.unit}` : ''}` : ''}`),
-                                        e.note,
-                                    ].filter(Boolean).join(' · ');
+                                    const products = e.products || [];
+                                    // The money columns already say credit or received, so a line naming the type is
+                                    // needed only when it says more than that.
+                                    const heading = e.type === 'CREDIT_GIVEN' && (products.length > 0 || e.note)
+                                        ? ''
+                                        : [TYPE_LABELS[e.type] || e.type, e.payment_mode].filter(Boolean).join(' · ');
                                     return (
-                                        <tr key={e.id}>
-                                            <td className="px-3 md:px-4 py-3 text-sm whitespace-nowrap">{formatShortDate(e.entry_date)}</td>
-                                            <td className="px-3 md:px-4 py-3 text-sm whitespace-nowrap">{TYPE_LABELS[e.type] || e.type}</td>
-                                            <td className="px-3 md:px-4 py-3 text-sm whitespace-pre-wrap break-words max-w-xs">{details || '—'}</td>
-                                            <td className="px-3 md:px-4 py-3 text-sm text-right whitespace-nowrap text-red-600 font-semibold">{received ? '' : formatRupees(e.amount)}</td>
-                                            <td className="px-3 md:px-4 py-3 text-sm text-right whitespace-nowrap text-green-600 font-semibold">{received ? formatRupees(e.amount) : ''}</td>
-                                            <td className={`px-3 md:px-4 py-3 text-sm text-right whitespace-nowrap font-semibold ${balanceTextClass(e.running_balance)}`}>{formatBalance(e.running_balance)}</td>
+                                        <tr key={e.id} className="print:break-inside-avoid">
+                                            <td className={`${CELL} whitespace-nowrap`}>{formatShortDate(e.entry_date)}</td>
+                                            <td className={`${CELL} break-words`}>
+                                                {heading && <div className="font-medium">{heading}</div>}
+                                                {products.length > 0 && (
+                                                    <ul>
+                                                        {products.map((p) => (
+                                                            <li key={p.id}>{p.name}{p.quantity != null && <span className="font-semibold whitespace-nowrap"> × {p.quantity}{p.unit ? ` ${p.unit}` : ''}</span>}</li>
+                                                        ))}
+                                                    </ul>
+                                                )}
+                                                {e.note && <div className="text-gray-500 whitespace-pre-wrap">{e.note}</div>}
+                                            </td>
+                                            <td className={`${MONEY} text-red-600`}>{received ? '' : formatRupees(e.amount)}</td>
+                                            <td className={`${MONEY} text-green-600`}>{received ? formatRupees(e.amount) : ''}</td>
+                                            <td className={`${MONEY} ${balanceTextClass(e.running_balance)}`}>{formatBalance(e.running_balance)}</td>
                                         </tr>
                                     );
                                 })}
-                                <tr className="bg-gray-50">
-                                    <td className="px-3 md:px-4 py-3 text-sm whitespace-nowrap">{formatShortDate(toDate)}</td>
-                                    <td colSpan={2} className="px-3 md:px-4 py-3 text-sm font-semibold text-gray-700">Closing balance</td>
-                                    <td className="px-3 md:px-4 py-3 text-sm text-right font-semibold whitespace-nowrap text-red-600">{formatRupees(totals.credit_given)}</td>
-                                    <td className="px-3 md:px-4 py-3 text-sm text-right font-semibold whitespace-nowrap text-green-600">{formatRupees(totals.received)}</td>
-                                    <td className={`px-3 md:px-4 py-3 text-sm text-right font-bold whitespace-nowrap ${balanceTextClass(data.closing_balance)}`}>{formatBalance(data.closing_balance)}</td>
+                                <tr className="bg-gray-50 print:break-inside-avoid">
+                                    <td className={`${CELL} whitespace-nowrap`}>{formatShortDate(toDate)}</td>
+                                    <td className={`${CELL} font-semibold text-gray-700`}>Closing balance</td>
+                                    <td className={`${MONEY} text-red-600`}>{formatRupees(totals.credit_given)}</td>
+                                    <td className={`${MONEY} text-green-600`}>{formatRupees(totals.received)}</td>
+                                    <td className={`${MONEY} ${balanceTextClass(data.closing_balance)}`}>{formatBalance(data.closing_balance)}</td>
                                 </tr>
                             </tbody>
                         </table>

@@ -60,10 +60,18 @@ describe('CustomerStatementReport', () => {
     expect(api.get).toHaveBeenCalledWith('/api/customers/1/statement', { params: { from: '2026-10-16', to: '2026-10-16' } });
     expect(screen.getByText('Balance brought forward')).toBeInTheDocument();
     expect(screen.getByText('Closing balance', { selector: 'td' })).toBeInTheDocument();
-    expect(screen.getByText('Payment received')).toBeInTheDocument();
-    expect(screen.getByText('UPI')).toBeInTheDocument();
-    expect(screen.getByText(/Milk × 8 Packets · wedding/)).toBeInTheDocument();
+    expect(screen.getByText('Payment received · UPI')).toBeInTheDocument();
+    expect(screen.getByRole('listitem')).toHaveTextContent('Milk × 8 Packets');
+    expect(screen.getByText('wedding')).toBeInTheDocument();
+    expect(screen.queryByText('Credit given', { selector: 'div' })).not.toBeInTheDocument();
     expect(screen.getAllByText('₹450.00').length).toBeGreaterThan(0);
+  });
+
+  it('names the type of a credit that has no products or note', async () => {
+    api.get.mockImplementation((url) => (url === '/api/customers/1/statement'
+      ? resolved({ ...STATEMENT, entries: [{ ...STATEMENT.entries[1], note: null, products: [] }] }) : route(url)));
+    await pick(1);
+    expect(await screen.findByText('Credit given', { selector: 'div' })).toBeInTheDocument();
   });
 
   it('refetches when the range changes', async () => {
