@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowLeft, CheckCircle, Search, X } from 'lucide-react';
 import api from '../api/axios';
@@ -52,7 +52,7 @@ const BulkEntry = ({ salesperson = false }) => {
     const [rows, setRows] = useState([]);
     const [allMode, setAllMode] = useState('CASH');
     const [query, setQuery] = useState('');
-    const [finding, setFinding] = useState(false);
+    const search = useRef(null);
     const [sheetId, setSheetId] = useState(null);
     const [step, setStep] = useState('entry'); // 'entry' | 'review' | 'saved'
     const [failure, setFailure] = useState(null); // { customerId?, message } — why the last save was refused
@@ -111,9 +111,11 @@ const BulkEntry = ({ salesperson = false }) => {
         setRows(prev => prev.filter(r => r.customer.id !== id));
         setFailure(prev => (prev?.customerId === id ? null : prev));
     };
+    // The list closes with the name gone, and the box keeps the keyboard for the next one.
     const add = (customer) => {
         setRows(prev => [...prev, { ...emptyRow(customer), mode: allMode }]);
         setQuery('');
+        search.current?.focus();
     };
 
     // Enter (the keyboard's "next" key) moves to the next customer's amount.
@@ -233,7 +235,7 @@ const BulkEntry = ({ salesperson = false }) => {
     </h2>;
 
     return (
-        <div className="max-w-3xl mx-auto space-y-3">
+        <div className={`max-w-3xl mx-auto space-y-3 ${step === 'entry' ? 'pb-24' : ''}`}>
             {notification && <Notification type={notification.type} message={notification.message} onClose={() => setNotification(null)} />}
             <ConfirmationModal isOpen={Boolean(confirmation)} title={confirmation?.title} message={confirmation?.message}
                 confirmText={confirmation?.confirmText} onConfirm={() => confirmation.onConfirm()} onClose={() => setConfirmation(null)} />
@@ -287,20 +289,14 @@ const BulkEntry = ({ salesperson = false }) => {
                             className={`min-h-[44px] rounded-lg font-bold ${recovery ? 'bg-green-700 text-white' : 'text-gray-700'}`}>Recovery</button>
                     </div>
 
-                    <div className="flex gap-2">
-                        <div className="relative flex-1">
-                            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-                            <input type="text" value={query} disabled={full} aria-label="Search customer to add" placeholder="Search customer to add"
-                                onFocus={() => setFinding(true)} onClick={() => setFinding(true)}
-                                onChange={e => { setQuery(e.target.value); setFinding(true); }}
-                                className="w-full min-h-[48px] border-2 border-blue-600 rounded-lg pl-9 pr-3 text-base disabled:border-gray-300 disabled:bg-gray-100" />
-                        </div>
-                        {finding && !full && (
-                            <button type="button" onClick={() => { setFinding(false); setQuery(''); }} className="px-5 rounded-lg bg-blue-600 text-white font-semibold">Done</button>
-                        )}
+                    <div className="relative">
+                        <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+                        <input type="text" ref={search} value={query} disabled={full} aria-label="Search customer to add" placeholder="Search customer to add"
+                            onChange={e => setQuery(e.target.value)}
+                            className="w-full min-h-[48px] border-2 border-blue-600 rounded-lg pl-9 pr-3 text-base disabled:border-gray-300 disabled:bg-gray-100" />
                     </div>
                     {full && <p className="text-sm font-medium text-gray-600">{MAX_CUSTOMERS} customers is the most one save can hold.</p>}
-                    {finding && !full && (
+                    {term && !full && (
                         <ul aria-label="Customers to add" className="bg-white border border-gray-300 rounded-lg shadow-lg max-h-72 overflow-y-auto divide-y divide-gray-100">
                             {customers === null && <li><InlineLoader message="Loading customers…" className="py-6" /></li>}
                             {customers !== null && found.length === 0 && <li className="p-3 text-sm text-gray-500">No more customers match.</li>}
@@ -383,13 +379,16 @@ const BulkEntry = ({ salesperson = false }) => {
                         })}
                     </ul>
 
-                    <div className="sticky bottom-0 flex items-center justify-between gap-3 bg-white border border-gray-200 rounded-xl shadow-md p-3">
+                    {/* Fixed, not sticky: the app frame's <main> is a scroll container, so sticky would leave this at the end of the list. */}
+                    <div className="fixed bottom-0 left-0 right-0 lg:left-64 z-30 px-3 pb-3">
+                    <div className="max-w-3xl mx-auto flex items-center justify-between gap-3 bg-white border border-gray-200 rounded-xl shadow-lg p-3">
                         <div className="min-w-0">
                             <p className="text-xl font-extrabold text-gray-900" data-testid="bulk-total">{formatRupees(total)}</p>
                             <p className="text-sm text-gray-600">{view.length} {view.length === 1 ? 'customer' : 'customers'}{recovery && split && ` · ${split}`}</p>
                         </div>
-                        <button type="button" disabled={blocked} onClick={() => { setFinding(false); setStep('review'); }}
+                        <button type="button" disabled={blocked} onClick={() => { setStep('review'); }}
                             className="min-h-[52px] px-7 rounded-lg bg-blue-600 text-white text-lg font-bold disabled:bg-gray-200 disabled:text-gray-500">Review</button>
+                    </div>
                     </div>
                 </>
             )}

@@ -69,7 +69,7 @@ const Layout = () => {
     });
 
     return (
-        <div className="min-h-screen bg-[#FEFDFB] flex">
+        <div className="min-h-screen bg-[#FEFDFB] flex print:block print:min-h-0 print:bg-white">
             {/* Sidebar for Desktop (lg and up = 1024px+) */}
             {/* The aside stretches the full page height (so the blue never stops short of the content);
                 the inner panel is sticky so the menu stays in view while the page scrolls. */}
@@ -194,7 +194,7 @@ const Layout = () => {
             </div>
 
             {/* Main Content Area */}
-            <div className="flex-1 min-w-0 flex flex-col">
+            <div className="flex-1 min-w-0 flex flex-col print:block">
                 {/* Top Navigation Bar - Desktop Only */}
                 <div id="top-nav-bar" className="hidden lg:flex items-center justify-between px-8 py-4 bg-gradient-to-r from-[#2C5282] via-[#3668a0] to-[#3668a0] sticky top-0 z-40 shadow-lg border-b border-white/20">
                     <div className="flex items-center gap-2">
@@ -273,7 +273,7 @@ const Layout = () => {
                 </div>
 
                 {/* Page Content */}
-                <main className="flex-1 overflow-auto lg:p-8 p-4 pt-20 md:pt-24 lg:pt-6">
+                <main className="flex-1 overflow-auto lg:p-8 p-4 pt-20 md:pt-24 lg:pt-6 print:overflow-visible print:p-0">
                     <Outlet />
                 </main>
             </div>

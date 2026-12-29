@@ -222,6 +222,22 @@ test.describe('Bulk credit and recovery entry', () => {
     expect(repeated.body.customer_id).toBe(a.id);
   });
 
+  test('several products on one bulk row are saved, a blank quantity included', async ({ admin, make }) => {
+    const customer = await make.customer();
+    const first = await make.product({ unit: 'Packets' });
+    const second = await make.product({ unit: 'Liters' });
+    const saved = await admin.post('/api/customers/entries/bulk', {
+      type: 'CREDIT_GIVEN',
+      entries: [{ customer_id: customer.id, amount: 75, products: [{ product_id: first.id, quantity: 4 }, { product_id: second.id }] }],
+    });
+    expect(saved.status).toBe(201);
+    const ledger = await admin.get(`/api/customers/${customer.id}/ledger`);
+    const products = ledger.body.entries[0].products as { id: number; quantity: number | null }[];
+    expect(products).toHaveLength(2);
+    expect(products.find((p) => p.id === first.id)?.quantity).toBe(4);
+    expect(products.find((p) => p.id === second.id)?.quantity).toBeNull();
+  });
+
   test('the body is validated, and each route is for its own role', async ({ sales, admin, make }) => {
     const customer = await make.customer();
     const body = { type: 'CREDIT_GIVEN', entries: [{ customer_id: customer.id, amount: 5 }] };

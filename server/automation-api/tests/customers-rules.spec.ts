@@ -633,6 +633,18 @@ test.describe('Ledger filters: impossible dates', () => {
 });
 
 test.describe('Customer statement', () => {
+  test('each entry carries its product names, quantities and units, and a payment its mode', async ({ admin, make }) => {
+    const customer = await make.customer();
+    const product = await make.product({ unit: 'Packets' });
+    await credit(admin, customer.id, { amount: 90, products: [{ product_id: product.id, quantity: 3 }] });
+    await pay(admin, customer.id, { amount: 40, payment_mode: 'UPI' });
+    const res = await admin.get(`/api/customers/${customer.id}/statement`);
+    expect(res.status).toBe(200);
+    const byType = (type: string) => (res.body.entries as any[]).find((e) => e.type === type);
+    expect(byType('CREDIT_GIVEN').products).toEqual([expect.objectContaining({ name: product.name, quantity: 3, unit: 'Packets' })]);
+    expect(byType('PAYMENT').payment_mode).toBe('UPI');
+  });
+
   test('opening balance, entries in range with running balance, totals and closing balance', async ({ admin, make }) => {
     const customer = await make.customer();
     await credit(admin, customer.id, { amount: 100, entry_date: twoDaysAgo });

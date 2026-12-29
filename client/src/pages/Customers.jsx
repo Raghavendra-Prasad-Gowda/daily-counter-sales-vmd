@@ -334,7 +334,7 @@ const Customers = () => {
                         <p className="text-xl sm:text-2xl font-extrabold text-red-600">{formatRupees(totalOutstanding)}</p>
                         {totalAdvance > 0 && <p className="text-xs font-semibold text-purple-600">Advance held {formatRupees(totalAdvance)}</p>}
                     </div>
-                    <div className="flex gap-3">
+                    <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2 sm:gap-3">
                         <Link
                             to="/customers/daily-summary"
                             className="flex-1 sm:flex-none flex items-center justify-center whitespace-nowrap text-sm sm:text-base px-3 sm:px-4 py-2 bg-white text-blue-700 border border-blue-200 rounded-lg hover:bg-blue-50 transition-colors"
@@ -623,7 +623,6 @@ const Customers = () => {
             {resetOpen && (
                 <ResetBalancesModal
                     onClose={() => setResetOpen(false)}
-                    onError={(message) => setNotification({ type: 'error', message })}
                     onDone={({ entries_deleted: count }) => {
                         setResetOpen(false);
                         setNotification({ type: 'success', message: `Balances reset: ${count} ${count === 1 ? 'entry' : 'entries'} deleted` });
