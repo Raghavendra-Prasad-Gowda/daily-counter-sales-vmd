@@ -23,6 +23,7 @@ npm start                  # http://localhost:5001
 | `NODE_ENV` | ✅ | `development` or `production` |
 | `ROOT_SUPER_ADMIN_USERNAME` / `_PASSWORD` | ✅ | Super admin seeded on every startup |
 | `PORT` | | Default 5001 |
+| `LOKI_URL`, `LOKI_USER`, `LOKI_TOKEN`, `LOKI_ENV` | | Optional [Grafana Loki](../docs/grafana/README.md) log shipping |
 | `LOGIN_RATE_LIMIT`, `SALES_CREDIT_RATE_LIMIT` | | **Staging only**: raise the login (20/hour/IP) and credit-entry (20/minute/user) limits for automation. Leave unset in production |
 
 ## Scripts

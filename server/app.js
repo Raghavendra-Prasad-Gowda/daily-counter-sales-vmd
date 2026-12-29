@@ -3,13 +3,13 @@ const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
 const cors = require('cors');
 const cookieParser = require('cookie-parser');
-const morgan = require('morgan');
 
 if (!process.env.JWT_SECRET) {
     throw new Error('FATAL: JWT_SECRET environment variable is not set. Refusing to start.');
 }
 
 const logger = require('./config/logger');
+const requestLog = require('./config/requestLog');
 const { limitFromEnv } = require('./utils/rateLimitConfig');
 const { appVersion } = require('./utils/version');
 const prisma = require('./lib/prisma');
@@ -38,7 +38,7 @@ const corsOptions = {
 app.use(cors(corsOptions));
 
 // HTTP Request Logging
-app.use(morgan('combined', { stream: logger.stream }));
+app.use(requestLog);
 
 // Rate Limiting
 const limiter = rateLimit({

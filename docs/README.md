@@ -50,6 +50,7 @@ flowchart LR
 | ⚛️ Frontend SPA | [client/README.md](../client/README.md) | [client/CLAUDE.md](../client/CLAUDE.md) |
 | 🧪 API automation | [server/automation-api/README.md](../server/automation-api/README.md) | [server/automation-api/CLAUDE.md](../server/automation-api/CLAUDE.md) |
 | 🎭 UI automation | [client/automation-ui/README.md](../client/automation-ui/README.md) | [client/automation-ui/CLAUDE.md](../client/automation-ui/CLAUDE.md) |
+| 📈 Grafana dashboard and log shipping | [grafana/README.md](grafana/README.md) | — |
 
 ## ✍️ Documentation standards
 
