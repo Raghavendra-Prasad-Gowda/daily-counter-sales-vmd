@@ -235,9 +235,7 @@ describe('CustomerLedger — add credit', () => {
     await screen.findByText('Ravi Kumar');
     fireEvent.click(screen.getByRole('button', { name: /add credit/i }));
     const form = modalForm('Add Credit');
-    const search = within(form).getByPlaceholderText(/search and add products/i);
-    fireEvent.change(search, { target: { value: 'milk' } });
-    fireEvent.mouseDown(screen.getByText('Milk 500ml'));
+    fireEvent.click(within(form).getByRole('button', { name: 'Add Milk 500ml' }));
     fireEvent.click(within(form).getByRole('button', { name: 'Remove Milk 500ml' }));
 
     fireEvent.change(fieldByLabel(form, 'Amount'), { target: { value: '50' } });
@@ -415,8 +413,8 @@ describe('CustomerLedger — edit and delete entries', () => {
     await screen.findByText('Ravi Kumar');
     fireEvent.click(editIn(row('Two packets')));
     const form = modalForm('Edit Credit');
-    expect(within(form).getByLabelText('Quantity of Milk 500ml')).toHaveValue(4);
-    expect(within(form).getByLabelText('Quantity of Old Curd')).toHaveValue(null); // blank
+    expect(within(form).getByLabelText('Quantity of Milk 500ml')).toHaveValue('4');
+    expect(within(form).getByLabelText('Quantity of Old Curd')).toHaveValue(''); // blank
     fireEvent.change(within(form).getByLabelText('Quantity of Milk 500ml'), { target: { value: '6' } });
     fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(api.put).toHaveBeenCalled());

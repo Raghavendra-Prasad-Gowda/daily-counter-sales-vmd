@@ -59,14 +59,12 @@ export class LedgerPanel {
   }
 }
 
-/** Adds a product in the ProductPicker (search, choose, optional quantity). */
+/** Adds a product in the ProductPicker (search, +, optional quantity). */
 export async function pickProduct(form: Locator, name: string, quantity?: string): Promise<void> {
-  const search = form.getByPlaceholder('Search and add products');
-  await search.fill(name);
-  // The suggestion list re-renders on every keystroke and picks on mousedown: fire that once it is there.
-  const option = form.getByRole('listitem').filter({ hasText: new RegExp(`^${escapeRe(name)}`) }).first();
-  await expect(option).toBeVisible();
-  await option.dispatchEvent('mousedown');
+  await form.getByLabel('Search product to add').fill(name);
+  await form.getByRole('button', { name: `Add ${name}`, exact: true }).click();
+  await form.getByRole('button', { name: /^Added \(/ }).click();
   await expect(form.getByLabel(`Quantity of ${name}`)).toBeVisible();
-  if (quantity) await form.getByLabel(`Quantity of ${name}`).fill(quantity);
+  if (quantity !== undefined) await form.getByLabel(`Quantity of ${name}`).fill(quantity);
+  await form.getByRole('button', { name: /^Added \(/ }).click();
 }

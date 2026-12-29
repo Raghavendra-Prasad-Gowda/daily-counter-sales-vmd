@@ -108,7 +108,6 @@ describe('BulkEntry — credit with items', () => {
     type('Ganesh', '450');
     fireEvent.click(within(screen.getByRole('listitem', { name: 'Lakshmi' })).getByRole('button', { name: '+ Items' }));
     const sheet = within(screen.getByRole('dialog', { name: 'Items for Lakshmi' }));
-    expect(sheet.queryByRole('button', { name: /^Add / })).not.toBeInTheDocument(); // nothing is listed until searched
     ['Milk', 'Curd', 'Ghee'].forEach((p) => {
       fireEvent.change(sheet.getByLabelText('Search product to add'), { target: { value: p.toLowerCase() } });
       fireEvent.click(sheet.getByRole('button', { name: `Add ${p}` }));
@@ -148,25 +147,23 @@ describe('BulkEntry — credit with items', () => {
     vi.unstubAllGlobals();
   });
 
-  it('lists a product only while it is searched and not yet added', async () => {
+  it('adds, removes and searches products, keeping the search ready, and closes on Escape', async () => {
     mount();
     await add('Ganesh');
     fireEvent.click(screen.getByRole('button', { name: '+ Items' }));
     const search = screen.getByLabelText('Search product to add');
     const find = (value) => fireEvent.change(search, { target: { value } });
-    expect(screen.getByText('Search above and tap a product to add it.')).toBeInTheDocument();
-
     find('milk');
     fireEvent.click(screen.getByRole('button', { name: 'Add Milk' }));
     expect(search).toHaveFocus();
     find('milk');
-    expect(screen.getByText('No more products match.')).toBeInTheDocument(); // already added
+    expect(screen.queryByRole('button', { name: 'Add Milk' })).not.toBeInTheDocument(); // already added: shows its quantity
     fireEvent.click(screen.getByRole('button', { name: 'Less Milk' })); // below 1 takes it off
     fireEvent.click(screen.getByRole('button', { name: 'Add Milk' }));
     fireEvent.click(screen.getByRole('button', { name: 'Remove Milk' }));
-    expect(screen.getByText('Search above and tap a product to add it.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add Milk' })).toBeInTheDocument();
     find('zzz');
-    expect(screen.getByText('No more products match.')).toBeInTheDocument();
+    expect(screen.getByText('No matching products')).toBeInTheDocument();
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
