@@ -109,10 +109,12 @@ const CustomerCreditReport = ({ endpoint = '/api/customers/report', salesperson 
                     </select>
                 </div>
                 )}
-                <p className="text-sm text-gray-600">
-                    {fromDate === toDate ? formatShortDate(fromDate) : `${formatShortDate(fromDate)} — ${formatShortDate(toDate)}`}
-                    {' · '}<span className="font-semibold text-blue-800">{salesperson ? 'Your entries' : (selectedName || 'Everyone')}</span>
-                </p>
+                {!createdBy && (
+                    <p className="text-sm text-gray-600">
+                        {fromDate === toDate ? formatShortDate(fromDate) : `${formatShortDate(fromDate)} — ${formatShortDate(toDate)}`}
+                        {' · '}<span className="font-semibold text-blue-800">{salesperson ? 'Your entries' : 'Everyone'}</span>
+                    </p>
+                )}
             </div>
 
             {loading && (
