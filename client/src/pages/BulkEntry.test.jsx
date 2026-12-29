@@ -97,7 +97,12 @@ describe('BulkEntry — credit with items', () => {
     type('Ganesh', '450');
     fireEvent.click(within(screen.getByRole('listitem', { name: 'Lakshmi' })).getByRole('button', { name: '+ Items' }));
     const sheet = within(screen.getByRole('dialog', { name: 'Items for Lakshmi' }));
-    ['Milk', 'Curd', 'Ghee'].forEach((p) => fireEvent.click(sheet.getByRole('button', { name: `Add ${p}` })));
+    expect(sheet.queryByRole('button', { name: /^Add / })).not.toBeInTheDocument(); // nothing is listed until searched
+    ['Milk', 'Curd', 'Ghee'].forEach((p) => {
+      fireEvent.change(sheet.getByLabelText('Search product to add'), { target: { value: p.toLowerCase() } });
+      fireEvent.click(sheet.getByRole('button', { name: `Add ${p}` }));
+      expect(sheet.getByLabelText('Search product to add')).toHaveValue('');
+    });
     fireEvent.click(sheet.getByRole('button', { name: 'More Milk' }));
     fireEvent.click(sheet.getByRole('button', { name: 'More Curd' }));
     fireEvent.click(sheet.getByRole('button', { name: 'Less Curd' }));
@@ -132,20 +137,25 @@ describe('BulkEntry — credit with items', () => {
     vi.unstubAllGlobals();
   });
 
-  it('removes a product and closes the items with Escape', async () => {
+  it('lists a product only while it is searched and not yet added', async () => {
     mount();
     await add('Ganesh');
     fireEvent.click(screen.getByRole('button', { name: '+ Items' }));
+    const search = screen.getByLabelText('Search product to add');
+    const find = (value) => fireEvent.change(search, { target: { value } });
+    expect(screen.getByText('Search above and tap a product to add it.')).toBeInTheDocument();
+
+    find('milk');
+    fireEvent.click(screen.getByRole('button', { name: 'Add Milk' }));
+    expect(search).toHaveFocus();
+    find('milk');
+    expect(screen.getByText('No more products match.')).toBeInTheDocument(); // already added
+    fireEvent.click(screen.getByRole('button', { name: 'Less Milk' })); // below 1 takes it off
     fireEvent.click(screen.getByRole('button', { name: 'Add Milk' }));
     fireEvent.click(screen.getByRole('button', { name: 'Remove Milk' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Added (0)' }));
-    expect(screen.getByText('Nothing added yet.')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'All' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Add Milk' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Less Milk' })); // below 1 takes it off
-    expect(screen.getByRole('button', { name: 'Add Milk' })).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Search products'), { target: { value: 'zzz' } });
-    expect(screen.getByText('No matching products')).toBeInTheDocument();
+    expect(screen.getByText('Search above and tap a product to add it.')).toBeInTheDocument();
+    find('zzz');
+    expect(screen.getByText('No more products match.')).toBeInTheDocument();
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
