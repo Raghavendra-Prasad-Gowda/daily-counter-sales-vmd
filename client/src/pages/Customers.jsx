@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../api/axios';
-import { Plus, Search, Trash2, RotateCcw, CalendarDays, ChevronsLeft, ChevronsRight, Users, GripVertical, ChevronUp, ChevronDown, ChevronsUp } from 'lucide-react';
+import { Plus, Search, ListPlus, Trash2, RotateCcw, CalendarDays, ChevronsLeft, ChevronsRight, Users, GripVertical, ChevronUp, ChevronDown, ChevronsUp } from 'lucide-react';
 import { DndContext, closestCenter, PointerSensor, KeyboardSensor, useSensor, useSensors } from '@dnd-kit/core';
 import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy, sortableKeyboardCoordinates } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
@@ -348,6 +348,13 @@ const Customers = () => {
                         >
                             <Users className="w-4 h-4 sm:w-5 sm:h-5 mr-1 sm:mr-2" />
                             Aggregated Credit
+                        </Link>
+                        <Link
+                            to="/customers/bulk"
+                            className="flex-1 sm:flex-none flex items-center justify-center whitespace-nowrap text-sm sm:text-base px-3 sm:px-4 py-2 bg-white text-blue-700 border border-blue-200 rounded-lg hover:bg-blue-50 transition-colors"
+                        >
+                            <ListPlus className="w-4 h-4 sm:w-5 sm:h-5 mr-1 sm:mr-2" />
+                            Bulk Entry
                         </Link>
                         <button
                             onClick={() => { setFormData(EMPTY_FORM); setTakenNames([]); setIsModalOpen(true); }}

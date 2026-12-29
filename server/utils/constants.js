@@ -23,8 +23,13 @@ const AUTO_LOCK_HOUR = 1;
 // Prisma interactive and batch transaction timeout in milliseconds
 const DB_TRANSACTION_TIMEOUT_MS = 30000;
 
+// Bulk credit / recovery entry: customers per save, and how long an identical bulk row is refused (a lost reply
+// followed by a second tap must not record the money twice)
+const BULK_ENTRY_MAX_ROWS = 50;
+const BULK_DUPLICATE_WINDOW_MS = 5 * 60 * 1000;
+
 // Customer ledger entry types and payment modes
 const LEDGER_TYPES = { OPENING: 'OPENING', CREDIT_GIVEN: 'CREDIT_GIVEN', PAYMENT: 'PAYMENT', REVERSAL: 'REVERSAL' };
 const PAYMENT_MODES = ['CASH', 'UPI', 'BANK'];
 
-module.exports = { LEDGER_TYPES, PAYMENT_MODES, SYSTEM_USER_ID, MIN_PASSWORD_LENGTH, BCRYPT_ROUNDS, JWT_EXPIRES_IN, MFA_PENDING_EXPIRES_IN, MFA_BACKUP_CODE_COUNT, AUTO_LOCK_HOUR, DB_TRANSACTION_TIMEOUT_MS };
+module.exports = { LEDGER_TYPES, PAYMENT_MODES, SYSTEM_USER_ID, MIN_PASSWORD_LENGTH, BCRYPT_ROUNDS, JWT_EXPIRES_IN, MFA_PENDING_EXPIRES_IN, MFA_BACKUP_CODE_COUNT, AUTO_LOCK_HOUR, DB_TRANSACTION_TIMEOUT_MS, BULK_ENTRY_MAX_ROWS, BULK_DUPLICATE_WINDOW_MS };

@@ -76,7 +76,7 @@ restart a local backend to reset the limiter.
 | `regression-gaps.spec.ts` | edge cases moved from the mocked suite: report filters and negative sold quantities, rate and catalog id checks, malformed or oversized bodies, sign-out cookie |
 | `sales-credit-rules.spec.ts` | salesperson list and ledger, entry rules, credit locks, own-entries summary |
 | `customers-rules.spec.ts` | customer credit rules: create/update/delete/restore, filters and paging, reorder, entry create/edit/delete limits, ledger filters, statement, report, daily summaries |
-| `sales-credit.spec.ts` | the salesperson's customer credit: entries, strict body, no edit/delete, own-entries summary, split by salesperson |
+| `sales-credit.spec.ts` | the salesperson's customer credit: entries, strict body, no edit/delete, own-entries summary, split by salesperson, bulk credit / recovery entry |
 | `reports.spec.ts` | daily and range reports, per-salesperson breakdown, profit hidden from salespersons |
 
 ### Defects found while writing the suite

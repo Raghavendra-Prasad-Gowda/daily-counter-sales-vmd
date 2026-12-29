@@ -90,6 +90,92 @@ test.describe('POST /api/sales-credit/customers/:id/entries', () => {
   });
 });
 
+test.describe('POST bulk entries', () => {
+  const bulk = (request, data, url = '/api/sales-credit/entries/bulk', headers = asSales()) => request.post(url, { headers, data });
+  const credit = (...rows) => ({ type: 'CREDIT_GIVEN', entries: rows.map(([customer_id, amount]) => ({ customer_id, amount })) });
+  const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+
+  test('saves every row in the order sent, locking customers in id order, each one audited', async ({ request }) => {
+    const locked = [];
+    ctx.mockPrisma.customer.findUnique.mockImplementation(async ({ where }) => { locked.push(where.id); return customers.find((c) => c.id === where.id); });
+    let transactions = 0;
+    ctx.mockPrisma.$transaction.mockImplementation(async (cb) => { transactions += 1; return cb(ctx.mockPrisma); });
+    const res = await bulk(request, credit([2, 40], [1, 25.5]));
+    expect(res.status()).toBe(201);
+    const { entries: saved } = await res.json();
+    expect(saved.map((e) => [e.customer_id, e.amount, e.entry_date])).toEqual([[2, 40, today()], [1, 25.5, today()]]);
+    expect(locked).toEqual([1, 2]);
+    expect(auditLogs.map((a) => a.action)).toEqual(['LEDGER_ENTRY_CREATED', 'LEDGER_ENTRY_CREATED']);
+    expect(transactions).toBe(1);
+  });
+
+  test('a recovery keeps the excess as advance only when the row allows it', async ({ request }) => {
+    const row = { customer_id: 1, amount: 600, payment_mode: 'CASH' };
+    const refused = await bulk(request, { type: 'PAYMENT', entries: [row] });
+    expect(refused.status()).toBe(400);
+    expect(await refused.json()).toEqual({ message: 'Payment exceeds the amount owed by this customer', customer_id: 1 });
+    expect((await bulk(request, { type: 'PAYMENT', entries: [{ ...row, allow_excess: true }] })).status()).toBe(201);
+  });
+
+  test('a refused row fails the batch and names the customer', async ({ request }) => {
+    const res = await bulk(request, credit([1, 10], [3, 10]));
+    expect(res.status()).toBe(400);
+    expect(await res.json()).toEqual({ message: 'Customer is deleted. Restore the customer first.', customer_id: 3 });
+  });
+
+  test('a row repeated within five minutes is refused; an older one is not', async ({ request }) => {
+    const old = (minutes) => ({ id: 9, customer_id: 2, type: 'CREDIT_GIVEN', signed_amount: 40, entry_date: dbDate('2026-01-02'), created_by: currentUserId, created_at: new Date(Date.now() - minutes * 60 * 1000), products: [] });
+    entries.push(old(4));
+    const res = await bulk(request, credit([2, 40]));
+    expect(res.status()).toBe(409);
+    expect((await res.json()).customer_id).toBe(2);
+    entries[entries.length - 1] = old(6);
+    expect((await bulk(request, credit([2, 40]))).status()).toBe(201);
+  });
+
+  test('a locked date and a future date are refused', async ({ request }) => {
+    const future = await bulk(request, { ...credit([1, 5]), entry_date: '2999-01-01' });
+    expect(future.status()).toBe(400);
+    dayLocks.push({ date: dbDate(today()), is_locked: true, locked_by: 1, updated_at: new Date() });
+    expect((await bulk(request, credit([1, 5]))).status()).toBe(403);
+    expect(entries).toHaveLength(1); // only the seeded one
+  });
+
+  test('a database failure inside the batch is a 500 that names nobody', async ({ request }) => {
+    ctx.mockPrisma.customerLedgerEntry.create.mockRejectedValue(new Error('db down'));
+    const res = await bulk(request, credit([1, 5]));
+    expect(res.status()).toBe(500);
+    expect((await res.json()).customer_id).toBeUndefined();
+  });
+
+  test('the body is validated before anything is written', async ({ request }) => {
+    const pay = { customer_id: 1, amount: 5, payment_mode: 'CASH' };
+    const bad = [
+      { type: 'CREDIT_GIVEN', entries: [] },
+      { type: 'CREDIT_GIVEN', entries: Array.from({ length: 51 }, (_, i) => ({ customer_id: i + 1, amount: 1 })) },
+      credit([1, 5], [1, 6]),
+      credit([1, 0]),
+      { type: 'PAYMENT', entries: [{ customer_id: 1, amount: 5 }] },
+      { type: 'PAYMENT', entries: [{ ...pay, products: [{ product_id: 1 }] }] },
+      { type: 'CREDIT_GIVEN', entries: [pay] },
+      { type: 'CREDIT_GIVEN', entries: [{ customer_id: 1, amount: 5, allow_excess: true }] },
+      { ...credit([1, 5]), created_by: 1 },
+    ];
+    ctx.mockPrisma.$transaction.mockImplementation(async () => { throw new Error('nothing may be written'); });
+    for (const data of bad) expect((await bulk(request, data)).status()).toBe(400);
+  });
+
+  test('an admin saves a batch under the admin route', async ({ request }) => {
+    userRow = { role: 'admin', is_active: true };
+    const headers = { Authorization: `Bearer ${makeToken(1, 'admin')}` };
+    const res = await bulk(request, { ...credit([1, 5]), entry_date: '2026-01-02' }, '/api/customers/entries/bulk', headers);
+    expect(res.status()).toBe(201);
+    expect(auditLogs.map((a) => a.action)).toEqual(['LEDGER_ENTRY_CREATED']);
+    expect((await bulk(request, { ...credit([1, 5]), entry_date: '2999-01-01' }, '/api/customers/entries/bulk', headers)).status()).toBe(400);
+    expect((await bulk(request, {}, '/api/customers/entries/bulk', headers)).status()).toBe(400);
+  });
+});
+
 // The India date and lock states cannot be chosen at will on a shared database.
 test.describe('editing and deleting own entries', () => {
   const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });

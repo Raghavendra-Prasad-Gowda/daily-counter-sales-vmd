@@ -152,3 +152,32 @@ test.describe('Salesperson customer credit', () => {
     await expect(salesPage.getByRole('button', { name: 'Add Credit' })).toBeDisabled();
   });
 });
+
+test.describe('Bulk entry', () => {
+  test('a salesperson records credit for several customers in one save', async ({ salesPage: page, make }) => {
+    const first = await make.customer();
+    const second = await make.customer();
+    await page.goto('/sales-credit');
+    await page.getByRole('link', { name: 'Bulk Entry' }).click();
+
+    const search = page.getByLabel('Search customer to add');
+    for (const customer of [first, second]) {
+      await search.fill(customer.name);
+      await page.getByRole('list', { name: 'Customers to add' }).getByRole('button', { name: new RegExp(customer.name) }).click();
+    }
+    await page.getByRole('button', { name: 'Done' }).click();
+    await page.getByRole('textbox', { name: `Amount for ${first.name}` }).fill('120');
+    await expect(page.getByRole('button', { name: 'Review' })).toBeDisabled();
+    await page.getByRole('textbox', { name: `Amount for ${second.name}` }).fill('80');
+    await page.getByRole('button', { name: 'Review' }).click();
+    await page.getByRole('button', { name: 'Save all ₹200.00' }).click();
+    await expect(page.getByRole('heading', { name: '2 credits saved' })).toBeVisible();
+
+    const customers = new CustomersPage(page);
+    await customers.open('/sales-credit');
+    await customers.openCustomer(first.name);
+    await expect(page.getByTestId('balance')).toHaveText('₹120.00');
+    await customers.openCustomer(second.name);
+    await expect(page.getByTestId('balance')).toHaveText('₹80.00');
+  });
+});

@@ -160,6 +160,8 @@ t.describe('Credit summaries', () => {
     const summary = page.getByRole('table', { name: 'Credit by salesperson' });
     const mine = summary.getByRole('row').filter({ hasText: run.sales!.username });
     await expect(mine).toHaveCount(1);
+    await expect(summary.getByRole('columnheader', { name: 'Balance' })).toBeVisible();
+    await expect(summary.getByRole('columnheader', { name: 'Entries' })).toHaveCount(0);
     await mine.getByRole('button', { name: run.sales!.username }).click();
     await expect(page.getByLabel('Added by:')).toHaveText(new RegExp(run.sales!.username));
     const entries = page.getByRole('row').filter({ hasText: new RegExp(escapeRe(customer.name)) });

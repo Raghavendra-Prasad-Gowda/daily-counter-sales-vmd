@@ -24,6 +24,7 @@ import CustomerDailySummary from './pages/CustomerDailySummary';
 import CustomerCreditAggregate from './pages/CustomerCreditAggregate';
 import SalesDailySummary from './pages/SalesDailySummary';
 import SalesCredit from './pages/SalesCredit';
+import BulkEntry from './pages/BulkEntry';
 import SalesCreditReport from './pages/SalesCreditReport';
 
 
@@ -119,6 +120,11 @@ function App() {
                 <Customers />
               </AdminRoute>
             } />
+            <Route path="customers/bulk" element={
+              <AdminRoute>
+                <BulkEntry />
+              </AdminRoute>
+            } />
             <Route path="customers/daily-summary" element={
               <AdminRoute>
                 <CustomerDailySummary />
@@ -133,6 +139,11 @@ function App() {
               <AdminRoute>
                 <CustomerLedger />
               </AdminRoute>
+            } />
+            <Route path="sales-credit/bulk" element={
+              <SalespersonRoute>
+                <BulkEntry salesperson />
+              </SalespersonRoute>
             } />
             <Route path="sales-credit/daily-summary" element={
               <SalespersonRoute>

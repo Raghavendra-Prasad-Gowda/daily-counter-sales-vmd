@@ -104,7 +104,7 @@ app.get('/health', async (req, res) => {
 // Global Error Handler
 app.use((err, req, res, next) => {
     if (err.isOperational) {
-        return res.status(err.statusCode).json({ message: err.message });
+        return res.status(err.statusCode).json({ message: err.message, ...err.details });
     }
 
     // Client mistakes surfaced by body-parser — not server faults, so no 500 and no Slack alert

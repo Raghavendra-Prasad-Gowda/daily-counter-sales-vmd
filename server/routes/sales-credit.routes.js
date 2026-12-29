@@ -23,6 +23,8 @@ router.get('/daily-summary', [verifyToken, isSalesperson], controller.getDailySu
 router.get('/report', [verifyToken, isSalesperson], controller.getReport);
 router.get('/customers/:id/ledger', [verifyToken, isSalesperson], controller.getCustomerLedger);
 router.post('/customers/:id/entries', [verifyToken, isSalesperson, entryLimiter], controller.createEntry);
+// A whole batch counts as one request against the limit.
+router.post('/entries/bulk', [verifyToken, isSalesperson, entryLimiter], controller.createBulkEntries);
 router.put('/customers/:id/entries/:entryId', [verifyToken, isSalesperson, entryLimiter], controller.updateEntry);
 router.delete('/customers/:id/entries/:entryId', [verifyToken, isSalesperson, entryLimiter], controller.deleteEntry);
 
