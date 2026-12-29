@@ -107,7 +107,7 @@ describe('CustomerCreditReport', () => {
     fireEvent.change(select, { target: { value: '5' } });
     await waitFor(() => expect(lastParams()).toMatchObject({ created_by: '5', page: 1 }));
     await waitFor(() => expect(within(allEntries()).getAllByRole('row')).toHaveLength(2));
-    expect(screen.getByText('priya', { selector: 'span.font-semibold' })).toBeInTheDocument(); // header line names them
+    expect(screen.getByRole('heading', { name: 'priya' })).toBeInTheDocument(); // the banner names them
     fireEvent.change(select, { target: { value: '' } });
     await waitFor(() => expect(lastParams()).not.toHaveProperty('created_by'));
   });
