@@ -61,9 +61,9 @@ describe('CustomerStatementReport', () => {
     expect(screen.getByText('Balance brought forward')).toBeInTheDocument();
     expect(screen.getByText('Closing balance', { selector: 'td' })).toBeInTheDocument();
     expect(screen.getByText('Payment received · UPI')).toBeInTheDocument();
-    expect(screen.getByRole('listitem')).toHaveTextContent('Milk × 8 Packets');
+    expect(screen.getByRole('cell', { name: 'Milk' }).nextSibling).toHaveTextContent('8 Packets');
     expect(screen.getByText('wedding')).toBeInTheDocument();
-    expect(screen.queryByText('Credit given', { selector: 'div' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('cell', { name: 'Credit given' })).not.toBeInTheDocument();
     expect(screen.getAllByText('₹450.00').length).toBeGreaterThan(0);
   });
 
@@ -71,7 +71,7 @@ describe('CustomerStatementReport', () => {
     api.get.mockImplementation((url) => (url === '/api/customers/1/statement'
       ? resolved({ ...STATEMENT, entries: [{ ...STATEMENT.entries[1], note: null, products: [] }] }) : route(url)));
     await pick(1);
-    expect(await screen.findByText('Credit given', { selector: 'div' })).toBeInTheDocument();
+    expect(await screen.findByRole('cell', { name: 'Credit given' })).toBeInTheDocument();
   });
 
   it('refetches when the range changes', async () => {
