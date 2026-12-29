@@ -20,6 +20,10 @@ const Amount = ({ value, tone }) => (value > 0
     ? <span className={`font-semibold ${tone}`}>{formatRupees(value)}</span>
     : <span className="text-gray-300">—</span>);
 
+// The day's credit given minus what was collected; negative when more was collected than given.
+const dayBalance = ({ credit_given: given, recovered }) => (Math.round(given * 100) - Math.round(recovered * 100)) / 100;
+const signedRupees = (value) => `${value < 0 ? '−' : ''}${formatRupees(Math.abs(value))}`;
+
 /**
  * Admin-only "Aggregated Credit": one day's customer credit split by who recorded it — a column pair
  * (Credit / Collected) per salesperson in shift order plus Admin, a Total pair and what each customer
@@ -109,6 +113,8 @@ const CustomerCreditAggregate = () => {
                             <p className="text-lg font-bold">{formatRupees(c.credit_given)}</p>
                             <p className="text-xs text-blue-100 mt-1">Collected</p>
                             <p className="text-lg font-bold">{formatRupees(c.recovered)}</p>
+                            <p className="text-xs text-blue-100 mt-1">Balance</p>
+                            <p className="text-lg font-bold">{signedRupees(dayBalance(c))}</p>
                             <p className="text-[11px] text-blue-100 mt-1">{c.customers} {c.customers === 1 ? 'customer' : 'customers'}</p>
                         </div>
                     ))}
@@ -119,6 +125,8 @@ const CustomerCreditAggregate = () => {
                         <p className="text-lg font-extrabold text-red-600">{formatRupees(totals.credit_given)}</p>
                         <p className="text-xs text-gray-500 mt-1">Collected</p>
                         <p className="text-lg font-extrabold text-green-600">{formatRupees(totals.recovered)}</p>
+                        <p className="text-xs text-gray-500 mt-1">Balance</p>
+                        <p className={`text-lg font-extrabold ${dayBalance(totals) > 0 ? 'text-red-600' : 'text-green-600'}`}>{signedRupees(dayBalance(totals))}</p>
                     </div>
                 </div>
                 <div className="mt-4 flex flex-wrap gap-x-6 gap-y-1 text-sm">

@@ -57,13 +57,14 @@ describe('CustomerCreditReport', () => {
     expect(screen.getByLabelText('Added by:')).toHaveValue('');
   });
 
-  it('shows credit given, recovered and the number of entries', async () => {
+  it('shows credit given, recovered and the balance between them', async () => {
     mount();
     await screen.findByText('All entries');
     const card = (label) => screen.getByText(label, { selector: 'p.text-sm' }).nextSibling;
     expect(card('Credit given')).toHaveTextContent('₹380.00');
     expect(card('Recovered')).toHaveTextContent('₹120.00');
-    expect(card('Entries')).toHaveTextContent('3');
+    expect(card('Balance')).toHaveTextContent('₹260.00'); // 380 − 120
+    expect(screen.queryByText('Entries', { selector: 'p.text-sm' })).not.toBeInTheDocument();
   });
 
   it('lists every entry with customer, type, mode, products with quantity, note, who added it and the amount', async () => {
@@ -173,12 +174,12 @@ describe('CustomerCreditReport', () => {
     await waitFor(() => expect(pending).toHaveLength(1));
     fireEvent.change(screen.getByLabelText('Added by:'), { target: { value: '1' } });
     await waitFor(() => expect(pending).toHaveLength(2));
-    const only = (n) => ({ data: report({ totals: { credit_given: 0, recovered: 0, entries: n }, rows: [report().rows[0]], pagination: { total: n, page: 1, limit: 25, totalPages: 1 } }) });
+    const only = (n) => ({ data: report({ totals: { credit_given: n, recovered: 0, entries: n }, rows: [report().rows[0]], pagination: { total: n, page: 1, limit: 25, totalPages: 1 } }) });
     pending[1].r(only(7)); // the newer request answers first
-    await waitFor(() => expect(screen.getByText('Entries', { selector: 'p.text-sm' }).nextSibling).toHaveTextContent('7'));
+    await waitFor(() => expect(screen.getByText('Credit given', { selector: 'p.text-sm' }).nextSibling).toHaveTextContent('₹7.00'));
     pending[0].r(only(2)); // the older one arrives late and must be ignored
     await waitFor(() => expect(api.get).toHaveBeenCalled());
-    expect(screen.getByText('Entries', { selector: 'p.text-sm' }).nextSibling).toHaveTextContent('7');
+    expect(screen.getByText('Credit given', { selector: 'p.text-sm' }).nextSibling).toHaveTextContent('₹7.00');
   });
 });
 

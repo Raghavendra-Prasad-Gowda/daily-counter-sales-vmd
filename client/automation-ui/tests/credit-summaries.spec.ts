@@ -72,7 +72,9 @@ t.describe('Credit summaries', () => {
 
     const tile = page.getByTestId(`tile-${run.sales!.id}`);
     await expect(tile).toContainText(run.sales!.username);
+    await expect(tile).toContainText('Balance');
     const total = page.getByTestId('tile-total');
+    await expect(total).toContainText('Balance');
     const totalBefore = await total.textContent();
 
     await page.getByLabel('Search customers').fill(customer.name);
@@ -130,6 +132,7 @@ t.describe('Credit summaries', () => {
     await expect(page.getByLabel('To date')).toHaveValue(istDate());
     await expect(page.getByLabel('Added by:')).toHaveCount(0);
     await expect(page.getByText('Your entries')).toBeVisible();
+    await expect(page.getByText('Balance', { exact: true }).first()).toBeVisible();
     await expect(page.getByText('Credit given', { exact: true }).first()).toBeVisible();
 
     const rows = page.getByRole('row').filter({ hasText: new RegExp(escapeRe(customer.name)) });

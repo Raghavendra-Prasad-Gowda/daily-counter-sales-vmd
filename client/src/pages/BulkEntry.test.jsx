@@ -175,7 +175,7 @@ describe('BulkEntry — credit with items', () => {
 describe('BulkEntry — recovery', () => {
   const toRecovery = () => fireEvent.click(screen.getByRole('button', { name: 'Recovery' }));
 
-  it('fills the full amount, takes a mode per customer and marks the excess as advance', async () => {
+  it('fills the full amount, asks for no payment mode and marks the excess as advance', async () => {
     mount({ salesperson: false });
     toRecovery();
     await add('Ganesh', 'Lakshmi', 'Ravi');
@@ -183,15 +183,16 @@ describe('BulkEntry — recovery', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Full amount for Ganesh' }));
     type('Lakshmi', '4000');
     type('Ravi', '50');
-    fireEvent.click(within(screen.getByRole('group', { name: 'Payment mode for Lakshmi' })).getByRole('button', { name: 'UPI' }));
+    expect(screen.queryByText('Paid by')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^(Cash|UPI|Bank)$/ })).not.toBeInTheDocument();
     expect(screen.getByRole('listitem', { name: 'Lakshmi' })).toHaveTextContent('Adv ₹600.00');
-    expect(screen.getByText('3 customers · Cash ₹1,250.00 · UPI ₹4,000.00')).toBeInTheDocument();
+    expect(screen.getByText('3 customers')).toBeInTheDocument();
     save();
     await screen.findByText('3 recoveries saved');
     expect(api.post).toHaveBeenCalledWith('/api/customers/entries/bulk', {
       type: 'PAYMENT', entry_date: TODAY, entries: [
         { customer_id: 1, amount: 1200, payment_mode: 'CASH' },
-        { customer_id: 2, amount: 4000, payment_mode: 'UPI', allow_excess: true },
+        { customer_id: 2, amount: 4000, payment_mode: 'CASH', allow_excess: true },
         { customer_id: 3, amount: 50, payment_mode: 'CASH', allow_excess: true },
       ],
     });
@@ -207,9 +208,6 @@ describe('BulkEntry — recovery', () => {
     toRecovery();
     fireEvent.click(screen.getByRole('button', { name: 'Clear and switch' }));
     expect(screen.getByLabelText('Amount for Ganesh')).toHaveValue('');
-    fireEvent.click(within(screen.getByRole('group', { name: 'Payment mode for all' })).getByRole('button', { name: 'Bank' }));
-    type('Ganesh', '10');
-    expect(screen.getByText(/1 customer · Bank/)).toBeInTheDocument();
   });
 });
 

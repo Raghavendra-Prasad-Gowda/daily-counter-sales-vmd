@@ -11,6 +11,11 @@ import { getIndiaDate, getMonthStart, formatShortDate } from '../utils/dateUtils
 const PAGE_SIZE = 25;
 const TH = 'px-3 md:px-4 py-3 text-xs font-bold text-blue-800 uppercase tracking-wide';
 
+// Credit given minus recovered, in whole paise so no floating-point residue is carried.
+const balanceOf = ({ credit_given: given, recovered }) => (Math.round(given * 100) - Math.round(recovered * 100)) / 100;
+const signedRupees = (value) => `${value < 0 ? '−' : ''}${formatRupees(Math.abs(value))}`;
+const balanceTone = (value) => (value > 0 ? 'text-red-600' : 'text-green-600');
+
 const Card = ({ label, value, tone = 'text-gray-900' }) => (
     <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4 md:p-5">
         <p className="text-sm font-medium text-gray-500">{label}</p>
@@ -128,8 +133,7 @@ const CustomerCreditReport = ({ endpoint = '/api/customers/report', salesperson 
                                 <tbody className="divide-y divide-gray-200">
                                     {byPerson.map((p) => {
                                         const chosen = String(p.user_id) === createdBy;
-                                        // Whole paise, so the subtraction carries no floating-point residue.
-                                        const balance = (Math.round(p.credit_given * 100) - Math.round(p.recovered * 100)) / 100;
+                                        const balance = balanceOf(p);
                                         return (
                                             <tr key={p.user_id} className={`${chosen ? 'bg-blue-50' : 'hover:bg-gray-50'}`}>
                                                 <td className="px-3 md:px-4 py-3 text-sm">
@@ -139,7 +143,7 @@ const CustomerCreditReport = ({ endpoint = '/api/customers/report', salesperson 
                                                 <td className="px-3 md:px-4 py-3 text-sm text-right font-semibold text-red-600 whitespace-nowrap">{formatRupees(p.credit_given)}</td>
                                                 <td className="px-3 md:px-4 py-3 text-sm text-right font-semibold text-green-600 whitespace-nowrap">{formatRupees(p.recovered)}</td>
                                                 <td className="px-3 md:px-4 py-3 text-sm text-right whitespace-nowrap">{p.credit_given > 0 ? `${Math.round((p.recovered / p.credit_given) * 100)}%` : '—'}</td>
-                                                <td className={`px-3 md:px-4 py-3 text-sm text-right font-semibold whitespace-nowrap ${balance > 0 ? 'text-red-600' : 'text-green-600'}`}>{balance < 0 && '−'}{formatRupees(Math.abs(balance))}</td>
+                                                <td className={`px-3 md:px-4 py-3 text-sm text-right font-semibold whitespace-nowrap ${balanceTone(balance)}`}>{signedRupees(balance)}</td>
                                             </tr>
                                         );
                                     })}
@@ -151,7 +155,7 @@ const CustomerCreditReport = ({ endpoint = '/api/customers/report', salesperson 
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                         <Card label="Credit given" value={formatRupees(totals.credit_given)} tone="text-red-600" />
                         <Card label="Recovered" value={formatRupees(totals.recovered)} tone="text-green-600" />
-                        <Card label="Entries" value={totals.entries} />
+                        <Card label="Balance" value={signedRupees(balanceOf(totals))} tone={balanceTone(balanceOf(totals))} />
                     </div>
 
                     <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-x-auto">
