@@ -113,11 +113,6 @@ const CustomerCreditReport = ({ endpoint = '/api/customers/report', salesperson 
                     {fromDate === toDate ? formatShortDate(fromDate) : `${formatShortDate(fromDate)} — ${formatShortDate(toDate)}`}
                     {' · '}<span className="font-semibold text-blue-800">{salesperson ? 'Your entries' : (selectedName || 'Everyone')}</span>
                 </p>
-                {createdBy && (
-                    <button type="button" onClick={() => changePerson('')} className="min-h-[44px] text-sm font-semibold text-blue-700 hover:underline">
-                        ← Show everyone
-                    </button>
-                )}
             </div>
 
             {loading && (
@@ -166,6 +161,15 @@ const CustomerCreditReport = ({ endpoint = '/api/customers/report', salesperson 
                                     </tr>
                                 </tfoot>
                             </table>
+                        </div>
+                    )}
+
+                    {createdBy && (
+                        <div className="flex items-center justify-between gap-3">
+                            <h3 className="text-xl md:text-2xl font-extrabold text-gray-900">{selectedName}</h3>
+                            <button type="button" onClick={() => changePerson('')} className="min-h-[44px] text-sm font-semibold text-blue-700 hover:underline">
+                                ← Show everyone
+                            </button>
                         </div>
                     )}
 

@@ -262,6 +262,7 @@ describe('CustomerCreditReport — per-salesperson summary (admin)', () => {
     await waitFor(() => expect(lastParams()).toMatchObject({ created_by: '5', page: 1 }));
     expect(screen.getByLabelText('Added by:')).toHaveValue('5');
     await waitFor(() => expect(card()).toBeInTheDocument());
+    expect(screen.getByRole('heading', { name: 'priya' })).toBeInTheDocument();
     expect(screen.queryByRole('table', { name: 'Credit by salesperson' })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '← Show everyone' }));

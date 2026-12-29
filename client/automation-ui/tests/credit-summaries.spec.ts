@@ -168,6 +168,7 @@ t.describe('Credit summaries', () => {
     await mine.getByRole('button', { name: run.sales!.username }).click();
     await expect(page.getByLabel('Added by:')).toHaveText(new RegExp(run.sales!.username));
     await expect(summary).toHaveCount(0); // one person: the cards replace the table
+    await expect(page.getByRole('heading', { name: run.sales!.username, exact: true })).toBeVisible();
     await expect(page.getByText('Balance', { exact: true })).toBeVisible();
     const entries = page.getByRole('row').filter({ hasText: new RegExp(escapeRe(customer.name)) });
     await expect(entries.filter({ hasText: 'E2E sales credit' })).toContainText('+₹120.00');
