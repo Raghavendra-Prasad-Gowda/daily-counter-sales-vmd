@@ -38,11 +38,10 @@ beforeEach(() => {
 
 const mount = (props = { salesperson: true }) => render(<MemoryRouter><BulkEntry {...props} /></MemoryRouter>);
 const add = async (...names) => {
-  fireEvent.focus(screen.getByLabelText('Search customer to add'));
   for (const name of names) {
+    fireEvent.change(screen.getByLabelText('Search customer to add'), { target: { value: name } });
     fireEvent.click(await within(screen.getByRole('list', { name: 'Customers to add' })).findByRole('button', { name: new RegExp(name) }));
   }
-  fireEvent.click(screen.getByRole('button', { name: 'Done' }));
 };
 const type = (name, value) => fireEvent.change(screen.getByLabelText(`Amount for ${name}`), { target: { value } });
 const review = () => screen.getByRole('button', { name: 'Review' });
@@ -57,7 +56,19 @@ describe('BulkEntry — choosing customers', () => {
     const found = () => screen.getByRole('list', { name: 'Customers to add' });
     fireEvent.click(await within(found()).findByRole('button', { name: /Ganesh/ }));
     expect(screen.getByLabelText('Amount for Ganesh')).toBeInTheDocument();
+    // Adding empties the box, closes the list and keeps the box ready.
+    expect(screen.getByLabelText('Search customer to add')).toHaveValue('');
+    expect(screen.getByLabelText('Search customer to add')).toHaveFocus();
+    expect(screen.queryByRole('list', { name: 'Customers to add' })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Search customer to add'), { target: { value: 'ganesh' } });
     expect(within(found()).queryByRole('button', { name: /Ganesh/ })).not.toBeInTheDocument();
+  });
+
+  it('lists no customer until something is typed', async () => {
+    mount();
+    fireEvent.focus(screen.getByLabelText('Search customer to add'));
+    await waitFor(() => expect(api.get).toHaveBeenCalled());
+    expect(screen.queryByRole('list', { name: 'Customers to add' })).not.toBeInTheDocument();
   });
 
   it('cannot be reviewed while a customer has no amount; removing them unblocks it', async () => {

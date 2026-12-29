@@ -161,11 +161,12 @@ test.describe('Bulk entry', () => {
     await page.getByRole('link', { name: 'Bulk Entry' }).click();
 
     const search = page.getByLabel('Search customer to add');
+    await search.click();
+    await expect(page.getByRole('list', { name: 'Customers to add' })).toHaveCount(0); // nothing is listed until searched
     for (const customer of [first, second]) {
       await search.fill(customer.name);
       await page.getByRole('list', { name: 'Customers to add' }).getByRole('button', { name: new RegExp(customer.name) }).click();
     }
-    await page.getByRole('button', { name: 'Done' }).click();
     await page.getByRole('textbox', { name: `Amount for ${first.name}` }).fill('120');
     await expect(page.getByRole('button', { name: 'Review' })).toBeDisabled();
     await page.getByRole('textbox', { name: `Amount for ${second.name}` }).fill('80');
@@ -196,7 +197,6 @@ test.describe('Bulk entry: items, recovery and long lists', () => {
       await search.fill(customer.name);
       await page.getByRole('list', { name: 'Customers to add' }).getByRole('button', { name: new RegExp(customer.name) }).click();
     }
-    await page.getByRole('button', { name: 'Done' }).click();
     // Without scrolling: the bar is pinned to the bottom of the screen, not left at the end of the list.
     await page.evaluate(() => window.scrollTo(0, 0));
     await expect(page.getByRole('button', { name: 'Review' })).toBeInViewport();
@@ -236,7 +236,6 @@ test.describe('Bulk entry: items, recovery and long lists', () => {
       await search.fill(customer.name);
       await page.getByRole('list', { name: 'Customers to add' }).getByRole('button', { name: new RegExp(customer.name) }).click();
     }
-    await page.getByRole('button', { name: 'Done' }).click();
     await page.getByRole('button', { name: `Full amount for ${owes.name}` }).click();
     await page.getByRole('textbox', { name: `Amount for ${extra.name}` }).fill('130');
     await page.getByRole('button', { name: 'Review' }).click();

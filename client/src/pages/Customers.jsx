@@ -623,7 +623,6 @@ const Customers = () => {
             {resetOpen && (
                 <ResetBalancesModal
                     onClose={() => setResetOpen(false)}
-                    onError={(message) => setNotification({ type: 'error', message })}
                     onDone={({ entries_deleted: count }) => {
                         setResetOpen(false);
                         setNotification({ type: 'success', message: `Balances reset: ${count} ${count === 1 ? 'entry' : 'entries'} deleted` });
