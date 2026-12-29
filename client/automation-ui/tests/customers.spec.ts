@@ -176,6 +176,8 @@ test.describe('Reset balances (super admin)', () => {
   test('the super admin clears one customer\'s history; an ordinary admin has no such button', async ({ superPage, adminPage, adminApi, make }) => {
     const customer = await make.customer();
     await make.entry(customer.id, { type: 'CREDIT_GIVEN', amount: 450 });
+    const gone = await make.customer();
+    await adminApi.must('DELETE', `/api/customers/${gone.id}`);
 
     const plain = new CustomersPage(adminPage);
     await plain.open();
@@ -189,6 +191,7 @@ test.describe('Reset balances (super admin)', () => {
     await superPage.getByRole('button', { name: 'Reset Balances' }).click();
     const dialog = superPage.getByRole('dialog', { name: 'Reset credit balances' });
     await dialog.getByLabel('Customer').selectOption({ label: customer.name });
+    await expect(dialog.getByRole('option', { name: gone.name })).toHaveCount(0); // deleted customers are not listed
     await expect(dialog.getByRole('button', { name: 'Delete entries' })).toBeDisabled();
     await dialog.getByLabel('Type RESET to confirm').fill('RESET');
     await dialog.getByRole('button', { name: 'Delete entries' }).click();
