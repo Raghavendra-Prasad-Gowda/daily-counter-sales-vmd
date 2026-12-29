@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { Loader2 } from 'lucide-react';
 import api from '../api/axios';
 import { fetchAllPages } from '../utils/fetchAllPages';
 
@@ -6,11 +7,12 @@ const PAGE_SIZE = 100;
 const ALL = 'all';
 
 /** Super admin: permanently clear the ledger of one customer or of everyone. Requires typing RESET. */
-const ResetBalancesModal = ({ onClose, onDone, onError }) => {
+const ResetBalancesModal = ({ onClose, onDone }) => {
     const [customers, setCustomers] = useState(null); // active customers; "All customers" also covers deleted ones
     const [target, setTarget] = useState('');
     const [typed, setTyped] = useState('');
     const [saving, setSaving] = useState(false);
+    const [saveError, setSaveError] = useState('');
 
     const [progress, setProgress] = useState(null); // { page, totalPages } while a long list loads
     const [loadError, setLoadError] = useState('');
@@ -40,12 +42,13 @@ const ResetBalancesModal = ({ onClose, onDone, onError }) => {
     const submit = async (e) => {
         e.preventDefault();
         setSaving(true);
+        setSaveError('');
         try {
             const scope = target === ALL ? { all: true } : { customer_id: Number(target) };
             const res = await api.post('/api/customers/reset', { ...scope, confirm: typed });
             onDone(res.data);
         } catch (err) {
-            onError(err.response?.data?.message || 'Operation failed. Please try again.');
+            setSaveError(err.response?.data?.message || 'Operation failed. Please try again.');
             setSaving(false);
         }
     };
@@ -82,11 +85,14 @@ const ResetBalancesModal = ({ onClose, onDone, onError }) => {
                     <input value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" autoCapitalize="characters"
                         className="mt-1 block w-full border border-gray-300 rounded-lg p-2" />
                 </label>
+                {saveError && <p role="alert" className="text-sm text-red-700">{saveError}</p>}
+                {saving && <p role="status" className="text-sm text-gray-600">Deleting entries… this can take a while. Please keep this page open.</p>}
                 <div className="flex justify-end gap-3">
-                    <button type="button" onClick={onClose} className="px-4 py-2 text-sm font-medium text-gray-700 border border-gray-300 rounded-lg hover:bg-gray-50">Cancel</button>
+                    <button type="button" onClick={onClose} disabled={saving} className="disabled:opacity-50 px-4 py-2 text-sm font-medium text-gray-700 border border-gray-300 rounded-lg hover:bg-gray-50">Cancel</button>
                     <button type="submit" disabled={!target || typed !== 'RESET' || saving}
-                        className="px-4 py-2 text-sm font-medium text-white bg-red-600 rounded-lg hover:bg-red-700 disabled:opacity-50 disabled:cursor-not-allowed">
-                        Delete entries
+                        className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-red-600 rounded-lg hover:bg-red-700 disabled:opacity-50 disabled:cursor-not-allowed">
+                        {saving && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
+                        {saving ? 'Deleting…' : 'Delete entries'}
                     </button>
                 </div>
             </form>

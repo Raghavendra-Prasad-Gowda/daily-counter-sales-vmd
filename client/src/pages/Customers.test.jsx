@@ -679,12 +679,22 @@ describe('Customers — reset balances (super admin)', () => {
     expect(api.post).toHaveBeenCalledWith('/api/customers/reset', { all: true, confirm: 'RESET' });
   });
 
+  it('shows a spinner and blocks both buttons while the reset runs', async () => {
+    api.post.mockImplementation(() => new Promise(() => {}));
+    const dialog = await openDialog();
+    choose(dialog, 'all');
+    fireEvent.click(submit(dialog));
+    expect(within(dialog).getByRole('button', { name: 'Deleting…' })).toBeDisabled();
+    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    expect(within(dialog).getByRole('status')).toHaveTextContent('Deleting entries');
+  });
+
   it('keeps the dialog open and shows the server message when the reset fails', async () => {
     api.post.mockImplementation(() => rejected('Require Super Admin Role!'));
     const dialog = await openDialog();
     choose(dialog, 'all');
     fireEvent.click(submit(dialog));
-    expect(await screen.findByText('Require Super Admin Role!')).toBeInTheDocument();
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Require Super Admin Role!');
     expect(submit(dialog)).toBeEnabled();
   });
 
