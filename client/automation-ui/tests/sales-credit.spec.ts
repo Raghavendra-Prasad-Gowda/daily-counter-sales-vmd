@@ -203,11 +203,13 @@ test.describe('Bulk entry: items, recovery and long lists', () => {
 
     await page.getByRole('listitem', { name: first.name }).getByRole('button', { name: '+ Items' }).click();
     const panel = page.getByRole('dialog', { name: `Items for ${first.name}` });
-    await panel.getByLabel('Search products').fill(product.name);
+    await expect(panel.getByRole('button', { name: /^Add / })).toHaveCount(0); // nothing is listed until searched
+    await panel.getByLabel('Search product to add').fill(product.name);
     await panel.getByRole('button', { name: `Add ${product.name}` }).click();
     await panel.getByRole('button', { name: `More ${product.name}` }).click();
     await expect(panel.getByRole('textbox', { name: `Quantity of ${product.name}` })).toHaveValue('2');
-    await expect(panel.getByRole('button', { name: 'Added (1)' })).toBeVisible();
+    await expect(panel.getByRole('list', { name: 'Added products' }).getByRole('listitem')).toHaveCount(1);
+    await expect(panel.getByRole('list', { name: 'Products to add' })).toHaveCount(0);
     await panel.getByRole('button', { name: 'Done' }).click();
 
     for (const [i, customer] of [first, second, third].entries()) {
