@@ -27,7 +27,7 @@ const Card = ({ label, value, tone = 'text-gray-900' }) => (
  * Customer credit report: every credit given and payment recovered between two dates — who gave credit to
  * whom, with products, quantities and notes, and what was recovered.
  * Admin opens on today only; a salesperson on the month so far (1st of this India month → today). The range can be changed.
- * Admin (default): a per-salesperson summary (click a row to filter to that person) and an "added by" filter.
+ * Admin (default): a per-salesperson summary (click a row to filter to that person; only their row then shows) and an "added by" filter.
  * `salesperson`: the caller's own entries only (the server enforces it), with no summary,
  * "added by" filter or column; pass the salesperson endpoint as `endpoint`.
  */
@@ -73,7 +73,8 @@ const CustomerCreditReport = ({ endpoint = '/api/customers/report', salesperson 
     const rows = data?.rows || [];
     const totals = data?.totals || { credit_given: 0, recovered: 0, entries: 0 };
     const people = data?.filter_options?.users || [];
-    const byPerson = data?.by_person || [];
+    // The server's breakdown always covers everyone; with a person chosen, only their row is shown.
+    const byPerson = (data?.by_person || []).filter((p) => !createdBy || String(p.user_id) === createdBy);
     const selectedName = people.find((u) => String(u.id) === createdBy)?.name;
     const empty = !loading && data !== null && totals.entries === 0;
 
@@ -119,7 +120,7 @@ const CustomerCreditReport = ({ endpoint = '/api/customers/report', salesperson 
                 <>
                     {!salesperson && byPerson.length > 0 && (
                         <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-x-auto">
-                            <h3 className="px-4 pt-4 text-sm font-bold text-gray-700">By salesperson <span className="font-normal text-gray-500">— select a row to see only their entries</span></h3>
+                            <h3 className="px-4 pt-4 text-sm font-bold text-gray-700">By salesperson <span className="font-normal text-gray-500">— {createdBy ? 'select the name again to see everyone' : 'select a row to see only their entries'}</span></h3>
                             <table aria-label="Credit by salesperson" className="min-w-full divide-y divide-gray-200 mt-2">
                                 <thead className="bg-blue-50 border-b border-blue-100">
                                     <tr>

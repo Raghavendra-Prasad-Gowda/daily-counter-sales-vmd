@@ -260,6 +260,17 @@ describe('CustomerCreditReport — per-salesperson summary (admin)', () => {
     await waitFor(() => expect(lastParams()).not.toHaveProperty('created_by'));
   });
 
+  it('shows only the chosen person\'s row, and everyone again for "Everyone"', async () => {
+    mount();
+    await screen.findByText('All entries');
+    const names = () => summary().getAllByRole('row').slice(1).map((r) => within(r).getAllByRole('cell')[0].textContent);
+    expect(names()).toEqual(['admin', 'priya']);
+    fireEvent.change(screen.getByLabelText('Added by:'), { target: { value: '5' } });
+    await waitFor(() => expect(names()).toEqual(['priya']));
+    fireEvent.change(screen.getByLabelText('Added by:'), { target: { value: '' } });
+    await waitFor(() => expect(names()).toEqual(['admin', 'priya']));
+  });
+
   it('is left out when the server sends no breakdown, and in salesperson mode', async () => {
     api.get.mockImplementation(() => resolved(report({ by_person: undefined })));
     const { unmount } = mount();
