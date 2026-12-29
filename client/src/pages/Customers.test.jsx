@@ -632,7 +632,7 @@ describe('Customers — reset balances (super admin)', () => {
     await screen.findByText('Ravi Kumar');
     fireEvent.click(screen.getByRole('button', { name: 'Reset Balances' }));
     const dialog = screen.getByRole('dialog', { name: 'Reset credit balances' });
-    await within(dialog).findByRole('option', { name: 'All customers' });
+    await within(dialog).findByRole('option', { name: 'Ravi Kumar' });
     return dialog;
   };
   const choose = (dialog, value, word = 'RESET') => {
@@ -669,9 +669,10 @@ describe('Customers — reset balances (super admin)', () => {
     expect(screen.queryByRole('dialog', { name: 'Reset credit balances' })).not.toBeInTheDocument();
   });
 
-  it('resets all customers, deleted ones listed too', async () => {
+  it('lists only active customers by name, and can reset all', async () => {
     api.post.mockReturnValue(resolved({ customers_reset: 2, entries_deleted: 5 }));
     const dialog = await openDialog();
+    expect(api.get).toHaveBeenCalledWith('/api/customers', { params: { include_inactive: false, limit: 100, page: 1 } });
     choose(dialog, 'all');
     fireEvent.click(submit(dialog));
     expect(await screen.findByText('Balances reset: 5 entries deleted')).toBeInTheDocument();
@@ -685,6 +686,24 @@ describe('Customers — reset balances (super admin)', () => {
     fireEvent.click(submit(dialog));
     expect(await screen.findByText('Require Super Admin Role!')).toBeInTheDocument();
     expect(submit(dialog)).toBeEnabled();
+  });
+
+  it('offers All customers while the names load, and can try again after a failure', async () => {
+    auth.user = { isSuperAdmin: true };
+    mount();
+    await screen.findByText('Ravi Kumar');
+    const working = api.get.getMockImplementation();
+    api.get.mockImplementation(() => rejected('Could not read customers'));
+    fireEvent.click(screen.getByRole('button', { name: 'Reset Balances' }));
+    const dialog = screen.getByRole('dialog', { name: 'Reset credit balances' });
+    expect(within(dialog).getByRole('status')).toHaveTextContent('Loading customer names');
+    choose(dialog, 'all');
+    expect(submit(dialog)).toBeEnabled();
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Could not read customers');
+    api.get.mockImplementation(working);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Try again' }));
+    expect(await within(dialog).findByRole('option', { name: 'Ravi Kumar' })).toBeInTheDocument();
+    expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('says so when the customer list cannot be loaded', async () => {
