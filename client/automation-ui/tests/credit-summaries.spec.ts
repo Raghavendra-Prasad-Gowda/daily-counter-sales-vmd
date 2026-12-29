@@ -72,7 +72,9 @@ t.describe('Credit summaries', () => {
 
     const tile = page.getByTestId(`tile-${run.sales!.id}`);
     await expect(tile).toContainText(run.sales!.username);
+    await expect(tile).toContainText('Balance');
     const total = page.getByTestId('tile-total');
+    await expect(total).toContainText('Balance');
     const totalBefore = await total.textContent();
 
     await page.getByLabel('Search customers').fill(customer.name);
@@ -130,6 +132,7 @@ t.describe('Credit summaries', () => {
     await expect(page.getByLabel('To date')).toHaveValue(istDate());
     await expect(page.getByLabel('Added by:')).toHaveCount(0);
     await expect(page.getByText('Your entries')).toBeVisible();
+    await expect(page.getByText('Balance', { exact: true }).first()).toBeVisible();
     await expect(page.getByText('Credit given', { exact: true }).first()).toBeVisible();
 
     const rows = page.getByRole('row').filter({ hasText: new RegExp(escapeRe(customer.name)) });
@@ -164,6 +167,9 @@ t.describe('Credit summaries', () => {
     await expect(summary.getByRole('columnheader', { name: 'Entries' })).toHaveCount(0);
     await mine.getByRole('button', { name: run.sales!.username }).click();
     await expect(page.getByLabel('Added by:')).toHaveText(new RegExp(run.sales!.username));
+    await expect(summary).toHaveCount(0); // one person: the cards replace the table
+    await expect(page.getByRole('heading', { name: run.sales!.username, exact: true })).toBeVisible();
+    await expect(page.getByText('Balance', { exact: true })).toBeVisible();
     const entries = page.getByRole('row').filter({ hasText: new RegExp(escapeRe(customer.name)) });
     await expect(entries.filter({ hasText: 'E2E sales credit' })).toContainText('+₹120.00');
     await expect(entries.filter({ hasText: '₹300.00' })).toHaveCount(0); // the admin's own credit is filtered out

@@ -21,7 +21,7 @@
 |---|-----------|-------|---------|
 | 1 | `helmet()` | All routes | Sets secure HTTP headers (X-Content-Type-Options, X-Frame-Options, etc.) |
 | 2 | `cors(corsOptions)` | All routes | Whitelist from `CLIENT_URL` env var (comma-separated); `credentials: true` |
-| 3 | `morgan('combined')` | All routes | HTTP access logging piped to Winston `http` level |
+| 3 | `requestLog` (`config/requestLog.js`) | All routes except `/health` and `/` | One `request` line per request: method, path, `route` (ids and dates collapsed), status, ms, role and user id, masked request and response bodies |
 | 4 | `rateLimit` (global) | `/api/*` | 5000 req / 15 min — prevents API abuse |
 | 5 | `rateLimit` (strict) | `/api/auth/login` only | 20 req / hr — prevents brute-force. A test environment may raise it with `LOGIN_RATE_LIMIT` (`utils/rateLimitConfig.js`); unset in production |
 | 6 | `cookieParser()` | All routes | Parses httpOnly cookies |
@@ -511,6 +511,12 @@ Log files rotate at 5 MB, keep 5 files max:
 - `logs/error.log` — errors only
 - `logs/combined.log` — all levels
 
+### Grafana Loki (optional)
+
+Set `LOKI_URL`, `LOKI_USER` and `LOKI_TOKEN` (a token with `logs:write`) and `config/lokiTransport.js` also sends `request` lines, `runtime` lines (CPU and memory once a minute, `config/runtimeStats.js`), warnings and errors (not other `info` logs) to Loki with the labels `app="daily-counter-sales-vmd-server"` and `env` (`LOKI_ENV`, else `NODE_ENV`). A failed batch is dropped, and the last few seconds before a shutdown or crash may not arrive. Dashboard: `docs/grafana/daily-counter-sales-vmd.json`.
+
+Bodies are cut at 2000 characters; passwords, tokens, MFA codes and secrets, backup codes and mobile numbers are masked (`utils/maskBody.js`). They still hold business data such as customer names and amounts, which goes wherever the logs go. A new secret field must match `maskBody`'s list.
+
 ---
 
 ## 13. Testing (`tests/playwright/`)
@@ -529,6 +535,7 @@ Tests run the real Express app **in-process against a mocked Prisma client** —
 | Old data and customers | `customers`, `customer-credit-aggregate`, `ledger-filters` `.spec.js` | Legacy `REVERSAL` / `OPENING` rows and creator-less customers the API can no longer create; ledger filter edge cases |
 | MFA | `mfa.spec.js` | Needs live TOTP codes; stays mocked by decision |
 | Slack | `slack`, `slack-events` `.spec.js` | Delivery never breaks a request, ID resolution, shift / day-summary maths. Card layout is deliberately not tested |
+| Request log and Loki | `request-logging`, `runtime-stats` `.spec.js` | Log line shape, masking, what is shipped, CPU / memory sampling; none of it is visible through the API |
 | Pure units | `unit-utils.spec.js` | `calculateInventoryStats`, ledger maths, rate resolution, schemas, middleware, `limitFromEnv`, dates |
 | Cross-cutting | `access-control.spec.js` (every route × every guard, super-admin re-check on DB failure; **fails if a route is added without a row**) | The pre-merge guard against an unprotected route. Bad / forged / expired tokens are middleware units (`unit-utils`) and live (`security`) |
 

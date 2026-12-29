@@ -6,7 +6,7 @@ import Notification from '../components/Notification';
 import InlineLoader from '../components/InlineLoader';
 import ConfirmationModal from '../components/ConfirmationModal';
 import BulkItemsSheet from '../components/BulkItemsSheet';
-import { formatRupees, PAYMENT_MODES } from '../utils/constants';
+import { formatRupees } from '../utils/constants';
 import { balanceTextClass, formatBalance } from '../utils/balance';
 import { getIndiaDate, formatShortDate } from '../utils/dateUtils';
 import { fetchAllPages } from '../utils/fetchAllPages';
@@ -17,21 +17,11 @@ const MAX_CUSTOMERS = 50; // the server's limit per save
 const LIST_FETCH_SIZE = 100;
 const CREDIT = 'CREDIT_GIVEN';
 const PAYMENT = 'PAYMENT';
+const RECOVERY_MODE = 'CASH'; // bulk recovery does not ask how it was paid; the server requires a mode
 
 const cleanAmount = (text) => text.replace(/[^0-9.]/g, '').replace(/^(\d*\.?\d{0,2}).*$/, '$1');
 const paise = (rupees) => Math.round((Number(rupees) || 0) * 100);
-const emptyRow = (customer) => ({ customer, amount: '', mode: 'CASH', items: [], note: '' });
-
-const ModeButtons = ({ value, onPick, label }) => (
-    <div role="group" aria-label={label} className="flex gap-2">
-        {PAYMENT_MODES.map(m => (
-            <button key={m.value} type="button" aria-pressed={value === m.value} onClick={() => onPick(m.value)}
-                className={`min-h-[44px] px-4 rounded-lg border text-sm font-semibold ${value === m.value ? 'bg-slate-800 border-slate-800 text-white' : 'bg-white border-gray-300 text-gray-700'}`}>
-                {m.label}
-            </button>
-        ))}
-    </div>
-);
+const emptyRow = (customer) => ({ customer, amount: '', items: [], note: '' });
 
 /**
  * Credit or recovery for many customers at once: search and add each customer, type the amounts, check them and
@@ -50,7 +40,6 @@ const BulkEntry = ({ salesperson = false }) => {
     const [type, setType] = useState(CREDIT);
     const [date, setDate] = useState(getIndiaDate());
     const [rows, setRows] = useState([]);
-    const [allMode, setAllMode] = useState('CASH');
     const [query, setQuery] = useState('');
     const search = useRef(null);
     const [sheetId, setSheetId] = useState(null);
@@ -113,7 +102,7 @@ const BulkEntry = ({ salesperson = false }) => {
     };
     // The list closes with the name gone, and the box keeps the keyboard for the next one.
     const add = (customer) => {
-        setRows(prev => [...prev, { ...emptyRow(customer), mode: allMode }]);
+        setRows(prev => [...prev, emptyRow(customer)]);
         setQuery('');
         search.current?.focus();
     };
@@ -132,7 +121,7 @@ const BulkEntry = ({ salesperson = false }) => {
         if (next === type) return;
         const apply = () => {
             setType(next);
-            setRows(prev => prev.map(r => ({ ...emptyRow(r.customer), mode: allMode })));
+            setRows(prev => prev.map(r => emptyRow(r.customer)));
             setFailure(null);
         };
         if (!hasTyped) return apply();
@@ -174,11 +163,6 @@ const BulkEntry = ({ salesperson = false }) => {
     });
     const missing = view.filter(r => r.value <= 0).length;
     const total = view.reduce((sum, r) => sum + paise(r.value), 0) / 100;
-    const split = PAYMENT_MODES
-        .map(m => [m.label, view.filter(r => r.mode === m.value).reduce((sum, r) => sum + paise(r.value), 0) / 100])
-        .filter(([, sum]) => sum > 0)
-        .map(([label, sum]) => `${label} ${formatRupees(sum)}`)
-        .join(' · ');
     const noun = (n) => (recovery ? (n === 1 ? 'recovery' : 'recoveries') : (n === 1 ? 'credit' : 'credits'));
     const productName = (id) => products.find(p => p.id === id);
     const itemText = (item) => {
@@ -202,7 +186,7 @@ const BulkEntry = ({ salesperson = false }) => {
             const entry = { customer_id: r.id, amount: r.value };
             if (r.note.trim()) entry.note = r.note.trim();
             if (recovery) {
-                entry.payment_mode = r.mode;
+                entry.payment_mode = RECOVERY_MODE;
                 if (r.excess > 0) entry.allow_excess = true;
             } else if (r.items.length > 0) {
                 entry.products = r.items.map(({ id, quantity }) => (
@@ -244,7 +228,7 @@ const BulkEntry = ({ salesperson = false }) => {
                 <div role="status" className="bg-white rounded-xl border border-gray-200 shadow-sm p-10 text-center space-y-3">
                     <CheckCircle className="w-16 h-16 mx-auto text-green-600" />
                     <h2 className="text-2xl font-extrabold text-gray-900">{view.length} {noun(view.length)} saved</h2>
-                    <p className="text-gray-600">{formatRupees(total)}{recovery && ` · ${split}`}</p>
+                    <p className="text-gray-600">{formatRupees(total)}</p>
                     <div className="flex justify-center gap-3 pt-2">
                         <Link to={home} className="min-h-[48px] px-5 flex items-center rounded-lg border border-gray-300 font-semibold text-gray-700">Back to Customer Credit</Link>
                         <button type="button" onClick={enterMore} className="min-h-[48px] px-6 rounded-lg bg-blue-600 text-white font-semibold hover:bg-blue-700">Enter more</button>
@@ -314,13 +298,6 @@ const BulkEntry = ({ salesperson = false }) => {
                         </ul>
                     )}
 
-                    {recovery && (
-                        <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-sm font-semibold text-gray-700">Paid by</span>
-                            <ModeButtons label="Payment mode for all" value={allMode}
-                                onPick={mode => { setAllMode(mode); setRows(prev => prev.map(r => ({ ...r, mode }))); }} />
-                        </div>
-                    )}
                     {view.length > 0 && missing > 0 && (
                         <p className="text-sm font-semibold text-red-700">{missing} without an amount. Enter it or remove the customer.</p>
                     )}
@@ -362,11 +339,6 @@ const BulkEntry = ({ salesperson = false }) => {
                                         </button>
                                         </div>
                                     </div>
-                                    {recovery && r.value > 0 && (
-                                        <div className="flex justify-end mt-2">
-                                            <ModeButtons label={`Payment mode for ${r.customer.name}`} value={r.mode} onPick={mode => update(r.id, { mode })} />
-                                        </div>
-                                    )}
                                     {!recovery && summary.length > 0 && (
                                         <button type="button" onClick={() => setSheetId(r.id)}
                                             className="mt-2 w-full min-h-[44px] text-left px-3 py-2 rounded-lg border border-dashed border-blue-500 bg-white text-sm text-blue-900">
@@ -384,7 +356,7 @@ const BulkEntry = ({ salesperson = false }) => {
                     <div className="max-w-3xl mx-auto flex items-center justify-between gap-3 bg-white border border-gray-200 rounded-xl shadow-lg p-3">
                         <div className="min-w-0">
                             <p className="text-xl font-extrabold text-gray-900" data-testid="bulk-total">{formatRupees(total)}</p>
-                            <p className="text-sm text-gray-600">{view.length} {view.length === 1 ? 'customer' : 'customers'}{recovery && split && ` · ${split}`}</p>
+                            <p className="text-sm text-gray-600">{view.length} {view.length === 1 ? 'customer' : 'customers'}</p>
                         </div>
                         <button type="button" disabled={blocked} onClick={() => { setStep('review'); }}
                             className="min-h-[52px] px-7 rounded-lg bg-blue-600 text-white text-lg font-bold disabled:bg-gray-200 disabled:text-gray-500">Review</button>
@@ -401,8 +373,7 @@ const BulkEntry = ({ salesperson = false }) => {
                                 <div className="min-w-0">
                                     <p className="font-semibold text-gray-900 truncate">{r.customer.name}</p>
                                     <p className="text-sm text-gray-600">
-                                        {recovery ? PAYMENT_MODES.find(m => m.value === r.mode).label : (r.items.map(itemText).filter(Boolean).join(', ') || 'No items')}
-                                        {r.note.trim() && ` · ${r.note.trim()}`}
+                                        {[recovery ? '' : (r.items.map(itemText).filter(Boolean).join(', ') || 'No items'), r.note.trim()].filter(Boolean).join(' · ')}
                                     </p>
                                 </div>
                                 <div className="text-right whitespace-nowrap">
@@ -412,7 +383,7 @@ const BulkEntry = ({ salesperson = false }) => {
                             </li>
                         ))}
                         <li className="flex items-baseline justify-between gap-3 p-4">
-                            <span className="text-sm text-gray-600">{recovery ? split : 'Credit given'}</span>
+                            <span className="text-sm text-gray-600">{recovery ? 'Recovery' : 'Credit given'}</span>
                             <span className="text-2xl font-extrabold text-gray-900">{formatRupees(total)}</span>
                         </li>
                     </ul>

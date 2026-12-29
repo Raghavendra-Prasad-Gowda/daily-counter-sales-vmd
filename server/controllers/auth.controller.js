@@ -160,6 +160,8 @@ function signPendingToken(userId) {
  * merged into the body, e.g. the freshly issued backup codes).
  */
 async function respondWithSession(req, res, user, extra = {}) {
+    // For the request log: who signed in (there is no req.user yet).
+    res.locals.signedIn = { id: user.id, role: user.role };
     const token = jwt.sign(
         { id: user.id, role: user.role, isSuperAdmin: user.is_super_admin },
         process.env.JWT_SECRET,

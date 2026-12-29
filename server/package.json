@@ -33,6 +33,7 @@
     "prisma": "^5.22.0",
     "qrcode": "^1.5.4",
     "winston": "^3.18.3",
+    "winston-loki": "^6.1.7",
     "zod": "^4.1.13"
   },
   "devDependencies": {

@@ -32,7 +32,7 @@
 | Authentication | JWT (httpOnly cookies + Bearer header); optional TOTP MFA for admins (otplib + qrcode) | — |
 | Input Validation | Zod | Latest |
 | Testing | Playwright | e2e / API-level |
-| Logging | Winston + Morgan | — |
+| Logging | Winston (+ Morgan request log; optional Grafana Loki shipping) | — |
 | Drag-and-drop | @dnd-kit/core, @dnd-kit/sortable | — |
 
 ---
@@ -399,6 +399,8 @@ npm run test:coverage          # same, with the coverage gate used in CI
 | `LOGIN_RATE_LIMIT` | No | Login attempts per hour per IP. Default 20. **Staging only** (e.g. `200`) so repeated automation runs are not refused; leave unset in production |
 | `SALES_CREDIT_RATE_LIMIT` | No | Salesperson credit entries per minute per user. Default 20. **Staging only** (e.g. `300`); leave unset in production |
 | `PORT` | No | Default: 5001 |
+| `LOKI_URL` / `LOKI_USER` / `LOKI_TOKEN` | No | All three set = request logs, CPU / memory, warnings and errors also go to Grafana Loki (`server/config/lokiTransport.js`); dashboard in `docs/grafana/` |
+| `LOKI_ENV` | No | `env` label on Loki logs, to tell staging from production (default `NODE_ENV`) |
 
 ### Client (`client/.env`)
 | Variable | Required | Purpose |
