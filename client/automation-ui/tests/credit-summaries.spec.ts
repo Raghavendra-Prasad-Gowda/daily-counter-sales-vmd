@@ -167,7 +167,8 @@ t.describe('Credit summaries', () => {
     await expect(summary.getByRole('columnheader', { name: 'Entries' })).toHaveCount(0);
     await mine.getByRole('button', { name: run.sales!.username }).click();
     await expect(page.getByLabel('Added by:')).toHaveText(new RegExp(run.sales!.username));
-    await expect(summary.getByRole('row')).toHaveCount(2); // the heading and the chosen person only
+    await expect(summary).toHaveCount(0); // one person: the cards replace the table
+    await expect(page.getByText('Balance', { exact: true })).toBeVisible();
     const entries = page.getByRole('row').filter({ hasText: new RegExp(escapeRe(customer.name)) });
     await expect(entries.filter({ hasText: 'E2E sales credit' })).toContainText('+₹120.00');
     await expect(entries.filter({ hasText: '₹300.00' })).toHaveCount(0); // the admin's own credit is filtered out

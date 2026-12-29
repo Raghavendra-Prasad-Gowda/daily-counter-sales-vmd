@@ -58,6 +58,7 @@ describe('CustomerCreditReport', () => {
   });
 
   it('shows credit given, recovered and the balance between them', async () => {
+    api.get.mockImplementation(() => resolved(report({ by_person: undefined })));
     mount();
     await screen.findByText('All entries');
     const card = (label) => screen.getByText(label, { selector: 'p.text-sm' }).nextSibling;
@@ -244,31 +245,29 @@ describe('CustomerCreditReport — per-salesperson summary (admin)', () => {
     mount();
     await screen.findByText('All entries');
     const rows = summary().getAllByRole('row');
-    expect(rows).toHaveLength(3);
+    expect(rows).toHaveLength(4); // heading, two people, total
     expect(within(rows[1]).getAllByRole('cell').map((c) => c.textContent)).toEqual(['admin', '₹0.00', '₹50.00', '—', '−₹50.00']); // no credit: no percentage
     expect(within(rows[2]).getAllByRole('cell').map((c) => c.textContent)).toEqual(['priya', '₹800.00', '₹200.00', '25%', '₹600.00']); // 200 / 800
   });
 
-  it('filters to a salesperson when their row is chosen, and back to everyone when chosen again', async () => {
+  it('shows the table with a total row for everyone, and only the cards for one person', async () => {
     mount();
     await screen.findByText('All entries');
+    const card = () => screen.queryByText('Balance', { selector: 'p.text-sm' });
+    const total = summary().getByRole('rowheader', { name: 'Total' }).closest('tr');
+    expect(within(total).getAllByRole('cell').map((c) => c.textContent)).toEqual(['₹380.00', '₹120.00', '32%', '₹260.00']); // 120 / 380
+    expect(card()).not.toBeInTheDocument();
+
     fireEvent.click(summary().getByRole('button', { name: 'priya' }));
     await waitFor(() => expect(lastParams()).toMatchObject({ created_by: '5', page: 1 }));
     expect(screen.getByLabelText('Added by:')).toHaveValue('5');
-    await waitFor(() => expect(summary().getByRole('button', { name: 'priya' })).toHaveAttribute('aria-pressed', 'true'));
-    fireEvent.click(summary().getByRole('button', { name: 'priya' }));
-    await waitFor(() => expect(lastParams()).not.toHaveProperty('created_by'));
-  });
+    await waitFor(() => expect(card()).toBeInTheDocument());
+    expect(screen.queryByRole('table', { name: 'Credit by salesperson' })).not.toBeInTheDocument();
 
-  it('shows only the chosen person\'s row, and everyone again for "Everyone"', async () => {
-    mount();
-    await screen.findByText('All entries');
-    const names = () => summary().getAllByRole('row').slice(1).map((r) => within(r).getAllByRole('cell')[0].textContent);
-    expect(names()).toEqual(['admin', 'priya']);
-    fireEvent.change(screen.getByLabelText('Added by:'), { target: { value: '5' } });
-    await waitFor(() => expect(names()).toEqual(['priya']));
-    fireEvent.change(screen.getByLabelText('Added by:'), { target: { value: '' } });
-    await waitFor(() => expect(names()).toEqual(['admin', 'priya']));
+    fireEvent.click(screen.getByRole('button', { name: '← Show everyone' }));
+    await waitFor(() => expect(lastParams()).not.toHaveProperty('created_by'));
+    await screen.findByRole('table', { name: 'Credit by salesperson' });
+    expect(card()).not.toBeInTheDocument();
   });
 
   it('is left out when the server sends no breakdown, and in salesperson mode', async () => {
