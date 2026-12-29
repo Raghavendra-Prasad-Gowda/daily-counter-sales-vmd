@@ -172,3 +172,31 @@ t.describe('Credit summaries', () => {
 
 
 void expect;
+
+t.describe('Customer statement', () => {
+  t('the statement lists each product with its quantity, the payment and the closing balance, and fits a printed page', async ({ adminPage: page, make }) => {
+    const customer = await make.customer();
+    const product = await make.product({ unit: 'Packets' });
+    await make.entry(customer.id, { type: 'CREDIT_GIVEN', amount: 300, products: [{ product_id: product.id, quantity: 4 }] });
+    await make.entry(customer.id, { type: 'PAYMENT', amount: 100, payment_mode: 'UPI' });
+
+    await page.goto('/reports');
+    await page.getByRole('button', { name: 'Customer Statement' }).click();
+    await page.getByLabel('Customer:').selectOption({ label: customer.name });
+    await expect(page.getByRole('heading', { name: `Statement — ${customer.name}` })).toBeVisible();
+
+    const table = page.getByRole('table');
+    await expect(table.getByRole('columnheader')).toHaveText(['Date', 'Particulars', 'Qty', 'Credit given', 'Received', 'Balance']);
+    await expect(table.getByRole('row').filter({ hasText: product.name })).toContainText('4 Packets');
+    await expect(table.getByRole('row').filter({ hasText: 'Payment received · UPI' })).toContainText('₹100.00');
+    const closing = table.getByRole('row').filter({ hasText: 'Closing balance' });
+    await expect(closing).toContainText('₹200.00');
+
+    // Printed on portrait A4 (about 718px of content): no column may be cut off, and the app frame must not clip pages.
+    await page.setViewportSize({ width: 718, height: 1000 });
+    await page.emulateMedia({ media: 'print' });
+    await expect(closing).toBeVisible();
+    expect(await table.evaluate((el) => el.getBoundingClientRect().right - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+    await expect(page.locator('main')).toHaveCSS('overflow', 'visible');
+  });
+});

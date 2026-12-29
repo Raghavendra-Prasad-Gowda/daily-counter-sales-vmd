@@ -233,7 +233,7 @@ const BulkEntry = ({ salesperson = false }) => {
     </h2>;
 
     return (
-        <div className="max-w-3xl mx-auto space-y-3">
+        <div className={`max-w-3xl mx-auto space-y-3 ${step === 'entry' ? 'pb-24' : ''}`}>
             {notification && <Notification type={notification.type} message={notification.message} onClose={() => setNotification(null)} />}
             <ConfirmationModal isOpen={Boolean(confirmation)} title={confirmation?.title} message={confirmation?.message}
                 confirmText={confirmation?.confirmText} onConfirm={() => confirmation.onConfirm()} onClose={() => setConfirmation(null)} />
@@ -383,13 +383,16 @@ const BulkEntry = ({ salesperson = false }) => {
                         })}
                     </ul>
 
-                    <div className="sticky bottom-0 flex items-center justify-between gap-3 bg-white border border-gray-200 rounded-xl shadow-md p-3">
+                    {/* Fixed, not sticky: the app frame's <main> is a scroll container, so sticky would leave this at the end of the list. */}
+                    <div className="fixed bottom-0 left-0 right-0 lg:left-64 z-30 px-3 pb-3">
+                    <div className="max-w-3xl mx-auto flex items-center justify-between gap-3 bg-white border border-gray-200 rounded-xl shadow-lg p-3">
                         <div className="min-w-0">
                             <p className="text-xl font-extrabold text-gray-900" data-testid="bulk-total">{formatRupees(total)}</p>
                             <p className="text-sm text-gray-600">{view.length} {view.length === 1 ? 'customer' : 'customers'}{recovery && split && ` · ${split}`}</p>
                         </div>
                         <button type="button" disabled={blocked} onClick={() => { setFinding(false); setStep('review'); }}
                             className="min-h-[52px] px-7 rounded-lg bg-blue-600 text-white text-lg font-bold disabled:bg-gray-200 disabled:text-gray-500">Review</button>
+                    </div>
                     </div>
                 </>
             )}

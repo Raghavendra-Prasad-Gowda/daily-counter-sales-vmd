@@ -2,7 +2,7 @@
  * BulkEntry page tests — add customers, type credit or recovery amounts, review and save them together.
  */
 import React from 'react';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { mockApi, resolved, rejected } from '../test/helpers';
@@ -97,12 +97,13 @@ describe('BulkEntry — credit with items', () => {
     type('Ganesh', '450');
     fireEvent.click(within(screen.getByRole('listitem', { name: 'Lakshmi' })).getByRole('button', { name: '+ Items' }));
     const sheet = within(screen.getByRole('dialog', { name: 'Items for Lakshmi' }));
-    ['Milk', 'Curd', 'Ghee'].forEach((p) => fireEvent.click(sheet.getByRole('button', { name: `+ ${p}` })));
+    ['Milk', 'Curd', 'Ghee'].forEach((p) => fireEvent.click(sheet.getByRole('button', { name: `Add ${p}` })));
     fireEvent.click(sheet.getByRole('button', { name: 'More Milk' }));
-    fireEvent.click(sheet.getByRole('button', { name: 'Less Curd' })); // never below 1
+    fireEvent.click(sheet.getByRole('button', { name: 'More Curd' }));
+    fireEvent.click(sheet.getByRole('button', { name: 'Less Curd' }));
     fireEvent.change(sheet.getByLabelText('Quantity of Ghee'), { target: { value: '' } });
     fireEvent.change(sheet.getByLabelText('Note'), { target: { value: ' wedding ' } });
-    fireEvent.change(sheet.getByLabelText('Amount ₹'), { target: { value: '1000' } });
+    fireEvent.change(sheet.getByLabelText(/Amount/), { target: { value: '1000' } });
     fireEvent.click(sheet.getByRole('button', { name: 'Done' }));
     expect(screen.getByRole('button', { name: '3 items' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Milk × 2, Curd × 1 +1 more' })).toBeInTheDocument();
@@ -117,13 +118,34 @@ describe('BulkEntry — credit with items', () => {
     });
   });
 
+  it('keeps the panel inside the area the keyboard leaves visible', async () => {
+    const viewport = Object.assign(new EventTarget(), { height: 900, offsetTop: 0 });
+    vi.stubGlobal('visualViewport', viewport);
+    mount();
+    await add('Ganesh');
+    fireEvent.click(screen.getByRole('button', { name: '+ Items' }));
+    const box = screen.getByRole('dialog').parentElement;
+    expect(box).toHaveStyle({ height: '900px' });
+    viewport.height = 480;
+    act(() => { viewport.dispatchEvent(new Event('resize')); });
+    expect(box).toHaveStyle({ height: '480px' });
+    vi.unstubAllGlobals();
+  });
+
   it('removes a product and closes the items with Escape', async () => {
     mount();
     await add('Ganesh');
     fireEvent.click(screen.getByRole('button', { name: '+ Items' }));
-    fireEvent.click(screen.getByRole('button', { name: '+ Milk' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add Milk' }));
     fireEvent.click(screen.getByRole('button', { name: 'Remove Milk' }));
-    expect(screen.getByText('Tap a product above to add it.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Added (0)' }));
+    expect(screen.getByText('Nothing added yet.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'All' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add Milk' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Less Milk' })); // below 1 takes it off
+    expect(screen.getByRole('button', { name: 'Add Milk' })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Search products'), { target: { value: 'zzz' } });
+    expect(screen.getByText('No matching products')).toBeInTheDocument();
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });

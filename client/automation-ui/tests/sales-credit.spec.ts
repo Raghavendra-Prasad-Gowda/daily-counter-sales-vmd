@@ -181,3 +181,68 @@ test.describe('Bulk entry', () => {
     await expect(page.getByTestId('balance')).toHaveText('₹80.00');
   });
 });
+
+test.describe('Bulk entry: items, recovery and long lists', () => {
+  test('an admin adds products in the items panel; the Review bar stays on screen', async ({ adminPage: page, adminApi, make }) => {
+    const first = await make.customer();
+    const second = await make.customer();
+    const third = await make.customer();
+    const product = await make.product({ unit: 'Packets' });
+    await page.setViewportSize({ width: 820, height: 520 }); // short enough that three rows overflow
+    await page.goto('/customers/bulk');
+
+    const search = page.getByLabel('Search customer to add');
+    for (const customer of [first, second, third]) {
+      await search.fill(customer.name);
+      await page.getByRole('list', { name: 'Customers to add' }).getByRole('button', { name: new RegExp(customer.name) }).click();
+    }
+    await page.getByRole('button', { name: 'Done' }).click();
+    // Without scrolling: the bar is pinned to the bottom of the screen, not left at the end of the list.
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await expect(page.getByRole('button', { name: 'Review' })).toBeInViewport();
+
+    await page.getByRole('listitem', { name: first.name }).getByRole('button', { name: '+ Items' }).click();
+    const panel = page.getByRole('dialog', { name: `Items for ${first.name}` });
+    await panel.getByLabel('Search products').fill(product.name);
+    await panel.getByRole('button', { name: `Add ${product.name}` }).click();
+    await panel.getByRole('button', { name: `More ${product.name}` }).click();
+    await expect(panel.getByRole('textbox', { name: `Quantity of ${product.name}` })).toHaveValue('2');
+    await expect(panel.getByRole('button', { name: 'Added (1)' })).toBeVisible();
+    await panel.getByRole('button', { name: 'Done' }).click();
+
+    for (const [i, customer] of [first, second, third].entries()) {
+      await page.getByRole('textbox', { name: `Amount for ${customer.name}` }).fill(String(100 + i));
+    }
+    await page.getByRole('button', { name: 'Review' }).click();
+    await page.getByRole('button', { name: 'Save all ₹303.00' }).click();
+    await expect(page.getByRole('heading', { name: '3 credits saved' })).toBeVisible();
+
+    const ledger = await adminApi.must('GET', `/api/customers/${first.id}/ledger`);
+    expect(ledger.entries[0].products).toEqual([expect.objectContaining({ name: product.name, quantity: 2 })]);
+  });
+
+  test('a salesperson records recovery in bulk: Full clears one, an extra amount becomes an advance', async ({ salesPage: page, salesApi, make }) => {
+    const owes = await make.customer();
+    const extra = await make.customer();
+    await make.entry(owes.id, { type: 'CREDIT_GIVEN', amount: 250 });
+    await make.entry(extra.id, { type: 'CREDIT_GIVEN', amount: 100 });
+    await page.goto('/sales-credit/bulk');
+    await page.getByRole('button', { name: 'Recovery' }).click();
+
+    const search = page.getByLabel('Search customer to add');
+    for (const customer of [owes, extra]) {
+      await search.fill(customer.name);
+      await page.getByRole('list', { name: 'Customers to add' }).getByRole('button', { name: new RegExp(customer.name) }).click();
+    }
+    await page.getByRole('button', { name: 'Done' }).click();
+    await page.getByRole('button', { name: `Full amount for ${owes.name}` }).click();
+    await page.getByRole('textbox', { name: `Amount for ${extra.name}` }).fill('130');
+    await page.getByRole('button', { name: 'Review' }).click();
+    await page.getByRole('button', { name: 'Save all ₹380.00' }).click();
+    await expect(page.getByRole('heading', { name: /2 .* saved/ })).toBeVisible();
+
+    const balance = async (id: number) => (await salesApi.must('GET', `/api/sales-credit/customers/${id}/ledger`)).balance;
+    expect(await balance(owes.id)).toBe(0);
+    expect(await balance(extra.id)).toBe(-30);
+  });
+});
