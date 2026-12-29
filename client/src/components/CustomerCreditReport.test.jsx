@@ -246,8 +246,8 @@ describe('CustomerCreditReport — per-salesperson summary (admin)', () => {
     await screen.findByText('All entries');
     const rows = summary().getAllByRole('row');
     expect(rows).toHaveLength(4); // heading, two people, total
-    expect(within(rows[1]).getAllByRole('cell').map((c) => c.textContent)).toEqual(['admin', '₹0.00', '₹50.00', '—', '−₹50.00']); // no credit: no percentage
-    expect(within(rows[2]).getAllByRole('cell').map((c) => c.textContent)).toEqual(['priya', '₹800.00', '₹200.00', '25%', '₹600.00']); // 200 / 800
+    expect(within(rows[1]).getAllByRole('cell').map((c) => c.textContent)).toEqual(['aadmin', '₹0.00', '₹50.00', '—', '−₹50.00']); // no credit: no percentage
+    expect(within(rows[2]).getAllByRole('cell').map((c) => c.textContent)).toEqual(['ppriya', '₹800.00', '₹200.00', '25%', '₹600.00']); // 200 / 800
   });
 
   it('shows the table with a total row for everyone, and only the cards for one person', async () => {
