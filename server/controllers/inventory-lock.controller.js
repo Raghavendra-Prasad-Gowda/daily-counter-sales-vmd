@@ -1,4 +1,4 @@
-const prisma = require('../lib/prisma');
+const { auditedTransaction } = require('../utils/auditLine');
 const asyncHandler = require('../middleware/asyncHandler');
 const { DB_TRANSACTION_TIMEOUT_MS } = require('../utils/constants');
 const { propagateOpeningStockFromLastShift } = require('./inventory.controller');
@@ -29,7 +29,7 @@ const lockInventory = asyncHandler(async (req, res) => {
     // Lock upsert and stock propagation are a single atomic operation so a
     // server crash between the two can never leave the day locked but with
     // no opening stock written for the next day.
-    const lock = await prisma.$transaction(async (tx) => {
+    const lock = await auditedTransaction(async (tx) => {
         const updatedLock = await tx.inventoryLock.upsert({
             where: { date: lockDate },
             update: {
@@ -89,7 +89,7 @@ const unlockInventory = asyncHandler(async (req, res) => {
     // Unlock upsert and clearing next day's opening stock are a single atomic
     // operation — a server crash between the two can never leave the day
     // unlocked while stale opening stock remains for the next day.
-    const lock = await prisma.$transaction(async (tx) => {
+    const lock = await auditedTransaction(async (tx) => {
         const updatedLock = await tx.inventoryLock.upsert({
             where: { date: lockDate },
             update: {

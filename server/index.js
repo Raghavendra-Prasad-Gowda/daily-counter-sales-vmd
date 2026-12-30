@@ -7,6 +7,7 @@ const { startRuntimeStats } = require('./config/runtimeStats');
 const prisma = require('./lib/prisma');
 const { versionLabel } = require('./utils/version');
 const { notifySlack, SLACK_EVENTS } = require('./utils/slack');
+const { startDailyTotals } = require('./services/dailyTotals');
 
 const PORT = process.env.PORT || 5001;
 
@@ -54,4 +55,7 @@ app.listen(PORT, async () => {
         lockedFor = day;
         void lockPreviousDates({ triggeredBy: 'daily_timer' });
     }, 5 * 60 * 1000).unref();
+
+    // Today's figures for the Grafana dashboard
+    if (logger.shipsToLoki) startDailyTotals();
 });

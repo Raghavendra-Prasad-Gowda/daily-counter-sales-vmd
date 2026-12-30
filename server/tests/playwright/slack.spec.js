@@ -11,7 +11,7 @@ const { ALL_SHIFTS, SHIFTS, rate } = require('../helpers/fixtures');
 
 // Scoped to this suite (applied before the app loads, restored after) — utils/slack.js reads env at import time.
 const { test, ctx } = setupSuite({}, {
-  env: { SLACK_WEBHOOK_URL: 'https://hooks.slack.test/T000/B000/XXXX', APP_URL: 'https://app.example.com' },
+  env: { SLACK_CARDS_ENABLED: 'true', SLACK_WEBHOOK_URL: 'https://hooks.slack.test/T000/B000/XXXX', APP_URL: 'https://app.example.com' },
 });
 
 const slack = () => require('../../utils/slack');
@@ -41,6 +41,16 @@ test.describe('notifySlack — delivery', () => {
     expect(posts[0].init.method).toBe('POST');
     expect(posts[0].init.headers['Content-Type']).toBe('application/json');
     expect(posts[0].init.signal).toBeTruthy(); // a timeout, so a slow Slack never holds a request
+  });
+
+  test('is switched off unless SLACK_CARDS_ENABLED is "true"', async () => {
+    delete process.env.SLACK_CARDS_ENABLED;
+    try {
+      await slack().notifySlack('SERVER_STARTED', { env: 'x' });
+      expect(posts).toHaveLength(0);
+    } finally {
+      process.env.SLACK_CARDS_ENABLED = 'true';
+    }
   });
 
   test('is a silent no-op when SLACK_WEBHOOK_URL is not configured', async () => {
