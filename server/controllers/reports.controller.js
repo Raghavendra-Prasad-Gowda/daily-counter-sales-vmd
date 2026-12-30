@@ -353,4 +353,5 @@ const getSalespersonReport = asyncHandler(async (req, res) => {
 });
 
 module.exports = {
-    fetchReportData, getDailyReport, getDateRangeReport, getSalespersonReport };
+    fetchReportData,
+    getDailyReport, getDateRangeReport, getSalespersonReport };

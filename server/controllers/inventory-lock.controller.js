@@ -1,3 +1,4 @@
+const prisma = require('../lib/prisma');
 const { auditedTransaction } = require('../utils/auditLine');
 const asyncHandler = require('../middleware/asyncHandler');
 const { DB_TRANSACTION_TIMEOUT_MS } = require('../utils/constants');
