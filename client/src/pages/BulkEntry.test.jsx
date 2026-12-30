@@ -147,7 +147,7 @@ describe('BulkEntry — credit with items', () => {
     vi.unstubAllGlobals();
   });
 
-  it('adds, removes and searches products, keeping the search ready, and closes on Escape', async () => {
+  it('adds, removes and searches products, selecting the quantity after a search, and closes on Escape', async () => {
     mount();
     await add('Ganesh');
     fireEvent.click(screen.getByRole('button', { name: '+ Items' }));
@@ -155,7 +155,7 @@ describe('BulkEntry — credit with items', () => {
     const find = (value) => fireEvent.change(search, { target: { value } });
     find('milk');
     fireEvent.click(screen.getByRole('button', { name: 'Add Milk' }));
-    expect(search).toHaveFocus();
+    expect(screen.getByLabelText('Quantity of Milk')).toHaveFocus();
     find('milk');
     expect(screen.queryByRole('button', { name: 'Add Milk' })).not.toBeInTheDocument(); // already added: shows its quantity
     fireEvent.click(screen.getByRole('button', { name: 'Less Milk' })); // below 1 takes it off

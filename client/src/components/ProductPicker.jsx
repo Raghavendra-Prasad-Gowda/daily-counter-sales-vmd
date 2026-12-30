@@ -1,4 +1,5 @@
 import { useState, useRef } from 'react';
+import { flushSync } from 'react-dom';
 import { X, Minus, Plus, Search } from 'lucide-react';
 
 const MAX_PRODUCTS = 50; // the server's limit per entry
@@ -20,7 +21,7 @@ const ProductPicker = ({ products, value, onChange, label = 'Products (optional)
     const [query, setQuery] = useState('');
     const [brand, setBrand] = useState(null);
     const [showAdded, setShowAdded] = useState(false);
-    const search = useRef(null);
+    const list = useRef(null);
 
     const items = new Map(value.map(item => [item.id, item]));
     const chosen = value.map(item => products.find(p => p.id === item.id)).filter(Boolean);
@@ -32,12 +33,15 @@ const ProductPicker = ({ products, value, onChange, label = 'Products (optional)
     if (viewingAdded) shown = chosen;
     const full = value.length >= MAX_PRODUCTS;
 
-    const add = (id) => {
-        onChange([...value, { id, quantity: '1' }]);
-        if (!term) return;
-        // Ready for the next search.
-        setQuery('');
-        search.current?.focus();
+    const add = (product) => {
+        const items = [...value, { id: product.id, quantity: '1' }];
+        if (!term) { onChange(items); return; }
+        // Found by searching: show it under its brand with the quantity selected, ready to type over. Rendered at once
+        // so the focus still belongs to the tap (iPad only opens the keyboard then).
+        flushSync(() => { onChange(items); setBrand(groupOf(product)); setQuery(''); });
+        const quantity = list.current.querySelector(`[data-product="${product.id}"] input`);
+        quantity.focus();
+        quantity.select();
     };
     const remove = (id) => onChange(value.filter(v => v.id !== id));
     const setQuantity = (id, quantity) => onChange(value.map(v => (v.id === id ? { ...v, quantity } : v)));
@@ -54,7 +58,7 @@ const ProductPicker = ({ products, value, onChange, label = 'Products (optional)
             <p className="text-sm font-medium text-gray-700">{label}</p>
             <div className="relative">
                 <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-                <input type="text" ref={search} value={query} aria-label="Search product to add" placeholder="Search all products"
+                <input type="text" value={query} aria-label="Search product to add" placeholder="Search all products"
                     onChange={e => setQuery(e.target.value)}
                     onKeyDown={e => { if (e.key === 'Enter') e.preventDefault(); }} // must not submit the entry form
                     className="w-full min-h-[48px] border border-gray-300 rounded-lg pl-9 pr-3 text-base bg-white" />
@@ -75,13 +79,13 @@ const ProductPicker = ({ products, value, onChange, label = 'Products (optional)
                     })}
                 </div>
             )}
-            <ul aria-label={viewingAdded ? 'Added products' : 'Products to add'}
+            <ul ref={list} aria-label={viewingAdded ? 'Added products' : 'Products to add'}
                 className={`overflow-y-auto overscroll-contain bg-white border border-gray-200 rounded-lg divide-y divide-gray-100 ${fill ? 'flex-1 min-h-0' : 'max-h-64'}`}>
                 {shown.length === 0 && <li className="p-3 text-sm text-gray-500">No matching products</li>}
                 {shown.map(p => {
                     const item = items.get(p.id);
                     return (
-                        <li key={p.id} aria-label={p.name} className={`flex items-center gap-1 pl-3 pr-1 py-1.5 ${item ? 'bg-blue-50' : ''}`}>
+                        <li key={p.id} data-product={p.id} aria-label={p.name} className={`flex items-center gap-1 pl-3 pr-1 py-1.5 ${item ? 'bg-blue-50' : ''}`}>
                             <div className="flex-1 min-w-0">
                                 <p className="text-sm font-semibold text-gray-900 break-words">{p.name}</p>
                                 <p className="text-xs text-gray-500">{p.unit || 'qty'}</p>
@@ -97,7 +101,7 @@ const ProductPicker = ({ products, value, onChange, label = 'Products (optional)
                                         className="w-9 h-11 shrink-0 flex items-center justify-center rounded-lg text-red-700"><X className="w-4 h-4" /></button>
                                 </>
                             ) : (
-                                <button type="button" disabled={full} onClick={() => add(p.id)} aria-label={`Add ${p.name}`}
+                                <button type="button" disabled={full} onClick={() => add(p)} aria-label={`Add ${p.name}`}
                                     className="w-11 h-11 shrink-0 flex items-center justify-center rounded-lg bg-blue-600 text-white disabled:bg-gray-200 disabled:text-gray-500">
                                     <Plus className="w-4 h-4" />
                                 </button>

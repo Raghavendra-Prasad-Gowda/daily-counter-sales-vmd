@@ -46,13 +46,16 @@ describe('ProductPicker', () => {
     expect(onChange).toHaveBeenLastCalledWith([]);
   });
 
-  it('searches across brands, ignoring case, and clears after adding', () => {
+  it('searches across brands, then shows what was added under its brand with the quantity ready to type', () => {
     render(<Harness />);
     fireEvent.change(search(), { target: { value: '  JERS ' } });
     expect(listed()).toEqual(['Jersey M']);
     click('Add Jersey M');
     expect(search()).toHaveValue('');
-    expect(listed()).toEqual(['Nandini HM', 'Nandini BC']);
+    expect(listed()).toEqual(['Jersey M']);
+    const quantity = screen.getByLabelText('Quantity of Jersey M');
+    expect(quantity).toHaveFocus();
+    expect([quantity.selectionStart, quantity.selectionEnd]).toEqual([0, 1]);
     fireEvent.change(search(), { target: { value: 'zzz' } });
     expect(screen.getByText('No matching products')).toBeInTheDocument();
     expect(fireEvent.keyDown(search(), { key: 'Enter' })).toBe(false); // does not submit the form
