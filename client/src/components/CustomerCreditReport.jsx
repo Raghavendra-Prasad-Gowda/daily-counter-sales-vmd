@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { AlertCircle, User } from 'lucide-react';
+import { AlertCircle, ChevronRight, User } from 'lucide-react';
 import api from '../api/axios';
 import Notification from './Notification';
 import DateRangePicker from './DateRangePicker';
@@ -10,6 +10,32 @@ import { getIndiaDate, getMonthStart, formatShortDate } from '../utils/dateUtils
 
 const PAGE_SIZE = 25;
 const TH = 'px-3 md:px-4 py-3 text-xs font-bold text-blue-800 uppercase tracking-wide';
+
+// Credit given minus recovered, in whole paise so no floating-point residue is carried.
+const balanceOf = ({ credit_given: given, recovered }) => (Math.round(given * 100) - Math.round(recovered * 100)) / 100;
+const signedRupees = (value) => `${value < 0 ? '−' : ''}${formatRupees(Math.abs(value))}`;
+const balanceTone = (value) => (value > 0 ? 'text-red-600' : 'text-green-600');
+const percentRecovered = ({ credit_given: given, recovered }) => (given > 0 ? `${Math.round((recovered / given) * 100)}%` : '—');
+const NUM = 'px-3 md:px-4 py-3 text-sm text-right whitespace-nowrap';
+
+// How much of the credit came back, as a bar (full at 100% and beyond).
+const RecoveredBar = ({ row }) => (
+    <svg aria-hidden="true" viewBox="0 0 100 6" preserveAspectRatio="none" className="block ml-auto mt-1 h-1.5 w-16 md:w-24 rounded-full bg-gray-200">
+        <rect height="6" width={row.credit_given > 0 ? Math.min((row.recovered / row.credit_given) * 100, 100) : 0} className="fill-green-500" />
+    </svg>
+);
+
+const AmountCells = ({ row }) => (
+    <>
+        <td className={`${NUM} font-semibold text-red-600`}>{formatRupees(row.credit_given)}</td>
+        <td className={`${NUM} font-semibold text-green-600`}>{formatRupees(row.recovered)}</td>
+        <td className={NUM}>
+            <span className="font-semibold">{percentRecovered(row)}</span>
+            <RecoveredBar row={row} />
+        </td>
+        <td className={`${NUM} font-semibold ${balanceTone(balanceOf(row))}`}>{signedRupees(balanceOf(row))}</td>
+    </>
+);
 
 const Card = ({ label, value, tone = 'text-gray-900' }) => (
     <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4 md:p-5">
@@ -22,7 +48,7 @@ const Card = ({ label, value, tone = 'text-gray-900' }) => (
  * Customer credit report: every credit given and payment recovered between two dates — who gave credit to
  * whom, with products, quantities and notes, and what was recovered.
  * Admin opens on today only; a salesperson on the month so far (1st of this India month → today). The range can be changed.
- * Admin (default): a per-salesperson summary (click a row to filter to that person) and an "added by" filter.
+ * Admin (default): a per-salesperson summary with a total row (click a name to filter; one person shows cards instead) and an "added by" filter.
  * `salesperson`: the caller's own entries only (the server enforces it), with no summary,
  * "added by" filter or column; pass the salesperson endpoint as `endpoint`.
  */
@@ -69,6 +95,8 @@ const CustomerCreditReport = ({ endpoint = '/api/customers/report', salesperson 
     const totals = data?.totals || { credit_given: 0, recovered: 0, entries: 0 };
     const people = data?.filter_options?.users || [];
     const byPerson = data?.by_person || [];
+    // Everyone: the table carries the totals. One person (or no breakdown): the cards do. Never both.
+    const showTable = !salesperson && !createdBy && byPerson.length > 0;
     const selectedName = people.find((u) => String(u.id) === createdBy)?.name;
     const empty = !loading && data !== null && totals.entries === 0;
 
@@ -91,10 +119,12 @@ const CustomerCreditReport = ({ endpoint = '/api/customers/report', salesperson 
                     </select>
                 </div>
                 )}
-                <p className="text-sm text-gray-600">
-                    {fromDate === toDate ? formatShortDate(fromDate) : `${formatShortDate(fromDate)} — ${formatShortDate(toDate)}`}
-                    {' · '}<span className="font-semibold text-blue-800">{salesperson ? 'Your entries' : (selectedName || 'Everyone')}</span>
-                </p>
+                {salesperson && (
+                    <p className="text-sm text-gray-600">
+                        {fromDate === toDate ? formatShortDate(fromDate) : `${formatShortDate(fromDate)} — ${formatShortDate(toDate)}`}
+                        {' · '}<span className="font-semibold text-blue-800">Your entries</span>
+                    </p>
+                )}
             </div>
 
             {loading && (
@@ -112,10 +142,16 @@ const CustomerCreditReport = ({ endpoint = '/api/customers/report', salesperson 
 
             {!loading && data !== null && totals.entries > 0 && (
                 <>
-                    {!salesperson && byPerson.length > 0 && (
+                    {showTable && (
                         <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-x-auto">
-                            <h3 className="px-4 pt-4 text-sm font-bold text-gray-700">By salesperson <span className="font-normal text-gray-500">— select a row to see only their entries</span></h3>
-                            <table aria-label="Credit by salesperson" className="min-w-full divide-y divide-gray-200 mt-2">
+                            <div className="bg-gradient-to-r from-blue-600 to-indigo-600 p-4 md:p-5 text-white">
+                                <h3 className="text-xl md:text-2xl font-extrabold">Everyone</h3>
+                                <p className="text-sm text-blue-100">
+                                    {fromDate === toDate ? formatShortDate(fromDate) : `${formatShortDate(fromDate)} — ${formatShortDate(toDate)}`}
+                                    {' · '}tap a name to see only their entries
+                                </p>
+                            </div>
+                            <table aria-label="Credit by salesperson" className="min-w-full divide-y divide-gray-200">
                                 <thead className="bg-blue-50 border-b border-blue-100">
                                     <tr>
                                         <th className={`${TH} text-left`}>Salesperson</th>
@@ -126,33 +162,56 @@ const CustomerCreditReport = ({ endpoint = '/api/customers/report', salesperson 
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-gray-200">
-                                    {byPerson.map((p) => {
-                                        const chosen = String(p.user_id) === createdBy;
-                                        // Whole paise, so the subtraction carries no floating-point residue.
-                                        const balance = (Math.round(p.credit_given * 100) - Math.round(p.recovered * 100)) / 100;
-                                        return (
-                                            <tr key={p.user_id} className={`${chosen ? 'bg-blue-50' : 'hover:bg-gray-50'}`}>
-                                                <td className="px-3 md:px-4 py-3 text-sm">
-                                                    <button type="button" aria-pressed={chosen} onClick={() => changePerson(chosen ? '' : String(p.user_id))}
-                                                        className="font-medium text-blue-700 hover:underline text-left">{p.name}</button>
-                                                </td>
-                                                <td className="px-3 md:px-4 py-3 text-sm text-right font-semibold text-red-600 whitespace-nowrap">{formatRupees(p.credit_given)}</td>
-                                                <td className="px-3 md:px-4 py-3 text-sm text-right font-semibold text-green-600 whitespace-nowrap">{formatRupees(p.recovered)}</td>
-                                                <td className="px-3 md:px-4 py-3 text-sm text-right whitespace-nowrap">{p.credit_given > 0 ? `${Math.round((p.recovered / p.credit_given) * 100)}%` : '—'}</td>
-                                                <td className={`px-3 md:px-4 py-3 text-sm text-right font-semibold whitespace-nowrap ${balance > 0 ? 'text-red-600' : 'text-green-600'}`}>{balance < 0 && '−'}{formatRupees(Math.abs(balance))}</td>
-                                            </tr>
-                                        );
-                                    })}
+                                    {byPerson.map((p) => (
+                                        <tr key={p.user_id} className="hover:bg-gray-50">
+                                            <td className="px-3 md:px-4 py-3 text-sm">
+                                                <button type="button" onClick={() => changePerson(String(p.user_id))}
+                                                    className="min-h-[44px] flex items-center gap-3 font-semibold text-gray-900 hover:text-blue-700 text-left">
+                                                    <span aria-hidden="true" className="w-9 h-9 shrink-0 flex items-center justify-center rounded-full bg-indigo-100 text-indigo-700 font-extrabold uppercase">{p.name.charAt(0)}</span>
+                                                    <span className="capitalize">{p.name}</span>
+                                                    <ChevronRight aria-hidden="true" className="w-4 h-4 text-gray-400" />
+                                                </button>
+                                            </td>
+                                            <AmountCells row={p} />
+                                        </tr>
+                                    ))}
                                 </tbody>
+                                <tfoot className="bg-indigo-50 border-t-2 border-indigo-200 font-bold">
+                                    <tr>
+                                        <th scope="row" className="px-3 md:px-4 py-3 text-sm text-left">Total</th>
+                                        <AmountCells row={totals} />
+                                    </tr>
+                                </tfoot>
                             </table>
                         </div>
                     )}
 
+                    {createdBy && (
+                        <div className="flex flex-wrap items-center justify-between gap-3 bg-gradient-to-r from-blue-600 to-indigo-600 rounded-xl shadow-md p-4 md:p-5 text-white">
+                            <div className="flex items-center gap-3 min-w-0">
+                                <span aria-hidden="true" className="w-12 h-12 shrink-0 flex items-center justify-center rounded-full bg-white text-indigo-700 text-xl font-extrabold uppercase">
+                                    {selectedName?.charAt(0)}
+                                </span>
+                                <div className="min-w-0">
+                                    <h3 className="text-xl md:text-2xl font-extrabold capitalize truncate">{selectedName}</h3>
+                                    <p className="text-sm text-blue-100">
+                                        {fromDate === toDate ? formatShortDate(fromDate) : `${formatShortDate(fromDate)} — ${formatShortDate(toDate)}`}
+                                    </p>
+                                </div>
+                            </div>
+                            <button type="button" onClick={() => changePerson('')} className="min-h-[44px] px-4 rounded-full bg-white/15 hover:bg-white/25 text-sm font-semibold">
+                                ← Show everyone
+                            </button>
+                        </div>
+                    )}
+
+                    {!showTable && (
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                         <Card label="Credit given" value={formatRupees(totals.credit_given)} tone="text-red-600" />
                         <Card label="Recovered" value={formatRupees(totals.recovered)} tone="text-green-600" />
-                        <Card label="Entries" value={totals.entries} />
+                        <Card label="Balance" value={signedRupees(balanceOf(totals))} tone={balanceTone(balanceOf(totals))} />
                     </div>
+                    )}
 
                     <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-x-auto">
                         <h3 className="px-4 pt-4 text-sm font-bold text-gray-700">All entries</h3>

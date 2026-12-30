@@ -59,6 +59,14 @@ describe('CustomerCreditAggregate', () => {
     expect(screen.queryByRole('button', { name: 'Today' })).not.toBeInTheDocument();
   });
 
+  it('shows each tile and the day total with its balance (given minus collected)', async () => {
+    mount();
+    await screen.findByText('Ramesh');
+    // Admin: 0 given, 50 collected. Total: 380 given, 250 collected.
+    expect(screen.getByTestId('tile-admin')).toHaveTextContent(/Collected₹50\.00Balance−₹50\.00/);
+    expect(screen.getByTestId('tile-total')).toHaveTextContent(/Collected₹250\.00Balance₹130\.00/);
+  });
+
   it('links back to the customer list and shows an unknown payment mode as sent', async () => {
     const rows = data().rows;
     rows[1].cells[12].payment_modes = ['UPI', 'CHEQUE'];

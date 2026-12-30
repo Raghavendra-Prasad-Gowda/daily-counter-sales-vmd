@@ -44,7 +44,7 @@ test.describe('Customer ledger', () => {
     await page.getByRole('button', { name: 'Record Payment' }).click();
     const form = customers.ledger.form('Record Payment');
     await expect(form.getByText('Currently owed: ₹1,234.50')).toBeVisible();
-    await expect(form.getByPlaceholder('Search and add products')).toHaveCount(0); // a payment has no products
+    await expect(form.getByLabel('Search product to add')).toHaveCount(0); // a payment has no products
     const amount = customers.ledger.amount(form);
     await form.getByRole('button', { name: '50%' }).click();
     await expect(amount).toHaveValue('617.25');

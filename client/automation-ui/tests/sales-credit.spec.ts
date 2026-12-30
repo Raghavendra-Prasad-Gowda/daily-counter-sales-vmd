@@ -189,6 +189,8 @@ test.describe('Bulk entry: items, recovery and long lists', () => {
     const second = await make.customer();
     const third = await make.customer();
     const product = await make.product({ unit: 'Packets' });
+    const category = await make.category();
+    const branded = await make.product({ unit: 'Packets', category_id: category.id });
     await page.setViewportSize({ width: 820, height: 520 }); // short enough that three rows overflow
     await page.goto('/customers/bulk');
 
@@ -203,13 +205,18 @@ test.describe('Bulk entry: items, recovery and long lists', () => {
 
     await page.getByRole('listitem', { name: first.name }).getByRole('button', { name: '+ Items' }).click();
     const panel = page.getByRole('dialog', { name: `Items for ${first.name}` });
-    await expect(panel.getByRole('button', { name: /^Add / })).toHaveCount(0); // nothing is listed until searched
     await panel.getByLabel('Search product to add').fill(product.name);
     await panel.getByRole('button', { name: `Add ${product.name}` }).click();
+    // After a search add the product stays in view under its brand, its quantity selected.
+    await expect(panel.getByRole('textbox', { name: `Quantity of ${product.name}` })).toBeFocused();
     await panel.getByRole('button', { name: `More ${product.name}` }).click();
     await expect(panel.getByRole('textbox', { name: `Quantity of ${product.name}` })).toHaveValue('2');
-    await expect(panel.getByRole('list', { name: 'Added products' }).getByRole('listitem')).toHaveCount(1);
-    await expect(panel.getByRole('list', { name: 'Products to add' })).toHaveCount(0);
+    // Picked by brand, without searching.
+    await panel.getByRole('group', { name: 'Brands' }).getByRole('button', { name: category.name }).click();
+    await panel.getByRole('button', { name: `Add ${branded.name}` }).click();
+    await expect(panel.getByRole('textbox', { name: `Quantity of ${branded.name}` })).toHaveValue('1');
+    await panel.getByRole('button', { name: /^Added \(2\)/ }).click();
+    await expect(panel.getByRole('list', { name: 'Added products' }).getByRole('listitem')).toHaveCount(2);
     await panel.getByRole('button', { name: 'Done' }).click();
 
     for (const [i, customer] of [first, second, third].entries()) {
@@ -220,7 +227,11 @@ test.describe('Bulk entry: items, recovery and long lists', () => {
     await expect(page.getByRole('heading', { name: '3 credits saved' })).toBeVisible();
 
     const ledger = await adminApi.must('GET', `/api/customers/${first.id}/ledger`);
-    expect(ledger.entries[0].products).toEqual([expect.objectContaining({ name: product.name, quantity: 2 })]);
+    expect(ledger.entries[0].products).toHaveLength(2);
+    expect(ledger.entries[0].products).toEqual(expect.arrayContaining([
+      expect.objectContaining({ name: product.name, quantity: 2 }),
+      expect.objectContaining({ name: branded.name, quantity: 1 }),
+    ]));
   });
 
   test('a salesperson records recovery in bulk: Full clears one, an extra amount becomes an advance', async ({ salesPage: page, salesApi, make }) => {

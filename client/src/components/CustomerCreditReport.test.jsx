@@ -57,13 +57,15 @@ describe('CustomerCreditReport', () => {
     expect(screen.getByLabelText('Added by:')).toHaveValue('');
   });
 
-  it('shows credit given, recovered and the number of entries', async () => {
+  it('shows credit given, recovered and the balance between them', async () => {
+    api.get.mockImplementation(() => resolved(report({ by_person: undefined })));
     mount();
     await screen.findByText('All entries');
     const card = (label) => screen.getByText(label, { selector: 'p.text-sm' }).nextSibling;
     expect(card('Credit given')).toHaveTextContent('₹380.00');
     expect(card('Recovered')).toHaveTextContent('₹120.00');
-    expect(card('Entries')).toHaveTextContent('3');
+    expect(card('Balance')).toHaveTextContent('₹260.00'); // 380 − 120
+    expect(screen.queryByText('Entries', { selector: 'p.text-sm' })).not.toBeInTheDocument();
   });
 
   it('lists every entry with customer, type, mode, products with quantity, note, who added it and the amount', async () => {
@@ -105,7 +107,7 @@ describe('CustomerCreditReport', () => {
     fireEvent.change(select, { target: { value: '5' } });
     await waitFor(() => expect(lastParams()).toMatchObject({ created_by: '5', page: 1 }));
     await waitFor(() => expect(within(allEntries()).getAllByRole('row')).toHaveLength(2));
-    expect(screen.getByText('priya', { selector: 'span.font-semibold' })).toBeInTheDocument(); // header line names them
+    expect(screen.getByRole('heading', { name: 'priya' })).toBeInTheDocument(); // the banner names them
     fireEvent.change(select, { target: { value: '' } });
     await waitFor(() => expect(lastParams()).not.toHaveProperty('created_by'));
   });
@@ -173,12 +175,12 @@ describe('CustomerCreditReport', () => {
     await waitFor(() => expect(pending).toHaveLength(1));
     fireEvent.change(screen.getByLabelText('Added by:'), { target: { value: '1' } });
     await waitFor(() => expect(pending).toHaveLength(2));
-    const only = (n) => ({ data: report({ totals: { credit_given: 0, recovered: 0, entries: n }, rows: [report().rows[0]], pagination: { total: n, page: 1, limit: 25, totalPages: 1 } }) });
+    const only = (n) => ({ data: report({ totals: { credit_given: n, recovered: 0, entries: n }, rows: [report().rows[0]], pagination: { total: n, page: 1, limit: 25, totalPages: 1 } }) });
     pending[1].r(only(7)); // the newer request answers first
-    await waitFor(() => expect(screen.getByText('Entries', { selector: 'p.text-sm' }).nextSibling).toHaveTextContent('7'));
+    await waitFor(() => expect(screen.getByText('Credit given', { selector: 'p.text-sm' }).nextSibling).toHaveTextContent('₹7.00'));
     pending[0].r(only(2)); // the older one arrives late and must be ignored
     await waitFor(() => expect(api.get).toHaveBeenCalled());
-    expect(screen.getByText('Entries', { selector: 'p.text-sm' }).nextSibling).toHaveTextContent('7');
+    expect(screen.getByText('Credit given', { selector: 'p.text-sm' }).nextSibling).toHaveTextContent('₹7.00');
   });
 });
 
@@ -243,20 +245,30 @@ describe('CustomerCreditReport — per-salesperson summary (admin)', () => {
     mount();
     await screen.findByText('All entries');
     const rows = summary().getAllByRole('row');
-    expect(rows).toHaveLength(3);
-    expect(within(rows[1]).getAllByRole('cell').map((c) => c.textContent)).toEqual(['admin', '₹0.00', '₹50.00', '—', '−₹50.00']); // no credit: no percentage
-    expect(within(rows[2]).getAllByRole('cell').map((c) => c.textContent)).toEqual(['priya', '₹800.00', '₹200.00', '25%', '₹600.00']); // 200 / 800
+    expect(rows).toHaveLength(4); // heading, two people, total
+    expect(within(rows[1]).getAllByRole('cell').map((c) => c.textContent)).toEqual(['aadmin', '₹0.00', '₹50.00', '—', '−₹50.00']); // no credit: no percentage
+    expect(within(rows[2]).getAllByRole('cell').map((c) => c.textContent)).toEqual(['ppriya', '₹800.00', '₹200.00', '25%', '₹600.00']); // 200 / 800
   });
 
-  it('filters to a salesperson when their row is chosen, and back to everyone when chosen again', async () => {
+  it('shows the table with a total row for everyone, and only the cards for one person', async () => {
     mount();
     await screen.findByText('All entries');
+    const card = () => screen.queryByText('Balance', { selector: 'p.text-sm' });
+    const total = summary().getByRole('rowheader', { name: 'Total' }).closest('tr');
+    expect(within(total).getAllByRole('cell').map((c) => c.textContent)).toEqual(['₹380.00', '₹120.00', '32%', '₹260.00']); // 120 / 380
+    expect(card()).not.toBeInTheDocument();
+
     fireEvent.click(summary().getByRole('button', { name: 'priya' }));
     await waitFor(() => expect(lastParams()).toMatchObject({ created_by: '5', page: 1 }));
     expect(screen.getByLabelText('Added by:')).toHaveValue('5');
-    await waitFor(() => expect(summary().getByRole('button', { name: 'priya' })).toHaveAttribute('aria-pressed', 'true'));
-    fireEvent.click(summary().getByRole('button', { name: 'priya' }));
+    await waitFor(() => expect(card()).toBeInTheDocument());
+    expect(screen.getByRole('heading', { name: 'priya' })).toBeInTheDocument();
+    expect(screen.queryByRole('table', { name: 'Credit by salesperson' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '← Show everyone' }));
     await waitFor(() => expect(lastParams()).not.toHaveProperty('created_by'));
+    await screen.findByRole('table', { name: 'Credit by salesperson' });
+    expect(card()).not.toBeInTheDocument();
   });
 
   it('is left out when the server sends no breakdown, and in salesperson mode', async () => {

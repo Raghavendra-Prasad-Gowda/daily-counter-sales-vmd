@@ -3,6 +3,7 @@ dotenv.config();
 
 const app = require('./app');
 const logger = require('./config/logger');
+const { startRuntimeStats } = require('./config/runtimeStats');
 const prisma = require('./lib/prisma');
 const { versionLabel } = require('./utils/version');
 const { notifySlack, SLACK_EVENTS } = require('./utils/slack');
@@ -19,6 +20,7 @@ process.on('SIGTERM', async () => {
 });
 
 app.listen(PORT, async () => {
+    startRuntimeStats();
     logger.info(`Server is running on port ${PORT} (${versionLabel()})`);
     void notifySlack(SLACK_EVENTS.SERVER_STARTED, { env: process.env.NODE_ENV, build: versionLabel() });
 
