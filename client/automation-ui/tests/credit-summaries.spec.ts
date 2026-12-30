@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { test as t } from '../src/fixtures';
 import { escapeRe } from '../src/pages/ledger';
 import { istDate } from '../src/dates';
@@ -15,6 +15,11 @@ async function rowAcrossPages(page: Page, name: string) {
   }
   return row;
 }
+
+const rupees = (text: string) => Number(text.replace(/[₹,]/g, '').replace('−', '-'));
+
+/** The money shown under Credit given, Collected / Recovered and Balance in a tile or a set of cards. */
+const figure = async (box: Locator, label: string) => rupees(await box.locator('p', { hasText: new RegExp(`^${label}$`) }).locator('xpath=following-sibling::p[1]').innerText());
 
 // Daily Summary (admin and salesperson) and Aggregated Credit: one day's credit and recovery per customer.
 t.describe('Credit summaries', () => {
@@ -72,9 +77,11 @@ t.describe('Credit summaries', () => {
 
     const tile = page.getByTestId(`tile-${run.sales!.id}`);
     await expect(tile).toContainText(run.sales!.username);
-    await expect(tile).toContainText('Balance');
     const total = page.getByTestId('tile-total');
-    await expect(total).toContainText('Balance');
+    // Balance = credit given − collected, on the person's tile and in the day's total.
+    for (const box of [tile, total]) {
+      expect(await figure(box, 'Balance')).toBeCloseTo((await figure(box, 'Credit given')) - (await figure(box, 'Collected')), 2);
+    }
     const totalBefore = await total.textContent();
 
     await page.getByLabel('Search customers').fill(customer.name);
@@ -169,7 +176,8 @@ t.describe('Credit summaries', () => {
     await expect(page.getByLabel('Added by:')).toHaveText(new RegExp(run.sales!.username));
     await expect(summary).toHaveCount(0); // one person: the cards replace the table
     await expect(page.getByRole('heading', { name: run.sales!.username, exact: true })).toBeVisible();
-    await expect(page.getByText('Balance', { exact: true })).toBeVisible();
+    const cards = page.getByRole('main');
+    expect(await figure(cards, 'Balance')).toBeCloseTo((await figure(cards, 'Credit given')) - (await figure(cards, 'Recovered')), 2);
     const entries = page.getByRole('row').filter({ hasText: new RegExp(escapeRe(customer.name)) });
     await expect(entries.filter({ hasText: 'E2E sales credit' })).toContainText('+₹120.00');
     await expect(entries.filter({ hasText: '₹300.00' })).toHaveCount(0); // the admin's own credit is filtered out
