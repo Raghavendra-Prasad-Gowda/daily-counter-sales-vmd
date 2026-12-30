@@ -207,14 +207,16 @@ test.describe('Bulk entry: items, recovery and long lists', () => {
     const panel = page.getByRole('dialog', { name: `Items for ${first.name}` });
     await panel.getByLabel('Search product to add').fill(product.name);
     await panel.getByRole('button', { name: `Add ${product.name}` }).click();
+    // After a search add the product stays in view under its brand, its quantity selected.
+    await expect(panel.getByRole('textbox', { name: `Quantity of ${product.name}` })).toBeFocused();
+    await panel.getByRole('button', { name: `More ${product.name}` }).click();
+    await expect(panel.getByRole('textbox', { name: `Quantity of ${product.name}` })).toHaveValue('2');
     // Picked by brand, without searching.
     await panel.getByRole('group', { name: 'Brands' }).getByRole('button', { name: category.name }).click();
     await panel.getByRole('button', { name: `Add ${branded.name}` }).click();
     await expect(panel.getByRole('textbox', { name: `Quantity of ${branded.name}` })).toHaveValue('1');
     await panel.getByRole('button', { name: /^Added \(2\)/ }).click();
     await expect(panel.getByRole('list', { name: 'Added products' }).getByRole('listitem')).toHaveCount(2);
-    await panel.getByRole('button', { name: `More ${product.name}` }).click();
-    await expect(panel.getByRole('textbox', { name: `Quantity of ${product.name}` })).toHaveValue('2');
     await panel.getByRole('button', { name: 'Done' }).click();
 
     for (const [i, customer] of [first, second, third].entries()) {
