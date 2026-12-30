@@ -391,7 +391,8 @@
           ]
         },
         "colorMode": "value",
-        "graphMode": "none"
+        "graphMode": "none",
+        "textMode": "value_and_name"
       },
       "fieldConfig": {
         "defaults": {
@@ -408,7 +409,32 @@
             ]
           }
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Submitted"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Not yet"
+              }
+            ]
+          }
+        ]
       }
     },
     {
@@ -911,15 +937,25 @@
         "reduceOptions": {
           "calcs": [
             "lastNotNull"
-          ]
+          ],
+          "fields": "",
+          "values": true,
+          "limit": 30
         },
         "orientation": "horizontal",
-        "displayMode": "basic"
+        "displayMode": "basic",
+        "showUnfilled": false,
+        "valueMode": "text",
+        "sizing": "manual",
+        "namePlacement": "top",
+        "minVizHeight": 18,
+        "maxVizHeight": 28
       },
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "thresholds"
+            "mode": "fixed",
+            "fixedColor": "blue"
           },
           "thresholds": {
             "mode": "absolute",
@@ -931,7 +967,9 @@
             ]
           },
           "unit": "currencyINR",
-          "noValue": "Nothing yet"
+          "noValue": "Nothing yet",
+          "displayName": "${__field.labels.person}",
+          "min": 0
         },
         "overrides": []
       }
@@ -967,15 +1005,25 @@
         "reduceOptions": {
           "calcs": [
             "lastNotNull"
-          ]
+          ],
+          "fields": "",
+          "values": true,
+          "limit": 30
         },
         "orientation": "horizontal",
-        "displayMode": "basic"
+        "displayMode": "basic",
+        "showUnfilled": false,
+        "valueMode": "text",
+        "sizing": "manual",
+        "namePlacement": "top",
+        "minVizHeight": 18,
+        "maxVizHeight": 28
       },
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "thresholds"
+            "mode": "fixed",
+            "fixedColor": "blue"
           },
           "thresholds": {
             "mode": "absolute",
@@ -987,7 +1035,9 @@
             ]
           },
           "unit": "currencyINR",
-          "noValue": "Nothing yet"
+          "noValue": "Nothing yet",
+          "displayName": "${__field.labels.person}",
+          "min": 0
         },
         "overrides": []
       }
@@ -1024,15 +1074,25 @@
         "reduceOptions": {
           "calcs": [
             "lastNotNull"
-          ]
+          ],
+          "fields": "",
+          "values": true,
+          "limit": 30
         },
         "orientation": "horizontal",
-        "displayMode": "basic"
+        "displayMode": "basic",
+        "showUnfilled": false,
+        "valueMode": "text",
+        "sizing": "manual",
+        "namePlacement": "top",
+        "minVizHeight": 18,
+        "maxVizHeight": 28
       },
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "thresholds"
+            "mode": "fixed",
+            "fixedColor": "blue"
           },
           "thresholds": {
             "mode": "absolute",
@@ -1044,7 +1104,9 @@
             ]
           },
           "unit": "currencyINR",
-          "noValue": "Nothing yet"
+          "noValue": "Nothing yet",
+          "displayName": "${__field.labels.category}",
+          "min": 0
         },
         "overrides": []
       }
@@ -1081,7 +1143,10 @@
         "reduceOptions": {
           "calcs": [
             "lastNotNull"
-          ]
+          ],
+          "fields": "",
+          "values": true,
+          "limit": 30
         },
         "colorMode": "value",
         "graphMode": "none",
@@ -1115,7 +1180,8 @@
                 }
               }
             }
-          ]
+          ],
+          "displayName": "${__field.labels.shift}"
         },
         "overrides": []
       }
@@ -1152,7 +1218,10 @@
         "reduceOptions": {
           "calcs": [
             "lastNotNull"
-          ]
+          ],
+          "fields": "",
+          "values": true,
+          "limit": 30
         },
         "colorMode": "value",
         "graphMode": "none",
@@ -1186,7 +1255,8 @@
                 }
               }
             }
-          ]
+          ],
+          "displayName": "${__field.labels.shift}"
         },
         "overrides": []
       }
@@ -1309,8 +1379,32 @@
         }
       ],
       "fieldConfig": {
-        "defaults": {},
-        "overrides": []
+        "defaults": {
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "Not Found": {
+                  "text": "–"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Action"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 170
+              }
+            ]
+          }
+        ]
       }
     },
     {
@@ -1374,8 +1468,71 @@
         }
       ],
       "fieldConfig": {
-        "defaults": {},
-        "overrides": []
+        "defaults": {
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "Not Found": {
+                  "text": "–"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Role"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 110
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "User ID"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 80
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Times"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 60
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Reason"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "auto",
+                  "wrapText": true
+                }
+              }
+            ]
+          }
+        ]
       }
     },
     {
@@ -1860,8 +2017,32 @@
         }
       ],
       "fieldConfig": {
-        "defaults": {},
-        "overrides": []
+        "defaults": {
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "Not Found": {
+                  "text": "–"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Action"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 260
+              }
+            ]
+          }
+        ]
       }
     },
     {
@@ -1986,14 +2167,38 @@
         }
       ],
       "fieldConfig": {
-        "defaults": {},
-        "overrides": []
+        "defaults": {
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "Not Found": {
+                  "text": "–"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Action"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 260
+              }
+            ]
+          }
+        ]
       }
     },
     {
       "id": 33,
       "type": "timeseries",
-      "title": "Changes by user (per hour)",
+      "title": "Changes by user (per 5 min)",
       "gridPos": {
         "x": 0,
         "y": 54,
@@ -2030,7 +2235,7 @@
         },
         "overrides": []
       },
-      "interval": "1h",
+      "interval": "5m",
       "timeFrom": "24h",
       "options": {
         "legend": {
@@ -2040,7 +2245,8 @@
         "tooltip": {
           "mode": "multi"
         }
-      }
+      },
+      "description": "Last 24 hours, in 5 minute steps."
     },
     {
       "id": 34,
@@ -2337,7 +2543,18 @@
         }
       ],
       "fieldConfig": {
-        "defaults": {},
+        "defaults": {
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "Not Found": {
+                  "text": "–"
+                }
+              }
+            }
+          ]
+        },
         "overrides": []
       }
     },
@@ -2445,8 +2662,32 @@
         }
       ],
       "fieldConfig": {
-        "defaults": {},
-        "overrides": []
+        "defaults": {
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "Not Found": {
+                  "text": "–"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Action"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 260
+              }
+            ]
+          }
+        ]
       }
     },
     {
@@ -2465,7 +2706,7 @@
     {
       "id": 42,
       "type": "timeseries",
-      "title": "Overall app traffic (requests per hour)",
+      "title": "Overall app traffic (requests per 5 min)",
       "gridPos": {
         "x": 0,
         "y": 75,
@@ -2500,7 +2741,7 @@
         },
         "overrides": []
       },
-      "interval": "1h",
+      "interval": "5m",
       "timeFrom": "24h",
       "options": {
         "legend": {
@@ -2515,7 +2756,7 @@
     {
       "id": 43,
       "type": "timeseries",
-      "title": "Failed requests (per hour)",
+      "title": "Failed requests (per 5 min)",
       "gridPos": {
         "x": 0,
         "y": 83,
@@ -2561,7 +2802,7 @@
         },
         "overrides": []
       },
-      "interval": "1h",
+      "interval": "5m",
       "timeFrom": "24h",
       "options": {
         "legend": {
@@ -2623,7 +2864,7 @@
         },
         "overrides": []
       },
-      "interval": "1h",
+      "interval": "5m",
       "timeFrom": "24h",
       "options": {
         "legend": {
@@ -2673,7 +2914,7 @@
         },
         "overrides": []
       },
-      "interval": "1h",
+      "interval": "5m",
       "timeFrom": "24h",
       "options": {
         "legend": {
@@ -2683,7 +2924,8 @@
         "tooltip": {
           "mode": "multi"
         }
-      }
+      },
+      "description": "Last 24 hours, in 5 minute steps."
     },
     {
       "id": 46,
@@ -2734,7 +2976,7 @@
         },
         "overrides": []
       },
-      "interval": "1h",
+      "interval": "5m",
       "timeFrom": "24h",
       "options": {
         "legend": {
@@ -2744,12 +2986,13 @@
         "tooltip": {
           "mode": "multi"
         }
-      }
+      },
+      "description": "Last 24 hours, in 5 minute steps."
     },
     {
       "id": 47,
       "type": "timeseries",
-      "title": "Active users by role (per hour)",
+      "title": "Active users by role (per 5 min)",
       "gridPos": {
         "x": 16,
         "y": 91,
@@ -2783,7 +3026,7 @@
         },
         "overrides": []
       },
-      "interval": "1h",
+      "interval": "5m",
       "timeFrom": "24h",
       "options": {
         "legend": {
@@ -2793,7 +3036,8 @@
         "tooltip": {
           "mode": "multi"
         }
-      }
+      },
+      "description": "Last 24 hours, in 5 minute steps."
     },
     {
       "id": 48,
