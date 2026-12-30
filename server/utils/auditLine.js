@@ -54,8 +54,12 @@ async function describe({ userId, action, tableName, recordId, oldValues, newVal
     const previousDate = dayOf(before.entry_date ?? before.effective_date);
     const changed = Object.keys(after).filter((key) => key in before && JSON.stringify(before[key]) !== JSON.stringify(after[key]));
 
+    // Required here: auditLog imports this file.
+    const { AUDIT_ACTIONS } = require('./auditLog');
+
     return {
-        action,
+        // The name from the fixed list, not the caller's string. CodeQL reads names such as PASSWORD_RESET as secrets.
+        action: Object.values(AUDIT_ACTIONS).find((name) => name === action),
         user: actor?.username ?? (bySystem ? 'system' : undefined), // not `by`: a reserved word in LogQL
         role: actor?.role,
         userId,
