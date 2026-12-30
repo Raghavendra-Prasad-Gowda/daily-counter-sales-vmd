@@ -1,7 +1,7 @@
 const winston = require('winston');
 const path = require('path');
 const { stripVTControlCharacters } = require('util');
-const { buildLokiTransport, REQUEST_MESSAGE, RUNTIME_MESSAGE } = require('./lokiTransport');
+const { buildLokiTransport, REQUEST_MESSAGE, RUNTIME_MESSAGE, AUDIT_MESSAGE, DAILY_TOTALS_MESSAGE } = require('./lokiTransport');
 
 // Define log format
 const logFormat = winston.format.combine(
@@ -11,7 +11,7 @@ const logFormat = winston.format.combine(
     winston.format.printf(({ timestamp, level, message, stack, ...meta }) => {
         // Request and runtime lines carry their facts as fields; print them too.
         const plain = stripVTControlCharacters(String(message)); // the console colours the message first
-        if (plain === REQUEST_MESSAGE || plain === RUNTIME_MESSAGE) {
+        if ([REQUEST_MESSAGE, RUNTIME_MESSAGE, AUDIT_MESSAGE, DAILY_TOTALS_MESSAGE].includes(plain)) {
             return `${timestamp} [${level.toUpperCase()}]: ${message} ${JSON.stringify(meta)}`;
         }
         if (stack) {
@@ -77,5 +77,6 @@ const logger = winston.createLogger({
 // Optional Grafana Loki shipping: off unless LOKI_URL, LOKI_USER and LOKI_TOKEN are all set.
 const lokiTransport = buildLokiTransport();
 if (lokiTransport) logger.add(lokiTransport);
+logger.shipsToLoki = Boolean(lokiTransport);
 
 module.exports = logger;

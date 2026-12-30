@@ -197,6 +197,7 @@ const updateRate = asyncHandler(async (req, res) => {
                 effective_date: existingRate.effective_date
             },
             newValues: {
+                product_id: existingRate.product_id,
                 selling_price: newRate.selling_price.toString(),
                 purchase_price: newRate.purchase_price.toString(),
                 effective_date: newRate.effective_date
@@ -234,6 +235,7 @@ const updateRate = asyncHandler(async (req, res) => {
             is_current: existingRate.is_current
         },
         newValues: {
+            product_id: existingRate.product_id,
             selling_price: rate.selling_price.toString(),
             purchase_price: rate.purchase_price.toString(),
             is_current: rate.is_current

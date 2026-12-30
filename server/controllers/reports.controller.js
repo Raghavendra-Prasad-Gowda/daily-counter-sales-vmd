@@ -352,4 +352,6 @@ const getSalespersonReport = asyncHandler(async (req, res) => {
     res.status(200).json({ fromDate, toDate, days, ...data });
 });
 
-module.exports = { getDailyReport, getDateRangeReport, getSalespersonReport };
+module.exports = {
+    fetchReportData,
+    getDailyReport, getDateRangeReport, getSalespersonReport };

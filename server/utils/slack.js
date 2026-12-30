@@ -890,12 +890,13 @@ async function postToSlack(payload) {
  * Fire-and-forget Slack notification. Never throws.
  * Call with `void notifySlack(...)` to make fire-and-forget intent explicit.
  *
- * Configure via env:
+ * Off by default. Configure via env:
+ *   SLACK_CARDS_ENABLED — must be exactly "true" to send anything
  *   SLACK_WEBHOOK_URL — Incoming Webhook URL (required; unset = silent no-op)
  *   APP_URL           — Frontend URL appended to every card footer (optional)
  */
 const notifySlack = async (event, rawData = {}) => {
-    if (!WEBHOOK_URL) return;
+    if (process.env.SLACK_CARDS_ENABLED !== 'true' || !WEBHOOK_URL) return;
     try {
         const data = await enrichData(event, rawData);
         const payload = buildCard(event, data);

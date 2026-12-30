@@ -7,6 +7,7 @@
  * Applied on demand (before any salesperson write and on lock-status reads), at startup and once a day.
  */
 
+const { auditedTransaction } = require('../utils/auditLine');
 const prisma = require('../lib/prisma');
 const { AUTO_LOCK_HOUR, SYSTEM_USER_ID, DB_TRANSACTION_TIMEOUT_MS } = require('../utils/constants');
 const { createAuditLog, AUDIT_ACTIONS } = require('../utils/auditLog');
@@ -46,7 +47,7 @@ const applyAutoLock = async (date, triggeredBy) => {
     // Required here: inventory.controller imports this service.
     const { propagateOpeningStockFromLastShift } = require('../controllers/inventory.controller');
 
-    const lock = await prisma.$transaction(async (tx) => {
+    const lock = await auditedTransaction(async (tx) => {
         let result = dayLock;
         if (lockDay) {
             const locked = { is_locked: true, locked_by: null, locked_at: new Date() };
