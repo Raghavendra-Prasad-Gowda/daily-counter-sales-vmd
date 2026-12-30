@@ -399,7 +399,8 @@ npm run test:coverage          # same, with the coverage gate used in CI
 | `LOGIN_RATE_LIMIT` | No | Login attempts per hour per IP. Default 20. **Staging only** (e.g. `200`) so repeated automation runs are not refused; leave unset in production |
 | `SALES_CREDIT_RATE_LIMIT` | No | Salesperson credit entries per minute per user. Default 20. **Staging only** (e.g. `300`); leave unset in production |
 | `PORT` | No | Default: 5001 |
-| `LOKI_URL` / `LOKI_USER` / `LOKI_TOKEN` | No | All three set = request logs, CPU / memory, warnings and errors also go to Grafana Loki (`server/config/lokiTransport.js`); dashboard in `docs/grafana/` |
+| `LOKI_URL` / `LOKI_USER` / `LOKI_TOKEN` | No | All three set = request logs, CPU / memory, audit lines, daily totals, warnings and errors also go to Grafana Loki (`server/config/lokiTransport.js`); dashboard in `docs/grafana/` |
+| `SLACK_CARDS_ENABLED` / `SLACK_WEBHOOK_URL` | No | App Slack cards are off unless the first is exactly `true` and the webhook is set |
 | `LOKI_ENV` | No | `env` label on Loki logs, to tell staging from production (default `NODE_ENV`) |
 
 ### Client (`client/.env`)

@@ -15,7 +15,7 @@ const { installFakeDb, standardSeed } = require('../helpers/fake-db');
 
 const HOOK = 'http://slack.test/hook';
 const { test, ctx, makeToken } = setupSuite({}, {
-  env: { SLACK_WEBHOOK_URL: HOOK, APP_URL: 'https://app.example.test' },
+  env: { SLACK_CARDS_ENABLED: 'true', SLACK_WEBHOOK_URL: HOOK, APP_URL: 'https://app.example.test' },
 });
 
 const D = '2026-04-03';

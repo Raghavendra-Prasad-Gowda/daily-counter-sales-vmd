@@ -513,7 +513,13 @@ Log files rotate at 5 MB, keep 5 files max:
 
 ### Grafana Loki (optional)
 
-Set `LOKI_URL`, `LOKI_USER` and `LOKI_TOKEN` (a token with `logs:write`) and `config/lokiTransport.js` also sends `request` lines, `runtime` lines (CPU and memory once a minute, `config/runtimeStats.js`), warnings and errors (not other `info` logs) to Loki with the labels `app="daily-counter-sales-vmd-server"` and `env` (`LOKI_ENV`, else `NODE_ENV`). A failed batch is dropped, and the last few seconds before a shutdown or crash may not arrive. Dashboard: `docs/grafana/daily-counter-sales-vmd.json`.
+Set `LOKI_URL`, `LOKI_USER` and `LOKI_TOKEN` (a token with `logs:write`) and `config/lokiTransport.js` also sends `request` lines, `runtime` lines (CPU and memory once a minute, `config/runtimeStats.js`), `audit` lines, `dailyTotals` lines, warnings and errors (not other `info` logs) to Loki with the labels `app="daily-counter-sales-vmd-server"` and `env` (`LOKI_ENV`, else `NODE_ENV`). Matched API routes are also a `route` label.
+
+- **Audit lines** (`utils/auditLine.js`): `createAuditLog` writes one per audit record (who, what, business date, old and new values; no mobile numbers). A transaction that records audit rows must use `auditedTransaction()` instead of `prisma.$transaction()`, so a rolled-back change leaves no line.
+- **Daily totals** (`services/dailyTotals.js`): today's figures read from the database at start-up, every 10 minutes and after a change. Use the latest value; never add the lines up.
+- **Slack cards** are off unless `SLACK_CARDS_ENABLED=true` and `SLACK_WEBHOOK_URL` are both set.
+
+A failed batch is dropped, and the last few seconds before a shutdown or crash may not arrive. Dashboard: `docs/grafana/daily-counter-sales-vmd.json`.
 
 Bodies are cut at 2000 characters; passwords, tokens, MFA codes and secrets, backup codes and mobile numbers are masked (`utils/maskBody.js`). They still hold business data such as customer names and amounts, which goes wherever the logs go. A new secret field must match `maskBody`'s list.
 

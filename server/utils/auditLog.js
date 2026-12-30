@@ -19,6 +19,7 @@
  */
 
 const prisma = require('../lib/prisma');
+const { auditLine } = require('./auditLine');
 
 /**
  * Write a single audit log entry.
@@ -60,6 +61,8 @@ const createAuditLog = async ({
             outcome
         }
     });
+
+    auditLine({ userId, action, tableName, recordId, oldValues, newValues, outcome }, { inTransaction: Boolean(tx) });
 };
 
 /**

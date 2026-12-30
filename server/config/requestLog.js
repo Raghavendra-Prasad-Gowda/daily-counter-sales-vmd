@@ -7,7 +7,7 @@
 
 const morgan = require('morgan');
 const logger = require('./logger');
-const { REQUEST_MESSAGE } = require('./lokiTransport');
+const { REQUEST_MESSAGE, ROUTE_LABEL } = require('./lokiTransport');
 const { maskBody } = require('../utils/maskBody');
 
 const pathOf = (req) => req.originalUrl.split('?')[0];
@@ -16,6 +16,12 @@ const pathOf = (req) => req.originalUrl.split('?')[0];
 const routeOf = (path) => path
   .replace(/\/\d{4}-\d{2}-\d{2}(?=\/|$)/g, '/:date')
   .replace(/\/\d+(?=\/|$)/g, '/:id');
+
+/**
+ * The matched API path, or undefined when no route handled the request. Only these become a Loki label: invented URLs
+ * would each open a new stream.
+ */
+const matchedRoute = (req, path) => (typeof req.route?.path === 'string' ? routeOf(path) : undefined);
 
 function formatRequest(tokens, req, res) {
   const path = pathOf(req);
@@ -28,6 +34,7 @@ function formatRequest(tokens, req, res) {
     method: req.method,
     path,
     route: routeOf(path),
+    ...(matchedRoute(req, path) && { routeLabel: true }),
     status: res.statusCode,
     ms: Number(tokens['response-time'](req, res) ?? 0),
     // `code` is the MFA code in a request, but the error code in a response.
@@ -38,7 +45,12 @@ function formatRequest(tokens, req, res) {
 
 const accessLog = morgan(formatRequest, {
   skip: (req) => pathOf(req).startsWith('/health') || pathOf(req) === '/', // uptime pings would bury real traffic
-  stream: { write: (line) => logger.info(REQUEST_MESSAGE, JSON.parse(line)) },
+  stream: {
+    write: (line) => {
+      const { routeLabel, ...meta } = JSON.parse(line);
+      logger.info(REQUEST_MESSAGE, routeLabel ? { ...meta, [ROUTE_LABEL]: meta.route } : meta);
+    },
+  },
 });
 
 module.exports = (req, res, next) => {

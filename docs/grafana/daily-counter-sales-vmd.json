@@ -1,13 +1,19 @@
 {
-  "title": "daily-counter-sales-vmd",
-  "uid": "daily-counter-sales-vmd",
+  "title": "daily-counter-sales-overview",
+  "uid": "daily-counter-sales-overview",
+  "description": "One page for the owner: is the app OK, is today's work done, who opened locks, what money or records were changed, sign-ins, and app trends. Days are IST.",
+  "tags": [
+    "dairy"
+  ],
   "schemaVersion": 39,
   "timezone": "Asia/Kolkata",
   "time": {
-    "from": "now-24h",
+    "from": "now/d",
     "to": "now"
   },
   "refresh": "5m",
+  "editable": true,
+  "links": [],
   "templating": {
     "list": [
       {
@@ -30,1141 +36,3042 @@
           "stream": "{app=\"daily-counter-sales-vmd-server\"}",
           "refId": "env"
         },
-        "includeAll": true,
-        "allValue": ".+",
         "refresh": 2,
         "current": {
-          "text": "All",
-          "value": "$__all"
+          "text": "production",
+          "value": "production"
+        }
+      },
+      {
+        "name": "route",
+        "label": "API path (App trends)",
+        "type": "query",
+        "datasource": {
+          "type": "loki",
+          "uid": "${datasource}"
+        },
+        "query": {
+          "type": 1,
+          "label": "route",
+          "stream": "{app=\"daily-counter-sales-vmd-server\", env=~\"$env\"}",
+          "refId": "route"
+        },
+        "refresh": 2,
+        "includeAll": true,
+        "allValue": ".*",
+        "multi": true,
+        "sort": 1,
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
         }
       }
     ]
   },
   "panels": [
     {
-      "id": 200,
+      "id": 1,
       "type": "row",
-      "title": "Users",
+      "title": "1. Is the app OK?",
       "gridPos": {
-        "h": 1,
+        "x": 0,
+        "y": 0,
         "w": 24,
-        "x": 0,
-        "y": 0
+        "h": 1
       },
-      "collapsed": false
-    },
-    {
-      "id": 201,
-      "type": "stat",
-      "title": "Active users (last 15 min)",
-      "datasource": {
-        "type": "loki",
-        "uid": "${datasource}"
-      },
-      "gridPos": {
-        "h": 5,
-        "w": 12,
-        "x": 0,
-        "y": 1
-      },
-      "fieldConfig": {
-        "defaults": {
-          "decimals": 0,
-          "color": {
-            "mode": "fixed",
-            "fixedColor": "green"
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ]
-        },
-        "graphMode": "none",
-        "colorMode": "value"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "loki",
-            "uid": "${datasource}"
-          },
-          "queryType": "instant",
-          "expr": "count(sum by (role, userId) (count_over_time({app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} | json | message=\"request\" | userId!=\"\" [15m]))) or vector(0)"
-        }
-      ]
-    },
-    {
-      "id": 202,
-      "type": "stat",
-      "title": "Users in the last 24 hours",
-      "datasource": {
-        "type": "loki",
-        "uid": "${datasource}"
-      },
-      "gridPos": {
-        "h": 5,
-        "w": 12,
-        "x": 12,
-        "y": 1
-      },
-      "fieldConfig": {
-        "defaults": {
-          "decimals": 0,
-          "color": {
-            "mode": "fixed",
-            "fixedColor": "green"
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ]
-        },
-        "graphMode": "none",
-        "colorMode": "value"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "loki",
-            "uid": "${datasource}"
-          },
-          "queryType": "instant",
-          "expr": "count(sum by (role, userId) (count_over_time({app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} | json | message=\"request\" | userId!=\"\" [24h]))) or vector(0)"
-        }
-      ]
-    },
-    {
-      "id": 203,
-      "type": "timeseries",
-      "title": "Sign-ins by role (per 30 min)",
-      "datasource": {
-        "type": "loki",
-        "uid": "${datasource}"
-      },
-      "interval": "30m",
-      "gridPos": {
-        "h": 9,
-        "w": 12,
-        "x": 0,
-        "y": 6
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "min": 0,
-          "custom": {
-            "drawStyle": "bars",
-            "lineWidth": 1,
-            "fillOpacity": 80,
-            "barWidthFactor": 0.9,
-            "stacking": {
-              "mode": "normal",
-              "group": "A"
-            }
-          },
-          "decimals": 0
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "loki",
-            "uid": "${datasource}"
-          },
-          "queryType": "range",
-          "legendFormat": "{{role}}",
-          "expr": "sum by (role) (count_over_time({app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} | json | message=\"request\" | signIn=\"true\" [$__interval]))"
-        }
-      ]
-    },
-    {
-      "id": 204,
-      "type": "timeseries",
-      "title": "Active users by role (per 30 min)",
-      "datasource": {
-        "type": "loki",
-        "uid": "${datasource}"
-      },
-      "interval": "30m",
-      "gridPos": {
-        "h": 9,
-        "w": 12,
-        "x": 12,
-        "y": 6
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "min": 0,
-          "custom": {
-            "drawStyle": "bars",
-            "lineWidth": 1,
-            "fillOpacity": 80,
-            "barWidthFactor": 0.9,
-            "stacking": {
-              "mode": "normal",
-              "group": "A"
-            }
-          },
-          "decimals": 0
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "loki",
-            "uid": "${datasource}"
-          },
-          "queryType": "range",
-          "legendFormat": "{{role}}",
-          "expr": "count by (role) (sum by (role, userId) (count_over_time({app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} | json | message=\"request\" | userId!=\"\" [$__interval])))"
-        }
-      ]
-    },
-    {
-      "id": 100,
-      "type": "row",
-      "title": "Traffic",
-      "gridPos": {
-        "h": 1,
-        "w": 24,
-        "x": 0,
-        "y": 15
-      },
-      "collapsed": false
+      "collapsed": false,
+      "panels": []
     },
     {
       "id": 2,
-      "type": "timeseries",
-      "title": "Total requests (per 30 min)",
+      "type": "stat",
+      "title": "Server errors (5xx)",
+      "gridPos": {
+        "x": 0,
+        "y": 1,
+        "w": 6,
+        "h": 4
+      },
       "datasource": {
         "type": "loki",
         "uid": "${datasource}"
       },
-      "interval": "30m",
-      "gridPos": {
-        "h": 9,
-        "w": 12,
-        "x": 0,
-        "y": 16
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "min": 0,
-          "custom": {
-            "drawStyle": "bars",
-            "lineWidth": 1,
-            "fillOpacity": 80,
-            "barWidthFactor": 0.9,
-            "stacking": {
-              "mode": "normal",
-              "group": "A"
-            }
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
       "targets": [
         {
-          "refId": "A",
           "datasource": {
             "type": "loki",
             "uid": "${datasource}"
           },
-          "queryType": "range",
-          "legendFormat": "requests",
-          "expr": "sum(count_over_time({app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} | json | message=\"request\" [$__interval]))"
+          "refId": "A",
+          "editorMode": "code",
+          "expr": "sum(count_over_time({app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} | json | message=\"request\" | status=~\"5..\" [$__range])) or vector(0)",
+          "queryType": "instant"
         }
-      ]
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
     },
     {
       "id": 3,
-      "type": "timeseries",
-      "title": "Auth traffic (per 30 min)",
+      "type": "stat",
+      "title": "Response time (p95)",
+      "gridPos": {
+        "x": 6,
+        "y": 1,
+        "w": 6,
+        "h": 4
+      },
+      "description": "95% of requests were faster than this.",
       "datasource": {
         "type": "loki",
         "uid": "${datasource}"
       },
-      "interval": "30m",
-      "gridPos": {
-        "h": 9,
-        "w": 12,
-        "x": 12,
-        "y": 16
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "min": 0,
-          "custom": {
-            "drawStyle": "bars",
-            "lineWidth": 1,
-            "fillOpacity": 80,
-            "barWidthFactor": 0.9,
-            "stacking": {
-              "mode": "normal",
-              "group": "A"
-            }
-          },
-          "decimals": 0
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
       "targets": [
         {
-          "refId": "A",
           "datasource": {
             "type": "loki",
             "uid": "${datasource}"
           },
-          "queryType": "range",
-          "legendFormat": "{{method}} {{route}}",
-          "expr": "sum by (method, route) (count_over_time({app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} | json | message=\"request\" | route=~\"/api/auth/.*\" [$__interval]))"
+          "refId": "A",
+          "editorMode": "code",
+          "expr": "quantile_over_time(0.95, {app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} | json | message=\"request\" | unwrap ms | __error__=\"\" [$__range]) by ()",
+          "queryType": "instant"
         }
-      ]
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 1000
+              },
+              {
+                "color": "red",
+                "value": 3000
+              }
+            ]
+          },
+          "unit": "ms"
+        },
+        "overrides": []
+      }
     },
     {
       "id": 4,
-      "type": "timeseries",
-      "title": "API traffic by path (per 30 min)",
+      "type": "stat",
+      "title": "CPU (peak)",
+      "gridPos": {
+        "x": 12,
+        "y": 1,
+        "w": 6,
+        "h": 4
+      },
+      "description": "Percent of one core.",
       "datasource": {
         "type": "loki",
         "uid": "${datasource}"
       },
-      "interval": "30m",
-      "gridPos": {
-        "h": 9,
-        "w": 12,
-        "x": 0,
-        "y": 25
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "min": 0,
-          "custom": {
-            "drawStyle": "bars",
-            "lineWidth": 1,
-            "fillOpacity": 80,
-            "barWidthFactor": 0.9,
-            "stacking": {
-              "mode": "normal",
-              "group": "A"
-            }
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
       "targets": [
         {
-          "refId": "A",
           "datasource": {
             "type": "loki",
             "uid": "${datasource}"
           },
-          "queryType": "range",
-          "legendFormat": "{{route}}",
-          "expr": "sum by (route) (count_over_time({app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} | json | message=\"request\" | route=~\"/api/.*\" | route!~\"/api/auth/.*\" [$__interval]))"
+          "refId": "A",
+          "editorMode": "code",
+          "expr": "max_over_time({app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} | json | message=\"runtime\" | unwrap cpuPercent | __error__=\"\" [$__range]) by ()",
+          "queryType": "instant"
         }
-      ]
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 60
+              },
+              {
+                "color": "red",
+                "value": 85
+              }
+            ]
+          },
+          "unit": "percent"
+        },
+        "overrides": []
+      }
     },
     {
       "id": 5,
-      "type": "timeseries",
-      "title": "Changes made (successful writes) (per 1 h)",
+      "type": "stat",
+      "title": "Memory (now)",
+      "gridPos": {
+        "x": 18,
+        "y": 1,
+        "w": 6,
+        "h": 4
+      },
+      "description": "Limits assume a 512 MB Render plan.",
       "datasource": {
         "type": "loki",
         "uid": "${datasource}"
       },
-      "interval": "1h",
-      "gridPos": {
-        "h": 9,
-        "w": 12,
-        "x": 12,
-        "y": 25
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "min": 0,
-          "custom": {
-            "drawStyle": "bars",
-            "lineWidth": 1,
-            "fillOpacity": 80,
-            "barWidthFactor": 0.9,
-            "stacking": {
-              "mode": "normal",
-              "group": "A"
-            }
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
       "targets": [
         {
-          "refId": "A",
           "datasource": {
             "type": "loki",
             "uid": "${datasource}"
           },
-          "queryType": "range",
-          "legendFormat": "{{method}} {{route}}",
-          "expr": "sum by (method, route) (count_over_time({app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} | json | message=\"request\" | method=~\"POST|PUT|PATCH|DELETE\" | status=~\"2..\" | route=~\"/api/(inventory|customers|sales-credit|products|rates|categories|users).*\" [$__interval]))"
+          "refId": "A",
+          "editorMode": "code",
+          "expr": "last_over_time({app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} | json | message=\"runtime\" | unwrap rssMb | __error__=\"\" [$__range]) by ()",
+          "queryType": "instant"
         }
-      ]
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 350
+              },
+              {
+                "color": "red",
+                "value": 450
+              }
+            ]
+          },
+          "unit": "decmbytes"
+        },
+        "overrides": []
+      }
     },
     {
-      "id": 119,
+      "id": 6,
       "type": "row",
-      "title": "Errors",
+      "title": "2. Is today's work done? (business day = today, IST)",
       "gridPos": {
-        "h": 1,
-        "w": 24,
         "x": 0,
-        "y": 34
+        "y": 5,
+        "w": 24,
+        "h": 1
       },
-      "collapsed": false
+      "collapsed": false,
+      "panels": []
     },
     {
       "id": 7,
-      "type": "timeseries",
-      "title": "4xx responses (per 30 min)",
+      "type": "stat",
+      "title": "Shifts submitted",
+      "gridPos": {
+        "x": 0,
+        "y": 6,
+        "w": 5,
+        "h": 4
+      },
+      "description": "Read from the database after every change and every 10 minutes.",
       "datasource": {
         "type": "loki",
         "uid": "${datasource}"
       },
-      "interval": "30m",
-      "gridPos": {
-        "h": 9,
-        "w": 12,
-        "x": 0,
-        "y": 35
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "min": 0,
-          "custom": {
-            "drawStyle": "bars",
-            "lineWidth": 1,
-            "fillOpacity": 80,
-            "barWidthFactor": 0.9,
-            "stacking": {
-              "mode": "normal",
-              "group": "A"
-            }
-          },
-          "decimals": 0
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
       "targets": [
         {
-          "refId": "A",
           "datasource": {
             "type": "loki",
             "uid": "${datasource}"
           },
-          "queryType": "range",
-          "legendFormat": "{{status}} {{route}}",
-          "expr": "sum by (status, route) (count_over_time({app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} | json | message=\"request\" | status=~\"4..\" [$__interval]))"
+          "refId": "A",
+          "editorMode": "code",
+          "expr": "last_over_time({app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} |= `dailyTotals` | json | message=\"dailyTotals\" | kind=\"day\" | unwrap submitted | __error__=\"\" [$__range]) by ()",
+          "queryType": "instant",
+          "legendFormat": "Submitted"
+        },
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "${datasource}"
+          },
+          "refId": "B",
+          "editorMode": "code",
+          "expr": "last_over_time({app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} |= `dailyTotals` | json | message=\"dailyTotals\" | kind=\"day\" | unwrap notSubmitted | __error__=\"\" [$__range]) by ()",
+          "queryType": "instant",
+          "legendFormat": "Not yet"
         }
-      ]
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value_and_name"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Submitted"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Not yet"
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "id": 8,
-      "type": "timeseries",
-      "title": "5xx responses (per 30 min)",
+      "type": "stat",
+      "title": "Day locked",
+      "gridPos": {
+        "x": 5,
+        "y": 6,
+        "w": 4,
+        "h": 4
+      },
+      "description": "Read from the database after every change and every 10 minutes.",
       "datasource": {
         "type": "loki",
         "uid": "${datasource}"
       },
-      "interval": "30m",
-      "gridPos": {
-        "h": 9,
-        "w": 12,
-        "x": 12,
-        "y": 35
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "min": 0,
-          "custom": {
-            "drawStyle": "bars",
-            "lineWidth": 1,
-            "fillOpacity": 80,
-            "barWidthFactor": 0.9,
-            "stacking": {
-              "mode": "normal",
-              "group": "A"
-            }
-          },
-          "decimals": 0
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
       "targets": [
         {
-          "refId": "A",
           "datasource": {
             "type": "loki",
             "uid": "${datasource}"
           },
-          "queryType": "range",
-          "legendFormat": "{{status}} {{route}}",
-          "expr": "sum by (status, route) (count_over_time({app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} | json | message=\"request\" | status=~\"5..\" [$__interval]))"
+          "refId": "A",
+          "editorMode": "code",
+          "expr": "last_over_time({app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} |= `dailyTotals` | json | message=\"dailyTotals\" | kind=\"day\" | unwrap dayLocked | __error__=\"\" [$__range]) by ()",
+          "queryType": "instant"
         }
-      ]
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "No",
+                  "color": "orange"
+                },
+                "1": {
+                  "text": "Yes",
+                  "color": "green"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      }
     },
     {
       "id": 9,
-      "type": "timeseries",
-      "title": "5xx error rate (per 30 min)",
+      "type": "stat",
+      "title": "Sales (₹)",
+      "gridPos": {
+        "x": 9,
+        "y": 6,
+        "w": 5,
+        "h": 4
+      },
+      "description": "Same rules as the daily report. Stays 0 until the last shift has submitted, since the night stock is not counted before that.",
       "datasource": {
         "type": "loki",
         "uid": "${datasource}"
       },
-      "interval": "30m",
-      "gridPos": {
-        "h": 9,
-        "w": 12,
-        "x": 0,
-        "y": 44
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "percent",
-          "min": 0,
-          "custom": {
-            "drawStyle": "bars",
-            "lineWidth": 1,
-            "fillOpacity": 80,
-            "barWidthFactor": 0.9,
-            "stacking": {
-              "mode": "normal",
-              "group": "A"
-            }
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
       "targets": [
         {
-          "refId": "A",
           "datasource": {
             "type": "loki",
             "uid": "${datasource}"
           },
-          "queryType": "range",
-          "legendFormat": "5xx %",
-          "expr": "((sum(count_over_time({app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} | json | message=\"request\" | status=~\"5..\" [$__interval]))) or vector(0)) / (sum(count_over_time({app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} | json | message=\"request\" [$__interval]))) * 100"
+          "refId": "A",
+          "editorMode": "code",
+          "expr": "last_over_time({app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} |= `dailyTotals` | json | message=\"dailyTotals\" | kind=\"day\" | unwrap salesValue | __error__=\"\" [$__range]) by ()",
+          "queryType": "instant"
         }
-      ]
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "unit": "currencyINR"
+        },
+        "overrides": []
+      }
     },
     {
       "id": 10,
-      "type": "timeseries",
-      "title": "Server warnings and errors (per 30 min)",
+      "type": "stat",
+      "title": "Profit (₹)",
+      "gridPos": {
+        "x": 14,
+        "y": 6,
+        "w": 5,
+        "h": 4
+      },
+      "description": "Stays 0 until the last shift has submitted.",
       "datasource": {
         "type": "loki",
         "uid": "${datasource}"
       },
-      "interval": "30m",
-      "gridPos": {
-        "h": 9,
-        "w": 12,
-        "x": 12,
-        "y": 44
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "min": 0,
-          "custom": {
-            "drawStyle": "bars",
-            "lineWidth": 1,
-            "fillOpacity": 80,
-            "barWidthFactor": 0.9,
-            "stacking": {
-              "mode": "normal",
-              "group": "A"
-            }
-          },
-          "decimals": 0
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
       "targets": [
         {
-          "refId": "A",
           "datasource": {
             "type": "loki",
             "uid": "${datasource}"
           },
-          "queryType": "range",
-          "legendFormat": "{{level_extracted}}",
-          "expr": "sum by (level_extracted) (count_over_time({app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} | json | level_extracted=~\"warn|error\" [$__interval]))"
+          "refId": "A",
+          "editorMode": "code",
+          "expr": "last_over_time({app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} |= `dailyTotals` | json | message=\"dailyTotals\" | kind=\"day\" | unwrap profit | __error__=\"\" [$__range]) by ()",
+          "queryType": "instant"
         }
-      ]
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "unit": "currencyINR"
+        },
+        "overrides": []
+      }
     },
     {
-      "id": 138,
-      "type": "row",
-      "title": "Latency",
+      "id": 11,
+      "type": "stat",
+      "title": "Sales final",
       "gridPos": {
-        "h": 1,
-        "w": 24,
-        "x": 0,
-        "y": 53
+        "x": 19,
+        "y": 6,
+        "w": 5,
+        "h": 4
       },
-      "collapsed": false
+      "description": "Yes once the last shift has submitted.",
+      "datasource": {
+        "type": "loki",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "${datasource}"
+          },
+          "refId": "A",
+          "editorMode": "code",
+          "expr": "last_over_time({app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} |= `dailyTotals` | json | message=\"dailyTotals\" | kind=\"day\" | unwrap salesFinal | __error__=\"\" [$__range]) by ()",
+          "queryType": "instant"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "No",
+                  "color": "orange"
+                },
+                "1": {
+                  "text": "Yes",
+                  "color": "green"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      }
     },
     {
       "id": 12,
-      "type": "timeseries",
-      "title": "Response time p50 / p95 / p99 (per 30 min)",
+      "type": "stat",
+      "title": "Credit given (₹)",
+      "gridPos": {
+        "x": 0,
+        "y": 10,
+        "w": 6,
+        "h": 4
+      },
+      "description": "Read from the database after every change and every 10 minutes.",
       "datasource": {
         "type": "loki",
         "uid": "${datasource}"
       },
-      "interval": "30m",
-      "gridPos": {
-        "h": 9,
-        "w": 12,
-        "x": 0,
-        "y": 54
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "${datasource}"
+          },
+          "refId": "A",
+          "editorMode": "code",
+          "expr": "last_over_time({app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} |= `dailyTotals` | json | message=\"dailyTotals\" | kind=\"day\" | unwrap creditGiven | __error__=\"\" [$__range]) by ()",
+          "queryType": "instant"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value",
+        "graphMode": "none"
       },
       "fieldConfig": {
         "defaults": {
-          "unit": "ms",
-          "min": 0,
-          "custom": {
-            "drawStyle": "bars",
-            "lineWidth": 1,
-            "fillOpacity": 80,
-            "barWidthFactor": 0.9,
-            "stacking": {
-              "mode": "none",
-              "group": "A"
-            }
-          }
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "unit": "currencyINR"
         },
         "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "loki",
-            "uid": "${datasource}"
-          },
-          "queryType": "range",
-          "legendFormat": "p50",
-          "expr": "quantile_over_time(0.5, {app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} | json | message=\"request\" | unwrap ms | __error__=\"\" [$__interval]) by ()"
-        },
-        {
-          "refId": "B",
-          "datasource": {
-            "type": "loki",
-            "uid": "${datasource}"
-          },
-          "queryType": "range",
-          "legendFormat": "p95",
-          "expr": "quantile_over_time(0.95, {app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} | json | message=\"request\" | unwrap ms | __error__=\"\" [$__interval]) by ()"
-        },
-        {
-          "refId": "C",
-          "datasource": {
-            "type": "loki",
-            "uid": "${datasource}"
-          },
-          "queryType": "range",
-          "legendFormat": "p99",
-          "expr": "quantile_over_time(0.99, {app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} | json | message=\"request\" | unwrap ms | __error__=\"\" [$__interval]) by ()"
-        }
-      ]
+      }
     },
     {
       "id": 13,
-      "type": "timeseries",
-      "title": "Slowest paths (p95, top 10) (per 30 min)",
+      "type": "stat",
+      "title": "Credit recovered (₹)",
+      "gridPos": {
+        "x": 6,
+        "y": 10,
+        "w": 6,
+        "h": 4
+      },
+      "description": "Read from the database after every change and every 10 minutes.",
       "datasource": {
         "type": "loki",
         "uid": "${datasource}"
       },
-      "interval": "30m",
-      "gridPos": {
-        "h": 9,
-        "w": 12,
-        "x": 12,
-        "y": 54
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "ms",
-          "min": 0,
-          "custom": {
-            "drawStyle": "bars",
-            "lineWidth": 1,
-            "fillOpacity": 80,
-            "barWidthFactor": 0.9,
-            "stacking": {
-              "mode": "none",
-              "group": "A"
-            }
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
       "targets": [
         {
-          "refId": "A",
           "datasource": {
             "type": "loki",
             "uid": "${datasource}"
           },
-          "queryType": "range",
-          "legendFormat": "{{route}}",
-          "expr": "topk(10, quantile_over_time(0.95, {app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} | json | message=\"request\" | unwrap ms | __error__=\"\" [$__interval]) by (route))"
+          "refId": "A",
+          "editorMode": "code",
+          "expr": "last_over_time({app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} |= `dailyTotals` | json | message=\"dailyTotals\" | kind=\"day\" | unwrap recovered | __error__=\"\" [$__range]) by ()",
+          "queryType": "instant"
         }
-      ]
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "unit": "currencyINR"
+        },
+        "overrides": []
+      }
     },
     {
-      "id": 148,
-      "type": "row",
-      "title": "Security",
+      "id": 14,
+      "type": "stat",
+      "title": "Owed by customers (₹)",
       "gridPos": {
-        "h": 1,
-        "w": 24,
-        "x": 0,
-        "y": 63
+        "x": 12,
+        "y": 10,
+        "w": 6,
+        "h": 4
       },
-      "collapsed": false
+      "description": "Active customers, at the end of today.",
+      "datasource": {
+        "type": "loki",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "${datasource}"
+          },
+          "refId": "A",
+          "editorMode": "code",
+          "expr": "last_over_time({app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} |= `dailyTotals` | json | message=\"dailyTotals\" | kind=\"day\" | unwrap outstanding | __error__=\"\" [$__range]) by ()",
+          "queryType": "instant"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "unit": "currencyINR"
+        },
+        "overrides": []
+      }
     },
     {
       "id": 15,
-      "type": "timeseries",
-      "title": "Failed sign-ins (per 30 min)",
+      "type": "stat",
+      "title": "Advance held (₹)",
+      "gridPos": {
+        "x": 18,
+        "y": 10,
+        "w": 6,
+        "h": 4
+      },
+      "description": "Excess payments kept for customers.",
       "datasource": {
         "type": "loki",
         "uid": "${datasource}"
       },
-      "interval": "30m",
-      "gridPos": {
-        "h": 9,
-        "w": 12,
-        "x": 0,
-        "y": 64
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "min": 0,
-          "custom": {
-            "drawStyle": "bars",
-            "lineWidth": 1,
-            "fillOpacity": 80,
-            "barWidthFactor": 0.9,
-            "stacking": {
-              "mode": "normal",
-              "group": "A"
-            }
-          },
-          "decimals": 0
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
       "targets": [
         {
-          "refId": "A",
           "datasource": {
             "type": "loki",
             "uid": "${datasource}"
           },
-          "queryType": "range",
-          "legendFormat": "{{status}} {{route}}",
-          "expr": "sum by (status, route) (count_over_time({app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} | json | message=\"request\" | route=~\"/api/auth/(login|mfa/.*)\" | status=~\"4..\" [$__interval]))"
+          "refId": "A",
+          "editorMode": "code",
+          "expr": "last_over_time({app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} |= `dailyTotals` | json | message=\"dailyTotals\" | kind=\"day\" | unwrap advance | __error__=\"\" [$__range]) by ()",
+          "queryType": "instant"
         }
-      ]
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "unit": "currencyINR"
+        },
+        "overrides": []
+      }
     },
     {
       "id": 16,
-      "type": "timeseries",
-      "title": "Rate limited (429) (per 30 min)",
+      "type": "bargauge",
+      "title": "Credit given by person, today (₹)",
+      "gridPos": {
+        "x": 0,
+        "y": 14,
+        "w": 8,
+        "h": 8
+      },
+      "description": "All admins are counted together as Admin.",
       "datasource": {
         "type": "loki",
         "uid": "${datasource}"
       },
-      "interval": "30m",
-      "gridPos": {
-        "h": 9,
-        "w": 12,
-        "x": 12,
-        "y": 64
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "min": 0,
-          "custom": {
-            "drawStyle": "bars",
-            "lineWidth": 1,
-            "fillOpacity": 80,
-            "barWidthFactor": 0.9,
-            "stacking": {
-              "mode": "normal",
-              "group": "A"
-            }
-          },
-          "decimals": 0
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
       "targets": [
         {
-          "refId": "A",
           "datasource": {
             "type": "loki",
             "uid": "${datasource}"
           },
-          "queryType": "range",
-          "legendFormat": "{{route}}",
-          "expr": "sum by (route) (count_over_time({app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} | json | message=\"request\" | status=\"429\" [$__interval]))"
+          "refId": "A",
+          "editorMode": "code",
+          "expr": "sort_desc(last_over_time({app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} |= `dailyTotals` | json | message=\"dailyTotals\" | kind=\"person\" | unwrap creditGiven | __error__=\"\" [$__range]) by (person) > 0)",
+          "queryType": "instant",
+          "legendFormat": "{{person}}"
         }
-      ]
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": true,
+          "limit": 30
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "showUnfilled": false,
+        "valueMode": "text",
+        "sizing": "manual",
+        "namePlacement": "top",
+        "minVizHeight": 18,
+        "maxVizHeight": 28
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "unit": "currencyINR",
+          "noValue": "Nothing yet",
+          "displayName": "${__field.labels.person}",
+          "min": 0
+        },
+        "overrides": []
+      }
     },
     {
-      "id": 158,
-      "type": "row",
-      "title": "Server resources",
+      "id": 17,
+      "type": "bargauge",
+      "title": "Credit recovered by person, today (₹)",
       "gridPos": {
-        "h": 1,
-        "w": 24,
-        "x": 0,
-        "y": 73
+        "x": 8,
+        "y": 14,
+        "w": 8,
+        "h": 8
       },
-      "collapsed": false
+      "datasource": {
+        "type": "loki",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "${datasource}"
+          },
+          "refId": "A",
+          "editorMode": "code",
+          "expr": "sort_desc(last_over_time({app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} |= `dailyTotals` | json | message=\"dailyTotals\" | kind=\"person\" | unwrap recovered | __error__=\"\" [$__range]) by (person) > 0)",
+          "queryType": "instant",
+          "legendFormat": "{{person}}"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": true,
+          "limit": 30
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "showUnfilled": false,
+        "valueMode": "text",
+        "sizing": "manual",
+        "namePlacement": "top",
+        "minVizHeight": 18,
+        "maxVizHeight": 28
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "unit": "currencyINR",
+          "noValue": "Nothing yet",
+          "displayName": "${__field.labels.person}",
+          "min": 0
+        },
+        "overrides": []
+      }
     },
     {
       "id": 18,
-      "type": "timeseries",
-      "title": "CPU (% of one core) (per 30 min)",
+      "type": "bargauge",
+      "title": "Sales by category, today (₹)",
+      "gridPos": {
+        "x": 16,
+        "y": 14,
+        "w": 8,
+        "h": 8
+      },
+      "description": "Empty until the last shift has submitted.",
       "datasource": {
         "type": "loki",
         "uid": "${datasource}"
       },
-      "interval": "30m",
-      "gridPos": {
-        "h": 9,
-        "w": 12,
-        "x": 0,
-        "y": 74
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "percent",
-          "min": 0,
-          "custom": {
-            "drawStyle": "bars",
-            "lineWidth": 1,
-            "fillOpacity": 80,
-            "barWidthFactor": 0.9,
-            "stacking": {
-              "mode": "normal",
-              "group": "A"
-            }
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
       "targets": [
         {
-          "refId": "A",
           "datasource": {
             "type": "loki",
             "uid": "${datasource}"
           },
-          "queryType": "range",
-          "legendFormat": "CPU",
-          "expr": "max_over_time({app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} | json | message=\"runtime\" | unwrap cpuPercent | __error__=\"\" [$__interval]) by ()"
+          "refId": "A",
+          "editorMode": "code",
+          "expr": "sort_desc(last_over_time({app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} |= `dailyTotals` | json | message=\"dailyTotals\" | kind=\"category\" | unwrap salesValue | __error__=\"\" [$__range]) by (category) > 0)",
+          "queryType": "instant",
+          "legendFormat": "{{category}}"
         }
-      ]
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": true,
+          "limit": 30
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "showUnfilled": false,
+        "valueMode": "text",
+        "sizing": "manual",
+        "namePlacement": "top",
+        "minVizHeight": 18,
+        "maxVizHeight": 28
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "unit": "currencyINR",
+          "noValue": "Nothing yet",
+          "displayName": "${__field.labels.category}",
+          "min": 0
+        },
+        "overrides": []
+      }
     },
     {
       "id": 19,
-      "type": "timeseries",
-      "title": "Memory (per 30 min)",
+      "type": "stat",
+      "title": "Stock submitted by shift",
+      "gridPos": {
+        "x": 0,
+        "y": 22,
+        "w": 12,
+        "h": 4
+      },
+      "description": "Shift stock entries locked for today.",
       "datasource": {
         "type": "loki",
         "uid": "${datasource}"
       },
-      "interval": "30m",
-      "gridPos": {
-        "h": 9,
-        "w": 12,
-        "x": 12,
-        "y": 74
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "${datasource}"
+          },
+          "refId": "A",
+          "editorMode": "code",
+          "expr": "last_over_time({app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} |= `dailyTotals` | json | message=\"dailyTotals\" | kind=\"shift\" | unwrap submitted | __error__=\"\" [$__range]) by (shift)",
+          "queryType": "instant",
+          "legendFormat": "{{shift}}"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": true,
+          "limit": 30
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value_and_name"
       },
       "fieldConfig": {
         "defaults": {
-          "unit": "decmbytes",
-          "min": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "No",
+                  "color": "orange"
+                },
+                "1": {
+                  "text": "Yes",
+                  "color": "green"
+                }
+              }
+            }
+          ],
+          "displayName": "${__field.labels.shift}"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 20,
+      "type": "stat",
+      "title": "Credit closed by shift",
+      "gridPos": {
+        "x": 12,
+        "y": 22,
+        "w": 12,
+        "h": 4
+      },
+      "description": "Shift customer credit locked for today.",
+      "datasource": {
+        "type": "loki",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "${datasource}"
+          },
+          "refId": "A",
+          "editorMode": "code",
+          "expr": "last_over_time({app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} |= `dailyTotals` | json | message=\"dailyTotals\" | kind=\"shift\" | unwrap creditLocked | __error__=\"\" [$__range]) by (shift)",
+          "queryType": "instant",
+          "legendFormat": "{{shift}}"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": true,
+          "limit": 30
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value_and_name"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "No",
+                  "color": "orange"
+                },
+                "1": {
+                  "text": "Yes",
+                  "color": "green"
+                }
+              }
+            }
+          ],
+          "displayName": "${__field.labels.shift}"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 21,
+      "type": "row",
+      "title": "3. Locks: who opened them, who was stopped",
+      "gridPos": {
+        "x": 0,
+        "y": 26,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 22,
+      "type": "table",
+      "title": "Unlocked",
+      "gridPos": {
+        "x": 0,
+        "y": 27,
+        "w": 14,
+        "h": 8
+      },
+      "description": "An unlock lasts until the next 1 AM IST.",
+      "datasource": {
+        "type": "loki",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "${datasource}"
+          },
+          "refId": "A",
+          "editorMode": "code",
+          "expr": "{app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} |= `audit` | json | message=\"audit\" | action=~`.*_UNLOCKED`",
+          "queryType": "range"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "extractFields",
+          "options": {
+            "source": "labels",
+            "format": "json",
+            "replace": false,
+            "keepTime": false,
+            "jsonPaths": [
+              {
+                "path": "user",
+                "alias": "user"
+              },
+              {
+                "path": "role",
+                "alias": "role"
+              },
+              {
+                "path": "action",
+                "alias": "action"
+              },
+              {
+                "path": "shift",
+                "alias": "shift"
+              },
+              {
+                "path": "scope",
+                "alias": "scope"
+              },
+              {
+                "path": "businessDate",
+                "alias": "businessDate"
+              }
+            ]
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "labels": true,
+              "Line": true,
+              "tsNs": true,
+              "id": true,
+              "labelTypes": true
+            },
+            "indexByName": {
+              "Time": 0,
+              "user": 1,
+              "role": 2,
+              "action": 3,
+              "shift": 4,
+              "scope": 5,
+              "businessDate": 6
+            },
+            "renameByName": {
+              "user": "User",
+              "role": "Role",
+              "action": "Action",
+              "shift": "Shift",
+              "scope": "Scope",
+              "businessDate": "Day"
+            }
+          }
+        },
+        {
+          "id": "sortBy",
+          "options": {
+            "sort": [
+              {
+                "field": "Time",
+                "desc": true
+              }
+            ]
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "Not Found": {
+                  "text": "–"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Action"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 170
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 23,
+      "type": "table",
+      "title": "Stopped by a lock",
+      "gridPos": {
+        "x": 14,
+        "y": 27,
+        "w": 10,
+        "h": 8
+      },
+      "description": "Refused saves show the user ID, not the name.",
+      "datasource": {
+        "type": "loki",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "${datasource}"
+          },
+          "refId": "A",
+          "editorMode": "code",
+          "expr": "sum by (role, userId, reason) (count_over_time({app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} | json | message=\"request\" | status=\"403\" | line_format \"{{.resBody}}\" | regexp `message\\\\*\":\\\\*\"(?P<reason>[^\"\\\\]+)` | reason=~\"(?i).*(locked|finalized).*\" [$__range]))",
+          "queryType": "instant"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "indexByName": {
+              "role": 0,
+              "userId": 1,
+              "reason": 2
+            },
+            "renameByName": {
+              "role": "Role",
+              "userId": "User ID",
+              "reason": "Reason",
+              "Value #A": "Times",
+              "Value": "Times"
+            }
+          }
+        },
+        {
+          "id": "sortBy",
+          "options": {
+            "sort": [
+              {
+                "field": "Times",
+                "desc": true
+              }
+            ]
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "Not Found": {
+                  "text": "–"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Role"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 110
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "User ID"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 80
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Times"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 60
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Reason"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "auto",
+                  "wrapText": true
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 24,
+      "type": "row",
+      "title": "4. Money and records changed",
+      "gridPos": {
+        "x": 0,
+        "y": 35,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 25,
+      "type": "stat",
+      "title": "Changes to past days",
+      "gridPos": {
+        "x": 0,
+        "y": 36,
+        "w": 4,
+        "h": 4
+      },
+      "description": "Records changed for a day before today.",
+      "datasource": {
+        "type": "loki",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "${datasource}"
+          },
+          "refId": "A",
+          "editorMode": "code",
+          "expr": "sum(count_over_time({app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} |= `audit` | json | message=\"audit\" | pastDay=\"true\" | action!~`.*LOCKED` [$__range])) or vector(0)",
+          "queryType": "instant"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 26,
+      "type": "stat",
+      "title": "Credit entries edited",
+      "gridPos": {
+        "x": 4,
+        "y": 36,
+        "w": 4,
+        "h": 4
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "${datasource}"
+          },
+          "refId": "A",
+          "editorMode": "code",
+          "expr": "sum(count_over_time({app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} |= `audit` | json | message=\"audit\" | action=\"LEDGER_ENTRY_UPDATED\" [$__range])) or vector(0)",
+          "queryType": "instant"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 27,
+      "type": "stat",
+      "title": "Credit entries deleted",
+      "gridPos": {
+        "x": 8,
+        "y": 36,
+        "w": 4,
+        "h": 4
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "${datasource}"
+          },
+          "refId": "A",
+          "editorMode": "code",
+          "expr": "sum(count_over_time({app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} |= `audit` | json | message=\"audit\" | action=\"LEDGER_ENTRY_DELETED\" [$__range])) or vector(0)",
+          "queryType": "instant"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 28,
+      "type": "stat",
+      "title": "Money reduced (₹)",
+      "gridPos": {
+        "x": 12,
+        "y": 36,
+        "w": 4,
+        "h": 4
+      },
+      "description": "Taken off credit and payment entries by edits and deletes.",
+      "datasource": {
+        "type": "loki",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "${datasource}"
+          },
+          "refId": "A",
+          "editorMode": "code",
+          "expr": "sum(sum_over_time({app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} |= `audit` | json | message=\"audit\" | action=~`LEDGER_ENTRY_(UPDATED|DELETED)` | label_format cut=`{{$n := \"0\"}}{{if .newAmount}}{{$n = .newAmount}}{{end}}{{if gt (float64 .oldAmount) (float64 $n)}}{{subf (float64 .oldAmount) (float64 $n)}}{{else}}0{{end}}` | unwrap cut | __error__=\"\" [$__range])) or vector(0)",
+          "queryType": "instant"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 1
+              }
+            ]
+          },
+          "unit": "currencyINR"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 29,
+      "type": "stat",
+      "title": "Credit resets",
+      "gridPos": {
+        "x": 16,
+        "y": 36,
+        "w": 4,
+        "h": 4
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "${datasource}"
+          },
+          "refId": "A",
+          "editorMode": "code",
+          "expr": "sum(count_over_time({app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} |= `audit` | json | message=\"audit\" | action=\"CUSTOMER_CREDIT_RESET\" [$__range])) or vector(0)",
+          "queryType": "instant"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 30,
+      "type": "stat",
+      "title": "Price changes",
+      "gridPos": {
+        "x": 20,
+        "y": 36,
+        "w": 4,
+        "h": 4
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "${datasource}"
+          },
+          "refId": "A",
+          "editorMode": "code",
+          "expr": "sum(count_over_time({app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} |= `audit` | json | message=\"audit\" | action=~`RATE_.*` [$__range])) or vector(0)",
+          "queryType": "instant"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 31,
+      "type": "table",
+      "title": "Edits, deletes and past-day changes",
+      "gridPos": {
+        "x": 0,
+        "y": 40,
+        "w": 24,
+        "h": 8
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "${datasource}"
+          },
+          "refId": "A",
+          "editorMode": "code",
+          "expr": "{app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} |= `audit` | json | message=\"audit\" | (pastDay=\"true\" or action=~`LEDGER_ENTRY_(UPDATED|DELETED)|CUSTOMER_(DELETED|CREDIT_RESET)|(PRODUCT|CATEGORY|USER)_DELETED`) | action!~`.*LOCKED`",
+          "queryType": "range"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "extractFields",
+          "options": {
+            "source": "labels",
+            "format": "json",
+            "replace": false,
+            "keepTime": false,
+            "jsonPaths": [
+              {
+                "path": "user",
+                "alias": "user"
+              },
+              {
+                "path": "role",
+                "alias": "role"
+              },
+              {
+                "path": "action",
+                "alias": "action"
+              },
+              {
+                "path": "customer",
+                "alias": "customer"
+              },
+              {
+                "path": "entryType",
+                "alias": "entryType"
+              },
+              {
+                "path": "oldAmount",
+                "alias": "oldAmount"
+              },
+              {
+                "path": "newAmount",
+                "alias": "newAmount"
+              },
+              {
+                "path": "businessDate",
+                "alias": "businessDate"
+              },
+              {
+                "path": "previousDate",
+                "alias": "previousDate"
+              },
+              {
+                "path": "entriesDeleted",
+                "alias": "entriesDeleted"
+              }
+            ]
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "labels": true,
+              "Line": true,
+              "tsNs": true,
+              "id": true,
+              "labelTypes": true
+            },
+            "indexByName": {
+              "Time": 0,
+              "user": 1,
+              "role": 2,
+              "action": 3,
+              "customer": 4,
+              "entryType": 5,
+              "oldAmount": 6,
+              "newAmount": 7,
+              "businessDate": 8,
+              "previousDate": 9,
+              "entriesDeleted": 10
+            },
+            "renameByName": {
+              "user": "User",
+              "role": "Role",
+              "action": "Action",
+              "customer": "Customer",
+              "entryType": "Entry",
+              "oldAmount": "Old ₹",
+              "newAmount": "New ₹",
+              "businessDate": "Day",
+              "previousDate": "Was",
+              "entriesDeleted": "Entries deleted"
+            }
+          }
+        },
+        {
+          "id": "sortBy",
+          "options": {
+            "sort": [
+              {
+                "field": "Time",
+                "desc": true
+              }
+            ]
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "Not Found": {
+                  "text": "–"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Action"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 260
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 32,
+      "type": "table",
+      "title": "Price changes",
+      "gridPos": {
+        "x": 0,
+        "y": 48,
+        "w": 24,
+        "h": 6
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "${datasource}"
+          },
+          "refId": "A",
+          "editorMode": "code",
+          "expr": "{app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} |= `audit` | json | message=\"audit\" | action=~`RATE_.*`",
+          "queryType": "range"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "extractFields",
+          "options": {
+            "source": "labels",
+            "format": "json",
+            "replace": false,
+            "keepTime": false,
+            "jsonPaths": [
+              {
+                "path": "user",
+                "alias": "user"
+              },
+              {
+                "path": "role",
+                "alias": "role"
+              },
+              {
+                "path": "action",
+                "alias": "action"
+              },
+              {
+                "path": "product",
+                "alias": "product"
+              },
+              {
+                "path": "oldCostPrice",
+                "alias": "oldCostPrice"
+              },
+              {
+                "path": "newCostPrice",
+                "alias": "newCostPrice"
+              },
+              {
+                "path": "oldSellingPrice",
+                "alias": "oldSellingPrice"
+              },
+              {
+                "path": "newSellingPrice",
+                "alias": "newSellingPrice"
+              },
+              {
+                "path": "businessDate",
+                "alias": "businessDate"
+              }
+            ]
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "labels": true,
+              "Line": true,
+              "tsNs": true,
+              "id": true,
+              "labelTypes": true
+            },
+            "indexByName": {
+              "Time": 0,
+              "user": 1,
+              "role": 2,
+              "action": 3,
+              "product": 4,
+              "oldCostPrice": 5,
+              "newCostPrice": 6,
+              "oldSellingPrice": 7,
+              "newSellingPrice": 8,
+              "businessDate": 9
+            },
+            "renameByName": {
+              "user": "User",
+              "role": "Role",
+              "action": "Action",
+              "product": "Product",
+              "oldCostPrice": "Old cost",
+              "newCostPrice": "New cost",
+              "oldSellingPrice": "Old selling",
+              "newSellingPrice": "New selling",
+              "businessDate": "From"
+            }
+          }
+        },
+        {
+          "id": "sortBy",
+          "options": {
+            "sort": [
+              {
+                "field": "Time",
+                "desc": true
+              }
+            ]
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "Not Found": {
+                  "text": "–"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Action"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 260
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 33,
+      "type": "timeseries",
+      "title": "Changes by user (per 5 min)",
+      "gridPos": {
+        "x": 0,
+        "y": 54,
+        "w": 24,
+        "h": 8
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "${datasource}"
+          },
+          "refId": "A",
+          "editorMode": "code",
+          "expr": "sum by (user) (count_over_time({app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} |= `audit` | json | message=\"audit\" | action!~`LOGIN|LOGOUT|FAILED_LOGIN|MFA_FAILED` [$__interval]))",
+          "queryType": "range",
+          "legendFormat": "{{user}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
           "custom": {
             "drawStyle": "bars",
+            "fillOpacity": 70,
             "lineWidth": 1,
-            "fillOpacity": 80,
-            "barWidthFactor": 0.9,
             "stacking": {
-              "mode": "none",
-              "group": "A"
+              "mode": "normal"
             }
           }
         },
         "overrides": []
       },
+      "interval": "5m",
+      "timeFrom": "24h",
       "options": {
         "legend": {
-          "displayMode": "list",
+          "showLegend": true,
           "placement": "bottom"
         },
         "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
+          "mode": "multi"
         }
       },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "loki",
-            "uid": "${datasource}"
-          },
-          "queryType": "range",
-          "legendFormat": "Total (RSS)",
-          "expr": "max_over_time({app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} | json | message=\"runtime\" | unwrap rssMb | __error__=\"\" [$__interval]) by ()"
-        },
-        {
-          "refId": "B",
-          "datasource": {
-            "type": "loki",
-            "uid": "${datasource}"
-          },
-          "queryType": "range",
-          "legendFormat": "JS heap",
-          "expr": "max_over_time({app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} | json | message=\"runtime\" | unwrap heapUsedMb | __error__=\"\" [$__interval]) by ()"
-        }
-      ]
+      "description": "Last 24 hours, in 5 minute steps."
     },
     {
-      "id": 205,
+      "id": 34,
       "type": "row",
-      "title": "Logs",
+      "title": "5. Sign-ins and access",
       "gridPos": {
-        "h": 1,
-        "w": 24,
         "x": 0,
-        "y": 83
+        "y": 62,
+        "w": 24,
+        "h": 1
       },
-      "collapsed": false
+      "collapsed": false,
+      "panels": []
     },
     {
-      "id": 206,
-      "type": "logs",
-      "title": "Requests with bodies (click a line to expand)",
+      "id": 35,
+      "type": "stat",
+      "title": "Failed sign-ins",
+      "gridPos": {
+        "x": 0,
+        "y": 63,
+        "w": 6,
+        "h": 4
+      },
+      "description": "Wrong password or code, or an inactive account.",
       "datasource": {
         "type": "loki",
         "uid": "${datasource}"
       },
-      "gridPos": {
-        "h": 14,
-        "w": 24,
-        "x": 0,
-        "y": 84
-      },
-      "options": {
-        "showTime": true,
-        "wrapLogMessage": true,
-        "enableLogDetails": true,
-        "sortOrder": "Descending"
-      },
       "targets": [
         {
-          "refId": "A",
           "datasource": {
             "type": "loki",
             "uid": "${datasource}"
           },
-          "queryType": "range",
-          "maxLines": 200,
-          "expr": "{app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} | json | message=\"request\""
+          "refId": "A",
+          "editorMode": "code",
+          "expr": "sum(count_over_time({app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} |= `audit` | json | message=\"audit\" | action=~`FAILED_LOGIN|MFA_FAILED` [$__range])) or vector(0)",
+          "queryType": "instant"
         }
-      ]
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 1
+              },
+              {
+                "color": "red",
+                "value": 10
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 36,
+      "type": "stat",
+      "title": "Sign-ins",
+      "gridPos": {
+        "x": 6,
+        "y": 63,
+        "w": 6,
+        "h": 4
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "${datasource}"
+          },
+          "refId": "A",
+          "editorMode": "code",
+          "expr": "sum(count_over_time({app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} |= `audit` | json | message=\"audit\" | action=\"LOGIN\" [$__range])) or vector(0)",
+          "queryType": "instant"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 37,
+      "type": "stat",
+      "title": "Refused: too many requests",
+      "gridPos": {
+        "x": 12,
+        "y": 63,
+        "w": 6,
+        "h": 4
+      },
+      "description": "Rate limit, including 20 sign-ins an hour.",
+      "datasource": {
+        "type": "loki",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "${datasource}"
+          },
+          "refId": "A",
+          "editorMode": "code",
+          "expr": "sum(count_over_time({app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} | json | message=\"request\" | status=\"429\" [$__range])) or vector(0)",
+          "queryType": "instant"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 38,
+      "type": "stat",
+      "title": "User account changes",
+      "gridPos": {
+        "x": 18,
+        "y": 63,
+        "w": 6,
+        "h": 4
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "${datasource}"
+          },
+          "refId": "A",
+          "editorMode": "code",
+          "expr": "sum(count_over_time({app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} |= `audit` | json | message=\"audit\" | action=~`USER_.*|PASSWORD_.*|MFA_(ENABLED|DISABLED|REQUIRED.*)|PROFILE_UPDATED` [$__range])) or vector(0)",
+          "queryType": "instant"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 39,
+      "type": "table",
+      "title": "Failed sign-ins by account",
+      "gridPos": {
+        "x": 0,
+        "y": 67,
+        "w": 8,
+        "h": 7
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "${datasource}"
+          },
+          "refId": "A",
+          "editorMode": "code",
+          "expr": "sum by (account) (count_over_time({app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} |= `audit` | json | message=\"audit\" | action=~`FAILED_LOGIN|MFA_FAILED` [$__range]))",
+          "queryType": "instant"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "indexByName": {
+              "account": 0
+            },
+            "renameByName": {
+              "account": "Account typed",
+              "Value #A": "Times",
+              "Value": "Times"
+            }
+          }
+        },
+        {
+          "id": "sortBy",
+          "options": {
+            "sort": [
+              {
+                "field": "Times",
+                "desc": true
+              }
+            ]
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "Not Found": {
+                  "text": "–"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 40,
+      "type": "table",
+      "title": "User account changes",
+      "gridPos": {
+        "x": 8,
+        "y": 67,
+        "w": 16,
+        "h": 7
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "${datasource}"
+          },
+          "refId": "A",
+          "editorMode": "code",
+          "expr": "{app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} |= `audit` | json | message=\"audit\" | action=~`USER_.*|PASSWORD_.*|MFA_(ENABLED|DISABLED|REQUIRED.*)|PROFILE_UPDATED`",
+          "queryType": "range"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "extractFields",
+          "options": {
+            "source": "labels",
+            "format": "json",
+            "replace": false,
+            "keepTime": false,
+            "jsonPaths": [
+              {
+                "path": "user",
+                "alias": "user"
+              },
+              {
+                "path": "role",
+                "alias": "role"
+              },
+              {
+                "path": "action",
+                "alias": "action"
+              },
+              {
+                "path": "account",
+                "alias": "account"
+              },
+              {
+                "path": "accountRole",
+                "alias": "accountRole"
+              },
+              {
+                "path": "changed",
+                "alias": "changed"
+              }
+            ]
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "labels": true,
+              "Line": true,
+              "tsNs": true,
+              "id": true,
+              "labelTypes": true
+            },
+            "indexByName": {
+              "Time": 0,
+              "user": 1,
+              "role": 2,
+              "action": 3,
+              "account": 4,
+              "accountRole": 5,
+              "changed": 6
+            },
+            "renameByName": {
+              "user": "User",
+              "role": "Role",
+              "action": "Action",
+              "account": "Account",
+              "accountRole": "Their role",
+              "changed": "Changed"
+            }
+          }
+        },
+        {
+          "id": "sortBy",
+          "options": {
+            "sort": [
+              {
+                "field": "Time",
+                "desc": true
+              }
+            ]
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "Not Found": {
+                  "text": "–"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Action"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 260
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 41,
+      "type": "row",
+      "title": "6. App trends (last 24 hours)",
+      "gridPos": {
+        "x": 0,
+        "y": 74,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 42,
+      "type": "timeseries",
+      "title": "Overall app traffic (requests per 5 min)",
+      "gridPos": {
+        "x": 0,
+        "y": 75,
+        "w": 24,
+        "h": 8
+      },
+      "description": "Follows the API path filter.",
+      "datasource": {
+        "type": "loki",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "${datasource}"
+          },
+          "refId": "A",
+          "editorMode": "code",
+          "expr": "sum(count_over_time({app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} | json | message=\"request\" | route=~\"^($route)$\" | status!=\"\" [$__interval])) or vector(0)",
+          "queryType": "range",
+          "legendFormat": "Requests"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 70,
+            "lineWidth": 1
+          }
+        },
+        "overrides": []
+      },
+      "interval": "5m",
+      "timeFrom": "24h",
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 43,
+      "type": "timeseries",
+      "title": "Failed requests (per 5 min)",
+      "gridPos": {
+        "x": 0,
+        "y": 83,
+        "w": 12,
+        "h": 8
+      },
+      "description": "Follows the API path filter.",
+      "datasource": {
+        "type": "loki",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "${datasource}"
+          },
+          "refId": "A",
+          "editorMode": "code",
+          "expr": "sum(count_over_time({app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} | json | message=\"request\" | route=~\"^($route)$\" | status=~\"4..\" [$__interval])) or vector(0)",
+          "queryType": "range",
+          "legendFormat": "Refused (4xx)"
+        },
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "${datasource}"
+          },
+          "refId": "B",
+          "editorMode": "code",
+          "expr": "sum(count_over_time({app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} | json | message=\"request\" | route=~\"^($route)$\" | status=~\"5..\" [$__interval])) or vector(0)",
+          "queryType": "range",
+          "legendFormat": "Server error (5xx)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 70,
+            "lineWidth": 1
+          }
+        },
+        "overrides": []
+      },
+      "interval": "5m",
+      "timeFrom": "24h",
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 44,
+      "type": "timeseries",
+      "title": "Response time",
+      "gridPos": {
+        "x": 12,
+        "y": 83,
+        "w": 12,
+        "h": 8
+      },
+      "description": "Follows the API path filter.",
+      "datasource": {
+        "type": "loki",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "${datasource}"
+          },
+          "refId": "A",
+          "editorMode": "code",
+          "expr": "quantile_over_time(0.5, {app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} | json | message=\"request\" | route=~\"^($route)$\" | unwrap ms | __error__=\"\" [$__interval]) by ()",
+          "queryType": "range",
+          "legendFormat": "Typical (p50)"
+        },
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "${datasource}"
+          },
+          "refId": "B",
+          "editorMode": "code",
+          "expr": "quantile_over_time(0.95, {app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} | json | message=\"request\" | route=~\"^($route)$\" | unwrap ms | __error__=\"\" [$__interval]) by ()",
+          "queryType": "range",
+          "legendFormat": "Slow (p95)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 70,
+            "lineWidth": 1
+          },
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "interval": "5m",
+      "timeFrom": "24h",
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 45,
+      "type": "timeseries",
+      "title": "CPU (% of one core)",
+      "gridPos": {
+        "x": 0,
+        "y": 91,
+        "w": 8,
+        "h": 8
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "${datasource}"
+          },
+          "refId": "A",
+          "editorMode": "code",
+          "expr": "max_over_time({app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} | json | message=\"runtime\" | unwrap cpuPercent | __error__=\"\" [$__interval]) by ()",
+          "queryType": "range",
+          "legendFormat": "CPU"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 70,
+            "lineWidth": 1
+          },
+          "unit": "percent"
+        },
+        "overrides": []
+      },
+      "interval": "5m",
+      "timeFrom": "24h",
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "description": "Last 24 hours, in 5 minute steps."
+    },
+    {
+      "id": 46,
+      "type": "timeseries",
+      "title": "Memory",
+      "gridPos": {
+        "x": 8,
+        "y": 91,
+        "w": 8,
+        "h": 8
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "${datasource}"
+          },
+          "refId": "A",
+          "editorMode": "code",
+          "expr": "max_over_time({app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} | json | message=\"runtime\" | unwrap rssMb | __error__=\"\" [$__interval]) by ()",
+          "queryType": "range",
+          "legendFormat": "Total"
+        },
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "${datasource}"
+          },
+          "refId": "B",
+          "editorMode": "code",
+          "expr": "max_over_time({app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} | json | message=\"runtime\" | unwrap heapUsedMb | __error__=\"\" [$__interval]) by ()",
+          "queryType": "range",
+          "legendFormat": "JS heap"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 70,
+            "lineWidth": 1
+          },
+          "unit": "decmbytes"
+        },
+        "overrides": []
+      },
+      "interval": "5m",
+      "timeFrom": "24h",
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "description": "Last 24 hours, in 5 minute steps."
+    },
+    {
+      "id": 47,
+      "type": "timeseries",
+      "title": "Active users by role (per 5 min)",
+      "gridPos": {
+        "x": 16,
+        "y": 91,
+        "w": 8,
+        "h": 8
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "${datasource}"
+          },
+          "refId": "A",
+          "editorMode": "code",
+          "expr": "count by (role) (sum by (role, userId) (count_over_time({app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} | json | message=\"request\" | userId!=\"\" [$__interval])))",
+          "queryType": "range",
+          "legendFormat": "{{role}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 70,
+            "lineWidth": 1
+          }
+        },
+        "overrides": []
+      },
+      "interval": "5m",
+      "timeFrom": "24h",
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "description": "Last 24 hours, in 5 minute steps."
+    },
+    {
+      "id": 48,
+      "type": "logs",
+      "title": "Request log",
+      "gridPos": {
+        "x": 0,
+        "y": 99,
+        "w": 24,
+        "h": 10
+      },
+      "description": "Follows the API path filter.",
+      "datasource": {
+        "type": "loki",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "${datasource}"
+          },
+          "refId": "A",
+          "editorMode": "code",
+          "expr": "{app=\"daily-counter-sales-vmd-server\", env=~\"$env\"} | json | message=\"request\" | route=~\"^($route)$\"",
+          "queryType": "range"
+        }
+      ],
+      "options": {
+        "showTime": true,
+        "sortOrder": "Descending",
+        "wrapLogMessage": true,
+        "enableLogDetails": true
+      }
     }
   ]
 }

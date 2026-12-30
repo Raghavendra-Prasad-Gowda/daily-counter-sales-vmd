@@ -1,0 +1,120 @@
+'use strict';
+
+/**
+ * One structured log line per audit record, for the Grafana dashboard: who changed what, the business date it belongs
+ * to and the old and new values. Written only when Loki is on (the audit_log table stays the record of truth).
+ */
+
+const { AsyncLocalStorage } = require('async_hooks');
+const prisma = require('../lib/prisma');
+const logger = require('../config/logger');
+const { AUDIT_MESSAGE } = require('../config/lokiTransport');
+const { SYSTEM_USER_ID } = require('./constants');
+const { refreshDailyTotals } = require('../services/dailyTotals');
+
+// Lines of the transaction that is running, held until it commits.
+const held = new AsyncLocalStorage();
+
+// Recorded under the reserved system id when nobody was signed in.
+const BY_SYSTEM = new Set(['AUTO_LOCKED', 'FAILED_LOGIN']);
+
+const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+const dayOf = (value) => (value ? new Date(value).toISOString().slice(0, 10) : undefined);
+
+/** A failed lookup must not lose the line: it is then written with ids only. */
+async function lookup(model, id, select) {
+    if (id === undefined || id === null) return undefined;
+    try {
+        return (await prisma[model].findUnique({ where: { id: Number(id) }, select })) ?? undefined;
+    } catch {
+        return undefined;
+    }
+}
+
+/** The fields of one line, taken from the values the audit record already holds. Mobile numbers are never copied. */
+async function describe({ userId, action, tableName, recordId, oldValues, newValues, outcome }) {
+    const before = oldValues ?? {};
+    const after = newValues ?? {};
+    const both = { ...before, ...after };
+
+    const bySystem = userId === SYSTEM_USER_ID && BY_SYSTEM.has(action);
+    const actor = bySystem ? undefined : await lookup('user', userId, { username: true, role: true });
+
+    const customerId = both.customer_id ?? (tableName === 'customers' ? recordId : undefined);
+    const productId = both.product_id ?? (tableName === 'products' ? recordId : undefined);
+    const accountId = tableName === 'users' ? recordId : undefined;
+    const [customer, product, account, shift] = await Promise.all([
+        lookup('customer', customerId, { name: true }),
+        lookup('product', productId, { name: true }),
+        lookup('user', accountId, { username: true, role: true }),
+        lookup('shift', both.shift_id, { name: true })
+    ]);
+
+    const businessDate = dayOf(both.date ?? both.entry_date ?? both.effective_date);
+    const previousDate = dayOf(before.entry_date ?? before.effective_date);
+    const changed = Object.keys(after).filter((key) => key in before && JSON.stringify(before[key]) !== JSON.stringify(after[key]));
+
+    // Required here: auditLog imports this file.
+    const { AUDIT_ACTIONS } = require('./auditLog');
+
+    return {
+        // The name from the fixed list, not the caller's string. CodeQL reads names such as PASSWORD_RESET as secrets.
+        action: Object.values(AUDIT_ACTIONS).find((name) => name === action),
+        user: actor?.username ?? (bySystem ? 'system' : undefined), // not `by`: a reserved word in LogQL
+        role: actor?.role,
+        userId,
+        table: tableName,
+        recordId: recordId ?? undefined,
+        ...(outcome === 'FAILURE' && { outcome }),
+        ...(businessDate && { businessDate, pastDay: [businessDate, previousDate].some((d) => d && d < today()) }),
+        ...(previousDate && previousDate !== businessDate && { previousDate }),
+        customerId,
+        customer: customer?.name ?? (tableName === 'customers' ? both.name : undefined),
+        productId,
+        product: product?.name ?? (tableName === 'products' ? both.name : undefined),
+        account: account?.username ?? before.username ?? after.username ?? after.attempted_username,
+        accountRole: account?.role ?? after.role,
+        shift: shift?.name ?? after.shift_name,
+        entryType: both.type && tableName === 'customer_ledger_entries' ? both.type : undefined,
+        paymentMode: both.payment_mode ?? undefined,
+        oldAmount: before.amount,
+        newAmount: after.amount,
+        oldSellingPrice: before.selling_price,
+        newSellingPrice: after.selling_price,
+        oldCostPrice: before.purchase_price,
+        newCostPrice: after.purchase_price,
+        ...(changed.length && { changed: changed.join(', ') }),
+        reason: after.reason,
+        scope: after.scope,
+        entriesDeleted: after.entries_deleted
+    };
+}
+
+async function write(entry) {
+    logger.info(AUDIT_MESSAGE, await describe(entry));
+}
+
+/** Call once the audit record is saved. Never throws and never holds the request up. */
+function auditLine(entry, { inTransaction = false } = {}) {
+    if (!logger.shipsToLoki) return;
+    const queue = inTransaction ? held.getStore() : undefined;
+    if (queue) {
+        queue.push(entry);
+        return;
+    }
+    refreshDailyTotals();
+    void write(entry).catch((err) => logger.warn(`Audit line failed: ${err.message}`));
+}
+
+/**
+ * prisma.$transaction(fn, options), writing the audit lines made inside it only after it commits, so a rolled-back
+ * change leaves none.
+ */
+async function auditedTransaction(fn, options) {
+    const queue = [];
+    const result = await held.run(queue, async () => prisma.$transaction(fn, options));
+    queue.forEach((entry) => auditLine(entry));
+    return result;
+}
+
+module.exports = { auditLine, auditedTransaction, describe };

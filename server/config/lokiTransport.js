@@ -2,7 +2,7 @@
 
 /**
  * Optional Grafana Loki transport. Ships request lines (which include masked request and response bodies),
- * runtime stats, warnings and errors only, not other `info` logs.
+ * runtime stats, audit lines, daily totals, warnings and errors only, not other `info` logs.
  */
 
 const { format } = require('winston');
@@ -10,11 +10,21 @@ const LokiTransport = require('winston-loki');
 
 const REQUEST_MESSAGE = 'request';
 const RUNTIME_MESSAGE = 'runtime';
+const AUDIT_MESSAGE = 'audit';
+const DAILY_TOTALS_MESSAGE = 'dailyTotals';
+// Symbol, so the label never shows up inside a log line.
+const ROUTE_LABEL = Symbol('lokiRouteLabel');
+const SHIPPED_MESSAGES = new Set([REQUEST_MESSAGE, RUNTIME_MESSAGE, AUDIT_MESSAGE, DAILY_TOTALS_MESSAGE]);
 
 const onlyShippable = format((info) =>
-  info.level === 'error' || info.level === 'warn' || info.message === REQUEST_MESSAGE || info.message === RUNTIME_MESSAGE
-    ? info : false
+  info.level === 'error' || info.level === 'warn' || SHIPPED_MESSAGES.has(info.message) ? info : false
 );
+
+// Runs after json(): winston-loki sends `info.labels` as stream labels.
+const withRouteLabel = format((info) => {
+  if (info[ROUTE_LABEL]) info.labels = { route: info[ROUTE_LABEL] };
+  return info;
+});
 
 /** Returns the transport, or null when Loki is not (fully or validly) configured. */
 function buildLokiTransport({ LOKI_URL, LOKI_USER, LOKI_TOKEN, LOKI_ENV, NODE_ENV } = process.env) {
@@ -30,7 +40,7 @@ function buildLokiTransport({ LOKI_URL, LOKI_USER, LOKI_TOKEN, LOKI_ENV, NODE_EN
     host,
     basicAuth: `${LOKI_USER}:${LOKI_TOKEN}`,
     labels: { app: 'daily-counter-sales-vmd-server', env: LOKI_ENV || NODE_ENV },
-    format: format.combine(onlyShippable(), format.json()),
+    format: format.combine(onlyShippable(), format.json(), withRouteLabel()),
     json: true,
     // Drop a failed batch so an outage cannot grow memory without limit.
     clearOnError: true,
@@ -41,4 +51,4 @@ function buildLokiTransport({ LOKI_URL, LOKI_USER, LOKI_TOKEN, LOKI_ENV, NODE_EN
   });
 }
 
-module.exports = { buildLokiTransport, REQUEST_MESSAGE, RUNTIME_MESSAGE };
+module.exports = { buildLokiTransport, REQUEST_MESSAGE, RUNTIME_MESSAGE, AUDIT_MESSAGE, DAILY_TOTALS_MESSAGE, ROUTE_LABEL };

@@ -17,6 +17,7 @@
 
 const prisma = require('../lib/prisma');
 const asyncHandler = require('../middleware/asyncHandler');
+const { auditedTransaction } = require('../utils/auditLine');
 const AppError = require('../utils/AppError');
 const { schemas, validate, parseId } = require('../utils/validate');
 const { DB_TRANSACTION_TIMEOUT_MS, LEDGER_TYPES } = require('../utils/constants');
@@ -261,7 +262,7 @@ const createCustomer = asyncHandler(async (req, res) => {
 
     const { name, mobile } = data;
 
-    const customer = await prisma.$transaction(async (tx) => {
+    const customer = await auditedTransaction(async (tx) => {
         await assertNameAvailable(tx, name);
 
         // New customers join the end of the list.
@@ -297,7 +298,7 @@ const reorderCustomers = asyncHandler(async (req, res) => {
     if (!data) return;
     const { customerIds } = data;
 
-    await prisma.$transaction(async (tx) => {
+    await auditedTransaction(async (tx) => {
         const existing = await tx.customer.findMany({
             where: { id: { in: customerIds } },
             select: { id: true, display_order: true }
@@ -330,7 +331,7 @@ const updateCustomer = asyncHandler(async (req, res) => {
     const data = validate(schemas.updateCustomer, req, res);
     if (!data) return;
 
-    const updated = await prisma.$transaction(async (tx) => {
+    const updated = await auditedTransaction(async (tx) => {
         const existing = await lockCustomer(tx, id);
 
         const result = await tx.customer.update({
@@ -358,7 +359,7 @@ const updateCustomer = asyncHandler(async (req, res) => {
 const deleteCustomer = asyncHandler(async (req, res) => {
     const id = parseId(req.params.id, 'Customer ID');
 
-    const result = await prisma.$transaction(async (tx) => {
+    const result = await auditedTransaction(async (tx) => {
         const customer = await lockCustomer(tx, id);
         if (!customer.is_active) throw new AppError('Customer is already deleted', 400);
 
@@ -396,7 +397,7 @@ const deleteCustomer = asyncHandler(async (req, res) => {
 const restoreCustomer = asyncHandler(async (req, res) => {
     const id = parseId(req.params.id, 'Customer ID');
 
-    const result = await prisma.$transaction(async (tx) => {
+    const result = await auditedTransaction(async (tx) => {
         const customer = await lockCustomer(tx, id);
         if (customer.is_active) throw new AppError('Customer is already active', 400);
 
@@ -429,7 +430,7 @@ const resetCredit = asyncHandler(async (req, res) => {
     const data = validate(schemas.resetCustomerCredit, req, res);
     if (!data) return;
 
-    const result = await prisma.$transaction(async (tx) => {
+    const result = await auditedTransaction(async (tx) => {
         // Row locks stop an entry being recorded between reading the totals and deleting.
         if (data.all) await tx.$queryRaw`SELECT id FROM customers FOR UPDATE`;
         else await lockCustomer(tx, data.customer_id);
@@ -473,7 +474,7 @@ const createLedgerEntry = asyncHandler(async (req, res) => {
     const entryDate = data.entry_date || getIndiaDate();
     if (entryDate > getIndiaDate()) throw new AppError('Entry date cannot be in the future', 400);
 
-    const entry = await prisma.$transaction(
+    const entry = await auditedTransaction(
         (tx) => recordLedgerEntry(tx, {
             customerId: id, data, entryDate, allowExcess: data.allow_excess, anyDate: true, source: 'admin', user: req.user, ip: req.ip
         }),
@@ -502,7 +503,7 @@ const updateLedgerEntry = asyncHandler(async (req, res) => {
 
     if (data.entry_date && data.entry_date > getIndiaDate()) throw new AppError('Entry date cannot be in the future', 400);
 
-    const updated = await prisma.$transaction(
+    const updated = await auditedTransaction(
         (tx) => changeLedgerEntry(tx, { customerId: id, entryId, data, anyDate: true, user: req.user, ip: req.ip }),
         { timeout: DB_TRANSACTION_TIMEOUT_MS }
     );
@@ -514,7 +515,7 @@ const deleteLedgerEntry = asyncHandler(async (req, res) => {
     const id = parseId(req.params.id, 'Customer ID');
     const entryId = parseId(req.params.entryId, 'Entry ID');
 
-    await prisma.$transaction(
+    await auditedTransaction(
         (tx) => removeLedgerEntry(tx, { customerId: id, entryId, user: req.user, ip: req.ip }),
         { timeout: DB_TRANSACTION_TIMEOUT_MS }
     );

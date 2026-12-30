@@ -13,6 +13,7 @@
 
 const prisma = require('../lib/prisma');
 const asyncHandler = require('../middleware/asyncHandler');
+const { auditedTransaction } = require('../utils/auditLine');
 const AppError = require('../utils/AppError');
 const { schemas, validate, parseId } = require('../utils/validate');
 const { DB_TRANSACTION_TIMEOUT_MS } = require('../utils/constants');
@@ -155,7 +156,7 @@ const createEntry = asyncHandler(async (req, res) => {
     await autoLockDate(entryDate);
     await assertEntriesOpen(req.user.shift_id, entryDate); // the chosen date's lock, whether set by admin or by the auto-lock
 
-    const entry = await prisma.$transaction(
+    const entry = await auditedTransaction(
         (tx) => recordLedgerEntry(tx, {
             customerId: id,
             data,
@@ -195,7 +196,7 @@ const updateEntry = asyncHandler(async (req, res) => {
     await autoLockEntryDate(entryId);
     if (data.entry_date) await autoLockDate(data.entry_date);
 
-    const updated = await prisma.$transaction(
+    const updated = await auditedTransaction(
         (tx) => changeLedgerEntry(tx, {
             customerId: id, entryId, data, user: req.user, ip: req.ip,
             source: 'salesperson', authorize: ownOpenEntry(tx, req.user, data.entry_date)
@@ -211,7 +212,7 @@ const deleteEntry = asyncHandler(async (req, res) => {
     const entryId = parseId(req.params.entryId, 'Entry ID');
 
     await autoLockEntryDate(entryId);
-    await prisma.$transaction(
+    await auditedTransaction(
         (tx) => removeLedgerEntry(tx, {
             customerId: id, entryId, user: req.user, ip: req.ip,
             source: 'salesperson', authorize: ownOpenEntry(tx, req.user)
