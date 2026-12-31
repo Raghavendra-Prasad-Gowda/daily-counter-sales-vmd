@@ -9,3 +9,6 @@ screenshots/
 
 # build identity written by scripts/write-version.js
 server/version.json
+
+# Python bytecode
+__pycache__/

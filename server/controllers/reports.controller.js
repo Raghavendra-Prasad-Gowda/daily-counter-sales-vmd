@@ -237,7 +237,6 @@ const getDateRangeReport = asyncHandler(async (req, res) => {
 const fetchSalespersonReportData = async ({ fromDate, toDate }) => {
     const startDate = new Date(fromDate);
     const endDate = new Date(toDate);
-    const toDateStr = endDate.toISOString().split('T')[0];
 
     // Fetch all non-system inventory entries, include user + shift + product info
     const inventory = await prisma.dailyInventory.findMany({
@@ -260,7 +259,6 @@ const fetchSalespersonReportData = async ({ fromDate, toDate }) => {
     inventory.forEach(item => {
         const userId = item.created_by;
         const productId = item.product_id;
-        const itemDateStr = new Date(item.date).toISOString().split('T')[0];
 
         if (!userMap[userId]) {
             userMap[userId] = {

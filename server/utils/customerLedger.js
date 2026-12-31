@@ -31,19 +31,6 @@ const withRunningBalance = (entries) => {
 const sumBalance = (entries) => fromPaise(entries.reduce((acc, e) => acc + toPaise(e.signed_amount), 0));
 
 /**
- * True when the running balance never drops below zero at any point in time.
- * Used to block overpayment, including backdated payments and reversals.
- */
-const isLedgerNonNegative = (entries) => {
-    let running = 0;
-    for (const e of sortEntries(entries)) {
-        running += toPaise(e.signed_amount);
-        if (running < 0) return false;
-    }
-    return true;
-};
-
-/**
  * The lowest the running balance ever gets, in paise, capped at 0 (so 0 = never below zero).
  * A customer may hold an advance (excess payment); an edit or delete must not push the ledger
  * further below zero than it already was, which is what comparing two floors tells us.
@@ -58,4 +45,4 @@ const ledgerFloor = (entries) => {
     return floor;
 };
 
-module.exports = { toPaise, fromPaise, sortEntries, withRunningBalance, sumBalance, isLedgerNonNegative, ledgerFloor };
+module.exports = { toPaise, fromPaise, sortEntries, withRunningBalance, sumBalance, ledgerFloor };

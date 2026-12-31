@@ -23,7 +23,6 @@ const { schemas, validate, parseId } = require('../utils/validate');
 const { DB_TRANSACTION_TIMEOUT_MS, LEDGER_TYPES } = require('../utils/constants');
 const { createAuditLog, AUDIT_ACTIONS } = require('../utils/auditLog');
 const { parsePaging, buildPagination } = require('../utils/pagination');
-const { parseLedgerFilters, applyLedgerFilters, buildFilterOptions } = require('../utils/ledgerFilters');
 const { toPaise, fromPaise, withRunningBalance, sumBalance } = require('../utils/customerLedger');
 
 const { recordBulkEntries } = require('../services/bulkEntryService');

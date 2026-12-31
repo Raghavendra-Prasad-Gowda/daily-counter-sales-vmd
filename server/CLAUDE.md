@@ -566,11 +566,10 @@ Endpoint behaviour (status codes, validation, happy paths, flows) lives in `auto
 **Rules**
 - New endpoint ⇒ add a row to `ROUTES` in `access-control.spec.js` **and** behaviour tests; the route-inventory test fails otherwise.
 - Business-logic change ⇒ update the matching live spec in `automation-api/` in the same commit (and a mocked one only if it covers that logic).
-- Prefer `installFakeDb(ctx.mockPrisma, standardSeed(...))` for anything with state; use bare `mockResolvedValue` only for simple status-code checks.
 - Per-suite env vars (e.g. `SLACK_WEBHOOK_URL` or `SLACK_ERROR_ALERTS_ENABLED`) go through `setupSuite(defaults, { env })` — never assign `process.env` at module top level (Playwright loads every spec file up front, so it would leak into all suites).
 - Money assertions use exact values worked out by hand in the test, not values read back from the code under test.
 
-**Test helpers:** `tests/helpers/` — `create-mock-prisma.js` (model/method surface), `fake-db.js` (in-memory tables + `standardSeed()`: 3 shifts, one salesperson each, 3 products), `test-setup.js` (`setupSuite`, token factories incl. `makeToken(id, role)`).
+**Test helpers:** `tests/helpers/` — `create-mock-prisma.js` (model/method surface), `test-setup.js` (`setupSuite`, token factories incl. `makeToken(id, role)`).
 
 ---
 

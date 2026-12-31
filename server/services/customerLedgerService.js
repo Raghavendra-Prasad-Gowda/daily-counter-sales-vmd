@@ -305,7 +305,6 @@ const loadLedgerView = async (client, customerId, query) => {
 };
 
 module.exports = {
-    getIndiaDate, toDbDate, toDateString, ENTRY_INCLUDE, assertActiveProducts, productItemsFrom,
-    linkRows, productLinks, formatEntry, lockCustomer, recordLedgerEntry, changeLedgerEntry, removeLedgerEntry,
+    getIndiaDate, toDbDate, toDateString, ENTRY_INCLUDE, formatEntry, lockCustomer, recordLedgerEntry, changeLedgerEntry, removeLedgerEntry,
     loadLedgerView
 };
