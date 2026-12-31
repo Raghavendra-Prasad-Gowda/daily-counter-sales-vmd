@@ -10,7 +10,7 @@ test.describe('runtime stats', () => {
     expect(sample.heapUsedMb).toBeGreaterThan(0);
   });
 
-  test('logs a runtime line on each interval', async () => {
+  test('logs the release at start, then a runtime line on each interval', async () => {
     const original = logger.info;
     const lines = [];
     logger.info = (message, meta) => lines.push({ message, meta });
@@ -22,6 +22,8 @@ test.describe('runtime stats', () => {
       logger.info = original;
     }
     expect(lines[0].message).toBe('runtime');
-    expect(Object.keys(lines[0].meta)).toEqual(['cpuPercent', 'rssMb', 'heapUsedMb']);
+    expect(lines[0].meta).toMatchObject({ event: 'started' });
+    expect(Object.keys(lines[0].meta)).toEqual(['event', 'version', 'commit', 'builtAtMs']);
+    expect(Object.keys(lines[1].meta)).toEqual(['cpuPercent', 'rssMb', 'heapUsedMb', 'version', 'commit', 'builtAtMs']);
   });
 });

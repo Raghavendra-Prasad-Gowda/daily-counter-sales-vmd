@@ -84,7 +84,7 @@ daily-counter-sales-vmd/
 │   │   ├── lock-previous-dates.js     # Auto-locks past dates (startup + daily)
 │   │   └── copy-prod-data.js          # Dev utility to copy production data
 │   ├── tests/
-│   │   └── playwright/                # 15 specs: failure injection, units, MFA, Slack, access-control (see server/CLAUDE.md §13); `npm run test:coverage` gates CI
+│   │   └── playwright/                # 15 specs: failure injection, units, MFA, Slack alerts, access-control (see server/CLAUDE.md §13); `npm run test:coverage` gates CI
 │   └── package.json
 │
 └── client/                            # React 19 frontend (port 5173)
@@ -400,7 +400,9 @@ npm run test:coverage          # same, with the coverage gate used in CI
 | `SALES_CREDIT_RATE_LIMIT` | No | Salesperson credit entries per minute per user. Default 20. **Staging only** (e.g. `300`); leave unset in production |
 | `PORT` | No | Default: 5001 |
 | `LOKI_URL` / `LOKI_USER` / `LOKI_TOKEN` | No | All three set = request logs, CPU / memory, audit lines, daily totals, warnings and errors also go to Grafana Loki (`server/config/lokiTransport.js`); dashboard in `docs/grafana/` |
-| `SLACK_CARDS_ENABLED` / `SLACK_WEBHOOK_URL` | No | App Slack cards are off unless the first is exactly `true` and the webhook is set |
+| `SLACK_ERROR_ALERTS_ENABLED` | No | Exactly `true` = the app posts Slack alert cards (see Alerts below) |
+| `SLACK_ALERT_WEBHOOK_URL` / `SLACK_WEBHOOK_URL` | No | Slack incoming webhook for those cards; the first wins |
+| `GRAFANA_DASHBOARD_URL` | No | Dashboard address; adds an "Open in Grafana" link to each card |
 | `LOKI_ENV` | No | `env` label on Loki logs, to tell staging from production (default `NODE_ENV`) |
 
 ### Client (`client/.env`)
@@ -429,7 +431,9 @@ Supabase (PostgreSQL)
 
 **Auto-lock:** at 1 AM India every earlier date is closed for salespersons (day, and each shift's stock and customer credit), submitted or not; an admin unlock lasts until the next 1 AM. The rule is `server/services/autoLockService.js`, applied before salesperson writes, on lock reads, at startup and once a day. Idempotent.
 
-**Build version:** the git tag (falls back to `package.json` version) and short commit are shown in the sidebar footer and login page (`client/src/components/VersionTag.jsx`), in `GET /health` (`version`, `commit`, `builtAt`), boot logs and the "Server Online" Slack card.
+**Alerts:** Slack cards only (Grafana has no alert rules), on when `SLACK_ERROR_ALERTS_ENABLED=true` and a webhook is set. They cover every 4xx / 5xx response, server start and stop, frontend crashes, and risky changes. Normal daily entry stays quiet. Which change is risky is decided in one place, `server/utils/riskAlerts.js`, from the audit record: add a rule there, never a card call in a controller. Bodies are masked by `server/utils/maskBody.js`: add any new secret field name there.
+
+**Build version:** the git tag (falls back to `package.json` version) and short commit are shown in the sidebar footer and login page (`client/src/components/VersionTag.jsx`), in `GET /health` (`version`, `commit`, `builtAt`), boot logs and the Slack alert cards.
 - **Server:** `utils/version.js` reads `server/version.json` (written by `npm run build` via `scripts/write-version.js`, gitignored), else detects live from `RENDER_GIT_COMMIT` / git. `APP_VERSION` env overrides the tag.
 - **Client:** `vite.config.js` injects `__APP_VERSION__`, `__APP_COMMIT__`, `__APP_BUILT_AT__`; read them only via `utils/appVersion.js`. `VITE_APP_VERSION` overrides the tag.
 - To release: `git tag v1.4.0 && git push origin v1.4.0` on `main` before deploying. If a host's clone has no tags, the `package.json` version is shown.
@@ -442,6 +446,10 @@ Supabase (PostgreSQL)
 |------|---------|
 | `server/prisma/schema.prisma` | Single source of truth for all DB models (13 models) |
 | `server/app.js` | Express config, full middleware stack, global error handler |
+| `server/utils/errorAlerts.js` | Slack alert cards: 4xx / 5xx, server start / stop, frontend crashes, risky changes |
+| `server/utils/riskAlerts.js` | Which audit records and stock saves deserve a card |
+| `server/routes/client-errors.routes.js` | Public `POST /api/errors/client` crash beacon (30 / hour, always 200) |
+| `client/src/utils/errorReporting.js` | Sends render, click and background errors to that beacon, with page, build and device |
 | `server/index.js` | Server startup, graceful shutdown, startup scripts |
 | `server/middleware/auth.middleware.js` | `verifyToken`, `isAdmin`, `isSuperAdmin` |
 | `server/middleware/asyncHandler.js` | Async controller wrapper |

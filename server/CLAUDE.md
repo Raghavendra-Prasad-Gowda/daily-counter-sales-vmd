@@ -20,7 +20,8 @@
 | # | Middleware | Scope | Purpose |
 |---|-----------|-------|---------|
 | 1 | `helmet()` | All routes | Sets secure HTTP headers (X-Content-Type-Options, X-Frame-Options, etc.) |
-| 2 | `cors(corsOptions)` | All routes | Whitelist from `CLIENT_URL` env var (comma-separated); `credentials: true` |
+| 2 | `errorAlertMiddleware` (`utils/errorAlerts.js`) | All routes | Posts a Slack card for every 4xx / 5xx response (when alerts are on); before CORS and the limiters so their refusals are included |
+| 2a | `cors(corsOptions)` | All routes | Whitelist from `CLIENT_URL` env var (comma-separated); `credentials: true` |
 | 3 | `requestLog` (`config/requestLog.js`) | All routes except `/health` and `/` | One `request` line per request: method, path, `route` (ids and dates collapsed), status, ms, role and user id, masked request and response bodies |
 | 4 | `rateLimit` (global) | `/api/*` | 5000 req / 15 min — prevents API abuse |
 | 5 | `rateLimit` (strict) | `/api/auth/login` only | 20 req / hr — prevents brute-force. A test environment may raise it with `LOGIN_RATE_LIMIT` (`utils/rateLimitConfig.js`); unset in production |
@@ -244,9 +245,9 @@ All routes are under `/api/`. All routes require `verifyToken` unless explicitly
 | POST | `/mfa/setup-required` | — (pending `mfaToken`; 30 req / 15 min) | Forced enrollment step 1 (account has `mfa_required`, not enrolled): returns `{ otpauth, qrCodeDataUrl }`, stores an encrypted pending secret |
 | POST | `/mfa/confirm-required` | — (pending `mfaToken`; 15 req / 15 min) | Forced enrollment step 2: `{ mfaToken, code }`; enables MFA and returns the login body plus one-time `backupCodes` |
 
-**CSRF** (`middleware/csrf.middleware.js`): a `POST`/`PUT`/`PATCH`/`DELETE` authenticated only by the session cookie must send `X-CSRF-Token` equal to the `csrfToken` cookie set at login (403 otherwise). Requests with `Authorization` / `x-access-token` (the web client) and the sign-in endpoints are exempt.
+**CSRF** (`middleware/csrf.middleware.js`): a `POST`/`PUT`/`PATCH`/`DELETE` authenticated only by the session cookie must send `X-CSRF-Token` equal to the `csrfToken` cookie set at login (403 otherwise). Requests with `Authorization` / `x-access-token` (the web client) the sign-in endpoints and the public crash beacon are exempt.
 
-**MFA login flow (admins only; salespersons never):** after a correct password, `POST /login` returns `{ mfaVerifyRequired: true, mfaToken }` (`mfa_enabled`) or `{ mfaSetupRequired: true, mfaToken }` (`mfa_required` but not enrolled) **instead of a session** — no cookie, no `accessToken`. `mfaToken` is a 5-minute JWT `{ mfaUserId, mfaPending }`; `verifyToken` rejects any token carrying `mfaPending` (401), so it can only be redeemed at the `/mfa/*` endpoints above. TOTP secrets are AES-256-GCM encrypted at rest (`utils/mfaCrypto.js`, key derived from `JWT_SECRET` — rotating it forces re-enrollment); backup codes are bcrypt-hashed. Wrong codes write an `MFA_FAILED` audit row + Slack card. There is no account lockout; brute force is limited by the per-endpoint rate limiters.
+**MFA login flow (admins only; salespersons never):** after a correct password, `POST /login` returns `{ mfaVerifyRequired: true, mfaToken }` (`mfa_enabled`) or `{ mfaSetupRequired: true, mfaToken }` (`mfa_required` but not enrolled) **instead of a session** — no cookie, no `accessToken`. `mfaToken` is a 5-minute JWT `{ mfaUserId, mfaPending }`; `verifyToken` rejects any token carrying `mfaPending` (401), so it can only be redeemed at the `/mfa/*` endpoints above. TOTP secrets are AES-256-GCM encrypted at rest (`utils/mfaCrypto.js`, key derived from `JWT_SECRET` — rotating it forces re-enrollment); backup codes are bcrypt-hashed. Wrong codes write an `MFA_FAILED` audit row (the refused request also posts the usual 4xx card). There is no account lockout; brute force is limited by the per-endpoint rate limiters.
 
 ### MFA — `/api/mfa` (self-service, calling super admin only) and policy
 | Method | Path | Middleware | Notes |
@@ -373,6 +374,11 @@ All routes are `[verifyToken, isSalesperson]` (`routes/sales-credit.routes.js`, 
 Ledger column filters (`utils/ledgerFilters.js`, query params on `GET /:id/ledger`): `type` (OPENING|CREDIT_GIVEN|PAYMENT|REVERSAL), `from` / `to` (YYYY-MM-DD, inclusive), `product_id`, `created_by` (user id), `q` (note contains, case-insensitive, max 100 chars), `min_amount` / `max_amount` (absolute amount, so payments match on size). Blank values are ignored; invalid values or `from > to` / `min > max` return 400. Filters are applied **after** running balances are computed over the full history, so a filtered row keeps its true balance and `balance` stays the full total. `pagination.total` is the filtered count, `entries_total` the unfiltered one, and `filter_options` (`{ users[], products[] }`) lists only people/products present in that ledger.
 
 Pagination contract (`utils/pagination.js`, same as audit logs): 1-based `page`, `limit` default 25 / max 100, response block `{ total, page, limit, totalPages }`; a page past the end is clamped to the last page.
+
+### Crash reports
+| Method | Path | Middleware | Notes |
+|--------|------|-----------|-------|
+| POST | `/api/errors/client` | — (public; 30 / hour) | `{ message, stack?, page?, version?, device? }`. Logs `Client error` and posts a crash card. Over the limit it still answers 200. The username is added when the request carries a valid session |
 
 ### Shifts & Health
 | Method | Path | Middleware | Notes |
@@ -517,7 +523,17 @@ Set `LOKI_URL`, `LOKI_USER` and `LOKI_TOKEN` (a token with `logs:write`) and `co
 
 - **Audit lines** (`utils/auditLine.js`): `createAuditLog` writes one per audit record (who, what, business date, old and new values; no mobile numbers). A transaction that records audit rows must use `auditedTransaction()` instead of `prisma.$transaction()`, so a rolled-back change leaves no line.
 - **Daily totals** (`services/dailyTotals.js`): today's figures read from the database at start-up, every 10 minutes and after a change. Use the latest value; never add the lines up.
-- **Slack cards** are off unless `SLACK_CARDS_ENABLED=true` and `SLACK_WEBHOOK_URL` are both set.
+- **Alerts** go to Slack, not Grafana: see below.
+
+### Slack alerts (optional)
+
+On when `SLACK_ERROR_ALERTS_ENABLED=true` and `SLACK_ALERT_WEBHOOK_URL` (or `SLACK_WEBHOOK_URL`) is set. `utils/errorAlerts.js` builds the cards:
+
+- **Every 4xx and 5xx response**, with masked bodies. A repeat of the same status, method and route within 5 minutes is counted and sent as one follow-up; 4xx cards are capped at 20 a minute.
+- **Server started / stopping**, and **frontend crashes** (at most 10 a minute).
+- **Risky changes** (`utils/riskAlerts.js`): accounts and MFA, settings, prices, removed products and categories, reopened past days and shifts, deleted customers, balance resets, deleted credit entries and edits to their amount or date. `utils/auditLine.js` checks every audit record; inside `auditedTransaction()` the card is held until commit. Stock saves have no audit record, so `inventory.controller.js` calls `savedStock()` / `flagStockSave()`: more left than available on submit, received stock wiped or more than halved, or stock changed for a date before yesterday.
+
+A card never delays or fails a request. Set `GRAFANA_DASHBOARD_URL` to link each card to the dashboard.
 
 A failed batch is dropped, and the last few seconds before a shutdown or crash may not arrive. Dashboard: `docs/grafana/daily-counter-sales-vmd.json`.
 
@@ -540,7 +556,7 @@ Tests run the real Express app **in-process against a mocked Prisma client** —
 | Failure injection, clock and startup | `app`, `catalog`, `inventory-logic`, `rates-logic`, `settings-audit-locks`, `scripts`, `sales-credit` `.spec.js` | What a live server cannot be made to do: atomic lock + propagation rollback, product + rate in one transaction, a failed rate write leaves the old rate, rate backdating judged by the India date (frozen just after IST midnight), auto-lock with a frozen India clock (before 1 AM, today, fresh vs expired unlock), startup scripts, CORS from `CLIENT_URL`, rate limits, role re-check on DB failure, shift states a shared database cannot hold (a shift with no users) |
 | Old data and customers | `customers`, `customer-credit-aggregate`, `ledger-filters` `.spec.js` | Legacy `REVERSAL` / `OPENING` rows and creator-less customers the API can no longer create; ledger filter edge cases |
 | MFA | `mfa.spec.js` | Needs live TOTP codes; stays mocked by decision |
-| Slack | `slack`, `slack-events` `.spec.js` | Delivery never breaks a request, ID resolution, shift / day-summary maths. Card layout is deliberately not tested |
+| Slack alerts | `error-alerts`, `risk-alerts`, `alerts-wiring` `.spec.js` | Which responses, crashes and changes post a card, masking and limits; a live run would post to a real channel |
 | Request log and Loki | `request-logging`, `runtime-stats` `.spec.js` | Log line shape, masking, what is shipped, CPU / memory sampling; none of it is visible through the API |
 | Pure units | `unit-utils.spec.js` | `calculateInventoryStats`, ledger maths, rate resolution, schemas, middleware, `limitFromEnv`, dates |
 | Cross-cutting | `access-control.spec.js` (every route × every guard, super-admin re-check on DB failure; **fails if a route is added without a row**) | The pre-merge guard against an unprotected route. Bad / forged / expired tokens are middleware units (`unit-utils`) and live (`security`) |
@@ -551,7 +567,7 @@ Endpoint behaviour (status codes, validation, happy paths, flows) lives in `auto
 - New endpoint ⇒ add a row to `ROUTES` in `access-control.spec.js` **and** behaviour tests; the route-inventory test fails otherwise.
 - Business-logic change ⇒ update the matching live spec in `automation-api/` in the same commit (and a mocked one only if it covers that logic).
 - Prefer `installFakeDb(ctx.mockPrisma, standardSeed(...))` for anything with state; use bare `mockResolvedValue` only for simple status-code checks.
-- Per-suite env vars (e.g. `SLACK_WEBHOOK_URL`) go through `setupSuite(defaults, { env })` — never assign `process.env` at module top level (Playwright loads every spec file up front, so it would leak into all suites).
+- Per-suite env vars (e.g. `SLACK_WEBHOOK_URL` or `SLACK_ERROR_ALERTS_ENABLED`) go through `setupSuite(defaults, { env })` — never assign `process.env` at module top level (Playwright loads every spec file up front, so it would leak into all suites).
 - Money assertions use exact values worked out by hand in the test, not values read back from the code under test.
 
 **Test helpers:** `tests/helpers/` — `create-mock-prisma.js` (model/method surface), `fake-db.js` (in-memory tables + `standardSeed()`: 3 shifts, one salesperson each, 3 products), `test-setup.js` (`setupSuite`, token factories incl. `makeToken(id, role)`).

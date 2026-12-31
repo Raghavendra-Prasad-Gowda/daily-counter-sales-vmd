@@ -4,7 +4,6 @@ const asyncHandler = require('../middleware/asyncHandler');
 const { DB_TRANSACTION_TIMEOUT_MS } = require('../utils/constants');
 const { propagateOpeningStockFromLastShift } = require('./inventory.controller');
 const { createAuditLog, AUDIT_ACTIONS } = require('../utils/auditLog');
-const { notifySlack, SLACK_EVENTS } = require('../utils/slack');
 const { parseDateParam } = require('../utils/validate');
 const { autoLockDate } = require('../services/autoLockService');
 
@@ -60,8 +59,6 @@ const lockInventory = asyncHandler(async (req, res) => {
 
         return updatedLock;
     }, { timeout: DB_TRANSACTION_TIMEOUT_MS });
-
-    void notifySlack(SLACK_EVENTS.DAY_LOCKED, { date, userId: req.user.id });
 
     res.status(200).json(lock);
 });
@@ -119,8 +116,6 @@ const unlockInventory = asyncHandler(async (req, res) => {
 
         return updatedLock;
     }, { timeout: DB_TRANSACTION_TIMEOUT_MS });
-
-    void notifySlack(SLACK_EVENTS.DAY_UNLOCKED, { date, userId: req.user.id });
 
     res.status(200).json(lock);
 });

@@ -59,6 +59,8 @@ src/
 │   └── CategoryNavigator.jsx   # Category sidebar nav
 │
 └── utils/
+    ├── errorReporting.js   # Sends crashes to POST /api/errors/client
+    ├── device.js           # "iPad · Safari" label for crash reports
     ├── dateUtils.js        # India timezone helpers — ALWAYS use these
     ├── balance.js          # Customer balance colours/text: owed red, settled green, advance purple
     └── constants.js        # Client-side constants (MIN_PASSWORD_LENGTH = 8)
@@ -466,7 +468,10 @@ Sidebar tab component for product list navigation.
 React error boundary wrapping the full app.
 - Catches uncaught render errors
 - Shows a fallback UI instead of blank screen
+- Reports the crash with `sendCrashReport()` (`utils/errorReporting.js`)
 - Do not remove — prevents white-screen-of-death in production
+
+Errors outside rendering (clicks, timers, promises) are reported by `startErrorReporting()`, called once in `main.jsx`. Failed API calls are skipped: the server already alerts them.
 
 ### `PageLoader.jsx`
 Full-page centered spinner. Use for:

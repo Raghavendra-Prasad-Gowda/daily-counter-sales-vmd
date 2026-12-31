@@ -6,8 +6,8 @@ const { getRatesMapForDate } = require('../utils/ratesHelper');
 const { schemas, validate, parseDateParam } = require('../utils/validate');
 const { SYSTEM_USER_ID, DB_TRANSACTION_TIMEOUT_MS } = require('../utils/constants');
 const { createAuditLog, AUDIT_ACTIONS } = require('../utils/auditLog');
-const { notifySlack, SLACK_EVENTS } = require('../utils/slack');
 const { getIndiaDate } = require('../services/customerLedgerService');
+const { savedStock, flagStockSave } = require('../utils/riskAlerts');
 
 /**
  * Maps a shift's display_order to the DB stock column it "owns".
@@ -243,6 +243,7 @@ const upsertInventory = asyncHandler(async (req, res) => {
     if (unknownIds.length > 0) throw new AppError(`Unknown product: ${unknownIds.join(', ')}`, 400);
 
     const openingStockMap = await computeOpeningStockMap(inventoryDate, shift);
+    const before = await savedStock(inventoryDate, userId);
 
     const results = await prisma.$transaction(async (tx) => {
         const upserts = items.map(item => {
@@ -325,6 +326,8 @@ const upsertInventory = asyncHandler(async (req, res) => {
         return savedRows;
     }, { timeout: DB_TRANSACTION_TIMEOUT_MS });
 
+    void flagStockSave({ before, after: results, date, finalize, userId, role: req.user.role, shift: shift?.name });
+
     // Propagate next-day opening stock AFTER the transaction commits.
     // This is intentionally outside the transaction: propagateOpeningStockFromLastShift
     // runs multiple sequential queries which can exceed Prisma's default 5s tx timeout.
@@ -348,21 +351,6 @@ const upsertInventory = asyncHandler(async (req, res) => {
             },
             ipAddress: req.ip
         });
-
-        if (isLastShift) {
-            void notifySlack(SLACK_EVENTS.LAST_SHIFT_FINALIZED, {
-                date,
-                shiftName: shift.name,
-                userId: req.user.id
-            });
-        } else {
-            void notifySlack(SLACK_EVENTS.SHIFT_FINALIZED, {
-                date,
-                shiftName: shift.name,
-                userId: req.user.id,
-                productsCount: results.length
-            });
-        }
     }
 
     res.status(200).json({ saved: results.length, finalized: finalize });
@@ -432,14 +420,6 @@ const propagateOpeningStockFromLastShift = async (lockDate, tx = prisma) => {
             });
         })
     );
-
-    const lockDateStr = lockDate instanceof Date
-        ? lockDate.toISOString().split('T')[0]
-        : String(lockDate).split('T')[0];
-    void notifySlack(SLACK_EVENTS.OPENING_STOCK_PROPAGATED, {
-        date: lockDateStr,
-        productCount: products.length
-    });
 };
 
 // ---------------------------------------------------------------------------

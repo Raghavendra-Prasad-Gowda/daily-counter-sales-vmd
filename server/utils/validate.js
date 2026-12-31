@@ -176,6 +176,15 @@ const schemas = {
 
     updateAppSettings: z.record(z.string(), z.unknown()),
 
+    // Public crash beacon from the web app: everything is bounded, only the message is required.
+    reportClientError: z.object({
+        message: z.string().min(1, 'message is required').max(2000),
+        stack: z.string().max(5000).optional(),
+        page: z.string().max(300).optional(),
+        version: z.string().max(100).optional(),
+        device: z.string().max(60).optional(),
+    }),
+
     reorderProducts: z.object({
         productOrders: z.array(z.object({
             id: z.number().int().positive('Product ID must be a positive integer'),

@@ -13,7 +13,7 @@ const requestLog = require('./config/requestLog');
 const { limitFromEnv } = require('./utils/rateLimitConfig');
 const { appVersion } = require('./utils/version');
 const prisma = require('./lib/prisma');
-const { notifySlack, SLACK_EVENTS } = require('./utils/slack');
+const { errorAlertMiddleware } = require('./utils/errorAlerts');
 
 const app = express();
 app.set('trust proxy', 1);
@@ -21,6 +21,9 @@ const csrfProtection = require('./middleware/csrf.middleware');
 
 // Security Headers
 app.use(helmet());
+
+// Slack card for every 4xx / 5xx response; before CORS and the limiters so their refusals are included
+app.use(errorAlertMiddleware);
 
 // CORS Configuration
 const corsOptions = {
@@ -86,6 +89,7 @@ app.use('/api/shifts', require('./routes/shifts.routes'));
 app.use('/api/audit-logs', require('./routes/audit-logs.routes'));
 app.use('/api/customers', require('./routes/customers.routes'));
 app.use('/api/sales-credit', require('./routes/sales-credit.routes'));
+app.use('/api/errors', require('./routes/client-errors.routes'));
 
 app.get('/', (req, res) => {
     res.send('Dairy Sales Counter API is running');
@@ -96,18 +100,21 @@ app.get('/health', async (req, res) => {
         await prisma.$queryRaw`SELECT 1`;
         res.status(200).json({ status: 'healthy', uptime: process.uptime(), ...appVersion });
     } catch (err) {
-        void notifySlack(SLACK_EVENTS.DB_HEALTH_FAILED, { message: err.message });
         res.status(503).json({ status: 'unhealthy' });
     }
 });
 
 // Global Error Handler
 app.use((err, req, res, next) => {
+    // The error alert card reads the real cause, which the client is not told
+    res.locals.errorMessage = err.message;
+    res.locals.errorStack = err.stack;
+
     if (err.isOperational) {
         return res.status(err.statusCode).json({ message: err.message, ...err.details });
     }
 
-    // Client mistakes surfaced by body-parser — not server faults, so no 500 and no Slack alert
+    // Client mistakes surfaced by body-parser — not server faults, so no 500
     if (err.type === 'entity.parse.failed') {
         return res.status(400).json({ message: 'Invalid JSON in request body' });
     }
@@ -128,12 +135,6 @@ app.use((err, req, res, next) => {
     logger.error(`${req.method} ${req.originalUrl} - ${err.message}`, {
         userId: req.user?.id,
         stack: err.stack
-    });
-    void notifySlack(SLACK_EVENTS.SERVER_ERROR, {
-        method: req.method,
-        path: req.originalUrl,
-        message: err.message,
-        userId: req.user?.id
     });
     const isDev = process.env.NODE_ENV === 'development';
     res.status(500).json({

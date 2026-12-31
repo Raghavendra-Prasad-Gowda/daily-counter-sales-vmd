@@ -24,7 +24,7 @@ npm start                  # http://localhost:5001
 | `ROOT_SUPER_ADMIN_USERNAME` / `_PASSWORD` | ✅ | Super admin seeded on every startup |
 | `PORT` | | Default 5001 |
 | `LOKI_URL`, `LOKI_USER`, `LOKI_TOKEN`, `LOKI_ENV` | | Optional [Grafana Loki](../docs/grafana/README.md) log shipping |
-| `SLACK_CARDS_ENABLED`, `SLACK_WEBHOOK_URL` | | App Slack cards, off unless the first is exactly `true` |
+| `SLACK_ERROR_ALERTS_ENABLED`, `SLACK_ALERT_WEBHOOK_URL` (or `SLACK_WEBHOOK_URL`), `GRAFANA_DASHBOARD_URL` | | Slack alert cards, off unless the first is exactly `true` and a webhook is set |
 | `LOGIN_RATE_LIMIT`, `SALES_CREDIT_RATE_LIMIT` | | **Staging only**: raise the login (20/hour/IP) and credit-entry (20/minute/user) limits for automation. Leave unset in production |
 
 ## Scripts

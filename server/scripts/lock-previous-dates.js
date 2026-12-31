@@ -1,7 +1,6 @@
 const prisma = require('../lib/prisma');
 const logger = require('../config/logger');
 const { autoLockDate, lastCutoff } = require('../services/autoLockService');
-const { notifySlack, SLACK_EVENTS } = require('../utils/slack');
 
 /**
  * Closes every past date that has inventory entries (see services/autoLockService.js).
@@ -30,11 +29,6 @@ async function lockPreviousDates({ triggeredBy = 'server_startup' } = {}) {
         }
 
         logger.info(`Auto-lock done. Newly locked: ${lockedDates.length}`);
-
-        if (lockedDates.length > 0) {
-            await notifySlack(SLACK_EVENTS.AUTO_LOCKED, { dates: lockedDates, count: lockedDates.length });
-        }
-
     } catch (error) {
         logger.error('Auto-lock error:', error);
         if (require.main === module) {

@@ -7,7 +7,6 @@ const AppError = require('../utils/AppError');
 const { schemas, validate } = require('../utils/validate');
 const { JWT_EXPIRES_IN, BCRYPT_ROUNDS, SYSTEM_USER_ID, MFA_PENDING_EXPIRES_IN } = require('../utils/constants');
 const { createAuditLog, AUDIT_ACTIONS } = require('../utils/auditLog');
-const { notifySlack, SLACK_EVENTS } = require('../utils/slack');
 const mfaService = require('../services/mfaService');
 const mfaCrypto = require('../utils/mfaCrypto');
 
@@ -60,13 +59,6 @@ const register = asyncHandler(async (req, res) => {
         ipAddress: req.ip
     });
 
-    void notifySlack(SLACK_EVENTS.USER_REGISTERED, {
-        username: newUser.username,
-        role: newUser.role,
-        shiftId: newUser.shift_id,
-        registeredById: req.user.id
-    });
-
     res.status(201).send({ message: 'User registered successfully' });
 });
 
@@ -88,11 +80,6 @@ const login = asyncHandler(async (req, res) => {
             ipAddress: req.ip,
             outcome: 'FAILURE'
         });
-        void notifySlack(SLACK_EVENTS.FAILED_LOGIN, {
-            attemptedUsername: username,
-            ip: req.ip,
-            reason: 'Invalid credentials'
-        });
         throw new AppError('Invalid username or password', 401);
     }
 
@@ -105,11 +92,6 @@ const login = asyncHandler(async (req, res) => {
             newValues: { reason: 'account_inactive' },
             ipAddress: req.ip,
             outcome: 'FAILURE'
-        });
-        void notifySlack(SLACK_EVENTS.FAILED_LOGIN, {
-            attemptedUsername: user.username,
-            ip: req.ip,
-            reason: 'Account inactive'
         });
         throw new AppError('Account is inactive', 401);
     }
@@ -124,11 +106,6 @@ const login = asyncHandler(async (req, res) => {
             newValues: { reason: 'wrong_password' },
             ipAddress: req.ip,
             outcome: 'FAILURE'
-        });
-        void notifySlack(SLACK_EVENTS.FAILED_LOGIN, {
-            attemptedUsername: user.username,
-            ip: req.ip,
-            reason: 'Invalid credentials'
         });
         throw new AppError('Invalid username or password', 401);
     }
@@ -155,7 +132,7 @@ function signPendingToken(userId) {
 
 /**
  * Issues the real session — signs the JWT, sets the cookie, writes the LOGIN
- * audit row, fires the login Slack card and responds. Shared by the plain
+ * audit row and responds. Shared by the plain
  * login path, MFA verify, and completing a forced enrollment (`extra` is
  * merged into the body, e.g. the freshly issued backup codes).
  */
@@ -180,20 +157,6 @@ async function respondWithSession(req, res, user, extra = {}) {
         recordId: user.id,
         ipAddress: req.ip
     });
-
-    if (user.role === 'admin') {
-        void notifySlack(SLACK_EVENTS.ADMIN_LOGIN, {
-            username: user.username,
-            isSuperAdmin: user.is_super_admin,
-            ip: req.ip
-        });
-    } else {
-        void notifySlack(SLACK_EVENTS.SALESPERSON_LOGIN, {
-            username: user.username,
-            shiftName: user.shift?.name || null,
-            ip: req.ip
-        });
-    }
 
     // Also return the token in the body so the client can send it as an
     // Authorization header. Cross-origin cookie policies (Safari ITP, Chrome
@@ -268,7 +231,6 @@ const mfaLogin = asyncHandler(async (req, res) => {
             ipAddress: req.ip,
             outcome: 'FAILURE'
         });
-        void notifySlack(SLACK_EVENTS.MFA_FAILED, { username: user.username, ip: req.ip });
         throw new AppError('Invalid authentication code', 401);
     }
 
@@ -333,7 +295,6 @@ const mfaConfirmRequired = asyncHandler(async (req, res) => {
             ipAddress: req.ip,
             outcome: 'FAILURE'
         });
-        void notifySlack(SLACK_EVENTS.MFA_FAILED, { username: user.username, ip: req.ip });
         throw new AppError('Invalid code. Please try again.', 400);
     }
 
@@ -352,10 +313,6 @@ const mfaConfirmRequired = asyncHandler(async (req, res) => {
         recordId: user.id,
         ipAddress: req.ip
     });
-    void notifySlack(SLACK_EVENTS.MFA_ENABLED, {
-        username: user.username,
-        requiredBy: 'Required by a super admin'
-    });
 
     await respondWithSession(req, res, updated, { backupCodes });
 });
@@ -368,19 +325,6 @@ const logout = asyncHandler(async (req, res) => {
         recordId: req.user.id,
         ipAddress: req.ip
     });
-
-    if (req.user.role === 'admin') {
-        void notifySlack(SLACK_EVENTS.ADMIN_LOGOUT, {
-            userId: req.user.id,
-            isSuperAdmin: req.user.is_super_admin,
-            ip: req.ip
-        });
-    } else {
-        void notifySlack(SLACK_EVENTS.SALESPERSON_LOGOUT, {
-            userId: req.user.id,
-            ip: req.ip
-        });
-    }
 
     // Clear the cookie by overwriting it with an already-expired one
     res.clearCookie('token', {
