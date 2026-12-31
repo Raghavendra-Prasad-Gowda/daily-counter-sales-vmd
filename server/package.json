@@ -42,7 +42,7 @@
   },
   "overrides": {
     "test-exclude": {
-      "glob": "^15.0.5",
+      "glob": "^15.0.20",
       "minimatch": "^11.0.13"
     }
   }
