@@ -6,7 +6,7 @@ const { getRatesMapForDate } = require('../utils/ratesHelper');
 const { schemas, validate, parseDateParam } = require('../utils/validate');
 const { SYSTEM_USER_ID, DB_TRANSACTION_TIMEOUT_MS } = require('../utils/constants');
 const { createAuditLog, AUDIT_ACTIONS } = require('../utils/auditLog');
-const { getIndiaDate } = require('../services/customerLedgerService');
+const { getIndiaDate } = require('../utils/indiaDate');
 const { savedStock, flagStockSave } = require('../utils/riskAlerts');
 
 /**
@@ -88,8 +88,7 @@ const computeOpeningStockMap = async (targetDate, shift) => {
 // ---------------------------------------------------------------------------
 const getDailyInventory = asyncHandler(async (req, res) => {
     const { date } = req.params;
-    const targetDate = new Date(date);
-    if (isNaN(targetDate.getTime())) throw new AppError('Invalid date format. Use YYYY-MM-DD', 400);
+    const targetDate = parseDateParam(date);
     const userId = req.user.id;
 
     const userRecord = await prisma.user.findUnique({
@@ -429,14 +428,7 @@ const getAggregatedInventory = asyncHandler(async (req, res) => {
     const { date } = req.params;
     const { userId } = req.query;
     const filterUserId = userId ? parseInt(userId, 10) : null;
-
-    // Non-admin users may not view another user's data via the userId query param
-    if (filterUserId && req.user.role !== 'admin' && !req.user.is_super_admin && filterUserId !== req.user.id) {
-        throw new AppError('Unauthorized: cannot view another user\'s inventory', 403);
-    }
-
-    const targetDate = new Date(date);
-    if (isNaN(targetDate.getTime())) throw new AppError('Invalid date format. Use YYYY-MM-DD', 400);
+    const targetDate = parseDateParam(date);
 
     const shifts = await prisma.shift.findMany({ orderBy: { display_order: 'asc' } });
     const products = await prisma.product.findMany({
@@ -779,8 +771,7 @@ const getShiftsSummary = asyncHandler(async (req, res) => {
 
         const stockField = shiftStockField(shift.display_order);
         const isMiddayShift = shift.display_order === 2;
-        // Only midday shift (display_order > 1 AND NOT last shift) receives route returns
-        const hasRR = shift.display_order > 1 && !shift.is_last_shift;
+        const hasRR = shiftHasRouteReturn(shift);
         const userIds = users.map(u => u.id);
         let inventoryRows = [];
         if (userIds.length > 0) {
@@ -866,11 +857,6 @@ const getRangeAggregatedInventory = asyncHandler(async (req, res) => {
 
     const filterUserId = userId ? parseInt(userId, 10) : null;
 
-    // Non-admin users may not view another user's data via the userId query param
-    if (filterUserId && req.user.role !== 'admin' && !req.user.is_super_admin && filterUserId !== req.user.id) {
-        throw new AppError('Unauthorized: cannot view another user\'s inventory', 403);
-    }
-
     const products = await prisma.product.findMany({
         where: { is_active: true },
         include: { category: true },
@@ -880,20 +866,13 @@ const getRangeAggregatedInventory = asyncHandler(async (req, res) => {
     // Use rates as of the endDate (most recent applicable pricing)
     const ratesMap = await getRatesMapForDate(endDate);
 
-    // Build the user-filter clause
-    let userWhere = {};
-    if (filterUserId) {
-        // Confirm the user exists; if filtering by name from the UI we already have the id
-        userWhere = { created_by: filterUserId };
-    }
-
     // One aggregated query across the full date range
     const aggregated = await prisma.dailyInventory.groupBy({
         by: ['product_id'],
         where: {
             date: { gte: start, lte: end },
             is_system_row: false,
-            ...userWhere
+            ...(filterUserId && { created_by: filterUserId })
         },
         _sum: {
             stock_5am:    true,

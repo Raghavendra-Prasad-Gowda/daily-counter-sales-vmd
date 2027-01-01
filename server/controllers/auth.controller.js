@@ -59,7 +59,7 @@ const register = asyncHandler(async (req, res) => {
         ipAddress: req.ip
     });
 
-    res.status(201).send({ message: 'User registered successfully' });
+    res.status(201).json({ message: 'User registered successfully' });
 });
 
 const login = asyncHandler(async (req, res) => {
@@ -114,10 +114,10 @@ const login = asyncHandler(async (req, res) => {
     // don't get a session yet — they get a short-lived pending token that only
     // the /mfa/* endpoints accept (verifyToken rejects it).
     if (user.role === 'admin' && user.mfa_enabled) {
-        return res.status(200).send({ mfaVerifyRequired: true, mfaToken: signPendingToken(user.id) });
+        return res.status(200).json({ mfaVerifyRequired: true, mfaToken: signPendingToken(user.id) });
     }
     if (user.role === 'admin' && user.mfa_required) {
-        return res.status(200).send({ mfaSetupRequired: true, mfaToken: signPendingToken(user.id) });
+        return res.status(200).json({ mfaSetupRequired: true, mfaToken: signPendingToken(user.id) });
     }
 
     await respondWithSession(req, res, user);
@@ -163,7 +163,7 @@ async function respondWithSession(req, res, user, extra = {}) {
     // Privacy Sandbox) block httpOnly cookies when the frontend (Vercel) and
     // backend (Render) are on different domains, so the Authorization header
     // is the primary auth mechanism in production.
-    res.status(200).send({
+    res.status(200).json({
         id: user.id,
         username: user.username,
         mobile: user.mobile,
@@ -267,7 +267,7 @@ const mfaSetupRequired = asyncHandler(async (req, res) => {
         data: { mfa_secret: mfaCrypto.encrypt(secret) }
     });
 
-    res.status(200).send({ otpauth, qrCodeDataUrl });
+    res.status(200).json({ otpauth, qrCodeDataUrl });
 });
 
 /**
@@ -336,7 +336,7 @@ const logout = asyncHandler(async (req, res) => {
         secure: process.env.NODE_ENV === 'production',
         sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax'
     });
-    res.status(200).send({ message: 'Logged out successfully' });
+    res.status(200).json({ message: 'Logged out successfully' });
 });
 
 module.exports = { register, login, mfaLogin, mfaSetupRequired, mfaConfirmRequired, logout };

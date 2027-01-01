@@ -102,10 +102,29 @@ test.describe('Catalog edge cases', () => {
     }
   });
 
-  test('a typeless product can be edited with type: null @known-defect', async ({ admin, make }) => {
+  test('a product with no type can be created and edited with type: null', async ({ admin, make }) => {
     const product = await make.product({ type: undefined });
     const res = await admin.put(`/api/products/${product.id}`, { name: make.name('typeless'), type: null, unit: 'Liters' });
     expect(res.status, JSON.stringify(res.body)).toBe(200);
+  });
+});
+
+test.describe('Impossible and unreadable dates', () => {
+  test('a day that does not exist is a 400 on the stock sheet, shift locks and the dated rate sheet', async ({ admin }) => {
+    const shifts = (await admin.get('/api/shifts')).body as { id: number }[];
+    const calls = [
+      () => admin.get('/api/inventory/daily/2026-02-31'),
+      () => admin.get('/api/inventory/daily/2026-02-31/aggregate'),
+      () => admin.get('/api/inventory/lock/shift-lock/2026-02-31'),
+      () => admin.post(`/api/inventory/lock/shift-lock/2026-02-31/${shifts[0].id}`),
+      () => admin.del(`/api/inventory/lock/shift-lock/2026-02-31/${shifts[0].id}`),
+      () => admin.get('/api/rates?date=2026-02-31'),
+      () => admin.get('/api/rates?date=not-a-date'),
+    ];
+    for (const call of calls) {
+      const res = await call();
+      expect(res.status, JSON.stringify(res.body)).toBe(400);
+    }
   });
 });
 

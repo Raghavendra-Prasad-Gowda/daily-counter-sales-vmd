@@ -35,7 +35,7 @@ const getAllUsers = asyncHandler(async (req, res) => {
         },
         orderBy: { id: 'asc' }
     });
-    res.status(200).send(users);
+    res.status(200).json(users);
 });
 
 const updateUser = asyncHandler(async (req, res) => {
@@ -142,7 +142,7 @@ const updateUser = asyncHandler(async (req, res) => {
         ipAddress: req.ip
     });
 
-    res.status(200).send({ message: 'User updated successfully', user: updatedUser });
+    res.status(200).json({ message: 'User updated successfully', user: updatedUser });
 });
 
 const resetPassword = asyncHandler(async (req, res) => {
@@ -181,7 +181,7 @@ const resetPassword = asyncHandler(async (req, res) => {
         ipAddress: req.ip
     });
 
-    res.status(200).send({ message: 'Password reset successfully' });
+    res.status(200).json({ message: 'Password reset successfully' });
 });
 
 const deleteUser = asyncHandler(async (req, res) => {
@@ -235,7 +235,7 @@ const deleteUser = asyncHandler(async (req, res) => {
         ipAddress: req.ip
     });
 
-    res.status(200).send({ message: 'User deleted successfully' });
+    res.status(200).json({ message: 'User deleted successfully' });
 });
 
 module.exports = {

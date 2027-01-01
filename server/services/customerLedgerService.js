@@ -11,7 +11,6 @@ const { ledgerFloor, withRunningBalance, sumBalance } = require('../utils/custom
 const { parsePaging, buildPagination } = require('../utils/pagination');
 const { parseLedgerFilters, applyLedgerFilters, buildFilterOptions } = require('../utils/ledgerFilters');
 
-const getIndiaDate = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 const toDbDate = (yyyyMmDd) => new Date(`${yyyyMmDd}T00:00:00.000Z`);
 const toDateString = (d) => new Date(d).toISOString().slice(0, 10);
 
@@ -305,6 +304,6 @@ const loadLedgerView = async (client, customerId, query) => {
 };
 
 module.exports = {
-    getIndiaDate, toDbDate, toDateString, ENTRY_INCLUDE, formatEntry, lockCustomer, recordLedgerEntry, changeLedgerEntry, removeLedgerEntry,
+    toDbDate, toDateString, ENTRY_INCLUDE, formatEntry, lockCustomer, recordLedgerEntry, changeLedgerEntry, removeLedgerEntry,
     loadLedgerView
 };

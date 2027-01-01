@@ -31,7 +31,6 @@ const getProductById = asyncHandler(async (req, res) => {
     res.status(200).json(product);
 });
 
-/** Product names are unique among active products (case-insensitive); the database has no unique index. */
 // Without this check an unknown category_id reaches the FK constraint, whose generic P2003 message
 // ("Cannot delete: this record has associated data") makes no sense on a create or edit.
 const assertCategoryExists = async (categoryId) => {
@@ -40,6 +39,7 @@ const assertCategoryExists = async (categoryId) => {
     if (!category) throw new AppError('Category not found', 400);
 };
 
+/** Product names are unique among active products (case-insensitive); the database has no unique index. */
 const assertNameFree = async (name, exceptId) => {
     const clash = await prisma.product.findFirst({
         where: {

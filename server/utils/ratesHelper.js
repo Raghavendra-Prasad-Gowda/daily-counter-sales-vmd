@@ -8,8 +8,10 @@ const prisma = require('../lib/prisma');
  * normalizing effective_date to midnight. This handles the edge case where
  * multiple rates exist for the same product on the same calendar day but
  * with different timestamps.
+ *
+ * `include` is passed to Prisma for callers that also need the related product.
  */
-const getRatesMapForDate = async (date) => {
+const getRatesMapForDate = async (date, { include } = {}) => {
     const targetDate = new Date(date);
     targetDate.setHours(23, 59, 59, 999);
 
@@ -19,7 +21,8 @@ const getRatesMapForDate = async (date) => {
             { effective_date: 'desc' },
             { is_current: 'desc' },
             { id: 'desc' }
-        ]
+        ],
+        ...(include && { include })
     });
 
     // Normalize to calendar day before deduplicating so time-of-day noise is removed

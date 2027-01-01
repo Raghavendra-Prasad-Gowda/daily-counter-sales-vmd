@@ -9,15 +9,15 @@
 const prisma = require('../lib/prisma');
 const logger = require('../config/logger');
 const { DAILY_TOTALS_MESSAGE } = require('../config/lokiTransport');
+const { getIndiaDate } = require('../utils/indiaDate');
 
 const INTERVAL_MS = 10 * 60 * 1000;
 const AFTER_CHANGE_MS = 2000;
 
-const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 const money = (value) => Math.round(Number(value || 0) * 100) / 100;
 
 /** One row for the day, then one per shift, category and person. */
-async function computeDailyTotals(date = today()) {
+async function computeDailyTotals(date = getIndiaDate()) {
     // Required here: both import utils/auditLog, which imports this file.
     const { loadDailySummary, loadDailySummaryBySalesperson } = require('./dailySummaryService');
     const { fetchReportData } = require('../controllers/reports.controller');

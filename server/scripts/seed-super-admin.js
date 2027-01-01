@@ -1,8 +1,7 @@
-const { PrismaClient } = require('@prisma/client');
 const bcrypt = require('bcrypt');
+const prisma = require('../lib/prisma');
 const logger = require('../config/logger');
 const { BCRYPT_ROUNDS } = require('../utils/constants');
-const prisma = new PrismaClient();
 
 /**
  * Seed script to ensure the super admin exists.
@@ -38,14 +37,12 @@ async function seedSuperAdmin() {
     } catch (error) {
         logger.error('❌ Error seeding super admin:', error);
         process.exit(1);
-    } finally {
-        await prisma.$disconnect();
     }
 }
 
 // Run if called directly
 if (require.main === module) {
-    seedSuperAdmin();
+    seedSuperAdmin().finally(() => prisma.$disconnect());
 }
 
 module.exports = { seedSuperAdmin };

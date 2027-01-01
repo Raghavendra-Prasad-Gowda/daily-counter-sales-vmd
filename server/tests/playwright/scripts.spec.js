@@ -151,7 +151,7 @@ test.describe('seed-super-admin', () => {
   let db;
   let exits;
   const realExit = process.exit;
-  const prismaClientPath = () => require.resolve('@prisma/client');
+  const prismaPath = () => require.resolve('../../lib/prisma');
   let savedClient;
   const scriptPath = () => require.resolve('../../scripts/seed-super-admin');
 
@@ -169,16 +169,17 @@ test.describe('seed-super-admin', () => {
       update: recorder(async () => ({})),
       disconnect: recorder(async () => {}),
     };
-    savedClient = require.cache[prismaClientPath()];
-    require.cache[prismaClientPath()] = {
-      id: prismaClientPath(), filename: prismaClientPath(), loaded: true, children: [], parent: null,
+    savedClient = require.cache[prismaPath()];
+    // Delegates to `db` on every call, so a test can replace one recorder.
+    require.cache[prismaPath()] = {
+      id: prismaPath(), filename: prismaPath(), loaded: true, children: [], parent: null,
       exports: {
-        PrismaClient: class {
-          constructor() {
-            this.user = { findUnique: db.findUnique, create: db.create, update: db.update };
-            this.$disconnect = db.disconnect;
-          }
+        user: {
+          findUnique: (args) => db.findUnique(args),
+          create: (args) => db.create(args),
+          update: (args) => db.update(args),
         },
+        $disconnect: () => db.disconnect(),
       },
     };
     delete require.cache[scriptPath()];
@@ -187,19 +188,13 @@ test.describe('seed-super-admin', () => {
   test.afterEach(() => {
     process.exit = realExit;
     ENV_KEYS.forEach((k) => { if (savedEnv[k] === undefined) delete process.env[k]; else process.env[k] = savedEnv[k]; });
-    if (savedClient) require.cache[prismaClientPath()] = savedClient; else delete require.cache[prismaClientPath()];
+    if (savedClient) require.cache[prismaPath()] = savedClient; else delete require.cache[prismaPath()];
     delete require.cache[scriptPath()];
   });
 
   const seed = () => require('../../scripts/seed-super-admin').seedSuperAdmin();
 
-  const useFindUnique = (fn) => {
-    db.findUnique = recorder(fn);
-    require.cache[prismaClientPath()].exports.PrismaClient = class {
-      constructor() { this.user = { findUnique: db.findUnique, create: db.create, update: db.update }; this.$disconnect = db.disconnect; }
-    };
-    delete require.cache[scriptPath()];
-  };
+  const useFindUnique = (fn) => { db.findUnique = recorder(fn); };
 
   test('creates the super admin with a bcrypt-hashed password when none exists', async () => {
     let hashed;
@@ -213,7 +208,7 @@ test.describe('seed-super-admin', () => {
     });
     expect(db.update.calls).toHaveLength(0);
     expect(JSON.stringify(db.create.calls)).not.toContain('"S3cretPass!"');
-    expect(db.disconnect.calls).toHaveLength(1);
+    expect(db.disconnect.calls).toHaveLength(0);
   });
 
   test('re-running updates the existing user (idempotent) and re-asserts super-admin flags', async () => {
@@ -234,18 +229,14 @@ test.describe('seed-super-admin', () => {
       expect(exits[0]).toBe(1);
       expect(db.create.calls).toHaveLength(0);
       expect(db.update.calls).toHaveLength(0);
-      expect(db.disconnect.calls).toHaveLength(1);
+      expect(db.disconnect.calls).toHaveLength(0);
     });
   }
 
-  test('exits with code 1 on database failure and still disconnects', async () => {
+  test('exits with code 1 on database failure', async () => {
     db.findUnique = recorder(async () => { throw new Error('db down'); });
-    require.cache[prismaClientPath()].exports.PrismaClient = class {
-      constructor() { this.user = { findUnique: db.findUnique, create: db.create, update: db.update }; this.$disconnect = db.disconnect; }
-    };
-    delete require.cache[scriptPath()];
     await expect(seed()).rejects.toThrow('process.exit(1)');
     expect(exits).toContain(1);
-    expect(db.disconnect.calls).toHaveLength(1);
+    expect(db.disconnect.calls).toHaveLength(0);
   });
 });

@@ -14,6 +14,7 @@ const { SYSTEM_USER_ID } = require('./constants');
 const { refreshDailyTotals } = require('../services/dailyTotals');
 const { alertsEnabled, alertRisk } = require('./errorAlerts');
 const { riskOf, groupRisks } = require('./riskAlerts');
+const { getIndiaDate } = require('./indiaDate');
 
 // Lines of the transaction that is running, held until it commits.
 const held = new AsyncLocalStorage();
@@ -23,7 +24,6 @@ const AUDIT_RESET = 'CUSTOMER_CREDIT_RESET';
 // Recorded under the reserved system id when nobody was signed in.
 const BY_SYSTEM = new Set(['AUTO_LOCKED', 'FAILED_LOGIN']);
 
-const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 const dayOf = (value) => (value ? new Date(value).toISOString().slice(0, 10) : undefined);
 
 /** A failed lookup must not lose the line: it is then written with ids only. */
@@ -72,7 +72,7 @@ async function describe({ userId, action, tableName, recordId, oldValues, newVal
         table: tableName,
         recordId: recordId ?? undefined,
         ...(outcome === 'FAILURE' && { outcome }),
-        ...(businessDate && { businessDate, pastDay: [businessDate, previousDate].some((d) => d && d < today()) }),
+        ...(businessDate && { businessDate, pastDay: [businessDate, previousDate].some((d) => d && d < getIndiaDate()) }),
         ...(previousDate && previousDate !== businessDate && { previousDate }),
         customerId,
         customer: customer?.name ?? (tableName === 'customers' ? both.name : undefined),

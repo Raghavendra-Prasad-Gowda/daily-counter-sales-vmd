@@ -1,19 +1,17 @@
 const prisma = require('../lib/prisma');
 const asyncHandler = require('../middleware/asyncHandler');
 const AppError = require('../utils/AppError');
-const { parseId } = require('../utils/validate');
+const { parseId, parseDateParam } = require('../utils/validate');
 const { createAuditLog, AUDIT_ACTIONS } = require('../utils/auditLog');
 const { autoLockDate } = require('../services/autoLockService');
 
 /**
  * Parses and validates the :date and :shiftId route params shared by lockShift/unlockShift.
  */
-const parseDateAndShiftId = (date, shiftId) => {
-    const targetDate = new Date(date);
-    if (isNaN(targetDate.getTime())) throw new AppError('Invalid date format. Use YYYY-MM-DD', 400);
-    const shiftIdNum = parseId(shiftId, 'Shift ID');
-    return { targetDate, shiftIdNum };
-};
+const parseDateAndShiftId = (date, shiftId) => ({
+    targetDate: parseDateParam(date),
+    shiftIdNum: parseId(shiftId, 'Shift ID')
+});
 
 const LOCK_SCOPES = ['stock', 'credit', 'both'];
 
@@ -41,8 +39,7 @@ const scopeFlags = (scope, value) => ({
  */
 const getShiftLockStatus = asyncHandler(async (req, res) => {
     const { date } = req.params;
-    const targetDate = new Date(date);
-    if (isNaN(targetDate.getTime())) throw new AppError('Invalid date format. Use YYYY-MM-DD', 400);
+    const targetDate = parseDateParam(date);
 
     await autoLockDate(targetDate.toISOString().slice(0, 10));
 

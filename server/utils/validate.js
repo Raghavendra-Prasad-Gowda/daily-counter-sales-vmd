@@ -65,14 +65,14 @@ const schemas = {
     createProduct: z.object({
         name: z.string().min(1, 'Product name is required').max(255, 'Product name cannot exceed 255 characters'),
         category_id: z.number().int().positive().nullable().optional(),
-        type: z.string().max(100, 'Type cannot exceed 100 characters').optional(),
+        type: z.string().max(100, 'Type cannot exceed 100 characters').nullable().optional(),
         unit: z.string().min(1, 'Unit is required').max(50, 'Unit cannot exceed 50 characters'),
     }),
 
     updateProduct: z.object({
         name: z.string().min(1).max(255, 'Product name cannot exceed 255 characters').optional(),
         category_id: z.number().int().positive().nullable().optional(),
-        type: z.string().max(100, 'Type cannot exceed 100 characters').optional(),
+        type: z.string().max(100, 'Type cannot exceed 100 characters').nullable().optional(),
         unit: z.string().min(1).max(50, 'Unit cannot exceed 50 characters').optional(),
         is_active: z.boolean().optional(),
     }),

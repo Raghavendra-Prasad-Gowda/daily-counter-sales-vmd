@@ -9,8 +9,8 @@
 const prisma = require('../lib/prisma');
 const logger = require('../config/logger');
 const { alertRisk, alertsEnabled } = require('./errorAlerts');
+const { getIndiaDate } = require('./indiaDate');
 
-const indiaToday = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 /** The day before an IST date string. */
 const dayBefore = (date) => new Date(Date.parse(date) - 86_400_000).toISOString().slice(0, 10);
 
@@ -101,7 +101,7 @@ const rules = {
 };
 
 /** The card title for a change that should be checked, otherwise null. */
-function riskOf(action, details, today = indiaToday()) {
+function riskOf(action, details, today = getIndiaDate()) {
     return rules[action]?.(details, today) ?? null;
 }
 
@@ -133,7 +133,7 @@ const counted = (row) => `${received(row)}/${Number(row.night_stock) || 0}`;
  * The card title and detail lines for a stock save, or null. `before` are the rows the same person had already saved
  * for the date, `after` the rows just written.
  */
-function stockRiskOf({ before, after, date, finalize, names = new Map(), today = indiaToday() }) {
+function stockRiskOf({ before, after, date, finalize, names = new Map(), today = getIndiaDate() }) {
     const old = new Map(before.map((row) => [row.product_id, row]));
     const name = (row) => names.get(row.product_id) ?? `Product #${row.product_id}`;
 

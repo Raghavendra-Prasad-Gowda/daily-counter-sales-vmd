@@ -1,53 +1,24 @@
 const prisma = require('../lib/prisma');
+const { getIndiaDate } = require('../utils/indiaDate');
 const asyncHandler = require('../middleware/asyncHandler');
 const AppError = require('../utils/AppError');
-const { schemas, validate, parseId } = require('../utils/validate');
+const { getRatesMapForDate } = require('../utils/ratesHelper');
+const { schemas, validate, parseId, parseDateParam } = require('../utils/validate');
 const { DB_TRANSACTION_TIMEOUT_MS } = require('../utils/constants');
 const { createAuditLog, AUDIT_ACTIONS } = require('../utils/auditLog');
 
 // "Past" is judged against today's date in India, not the server's clock (UTC on Render):
 // between 00:00 and 05:30 IST the UTC date is still yesterday, which let an admin backdate.
 // Rate dates are calendar days stored at UTC midnight, so their ISO date is the day itself.
-const indiaToday = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
-const isBeforeIndiaToday = (date) => new Date(date).toISOString().slice(0, 10) < indiaToday();
+const isBeforeIndiaToday = (date) => new Date(date).toISOString().slice(0, 10) < getIndiaDate();
 
 const getRates = asyncHandler(async (req, res) => {
     const { date } = req.query;
 
-    if (date) {
-        // Fetch rates effective on the specified date
-        const targetDate = new Date(date);
-        targetDate.setHours(23, 59, 59, 999);
-
-        const allRates = await prisma.rateSheet.findMany({
-            where: { effective_date: { lte: targetDate } },
-            include: {
-                product: { include: { category: true } }
-            },
-            orderBy: [
-                { effective_date: 'desc' },
-                { is_current: 'desc' },
-                { id: 'desc' }
-            ]
-        });
-
-        // Sort in memory to normalize effective_date to calendar day
-        allRates.sort((a, b) => {
-            const dateA = new Date(a.effective_date);
-            dateA.setHours(0, 0, 0, 0);
-            const dateB = new Date(b.effective_date);
-            dateB.setHours(0, 0, 0, 0);
-
-            if (dateA.getTime() !== dateB.getTime()) return dateB.getTime() - dateA.getTime();
-            if (a.is_current !== b.is_current) return b.is_current ? 1 : -1;
-            return b.id - a.id;
-        });
-
-        // Deduplicate: keep the most recent rate per product
-        const ratesMap = {};
-        allRates.forEach(rate => {
-            if (!ratesMap[rate.product_id]) ratesMap[rate.product_id] = rate;
-        });
+    if (date !== undefined && date !== '') {
+        // The rate sheet as it stood on that date: one row per product, with the product and its category
+        parseDateParam(date);
+        const ratesMap = await getRatesMapForDate(date, { include: { product: { include: { category: true } } } });
 
         // Purchase price is admin-only — strip it for everyone else (same rule as the default branch)
         const datedRates = Object.values(ratesMap).map(rate => {

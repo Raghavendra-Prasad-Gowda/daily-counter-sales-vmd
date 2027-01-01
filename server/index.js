@@ -10,6 +10,9 @@ const prisma = require('./lib/prisma');
 const { versionLabel } = require('./utils/version');
 const { alertServer } = require('./utils/errorAlerts');
 const { startDailyTotals } = require('./services/dailyTotals');
+const { lastCutoff } = require('./services/autoLockService');
+const { seedSuperAdmin } = require('./scripts/seed-super-admin');
+const { lockPreviousDates } = require('./scripts/lock-previous-dates');
 
 const PORT = process.env.PORT || 5001;
 
@@ -31,7 +34,6 @@ app.listen(PORT, async () => {
 
     // Seed super admin on startup
     try {
-        const { seedSuperAdmin } = require('./scripts/seed-super-admin');
         await seedSuperAdmin();
     } catch (error) {
         logger.warn('⚠️  Warning: Failed to seed super admin:', error.message);
@@ -41,7 +43,6 @@ app.listen(PORT, async () => {
     // Lock any past dates that were missed by the on-demand auto-lock
     // (e.g. days when no one opened the app, or after a server restart gap)
     try {
-        const { lockPreviousDates } = require('./scripts/lock-previous-dates');
         await lockPreviousDates();
     } catch (error) {
         logger.warn('⚠️  Warning: Auto-lock on startup failed:', error.message);
@@ -50,8 +51,6 @@ app.listen(PORT, async () => {
 
     // Close the previous day soon after each 1 AM India time, without waiting for someone to open it.
     // (lockPreviousDates logs its own errors.)
-    const { lockPreviousDates } = require('./scripts/lock-previous-dates');
-    const { lastCutoff } = require('./services/autoLockService');
     let lockedFor = lastCutoff().day;
     setInterval(() => {
         const { day } = lastCutoff();

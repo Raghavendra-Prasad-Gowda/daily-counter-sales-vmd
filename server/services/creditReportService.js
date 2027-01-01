@@ -7,12 +7,13 @@
  */
 
 const prisma = require('../lib/prisma');
+const { getIndiaDate } = require('../utils/indiaDate');
 const AppError = require('../utils/AppError');
 const { parseDateParam } = require('../utils/validate');
 const { LEDGER_TYPES } = require('../utils/constants');
 const { parsePaging, buildPagination } = require('../utils/pagination');
 const { toPaise, fromPaise } = require('../utils/customerLedger');
-const { getIndiaDate, toDbDate, toDateString, ENTRY_INCLUDE, formatEntry } = require('./customerLedgerService');
+const { toDbDate, toDateString, ENTRY_INCLUDE, formatEntry } = require('./customerLedgerService');
 
 const STRICT_DATE = /^\d{4}-\d{2}-\d{2}$/;
 

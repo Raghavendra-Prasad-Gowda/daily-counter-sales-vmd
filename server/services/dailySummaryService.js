@@ -3,12 +3,13 @@
  */
 
 const prisma = require('../lib/prisma');
+const { getIndiaDate } = require('../utils/indiaDate');
 const AppError = require('../utils/AppError');
 const { parseDateParam } = require('../utils/validate');
 const { LEDGER_TYPES } = require('../utils/constants');
 const { parsePaging, buildPagination } = require('../utils/pagination');
 const { toPaise, fromPaise } = require('../utils/customerLedger');
-const { getIndiaDate, toDbDate, toDateString, ENTRY_INCLUDE } = require('./customerLedgerService');
+const { toDbDate, toDateString, ENTRY_INCLUDE } = require('./customerLedgerService');
 
 /**
  * Daily activity per customer: how much credit was given and how much was recovered on one day, and

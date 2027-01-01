@@ -16,6 +16,7 @@
  */
 
 const prisma = require('../lib/prisma');
+const { getIndiaDate } = require('../utils/indiaDate');
 const asyncHandler = require('../middleware/asyncHandler');
 const { auditedTransaction } = require('../utils/auditLine');
 const AppError = require('../utils/AppError');
@@ -29,7 +30,7 @@ const { recordBulkEntries } = require('../services/bulkEntryService');
 const { loadDailySummary, loadDailySummaryBySalesperson } = require('../services/dailySummaryService');
 const { loadCreditReport, reportDate } = require('../services/creditReportService');
 const {
-    getIndiaDate, toDbDate, ENTRY_INCLUDE, formatEntry, lockCustomer, recordLedgerEntry, changeLedgerEntry,
+    toDbDate, ENTRY_INCLUDE, formatEntry, lockCustomer, recordLedgerEntry, changeLedgerEntry,
     removeLedgerEntry, loadLedgerView
 } = require('../services/customerLedgerService');
 
