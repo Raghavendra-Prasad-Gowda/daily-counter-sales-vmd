@@ -21,7 +21,54 @@ const money = (d) => (d.entryType === 'PAYMENT' ? 'Customer payment' : d.entryTy
 /** `changed` is the audit line's comma separated list of fields whose value differs. */
 const didChange = (d, ...keys) => (d.changed ?? '').split(', ').some((key) => keys.includes(key));
 
+/** Credit or payment amounts from this many rupees get a card. LARGE_AMOUNT_ALERT overrides it; 0 turns it off. */
+const largeAmount = () => {
+    const set = process.env.LARGE_AMOUNT_ALERT?.trim();
+    const value = set ? Number(set) : NaN;
+    return value >= 0 ? value : 5000;
+};
+
+/** A new entry is routine unless it is old, big or more than the customer owed. One card names every reason. */
+const newEntry = (d, today) => {
+    const limit = largeAmount();
+    const reasons = [
+        d.businessDate < dayBefore(today) && 'backdated',
+        limit > 0 && Number(d.newAmount) >= limit && 'large amount',
+        d.excess && 'more than was owed'
+    ].filter(Boolean);
+    return reasons.length ? `${money(d)}: ${reasons.join(', ')}` : null;
+};
+
+const priceTitle = (d) => (
+    Number(d.newSellingPrice) < Number(d.newCostPrice) ? 'Selling price set below cost price' : 'Product price changed'
+);
+
+const FAILED_SIGN_INS = 5;
+const FAILED_WINDOW_MS = 10 * 60 * 1000;
+const failures = new Map(); // account → times of recent failed sign-ins
+
+/** True once, on the failure that makes it FAILED_SIGN_INS within the window for one account. */
+function repeatedFailure(account, now = Date.now()) {
+    for (const [key, times] of failures) {
+        if (now - times[times.length - 1] >= FAILED_WINDOW_MS) failures.delete(key);
+    }
+    const key = String(account ?? 'unknown').toLowerCase();
+    const recent = [...(failures.get(key) ?? []).filter((t) => now - t < FAILED_WINDOW_MS), now];
+    failures.set(key, recent);
+    return recent.length === FAILED_SIGN_INS;
+}
+
+const signInFailed = (d) => {
+    if (d.reason === 'account_inactive') return 'Sign-in attempt on a deactivated account';
+    return repeatedFailure(d.account) ? `${FAILED_SIGN_INS} failed sign-ins in 10 minutes` : null;
+};
+
 const rules = {
+    FAILED_LOGIN: signInFailed,
+    MFA_FAILED: signInFailed,
+    LEDGER_ENTRY_CREATED: newEntry,
+    // Only for the day that just ended: older days closed in a catch-up run are not news
+    AUTO_LOCKED: (d, today) => (d.unsubmitted && d.businessDate === dayBefore(today) ? 'Shift not submitted before the auto-lock' : null),
     USER_REGISTERED: always('User account created'),
     USER_UPDATED: (d) => (d.changed ? 'User account changed' : null),
     USER_DELETED: always('User account deleted'),
@@ -30,10 +77,10 @@ const rules = {
     MFA_DISABLED: always('Two-step sign-in (MFA) turned off'),
     MFA_REQUIRED_UNSET: always('Two-step sign-in (MFA) no longer required'),
     SETTINGS_UPDATED: always('App settings changed'),
-    RATE_CREATED: always('Product price changed'),
+    RATE_CREATED: priceTitle,
     RATE_UPDATED: (d) => (
         d.oldSellingPrice !== d.newSellingPrice || d.oldCostPrice !== d.newCostPrice || d.previousDate
-            ? 'Product price changed'
+            ? priceTitle(d)
             : null
     ),
     RATE_DEACTIVATED: always('Product price removed'),
@@ -56,6 +103,25 @@ const rules = {
 /** The card title for a change that should be checked, otherwise null. */
 function riskOf(action, details, today = indiaToday()) {
     return rules[action]?.(details, today) ?? null;
+}
+
+const GROUP_ABOVE = 3;
+
+/**
+ * Cards for the risky changes of one save: [{ title, details }]. A bulk entry with many of the same kind becomes one
+ * card listing them, so it cannot bury the other alerts.
+ */
+function groupRisks(risks) {
+    const byTitle = new Map();
+    for (const risk of risks) byTitle.set(risk.title, [...(byTitle.get(risk.title) ?? []), risk]);
+    return [...byTitle].flatMap(([title, group]) => {
+        if (group.length <= GROUP_ABOVE) return group;
+        const { user, role, businessDate } = group[0].details;
+        const lines = group.map(({ details: d }) => (
+            `${d.customer ?? d.product ?? `#${d.recordId}`}${d.newAmount === undefined ? '' : `: ₹${d.newAmount}`}`
+        ));
+        return [{ title: `${title} (${group.length} entries)`, details: { user, role, businessDate, lines } }];
+    });
 }
 
 /** Stock brought in on one saved row, from whichever shift column it uses. */
@@ -123,4 +189,4 @@ async function flagStockSave({ before, after, date, finalize, userId, role, shif
     }
 }
 
-module.exports = { riskOf, stockRiskOf, savedStock, flagStockSave };
+module.exports = { groupRisks, repeatedFailure, riskOf, stockRiskOf, savedStock, flagStockSave };

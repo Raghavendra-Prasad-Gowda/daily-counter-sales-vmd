@@ -83,3 +83,14 @@ test('wiping saved stock posts a card', async ({ request }) => {
   expect(res.status()).toBe(200);
   await posted('Saved stock received wiped');
 });
+
+test('five wrong passwords on one account post one card', async ({ request }) => {
+  ctx.mockPrisma.user.findUnique.mockResolvedValue(null);
+  for (let i = 0; i < 5; i += 1) {
+    expect((await request.post('/api/auth/login', { data: { username: 'intruder', password: 'nope-nope' } })).status()).toBe(401);
+  }
+  await posted('5 failed sign-ins in 10 minutes');
+  const found = cards('5 failed sign-ins in 10 minutes');
+  expect(found).toHaveLength(1);
+  expect(found[0].text).toContain('intruder');
+});

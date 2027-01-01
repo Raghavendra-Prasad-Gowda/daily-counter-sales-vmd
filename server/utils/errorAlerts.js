@@ -26,7 +26,7 @@ const APP_NAME = 'Daily Counter Sales - VMD';
 
 const ICONS = {
     Message: '📝', User: '👤', Path: '🔗', Time: '🕒', Duration: '⏱️', Server: '🖥️', Code: '🔖', Signal: '📶',
-    Account: '🔐', Changed: '✏️', Customer: '🧑', Product: '🧴', Shift: '🌅', Entry: '🧾', 'Paid by': '💳',
+    Account: '🔐', Changed: '✏️', Customer: '🧑', Product: '🧴', Shift: '🌅', 'Not submitted': '⏰', Entry: '🧾', 'Paid by': '💳',
     'Business date': '📅', 'Previous date': '↩️', Amount: '💰', 'Cost price': '💲', 'Selling price': '🏷️',
     Scope: '🔓', 'Entries deleted': '🗑️', Settings: '⚙️', Details: '⚠️',
     Page: '📄', 'App build': '📦', Device: '📱', 'Request body': '📤', 'Response body': '📥'
@@ -231,12 +231,13 @@ const change = (before, after) => [before, after].filter((v) => v !== undefined)
 /** A change someone should check: `title` comes from riskOf(), `d` holds the audit line's fields. */
 function buildRiskCard(title, d) {
     const values = [
-        ['User', `${d.user ?? 'unknown'} (${d.role ?? 'unknown'})`],
+        ['User', d.user ? `${d.user} (${d.role ?? 'unknown'})` : undefined],
         ['Account', d.account ? `${d.account}${d.accountRole ? ` (${d.accountRole})` : ''}` : undefined],
         ['Changed', d.changed],
         ['Customer', d.customer],
         ['Product', d.product],
         ['Shift', d.shift],
+        ['Not submitted', d.unsubmitted],
         ['Entry', d.entryType],
         ['Paid by', d.paymentMode],
         ['Business date', d.businessDate],
@@ -255,7 +256,7 @@ function buildRiskCard(title, d) {
         const text = escapeSlack(d.lines.join('\n').slice(0, 1000));
         blocks.push({ type: 'section', text: { type: 'mrkdwn', text: `${titled('Details')}\n${text}` } });
     }
-    blocks.push({ type: 'context', elements: [{ type: 'mrkdwn', text: 'Check that this change is genuine.' }] });
+    blocks.push({ type: 'context', elements: [{ type: 'mrkdwn', text: 'Check that this is genuine.' }] });
     blocks.push(...grafanaLink());
     return { text: `🚨 ${title}`, attachments: [{ color: '#e8710a', blocks }] };
 }

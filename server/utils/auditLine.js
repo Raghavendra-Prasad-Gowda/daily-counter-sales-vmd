@@ -13,7 +13,7 @@ const { AUDIT_MESSAGE } = require('../config/lokiTransport');
 const { SYSTEM_USER_ID } = require('./constants');
 const { refreshDailyTotals } = require('../services/dailyTotals');
 const { alertsEnabled, alertRisk } = require('./errorAlerts');
-const { riskOf } = require('./riskAlerts');
+const { riskOf, groupRisks } = require('./riskAlerts');
 
 // Lines of the transaction that is running, held until it commits.
 const held = new AsyncLocalStorage();
@@ -93,17 +93,32 @@ async function describe({ userId, action, tableName, recordId, oldValues, newVal
         ...(before.is_active === true && after.is_active === false && { deactivated: true }),
         ...(after.keys_updated && { settings: after.keys_updated.join(', ') }),
         reason: after.reason,
+        ...(after.excess_kept_as_advance && { excess: true }),
+        ...(after.unsubmitted_shifts?.length && { unsubmitted: after.unsubmitted_shifts.join(', ') }),
         scope: after.scope,
         entriesDeleted: after.entries_deleted
     };
 }
 
-/** The Loki line, and a Slack card when the change is a risky one. */
+/** Logs the Loki line and returns the Slack card to send when the change is a risky one, else null. */
 async function write(entry) {
     const line = await describe(entry);
     if (logger.shipsToLoki) logger.info(AUDIT_MESSAGE, line);
-    const risk = alertsEnabled && riskOf(entry.action, line);
-    if (risk) void alertRisk(risk, line);
+    const title = alertsEnabled && riskOf(entry.action, line);
+    return title ? { title, details: line } : null;
+}
+
+const failed = (err) => {
+    logger.warn(`Audit line failed: ${err.message}`);
+    return null;
+};
+
+/** Writes the lines of one save, then sends its cards together so a bulk save can be grouped. */
+function writeAll(entries) {
+    if (logger.shipsToLoki) refreshDailyTotals();
+    void Promise.all(entries.map((entry) => write(entry).catch(failed)))
+        .then((risks) => groupRisks(risks.filter(Boolean)).forEach(({ title, details }) => void alertRisk(title, details)))
+        .catch(failed);
 }
 
 /** Call once the audit record is saved. Never throws and never holds the request up. */
@@ -114,8 +129,7 @@ function auditLine(entry, { inTransaction = false } = {}) {
         queue.push(entry);
         return;
     }
-    if (logger.shipsToLoki) refreshDailyTotals();
-    void write(entry).catch((err) => logger.warn(`Audit line failed: ${err.message}`));
+    writeAll([entry]);
 }
 
 /**
@@ -125,7 +139,7 @@ function auditLine(entry, { inTransaction = false } = {}) {
 async function auditedTransaction(fn, options) {
     const queue = [];
     const result = await held.run(queue, async () => prisma.$transaction(fn, options));
-    queue.forEach((entry) => auditLine(entry));
+    if (queue.length) writeAll(queue);
     return result;
 }
 

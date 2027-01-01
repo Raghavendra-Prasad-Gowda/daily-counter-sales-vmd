@@ -403,6 +403,7 @@ npm run test:coverage          # same, with the coverage gate used in CI
 | `SLACK_ERROR_ALERTS_ENABLED` | No | Exactly `true` = the app posts Slack alert cards (see Alerts below) |
 | `SLACK_ALERT_WEBHOOK_URL` / `SLACK_WEBHOOK_URL` | No | Slack incoming webhook for those cards; the first wins |
 | `GRAFANA_DASHBOARD_URL` | No | Dashboard address; adds an "Open in Grafana" link to each card |
+| `LARGE_AMOUNT_ALERT` | No | Credit or payment amount (₹) that posts a Slack card. Default 5000; 0 turns it off |
 | `LOKI_ENV` | No | `env` label on Loki logs, to tell staging from production (default `NODE_ENV`) |
 
 ### Client (`client/.env`)
@@ -431,7 +432,7 @@ Supabase (PostgreSQL)
 
 **Auto-lock:** at 1 AM India every earlier date is closed for salespersons (day, and each shift's stock and customer credit), submitted or not; an admin unlock lasts until the next 1 AM. The rule is `server/services/autoLockService.js`, applied before salesperson writes, on lock reads, at startup and once a day. Idempotent.
 
-**Alerts:** Slack cards only (Grafana has no alert rules), on when `SLACK_ERROR_ALERTS_ENABLED=true` and a webhook is set. They cover every 4xx / 5xx response, server start and stop, frontend crashes, and risky changes. Normal daily entry stays quiet. Which change is risky is decided in one place, `server/utils/riskAlerts.js`, from the audit record: add a rule there, never a card call in a controller. Bodies are masked by `server/utils/maskBody.js`: add any new secret field name there.
+**Alerts:** Slack cards only (Grafana has no alert rules), on when `SLACK_ERROR_ALERTS_ENABLED=true` and a webhook is set. They cover every 4xx / 5xx response, server start and stop, frontend crashes, and risky changes (including backdated or large credit entries, repeated failed sign-ins and unsubmitted shifts). Normal daily entry stays quiet. Which change is risky is decided in one place, `server/utils/riskAlerts.js`, from the audit record: add a rule there, never a card call in a controller. Bodies are masked by `server/utils/maskBody.js`: add any new secret field name there.
 
 **Build version:** the git tag (falls back to `package.json` version) and short commit are shown in the sidebar footer and login page (`client/src/components/VersionTag.jsx`), in `GET /health` (`version`, `commit`, `builtAt`), boot logs and the Slack alert cards.
 - **Server:** `utils/version.js` reads `server/version.json` (written by `npm run build` via `scripts/write-version.js`, gitignored), else detects live from `RENDER_GIT_COMMIT` / git. `APP_VERSION` env overrides the tag.
