@@ -18,10 +18,10 @@ import {
     verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
+import { formatShiftTime } from '../utils/sheetFormat';
 
 const InventoryForm = ({
     date,
-    isAggregated = false,
     lockStatus = null,           // day-level lock
     shiftLocked = false,         // shift-level lock (finalized)
     userShift = null,            // the logged-in user's shift object (or null for admin)
@@ -68,20 +68,16 @@ const InventoryForm = ({
         const fetchData = async () => {
             setLoading(true);
             try {
-                const inventoryUrl = isAggregated
-                    ? `/api/inventory/daily/${date}/aggregate`
-                    : `/api/inventory/daily/${date}`;
-
                 const [productsRes, ratesRes, inventoryRes] = await Promise.all([
                     api.get('/api/products?active=true'),
                     api.get(`/api/rates?date=${date}`),
-                    api.get(inventoryUrl)
+                    api.get(`/api/inventory/daily/${date}`)
                 ]);
                 if (stale) return;
 
                 const productsData = productsRes.data;
                 const ratesData = ratesRes.data;
-                const inventoryData = isAggregated ? inventoryRes.data.products || [] : inventoryRes.data;
+                const inventoryData = inventoryRes.data;
 
                 const existingProductIds = new Set(inventoryData.map(i => i.product_id));
                 setInitialDbRowProductIds(existingProductIds);
@@ -100,10 +96,10 @@ const InventoryForm = ({
                 setRates(ratesMap);
 
                 // Determine shift capabilities from API response
-                if (!isAggregated && inventoryData.length > 0) {
+                if (inventoryData.length > 0) {
                     setHasRouteReturn(inventoryData[0].has_route_return ?? false);
                     setIsLastShift(inventoryData[0].is_last_shift ?? false);
-                } else if (!isAggregated && userShift) {
+                } else if (userShift) {
                     setHasRouteReturn(userShift.display_order > 1 && !(userShift.is_last_shift ?? false));
                     setIsLastShift(userShift.is_last_shift ?? false);
                 }
@@ -147,8 +143,8 @@ const InventoryForm = ({
 
         fetchData();
         return () => { stale = true; };
-        // eslint-disable-next-line react-hooks/exhaustive-deps -- reload only when the date or view changes, not on parent callback identity
-    }, [date, isAggregated]);
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- reload only when the date changes, not on parent callback identity
+    }, [date]);
 
     // Initialize category order
     useEffect(() => {
@@ -374,7 +370,7 @@ const InventoryForm = ({
     );
 
     // Form is disabled when: day-locked, shift finalized, or readOnly
-    const isDisabled = isAggregated || lockStatus?.is_locked || shiftLocked || readOnly;
+    const isDisabled = lockStatus?.is_locked || shiftLocked || readOnly;
 
     const groupedProducts = products.reduce((acc, product) => {
         const category = product.category?.name || 'Other';
@@ -383,7 +379,7 @@ const InventoryForm = ({
         return acc;
     }, {});
 
-    const hasNegativeValues = !isAggregated && products.some(p => {
+    const hasNegativeValues = products.some(p => {
         const d = inventory[p.id] || {};
         return parseFloat(d.stock_received) < 0 || parseFloat(d.stock_3pm_received) < 0 ||
             parseFloat(d.route_return) < 0 || parseFloat(d.night_stock) < 0;
@@ -392,34 +388,24 @@ const InventoryForm = ({
     // Column count for category header colspan
     // Product + Opening + StockReceived + [3PM Received] + [RouteReturn] + Total + Remaining + Sold + Price + Sales
     // hasRouteReturn is true only for midday: adds 2 extra cols (3PM + Returns)
-    const colCount = 8 + (hasRouteReturn ? 2 : 0) + (isAggregated ? 1 : 0); // +1 for profit if aggregated
+    const colCount = 8 + (hasRouteReturn ? 2 : 0);
 
     // Grand totals over ALL products, regardless of category collapse state
     let gtOpening = 0, gtReceived = 0, gt3pm = 0, gtRouteReturn = 0;
-    let gtFlow = 0, gtNightStock = 0, gtSoldQty = 0, gtSales = 0, gtProfit = 0;
+    let gtFlow = 0, gtNightStock = 0, gtSoldQty = 0, gtSales = 0;
     products.forEach(product => {
         const data = inventory[product.id] || {};
         gtOpening += parseFloat(openingStocks[product.id]) || 0;
         gtReceived += parseFloat(data.stock_received) || 0;
         gt3pm += parseFloat(data.stock_3pm_received) || 0;
         gtRouteReturn += parseFloat(data.route_return) || 0;
-        const { totalFlow, soldQty, totalCost, totalProfit } = calculateRow(product.id, data);
+        const { totalFlow, soldQty, totalCost } = calculateRow(product.id, data);
         gtFlow += totalFlow;
         gtNightStock += parseFloat(data.night_stock) || 0;
         gtSoldQty += soldQty;
         gtSales += totalCost;
-        gtProfit += totalProfit;
     });
 
-    // Format login_time (HH:MM) → "5AM" / "12PM" / "3PM"
-    const formatShiftTime = (loginTime) => {
-        if (!loginTime) return '';
-        const [h] = loginTime.split(':').map(Number);
-        if (h === 0) return '12AM';
-        if (h < 12) return `${h}AM`;
-        if (h === 12) return '12PM';
-        return `${h - 12}PM`;
-    };
     const shiftTimeLabel = userShift ? formatShiftTime(userShift.login_time) : '';
 
     return (
@@ -507,7 +493,7 @@ const InventoryForm = ({
                                 <ChevronsUp className="w-4 h-4" /> Collapse All
                             </button>
 
-                            {!isAggregated && !hideSaveButton && !shiftLocked && (
+                            {!hideSaveButton && !shiftLocked && (
                                 <>
                                     {/* Save (interim, no lock) */}
                                     <button
@@ -558,7 +544,7 @@ const InventoryForm = ({
                         <button onClick={collapseAll} className="flex items-center gap-2 px-4 py-2 bg-gray-50 text-gray-700 hover:bg-gray-100 rounded-lg text-sm font-medium border border-gray-200">
                             <ChevronsUp className="w-4 h-4" /> Collapse All
                         </button>
-                        {!isAggregated && !hideSaveButton && !shiftLocked && (
+                        {!hideSaveButton && !shiftLocked && (
                             <>
                                 <button onClick={() => setShowSaveConfirm(true)} disabled={saving || isDisabled}
                                     className="flex items-center gap-2 px-5 py-2.5 bg-gray-700 text-white hover:bg-gray-800 rounded-lg font-semibold shadow-md disabled:opacity-50">
@@ -631,12 +617,11 @@ const InventoryForm = ({
                                     const categoryProducts = categoryData.products;
                                     const isCollapsed = collapsedCategories[category];
 
-                                    let catAmount = 0, catProfit = 0, filledCount = 0;
+                                    let catAmount = 0, filledCount = 0;
                                     categoryProducts.forEach(product => {
                                         const data = inventory[product.id] || {};
-                                        const { totalCost, totalProfit } = calculateRow(product.id, data);
+                                        const { totalCost } = calculateRow(product.id, data);
                                         catAmount += totalCost;
-                                        catProfit += totalProfit;
                                         if (Object.values(data).some(v => parseFloat(v) > 0)) filledCount++;
                                     });
 
@@ -651,8 +636,6 @@ const InventoryForm = ({
                                                 filledCount={filledCount}
                                                 totalCount={categoryProducts.length}
                                                 categoryTotalAmount={catAmount}
-                                                categoryTotalProfit={catProfit}
-                                                isAggregated={isAggregated}
                                                 enableDragDrop={enableDragDrop}
                                                 sortableId={`cat-${category}`}
                                                 colSpan={colCount}
@@ -671,7 +654,6 @@ const InventoryForm = ({
                                                                 calculateRow={calculateRow}
                                                                 handleInputChange={handleInputChange}
                                                                 isDisabled={isDisabled}
-                                                                isAggregated={isAggregated}
                                                                 hasRouteReturn={hasRouteReturn}
                                                                 enableDragDrop={enableDragDrop}
                                                             />
@@ -693,28 +675,18 @@ const InventoryForm = ({
                                     <td className="px-4 py-2.5 text-center text-xs font-bold text-blue-100">
                                         {gtOpening.toFixed(2)}
                                     </td>
-                                    {isAggregated ? (
-                                        ['stock_5am', 'stock_12pm', 'stock_3pm', 'route_return'].map(field => (
-                                            <td key={field} className="px-4 py-2.5 text-center text-xs font-bold text-blue-100">
-                                                {products.reduce((s, p) => s + (parseFloat(inventory[p.id]?.[field]) || 0), 0).toFixed(2)}
-                                            </td>
-                                        ))
-                                    ) : (
-                                        <>
-                                            <td className="px-4 py-2.5 text-center text-xs font-bold text-blue-100">
-                                                {gtReceived.toFixed(2)}
-                                            </td>
-                                            {hasRouteReturn && (
-                                                <td className="px-4 py-2.5 text-center text-xs font-bold text-blue-100">
-                                                    {gt3pm.toFixed(2)}
-                                                </td>
-                                            )}
-                                            {hasRouteReturn && (
-                                                <td className="px-4 py-2.5 text-center text-xs font-bold text-blue-100">
-                                                    {gtRouteReturn.toFixed(2)}
-                                                </td>
-                                            )}
-                                        </>
+                                    <td className="px-4 py-2.5 text-center text-xs font-bold text-blue-100">
+                                        {gtReceived.toFixed(2)}
+                                    </td>
+                                    {hasRouteReturn && (
+                                        <td className="px-4 py-2.5 text-center text-xs font-bold text-blue-100">
+                                            {gt3pm.toFixed(2)}
+                                        </td>
+                                    )}
+                                    {hasRouteReturn && (
+                                        <td className="px-4 py-2.5 text-center text-xs font-bold text-blue-100">
+                                            {gtRouteReturn.toFixed(2)}
+                                        </td>
                                     )}
                                     <td className="px-4 py-2.5 text-center text-xs font-bold text-blue-200">
                                         {gtFlow.toFixed(2)}
@@ -731,11 +703,6 @@ const InventoryForm = ({
                                     <td className="px-4 py-2.5 text-center text-xs font-bold text-yellow-300 whitespace-nowrap">
                                         {gtSales.toLocaleString('en-IN', { style: 'currency', currency: 'INR' })}
                                     </td>
-                                    {isAggregated && (
-                                        <td className="px-4 py-2.5 text-center text-xs font-bold text-green-300 whitespace-nowrap">
-                                            {gtProfit.toLocaleString('en-IN', { style: 'currency', currency: 'INR' })}
-                                        </td>
-                                    )}
                                 </tr>
                             )}
                         </tbody>

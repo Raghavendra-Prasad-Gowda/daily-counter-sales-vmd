@@ -474,7 +474,6 @@ const Settings = () => {
                                 {/* Show the actual inventory table */}
                                 <InventoryForm
                                     date={today}
-                                    isAggregated={false}
                                     lockStatus={{ is_locked: false }}
                                     enableDragDrop={true}
                                     hideSaveButton={true}

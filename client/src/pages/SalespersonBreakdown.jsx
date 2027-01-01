@@ -5,35 +5,8 @@ import {
     Calendar, CheckCircle, Clock, AlertCircle, IndianRupee,
     Users, User, ChevronDown, ChevronRight, ChevronsDown, ChevronsUp
 } from 'lucide-react';
-import { getIndiaDate } from '../utils/dateUtils';
-
-const fmt = (val) => {
-    if (val === null || val === undefined) return '—';
-    const n = parseFloat(val);
-    return isNaN(n) ? '—' : n.toFixed(2);
-};
-
-const currency = (val) =>
-    (parseFloat(val) || 0).toLocaleString('en-IN', { style: 'currency', currency: 'INR' });
-
-const formatShiftTime = (loginTime) => {
-    if (!loginTime) return '';
-    const [h] = loginTime.split(':').map(Number);
-    if (h === 0) return '12AM';
-    if (h < 12) return `${h}AM`;
-    if (h === 12) return '12PM';
-    return `${h - 12}PM`;
-};
-
-const formatFinalizedAt = (ts) => {
-    if (!ts) return null;
-    const d = new Date(ts);
-    if (isNaN(d)) return null;
-    return d.toLocaleString('en-IN', {
-        day: '2-digit', month: 'short', year: 'numeric',
-        hour: '2-digit', minute: '2-digit', hour12: true
-    });
-};
+import { getIndiaDate, getIndiaMinutesOfDay } from '../utils/dateUtils';
+import { formatQty, formatAmount, formatShiftTime, formatFinalizedAt } from '../utils/sheetFormat';
 
 const SalespersonBreakdown = () => {
     const today = getIndiaDate();
@@ -59,12 +32,7 @@ const SalespersonBreakdown = () => {
                 setUsers(nonAdmins);
 
                 // Auto-select salesperson based on current India time
-                const now = new Date();
-                const indiaStr = now.toLocaleString('en-US', {
-                    timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false
-                });
-                const [h, m] = indiaStr.split(':').map(Number);
-                const totalMins = h * 60 + m;
+                const totalMins = getIndiaMinutesOfDay();
 
                 // 5:00 AM–10:00 AM → morning (index 0)
                 // 10:01 AM–3:00 PM → midday (index 1)
@@ -266,7 +234,7 @@ const SalespersonBreakdown = () => {
                                     <div key={shift.shift_id} className="bg-white/20 rounded-xl px-4 py-3 md:px-5 min-w-[140px] md:min-w-[150px]">
                                         <p className="text-sm text-blue-100 font-medium">{shift.shift_name}</p>
                                         <p className="text-xs text-blue-200 mb-1">{shift.user_names?.join(', ') || '—'}</p>
-                                        <p className="text-xl font-bold">{currency(shiftSales)}</p>
+                                        <p className="text-xl font-bold">{formatAmount(shiftSales)}</p>
                                     </div>
                                 );
                             })}
@@ -275,11 +243,11 @@ const SalespersonBreakdown = () => {
                         <div className="flex flex-wrap gap-3 md:gap-4 pt-4 border-t border-white/20">
                             <div className="bg-yellow-500 rounded-xl px-4 py-3 md:px-5 min-w-[140px] md:min-w-[150px]">
                                 <p className="text-sm text-yellow-100 font-medium">Total Sales</p>
-                                <p className="text-xl font-bold">{currency(totalSales)}</p>
+                                <p className="text-xl font-bold">{formatAmount(totalSales)}</p>
                             </div>
                             <div className="bg-green-600 rounded-xl px-4 py-3 md:px-5 min-w-[140px] md:min-w-[150px]">
                                 <p className="text-sm text-green-100 font-medium">Total Profit</p>
-                                <p className="text-xl font-bold">{currency(totalProfit)}</p>
+                                <p className="text-xl font-bold">{formatAmount(totalProfit)}</p>
                             </div>
                         </div>
                     </div>
@@ -292,7 +260,7 @@ const SalespersonBreakdown = () => {
                         // +1 for Profit column, +2 for route_return columns if applicable
                         const colCount = 10 + (shift.has_route_return ? 2 : 0);
                         const tableKey = shift.shift_id;
-                        const finalizedLabel = formatFinalizedAt(shift.finalized_at);
+                        const finalizedLabel = formatFinalizedAt(shift.finalized_at, { withYear: true });
 
                         let shiftSales = 0, shiftProfit = 0;
                         let gtOpening = 0, gtIntake = 0, gtIntake3pm = 0, gtRouteReturn = 0;
@@ -346,11 +314,11 @@ const SalespersonBreakdown = () => {
                                     <div className="flex flex-wrap items-center gap-2">
                                         <div className="bg-white/20 rounded-xl px-4 py-2 text-center">
                                             <p className="text-white/70 text-xs font-medium">Sales</p>
-                                            <p className="text-white font-bold text-base">{currency(shiftSales)}</p>
+                                            <p className="text-white font-bold text-base">{formatAmount(shiftSales)}</p>
                                         </div>
                                         <div className="bg-white/20 rounded-xl px-4 py-2 text-center">
                                             <p className="text-white/70 text-xs font-medium">Profit</p>
-                                            <p className="text-white font-bold text-base">{currency(shiftProfit)}</p>
+                                            <p className="text-white font-bold text-base">{formatAmount(shiftProfit)}</p>
                                         </div>
                                         {shift.is_finalized ? (
                                             <span className="bg-white/20 text-white text-xs font-semibold px-3 py-1.5 rounded-full">
@@ -429,8 +397,8 @@ const SalespersonBreakdown = () => {
                                                                         <span className="text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full font-normal normal-case ml-1">{catData.products.length} items</span>
                                                                     </div>
                                                                     <div className="flex gap-2">
-                                                                        <span className="text-xs bg-yellow-100 text-yellow-800 px-3 py-1 rounded-full font-semibold normal-case">Sales: {currency(catSales)}</span>
-                                                                        <span className="text-xs bg-green-100 text-green-800 px-3 py-1 rounded-full font-semibold normal-case">Profit: {currency(catProfit)}</span>
+                                                                        <span className="text-xs bg-yellow-100 text-yellow-800 px-3 py-1 rounded-full font-semibold normal-case">Sales: {formatAmount(catSales)}</span>
+                                                                        <span className="text-xs bg-green-100 text-green-800 px-3 py-1 rounded-full font-semibold normal-case">Profit: {formatAmount(catProfit)}</span>
                                                                     </div>
                                                                 </div>
                                                             </td>
@@ -446,20 +414,20 @@ const SalespersonBreakdown = () => {
                                                                         <span className="block">{product.product_name}</span>
                                                                         {product.unit && <span className="block text-xs text-gray-500">{product.unit}</span>}
                                                                     </td>
-                                                                    <td className="px-4 py-2 text-center text-sm font-bold text-teal-700 bg-teal-50 border-b border-gray-200">{fmt(sd?.opening)}</td>
-                                                                    <td className="px-4 py-2 text-center text-sm text-gray-700 border-b border-gray-200">{fmt(sd?.intake)}</td>
+                                                                    <td className="px-4 py-2 text-center text-sm font-bold text-teal-700 bg-teal-50 border-b border-gray-200">{formatQty(sd?.opening)}</td>
+                                                                    <td className="px-4 py-2 text-center text-sm text-gray-700 border-b border-gray-200">{formatQty(sd?.intake)}</td>
                                                                     {shift.has_route_return && (
-                                                                        <td className="px-4 py-2 text-center text-sm text-gray-700 border-b border-gray-200">{fmt(sd?.intake_3pm)}</td>
+                                                                        <td className="px-4 py-2 text-center text-sm text-gray-700 border-b border-gray-200">{formatQty(sd?.intake_3pm)}</td>
                                                                     )}
                                                                     {shift.has_route_return && (
-                                                                        <td className="px-4 py-2 text-center text-sm text-gray-700 border-b border-gray-200">{fmt(sd?.route_return)}</td>
+                                                                        <td className="px-4 py-2 text-center text-sm text-gray-700 border-b border-gray-200">{formatQty(sd?.route_return)}</td>
                                                                     )}
-                                                                    <td className="px-4 py-2 text-center text-sm font-bold text-blue-600 bg-blue-50 border-b border-gray-200">{fmt(sd?.total_flow)}</td>
-                                                                    <td className="px-4 py-2 text-center text-sm text-gray-600 border-b border-gray-200">{fmt(sd?.night_stock)}</td>
-                                                                    <td className={clsx('px-4 py-2 text-center text-sm font-bold bg-orange-50 border-b border-gray-200', soldQty < 0 ? 'text-red-600' : 'text-orange-700')}>{fmt(sd?.sold_qty)}</td>
-                                                                    <td className="px-4 py-2 text-center text-sm font-bold text-gray-700 bg-purple-50 border-b border-gray-200">{fmt(product.selling_price)}</td>
-                                                                    <td className="px-4 py-2 text-center text-sm font-bold text-gray-900 bg-yellow-50 border-b border-gray-200 whitespace-nowrap">{currency(rowSales)}</td>
-                                                                    <td className="px-4 py-2 text-center text-sm font-bold text-green-700 bg-green-50 border-b border-gray-200 whitespace-nowrap">{currency(rowProfit)}</td>
+                                                                    <td className="px-4 py-2 text-center text-sm font-bold text-blue-600 bg-blue-50 border-b border-gray-200">{formatQty(sd?.total_flow)}</td>
+                                                                    <td className="px-4 py-2 text-center text-sm text-gray-600 border-b border-gray-200">{formatQty(sd?.night_stock)}</td>
+                                                                    <td className={clsx('px-4 py-2 text-center text-sm font-bold bg-orange-50 border-b border-gray-200', soldQty < 0 ? 'text-red-600' : 'text-orange-700')}>{formatQty(sd?.sold_qty)}</td>
+                                                                    <td className="px-4 py-2 text-center text-sm font-bold text-gray-700 bg-purple-50 border-b border-gray-200">{formatQty(product.selling_price)}</td>
+                                                                    <td className="px-4 py-2 text-center text-sm font-bold text-gray-900 bg-yellow-50 border-b border-gray-200 whitespace-nowrap">{formatAmount(rowSales)}</td>
+                                                                    <td className="px-4 py-2 text-center text-sm font-bold text-green-700 bg-green-50 border-b border-gray-200 whitespace-nowrap">{formatAmount(rowProfit)}</td>
                                                                 </tr>
                                                             );
                                                         })}
@@ -502,10 +470,10 @@ const SalespersonBreakdown = () => {
                                                         —
                                                     </td>
                                                     <td className="px-4 py-2.5 text-center text-xs font-bold text-yellow-300 whitespace-nowrap">
-                                                        {currency(shiftSales)}
+                                                        {formatAmount(shiftSales)}
                                                     </td>
                                                     <td className="px-4 py-2.5 text-center text-xs font-bold text-green-300 whitespace-nowrap">
-                                                        {currency(shiftProfit)}
+                                                        {formatAmount(shiftProfit)}
                                                     </td>
                                                 </tr>
                                             )}

@@ -6,25 +6,7 @@ import {
     ChevronDown, ChevronRight, ChevronsDown, ChevronsUp
 } from 'lucide-react';
 import { getIndiaDate } from '../utils/dateUtils';
-
-const fmt = (val) => {
-    if (val === null || val === undefined) return '—';
-    const n = parseFloat(val);
-    return isNaN(n) ? '—' : n.toFixed(2);
-};
-
-const currency = (val) =>
-    (parseFloat(val) || 0).toLocaleString('en-IN', { style: 'currency', currency: 'INR' });
-
-const formatFinalizedAt = (ts) => {
-    if (!ts) return null;
-    const d = new Date(ts);
-    if (isNaN(d)) return null;
-    return d.toLocaleString('en-IN', {
-        day: '2-digit', month: 'short',
-        hour: '2-digit', minute: '2-digit', hour12: true
-    });
-};
+import { formatQty, formatAmount, formatFinalizedAt } from '../utils/sheetFormat';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // ShiftStatusBar
@@ -212,7 +194,7 @@ const AggregatedInventory = () => {
                             <div key={shift.shift_id} className="bg-white/20 rounded-xl px-4 py-3 md:px-5 min-w-[140px] md:min-w-[150px]">
                                 <p className="text-sm text-blue-100 font-medium">{shift.shift_name}</p>
                                 <p className="text-xs text-blue-200 mb-1">{shift.user_names?.join(', ') || '—'}</p>
-                                <p className="text-xl font-bold">{currency(shift.sales)}</p>
+                                <p className="text-xl font-bold">{formatAmount(shift.sales)}</p>
                             </div>
                         ))}
                     </div>
@@ -220,11 +202,11 @@ const AggregatedInventory = () => {
                     <div className="flex flex-wrap gap-3 md:gap-4 pt-4 border-t border-white/20">
                         <div className="bg-yellow-500 rounded-xl px-4 py-3 md:px-5 min-w-[140px] md:min-w-[150px]">
                             <p className="text-sm text-yellow-100 font-medium">Total Sales</p>
-                            <p className="text-xl font-bold">{currency(totalSales)}</p>
+                            <p className="text-xl font-bold">{formatAmount(totalSales)}</p>
                         </div>
                         <div className="bg-green-600 rounded-xl px-4 py-3 md:px-5 min-w-[140px] md:min-w-[150px]">
                             <p className="text-sm text-green-100 font-medium">Total Profit</p>
-                            <p className="text-xl font-bold">{currency(totalProfit)}</p>
+                            <p className="text-xl font-bold">{formatAmount(totalProfit)}</p>
                         </div>
                     </div>
                 </div>
@@ -324,10 +306,10 @@ const AggregatedInventory = () => {
                                                             </div>
                                                             <div className="flex gap-3">
                                                                 <span className="text-xs bg-yellow-100 text-yellow-800 px-3 py-1 rounded-full font-semibold normal-case">
-                                                                    Sales: {currency(catData.sales)}
+                                                                    Sales: {formatAmount(catData.sales)}
                                                                 </span>
                                                                 <span className="text-xs bg-green-100 text-green-800 px-3 py-1 rounded-full font-semibold normal-case">
-                                                                    Profit: {currency(catData.profit)}
+                                                                    Profit: {formatAmount(catData.profit)}
                                                                 </span>
                                                             </div>
                                                         </div>
@@ -344,7 +326,7 @@ const AggregatedInventory = () => {
                                                                 {product.unit && <span className="block text-xs text-gray-500">{product.unit}</span>}
                                                             </td>
                                                             <td className="px-4 py-2 text-center text-sm text-gray-700 border-b border-gray-200">
-                                                                {fmt(
+                                                                {formatQty(
                                                                     (parseFloat(product.day_opening) || 0) +
                                                                     (parseFloat(product.total_intake) || 0) +
                                                                     (parseFloat(product.total_route_return) || 0)
@@ -354,22 +336,22 @@ const AggregatedInventory = () => {
                                                                 'px-4 py-2 text-center text-sm font-bold bg-orange-50 border-b border-gray-200',
                                                                 sold < 0 ? 'text-red-600' : 'text-orange-700'
                                                             )}>
-                                                                {fmt(product.total_sold)}
+                                                                {formatQty(product.total_sold)}
                                                             </td>
                                                             <td className="px-4 py-2 text-center text-sm font-bold border-b border-gray-200">
                                                                 {allShiftsFinalized
-                                                                    ? <span className="text-teal-700 bg-teal-50 px-2 py-0.5 rounded">{fmt(product.final_night_stock)}</span>
+                                                                    ? <span className="text-teal-700 bg-teal-50 px-2 py-0.5 rounded">{formatQty(product.final_night_stock)}</span>
                                                                     : <span className="text-amber-600 bg-amber-50 px-2 py-0.5 rounded text-xs">Pending</span>
                                                                 }
                                                             </td>
                                                             <td className="px-4 py-2 text-center text-sm font-bold text-gray-700 bg-purple-50 border-b border-gray-200">
-                                                                {fmt(product.selling_price)}
+                                                                {formatQty(product.selling_price)}
                                                             </td>
                                                             <td className="px-4 py-2 text-center text-sm font-bold text-gray-900 bg-yellow-50 border-b border-gray-200 whitespace-nowrap">
-                                                                {currency(product.total_sales)}
+                                                                {formatAmount(product.total_sales)}
                                                             </td>
                                                             <td className="px-4 py-2 text-center text-sm font-bold text-green-700 bg-green-50 border-b border-gray-200 whitespace-nowrap">
-                                                                {currency(product.total_profit)}
+                                                                {formatAmount(product.total_profit)}
                                                             </td>
                                                         </tr>
                                                     );
@@ -400,10 +382,10 @@ const AggregatedInventory = () => {
                                                 —
                                             </td>
                                             <td className="px-4 py-2.5 text-center text-xs font-bold text-yellow-300 whitespace-nowrap">
-                                                {currency(totalSales)}
+                                                {formatAmount(totalSales)}
                                             </td>
                                             <td className="px-4 py-2.5 text-center text-xs font-bold text-green-300 whitespace-nowrap">
-                                                {currency(totalProfit)}
+                                                {formatAmount(totalProfit)}
                                             </td>
                                         </tr>
                                     )}

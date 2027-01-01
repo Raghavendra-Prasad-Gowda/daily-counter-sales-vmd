@@ -343,24 +343,6 @@ describe('InventoryForm — locked and read-only states', () => {
   });
 });
 
-describe('InventoryForm — aggregated view', () => {
-  it('is read-only: no save buttons, every input disabled', async () => {
-    api.get.mockImplementation((url) => {
-      if (url.startsWith('/api/products')) return resolved(products());
-      if (url.startsWith('/api/rates')) return resolved(rates());
-      return resolved({ products: [{ product_id: 1, opening_stock: 10, stock_5am: 20, stock_12pm: 8, stock_3pm: 2, route_return: 1, night_stock: 5 }] });
-    });
-    const p = props({ isAggregated: true, userShift: null });
-    render(<InventoryForm {...p} />);
-    await screen.findByText('TOTALS');
-    // category rows are rendered by an effect after the first data render (same wait as mount())
-    await waitFor(() => expect(document.querySelector('tr[id^="category-"]')).toBeTruthy());
-    expect(api.get).toHaveBeenCalledWith('/api/inventory/daily/2026-04-03/aggregate');
-    expect(screen.queryByRole('button', { name: /^save$/i })).not.toBeInTheDocument();
-    expect(within(rowOf('Toned')).getAllByRole('spinbutton').every((i) => i.disabled)).toBe(true);
-  });
-});
-
 describe('InventoryForm — layout editor (admin)', () => {
   const layoutProps = () => ({ enableDragDrop: true, showLayoutSaveButton: true, hideSaveButton: true, readOnly: true, onSaveLayout: vi.fn() });
 

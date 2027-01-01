@@ -9,15 +9,7 @@ import DateRangePicker from '../components/DateRangePicker';
 import CustomerCreditReport from '../components/CustomerCreditReport';
 import CustomerStatementReport from '../components/CustomerStatementReport';
 import { getYesterday } from '../utils/dateUtils';
-
-const fmt = (v) => {
-    if (v === null || v === undefined) return '—';
-    const n = parseFloat(v);
-    return isNaN(n) ? '—' : n.toFixed(2);
-};
-
-const currency = (v) =>
-    (parseFloat(v) || 0).toLocaleString('en-IN', { style: 'currency', currency: 'INR' });
+import { formatQty, formatAmount } from '../utils/sheetFormat';
 
 const buildDateLabel = (fromDate, toDate) => {
     if (fromDate === toDate) {
@@ -37,12 +29,12 @@ const SummaryBanner = ({ title, totalSales, totalProfit, meta }) => (
         <div className="flex flex-wrap gap-3 md:gap-4">
             <div className="bg-yellow-500 rounded-xl px-4 py-3 md:px-5 min-w-[140px] md:min-w-[150px]">
                 <p className="text-sm text-yellow-100 font-medium">Total Sales</p>
-                <p className="text-xl font-bold">{currency(totalSales)}</p>
+                <p className="text-xl font-bold">{formatAmount(totalSales)}</p>
                 {meta && <p className="text-xs text-yellow-200 mt-1">{meta}</p>}
             </div>
             <div className="bg-green-600 rounded-xl px-4 py-3 md:px-5 min-w-[140px] md:min-w-[150px]">
                 <p className="text-sm text-green-100 font-medium">Total Profit</p>
-                <p className="text-xl font-bold">{currency(totalProfit)}</p>
+                <p className="text-xl font-bold">{formatAmount(totalProfit)}</p>
             </div>
         </div>
     </div>
@@ -85,10 +77,10 @@ const CategoryRow = ({ name, count, catSales, catProfit, colSpan }) => (
                 </div>
                 <div className="flex flex-wrap gap-2">
                     <span className="text-xs bg-yellow-100 text-yellow-800 px-3 py-1 rounded-full font-semibold normal-case">
-                        Sales: {currency(catSales)}
+                        Sales: {formatAmount(catSales)}
                     </span>
                     <span className="text-xs bg-green-100 text-green-800 px-3 py-1 rounded-full font-semibold normal-case">
-                        Profit: {currency(catProfit)}
+                        Profit: {formatAmount(catProfit)}
                     </span>
                 </div>
             </div>
@@ -126,8 +118,8 @@ const PrintCounterReport = ({ data, grouped, dateLabel, isSingleDay }) => {
                         <p style={P.sub}>{dateLabel}</p>
                     </div>
                     <div style={P.totals}>
-                        <div><strong>Total Sales:</strong> {currency(data.totalAmount)}</div>
-                        <div><strong>Total Profit:</strong> {currency(data.totalProfit)}</div>
+                        <div><strong>Total Sales:</strong> {formatAmount(data.totalAmount)}</div>
+                        <div><strong>Total Profit:</strong> {formatAmount(data.totalProfit)}</div>
                     </div>
                 </div>
 
@@ -154,7 +146,7 @@ const PrintCounterReport = ({ data, grouped, dateLabel, isSingleDay }) => {
                                         <td colSpan={cols} style={P.catTd}>
                                             {cat.name} &nbsp;({cat.items.length} items)
                                             <span style={{ float: 'right', fontWeight: '600', fontSize: '10px' }}>
-                                                Sales: {currency(catSales)} &nbsp;|&nbsp; Profit: {currency(catProfit)}
+                                                Sales: {formatAmount(catSales)} &nbsp;|&nbsp; Profit: {formatAmount(catProfit)}
                                             </span>
                                         </td>
                                     </tr>
@@ -164,12 +156,12 @@ const PrintCounterReport = ({ data, grouped, dateLabel, isSingleDay }) => {
                                                 <strong>{item.productType || item.productName}</strong>
                                                 {item.unit && <span style={{ color: '#666', fontSize: '9px' }}> ({item.unit})</span>}
                                             </td>
-                                            <td style={P.td()}>{fmt(item.total_flow)}</td>
-                                            <td style={{ ...P.td(), fontWeight: '700' }}>{fmt(item.sold_qty)}</td>
-                                            {isSingleDay && <td style={P.td()}>{fmt(item.night_stock)}</td>}
-                                            <td style={P.td()}>{fmt(item.price)}</td>
-                                            <td style={{ ...P.td(), fontWeight: '700' }}>{currency(item.total_sales)}</td>
-                                            <td style={P.td()}>{currency(item.total_profit)}</td>
+                                            <td style={P.td()}>{formatQty(item.total_flow)}</td>
+                                            <td style={{ ...P.td(), fontWeight: '700' }}>{formatQty(item.sold_qty)}</td>
+                                            {isSingleDay && <td style={P.td()}>{formatQty(item.night_stock)}</td>}
+                                            <td style={P.td()}>{formatQty(item.price)}</td>
+                                            <td style={{ ...P.td(), fontWeight: '700' }}>{formatAmount(item.total_sales)}</td>
+                                            <td style={P.td()}>{formatAmount(item.total_profit)}</td>
                                         </tr>
                                     ))}
                                 </React.Fragment>
@@ -179,8 +171,8 @@ const PrintCounterReport = ({ data, grouped, dateLabel, isSingleDay }) => {
                     <tfoot>
                         <tr style={P.foot}>
                             <td colSpan={isSingleDay ? 5 : 4} style={P.footTd('right')}>GRAND TOTAL</td>
-                            <td style={P.footTd()}>{currency(data.totalAmount)}</td>
-                            <td style={P.footTd()}>{currency(data.totalProfit)}</td>
+                            <td style={P.footTd()}>{formatAmount(data.totalAmount)}</td>
+                            <td style={P.footTd()}>{formatAmount(data.totalProfit)}</td>
                         </tr>
                     </tfoot>
                 </table>
@@ -202,8 +194,8 @@ const PrintSalespersonReport = ({ sp, grouped, dateLabel, username }) => {
                         <p style={P.sub}>{dateLabel}</p>
                     </div>
                     <div style={P.totals}>
-                        <div><strong>Total Sales:</strong> {currency(sp.totalSales)}</div>
-                        <div><strong>Total Profit:</strong> {currency(sp.totalProfit)}</div>
+                        <div><strong>Total Sales:</strong> {formatAmount(sp.totalSales)}</div>
+                        <div><strong>Total Profit:</strong> {formatAmount(sp.totalProfit)}</div>
                     </div>
                 </div>
 
@@ -228,7 +220,7 @@ const PrintSalespersonReport = ({ sp, grouped, dateLabel, username }) => {
                                         <td colSpan={5} style={P.catTd}>
                                             {cat.name} &nbsp;({cat.products.length} items)
                                             <span style={{ float: 'right', fontWeight: '600', fontSize: '10px' }}>
-                                                Sales: {currency(catSales)} &nbsp;|&nbsp; Profit: {currency(catProfit)}
+                                                Sales: {formatAmount(catSales)} &nbsp;|&nbsp; Profit: {formatAmount(catProfit)}
                                             </span>
                                         </td>
                                     </tr>
@@ -238,10 +230,10 @@ const PrintSalespersonReport = ({ sp, grouped, dateLabel, username }) => {
                                                 <strong>{p.productName}</strong>
                                                 {p.unit && <span style={{ color: '#666', fontSize: '9px' }}> ({p.unit})</span>}
                                             </td>
-                                            <td style={{ ...P.td(), fontWeight: '700' }}>{fmt(p.sold_qty)}</td>
-                                            <td style={P.td()}>{fmt(p.price)}</td>
-                                            <td style={{ ...P.td(), fontWeight: '700' }}>{currency(p.total_sales)}</td>
-                                            <td style={P.td()}>{currency(p.total_profit)}</td>
+                                            <td style={{ ...P.td(), fontWeight: '700' }}>{formatQty(p.sold_qty)}</td>
+                                            <td style={P.td()}>{formatQty(p.price)}</td>
+                                            <td style={{ ...P.td(), fontWeight: '700' }}>{formatAmount(p.total_sales)}</td>
+                                            <td style={P.td()}>{formatAmount(p.total_profit)}</td>
                                         </tr>
                                     ))}
                                 </React.Fragment>
@@ -251,8 +243,8 @@ const PrintSalespersonReport = ({ sp, grouped, dateLabel, username }) => {
                     <tfoot>
                         <tr style={P.foot}>
                             <td colSpan={3} style={P.footTd('right')}>GRAND TOTAL</td>
-                            <td style={P.footTd()}>{currency(sp.totalSales)}</td>
-                            <td style={P.footTd()}>{currency(sp.totalProfit)}</td>
+                            <td style={P.footTd()}>{formatAmount(sp.totalSales)}</td>
+                            <td style={P.footTd()}>{formatAmount(sp.totalProfit)}</td>
                         </tr>
                     </tfoot>
                 </table>
@@ -412,27 +404,27 @@ const CounterSalesReport = () => {
                                                                 {item.unit && <span className="block text-xs text-gray-500">{item.unit}</span>}
                                                             </td>
                                                             <td className="px-4 py-2 text-center text-sm text-gray-700 border-b border-gray-200">
-                                                                {fmt(item.total_flow)}
+                                                                {formatQty(item.total_flow)}
                                                             </td>
                                                             <td className={clsx(
                                                                 'px-4 py-2 text-center text-sm font-bold bg-orange-50 border-b border-gray-200',
                                                                 sold < 0 ? 'text-red-600' : 'text-orange-700'
                                                             )}>
-                                                                {fmt(item.sold_qty)}
+                                                                {formatQty(item.sold_qty)}
                                                             </td>
                                                             {isSingleDay && (
                                                                 <td className="px-4 py-2 text-center text-sm font-bold text-teal-700 bg-teal-50 border-b border-gray-200">
-                                                                    {fmt(item.night_stock)}
+                                                                    {formatQty(item.night_stock)}
                                                                 </td>
                                                             )}
                                                             <td className="px-4 py-2 text-center text-sm font-bold text-gray-700 bg-purple-50 border-b border-gray-200">
-                                                                {fmt(item.price)}
+                                                                {formatQty(item.price)}
                                                             </td>
                                                             <td className="px-4 py-2 text-center text-sm font-bold text-gray-900 bg-yellow-50 border-b border-gray-200 whitespace-nowrap">
-                                                                {currency(item.total_sales)}
+                                                                {formatAmount(item.total_sales)}
                                                             </td>
                                                             <td className="px-4 py-2 text-center text-sm font-bold text-green-700 bg-green-50 border-b border-gray-200 whitespace-nowrap">
-                                                                {currency(item.total_profit)}
+                                                                {formatAmount(item.total_profit)}
                                                             </td>
                                                         </tr>
                                                     );
@@ -636,16 +628,16 @@ const SalespersonReport = () => {
                                                                 'px-4 py-2 text-center text-sm font-bold bg-orange-50 border-b border-gray-200',
                                                                 sold < 0 ? 'text-red-600' : 'text-orange-700'
                                                             )}>
-                                                                {fmt(p.sold_qty)}
+                                                                {formatQty(p.sold_qty)}
                                                             </td>
                                                             <td className="px-4 py-2 text-center text-sm font-bold text-gray-700 bg-purple-50 border-b border-gray-200">
-                                                                {fmt(p.price)}
+                                                                {formatQty(p.price)}
                                                             </td>
                                                             <td className="px-4 py-2 text-center text-sm font-bold text-gray-900 bg-yellow-50 border-b border-gray-200 whitespace-nowrap">
-                                                                {currency(p.total_sales)}
+                                                                {formatAmount(p.total_sales)}
                                                             </td>
                                                             <td className="px-4 py-2 text-center text-sm font-bold text-green-700 bg-green-50 border-b border-gray-200 whitespace-nowrap">
-                                                                {currency(p.total_profit)}
+                                                                {formatAmount(p.total_profit)}
                                                             </td>
                                                         </tr>
                                                     );

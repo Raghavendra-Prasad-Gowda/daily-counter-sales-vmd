@@ -52,3 +52,11 @@ export const formatShortDate = (dateString) => {
         day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC'
     });
 };
+
+/**
+ * Returns the minutes since midnight in India right now (e.g. 05:00 → 300).
+ */
+export const getIndiaMinutesOfDay = () => {
+    const [h, m] = new Date().toLocaleTimeString('en-GB', { timeZone: 'Asia/Kolkata' }).split(':').map(Number);
+    return h * 60 + m;
+};

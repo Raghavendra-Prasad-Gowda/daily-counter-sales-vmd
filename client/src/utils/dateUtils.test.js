@@ -3,7 +3,7 @@
  * Time is frozen with fake timers so the assertions are exact.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { getIndiaDate, getMonthStart, getYesterday, formatDateDisplay, formatShortDate } from './dateUtils';
+import { getIndiaDate, getMonthStart, getYesterday, formatDateDisplay, formatShortDate, getIndiaMinutesOfDay } from './dateUtils';
 
 afterEach(() => vi.useRealTimers());
 
@@ -93,5 +93,19 @@ describe('formatShortDate', () => {
   it('returns N/A for empty values', () => {
     expect(formatShortDate('')).toBe('N/A');
     expect(formatShortDate(undefined)).toBe('N/A');
+  });
+});
+
+describe('getIndiaMinutesOfDay', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it.each([
+    ['2026-04-02T18:30:00Z', 0],      // midnight in India
+    ['2026-04-02T23:30:00Z', 300],    // 05:00
+    ['2026-04-03T18:29:00Z', 1439],   // 23:59
+  ])('at %s is %i minutes', (instant, minutes) => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(instant));
+    expect(getIndiaMinutesOfDay()).toBe(minutes);
   });
 });

@@ -20,8 +20,8 @@ const inTable = (ui, ids = ['Milk', 1]) =>
 
 const headerProps = (over = {}) => ({
   category: 'Milk', categoryProducts: [{ id: 1 }, { id: 2 }, { id: 3 }], isCollapsed: false, onToggle: vi.fn(),
-  completionPercentage: 66.6, filledCount: 2, totalCount: 3, categoryTotalAmount: 1234.5, categoryTotalProfit: 300,
-  isAggregated: false, ...over,
+  completionPercentage: 66.6, filledCount: 2, totalCount: 3, categoryTotalAmount: 1234.5,
+  ...over,
 });
 
 describe('SortableCategoryHeader', () => {
@@ -33,7 +33,7 @@ describe('SortableCategoryHeader', () => {
     expect(container.querySelector('tr#category-Milk')).toBeInTheDocument();
   });
 
-  it('entry mode shows completion progress and hides profit', () => {
+  it('shows completion progress and no profit', () => {
     inTable(<SortableCategoryHeader {...headerProps()} />);
     expect(screen.getByText('2/3 filled (67%)')).toBeInTheDocument();
     expect(screen.queryByText(/Profit:/)).not.toBeInTheDocument();
@@ -48,12 +48,6 @@ describe('SortableCategoryHeader', () => {
     const { container } = inTable(<SortableCategoryHeader {...headerProps({ completionPercentage: pct })} />);
     expect(container.querySelector(`.h-full.${barClass}`)).toBeInTheDocument();
     expect(container.querySelector(`span.${textClass}`)).toBeInTheDocument();
-  });
-
-  it('aggregated mode shows profit and no progress bar', () => {
-    inTable(<SortableCategoryHeader {...headerProps({ isAggregated: true })} />);
-    expect(screen.getByText('Profit: ₹300.00')).toBeInTheDocument();
-    expect(screen.queryByText(/filled/)).not.toBeInTheDocument();
   });
 
   it('the chevron toggles collapse', () => {
@@ -78,7 +72,7 @@ describe('SortableCategoryHeader', () => {
 const product = { id: 1, name: 'Toned Milk 500ml', type: 'Toned', unit: 'pkt' };
 const rowData = (over = {}) => ({ stock_received: '20', stock_3pm_received: '2', route_return: '1', night_stock: '5', ...over });
 const rowProps = (over = {}) => ({
-  product, data: rowData(), openingStock: 10, handleInputChange: vi.fn(), isDisabled: false, isAggregated: false,
+  product, data: rowData(), openingStock: 10, handleInputChange: vi.fn(), isDisabled: false,
   calculateRow: vi.fn(() => ({ totalFlow: 30, soldQty: 25, totalCost: 1250, sellingPrice: 50, totalProfit: 250 })),
   ...over,
 });
@@ -125,27 +119,5 @@ describe('SortableProductRow — entry mode', () => {
   it('a missing 3 PM value renders as an empty input', () => {
     inTable(<SortableProductRow {...rowProps({ hasRouteReturn: true, data: rowData({ stock_3pm_received: undefined }) })} />);
     expect(screen.getAllByRole('spinbutton')[1]).toHaveValue(null);
-  });
-});
-
-describe('SortableProductRow — aggregated mode', () => {
-  const aggProps = (over = {}) => rowProps({
-    isAggregated: true,
-    data: { stock_5am: '11', stock_12pm: '6', stock_3pm: '2', route_return: '1', night_stock: '3' },
-    ...over,
-  });
-
-  it('shows the four stock columns read-only plus profit', () => {
-    inTable(<SortableProductRow {...aggProps()} />);
-    expect(screen.queryAllByRole('spinbutton').length).toBe(1); // only night stock remains an input
-    expect(screen.getByText('11.00', { selector: 'td' })).toBeInTheDocument();
-    expect(screen.getByText('6.00', { selector: 'td' })).toBeInTheDocument();
-    expect(screen.getByText('₹250.00')).toBeInTheDocument(); // profit
-    expect(screen.getAllByRole('cell')).toHaveLength(12);
-  });
-
-  it('shows — for stock columns that have no number', () => {
-    inTable(<SortableProductRow {...aggProps({ data: { stock_5am: '10', night_stock: '3' } })} />);
-    expect(screen.getAllByText('—').length).toBe(3);
   });
 });
