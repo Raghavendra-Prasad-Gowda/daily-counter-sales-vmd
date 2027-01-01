@@ -6,6 +6,7 @@ import { Link, Navigate } from 'react-router-dom';
 import Notification from '../components/Notification';
 
 import { getIndiaDate } from '../utils/dateUtils';
+import PageHeader from '../components/PageHeader';
 
 const StatCard = ({ title, value, icon: Icon, color, link, bgClass }) => (
     <Link to={link} className={`${bgClass || 'bg-white'} p-6 rounded-xl shadow-sm border border-gray-100 hover:shadow-md transition-shadow relative overflow-hidden group`}>
@@ -89,14 +90,7 @@ const Dashboard = () => {
                     onClose={() => setNotification(null)}
                 />
             )}
-            <div className="bg-slate-50/80 backdrop-blur-sm rounded-xl shadow-sm border border-slate-200 p-6 flex flex-col items-center gap-6">
-                <div className="flex items-center gap-3">
-                    <span className="text-4xl">🥛</span>
-                    <h1 className="text-3xl font-extrabold text-gray-900 sm:text-4xl">
-                        Daily Sales Overview - Vikas Milk Dairy
-                    </h1>
-                </div>
-            </div>
+            <PageHeader title="Daily Sales Overview - Vikas Milk Dairy" />
 
             <div className="bg-slate-50/80 backdrop-blur-sm rounded-xl shadow-sm border border-slate-200 p-6 flex flex-col items-start gap-6">
                 <div className="flex items-center gap-4 w-full sm:w-auto">

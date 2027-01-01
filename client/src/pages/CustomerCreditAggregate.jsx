@@ -7,13 +7,14 @@ import InlineLoader from '../components/InlineLoader';
 import { formatRupees } from '../utils/constants';
 import { balanceTextClass, formatBalance } from '../utils/balance';
 import { getIndiaDate, formatDateDisplay, formatShortDate } from '../utils/dateUtils';
+import PageHeader from '../components/PageHeader';
 
 const EMPTY = { columns: [], rows: [], totals: { credit_given: 0, recovered: 0, customers: 0, balance_owed: 0 }, total_outstanding: 0, total_advance: 0 };
 const MODE_LABELS = { CASH: 'Cash', UPI: 'UPI', BANK: 'Bank' };
 const formatProduct = (p) => `${p.name}${p.quantity == null ? '' : ` × ${p.quantity}${p.unit ? ` ${p.unit}` : ''}`}`;
 
-const SUB = 'px-2 py-2 text-[10px] sm:text-[11px] font-bold uppercase tracking-wide text-right whitespace-nowrap border-b border-blue-200';
-const NUM = 'px-2 py-2 sm:py-3 text-xs sm:text-sm text-right whitespace-nowrap align-top';
+const SUB = 'px-2 py-2 text-[10px] sm:text-[11px] font-bold uppercase tracking-wide whitespace-nowrap border-b border-blue-200';
+const NUM = 'px-2 py-2 sm:py-3 text-xs sm:text-sm whitespace-nowrap align-top';
 const GROUP = 'border-l border-blue-100';
 
 const Amount = ({ value, tone }) => (value > 0
@@ -83,11 +84,7 @@ const CustomerCreditAggregate = () => {
                 <ArrowLeft className="w-4 h-4 mr-1" /> Back to customers
             </Link>
 
-            <div className="bg-slate-50/80 rounded-xl shadow-sm border border-slate-200 p-4 md:p-6 flex flex-col sm:flex-row gap-4 sm:justify-between sm:items-end">
-                <div>
-                    <h2 className="text-2xl md:text-3xl font-extrabold text-gray-900 tracking-tight">Aggregated Credit</h2>
-                    <p className="text-sm text-gray-500 mt-1">{isToday ? 'Today · ' : ''}{formatDateDisplay(date, { timeZone: 'UTC' })} · credit given and collected by each salesperson</p>
-                </div>
+            <PageHeader title="Aggregated Credit" subtitle={<>{isToday ? 'Today · ' : ''}{formatDateDisplay(date, { timeZone: 'UTC' })} · credit given and collected by each salesperson</>}>
                 <div className="flex items-end gap-3">
                     <div>
                         <label htmlFor="aggregate-date" className="block text-xs font-semibold text-gray-600 uppercase tracking-wide">Date</label>
@@ -100,7 +97,7 @@ const CustomerCreditAggregate = () => {
                             className="px-3 py-2 text-sm font-medium border border-gray-300 rounded-md text-gray-700 hover:bg-gray-50">Today</button>
                     )}
                 </div>
-            </div>
+            </PageHeader>
 
             {/* ── Per-person tiles + day total (like the aggregated sales banner) ── */}
             <section aria-label="Totals by salesperson" className="bg-gradient-to-r from-blue-600 to-indigo-600 rounded-xl shadow-md p-4 md:p-6 text-white">
@@ -160,14 +157,14 @@ const CustomerCreditAggregate = () => {
                 <table className="min-w-full" aria-label="Credit by customer and salesperson">
                     <thead className="bg-blue-50 text-blue-800 sticky top-0 z-20">
                         <tr>
-                            <th rowSpan={2} className="px-3 py-2 text-left text-xs font-bold uppercase tracking-wide sticky left-0 bg-blue-50 z-30 border-b border-blue-200 align-bottom">Customer</th>
+                            <th rowSpan={2} className="px-3 py-2 text-xs font-bold uppercase tracking-wide sticky left-0 bg-blue-50 z-30 border-b border-blue-200 align-bottom">Customer</th>
                             {columns.map(c => (
                                 <th key={c.key} colSpan={2} className={`px-2 pt-2 text-center text-xs font-bold ${GROUP}`}>
                                     {c.name}{c.shift_name && <span className="block text-[10px] font-medium text-blue-600">{c.shift_name}</span>}
                                 </th>
                             ))}
                             <th colSpan={2} className={`px-2 pt-2 text-center text-xs font-extrabold bg-indigo-50 text-indigo-800 ${GROUP}`}>Total</th>
-                            <th rowSpan={2} className={`px-3 py-2 text-right text-xs font-bold uppercase tracking-wide border-b border-blue-200 align-bottom ${GROUP}`}>{owesLabel}</th>
+                            <th rowSpan={2} className={`px-3 py-2 text-xs font-bold uppercase tracking-wide border-b border-blue-200 align-bottom ${GROUP}`}>{owesLabel}</th>
                             <th rowSpan={2} className="px-2 py-2 text-xs font-bold border-b border-blue-200 align-bottom"><span className="sr-only">Ledger</span></th>
                         </tr>
                         <tr>
@@ -197,7 +194,7 @@ const CustomerCreditAggregate = () => {
                                         <td key={`${c.key}-cr`} className={`${NUM} ${GROUP}`}>
                                             <Amount value={cell?.credit_given} tone="text-red-600" />
                                             {cell?.products?.length > 0 && (
-                                                <div className="text-[10px] text-blue-700 whitespace-normal max-w-[9rem] ml-auto">{cell.products.map(formatProduct).join(', ')}</div>
+                                                <div className="text-[10px] text-blue-700 whitespace-normal max-w-[9rem] mx-auto">{cell.products.map(formatProduct).join(', ')}</div>
                                             )}
                                         </td>,
                                         <td key={`${c.key}-col`} className={NUM}>
@@ -223,7 +220,7 @@ const CustomerCreditAggregate = () => {
                     {!loading && rows.length > 0 && (
                         <tfoot className="bg-gray-50 border-t-2 border-gray-200 sticky bottom-0 z-20">
                             <tr>
-                                <th scope="row" className="px-3 py-3 text-left text-xs sm:text-sm font-bold text-gray-700 whitespace-nowrap sticky left-0 bg-gray-50 z-30">
+                                <th scope="row" className="px-3 py-3 text-xs sm:text-sm font-bold text-gray-700 whitespace-nowrap sticky left-0 bg-gray-50 z-30">
                                     Total ({totals.customers} {totals.customers === 1 ? 'customer' : 'customers'})
                                 </th>
                                 {columns.map(c => [

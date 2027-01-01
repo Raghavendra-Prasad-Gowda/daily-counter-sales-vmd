@@ -19,6 +19,7 @@ const mount = (route = '/') =>
         <Route path="/" element={<Layout />}>
           <Route index element={<div>home content</div>} />
           <Route path="customers" element={<div>customers content</div>} />
+          <Route path="*" element={<div>other content</div>} />
         </Route>
         <Route path="/login" element={<div>login page</div>} />
       </Routes>
@@ -122,5 +123,17 @@ describe('Layout — user menu and logout', () => {
     fireEvent.click(container.querySelector('button.touch-manipulation'));
     fireEvent.click(within(container.querySelector('.translate-x-0')).getByRole('button', { name: /logout/i }));
     expect(screen.getByText('Confirm Logout')).toBeInTheDocument();
+  });
+});
+
+describe('Layout — top bar page name', () => {
+  it.each([
+    ['/customers/bulk', 'Customer Credit'],
+    ['/customers/7', 'Customer Credit'],
+    ['/customers/daily-summary/salespersons', 'Aggregated Credit'],
+    ['/', 'Dashboard'],
+  ])('names %s "%s"', (route, name) => {
+    mount(route);
+    expect(screen.getByRole('heading', { level: 2, name })).toBeInTheDocument();
   });
 });

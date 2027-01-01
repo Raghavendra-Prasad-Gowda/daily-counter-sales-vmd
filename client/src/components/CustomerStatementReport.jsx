@@ -13,7 +13,7 @@ const LIST_FETCH_SIZE = 100; // the server's largest page; the whole customer li
 const TYPE_LABELS = { OPENING: 'Opening balance', CREDIT_GIVEN: 'Credit given', PAYMENT: 'Payment received', REVERSAL: 'Reversal' };
 // Print classes keep all columns inside a portrait page (iPad prints portrait whatever @page asks for).
 const CELL = 'px-2 md:px-3 text-sm align-top print:px-1.5 print:text-[11px] print:leading-tight';
-const MONEY = `${CELL} py-2 print:py-1 text-right whitespace-nowrap tabular-nums`;
+const MONEY = `${CELL} py-2 print:py-1 whitespace-nowrap tabular-nums`;
 const TH = 'px-2 md:px-3 py-2 text-xs font-semibold text-gray-600 uppercase tracking-wide align-bottom print:px-1.5 print:py-1 print:text-[10px]';
 
 const Figure = ({ label, value, strong = false }) => (
@@ -50,7 +50,7 @@ const EntryRows = ({ entry }) => {
                     <tr key={line.key}>
                         {i === 0 && <td rowSpan={lines.length} className={`${CELL} py-2 print:py-1 whitespace-nowrap`}>{formatShortDate(entry.entry_date)}</td>}
                         <td className={`${CELL} ${pad} break-words ${line.tone || ''}`}>{line.text}</td>
-                        <td className={`${CELL} ${pad} text-right whitespace-nowrap tabular-nums text-gray-700`}>{line.quantity}</td>
+                        <td className={`${CELL} ${pad} whitespace-nowrap tabular-nums text-gray-700`}>{line.quantity}</td>
                         {i === 0 && (
                             <>
                                 <td rowSpan={lines.length} className={MONEY}>{received ? '' : formatRupees(entry.amount)}</td>
@@ -179,12 +179,12 @@ const CustomerStatementReport = () => {
                             <table className="w-full border-collapse text-gray-900">
                                 <thead className="bg-gray-100 border-y border-gray-400">
                                     <tr>
-                                        <th className={`${TH} text-left`}>Date</th>
-                                        <th className={`${TH} text-left w-full`}>Particulars</th>
-                                        <th className={`${TH} text-right`}>Qty</th>
-                                        <th className={`${TH} text-right`}>Credit given</th>
-                                        <th className={`${TH} text-right`}>Received</th>
-                                        <th className={`${TH} text-right`}>Balance</th>
+                                        <th className={TH}>Date</th>
+                                        <th className={`${TH} w-full`}>Particulars</th>
+                                        <th className={TH}>Qty</th>
+                                        <th className={TH}>Credit given</th>
+                                        <th className={TH}>Received</th>
+                                        <th className={TH}>Balance</th>
                                     </tr>
                                 </thead>
                                 <tbody>

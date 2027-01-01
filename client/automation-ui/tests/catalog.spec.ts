@@ -152,7 +152,7 @@ test.describe('Rate sheet', () => {
     await page.reload();
     await page.getByPlaceholder('Search by product name...').fill(product.name);
     const rateRow = row(page, product.name);
-    await expect(rateRow.getByRole('cell')).toHaveText([product.name, '₹42.5', '₹50', '₹7.50', /\d/, '']);
+    await expect(rateRow.getByRole('cell')).toHaveText([product.name, '₹42.50', '₹50.00', '₹7.50', /\d/, '']);
 
     await page.getByRole('button', { name: `Edit rate for ${product.name}` }).click();
     const edit = modal(page, 'Edit Rate');

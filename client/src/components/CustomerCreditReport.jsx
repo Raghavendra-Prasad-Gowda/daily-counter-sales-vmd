@@ -16,11 +16,11 @@ const balanceOf = ({ credit_given: given, recovered }) => (Math.round(given * 10
 const signedRupees = (value) => `${value < 0 ? '−' : ''}${formatRupees(Math.abs(value))}`;
 const balanceTone = (value) => (value > 0 ? 'text-red-600' : 'text-green-600');
 const percentRecovered = ({ credit_given: given, recovered }) => (given > 0 ? `${Math.round((recovered / given) * 100)}%` : '—');
-const NUM = 'px-3 md:px-4 py-3 text-sm text-right whitespace-nowrap';
+const NUM = 'px-3 md:px-4 py-3 text-sm whitespace-nowrap';
 
 // How much of the credit came back, as a bar (full at 100% and beyond).
 const RecoveredBar = ({ row }) => (
-    <svg aria-hidden="true" viewBox="0 0 100 6" preserveAspectRatio="none" className="block ml-auto mt-1 h-1.5 w-16 md:w-24 rounded-full bg-gray-200">
+    <svg aria-hidden="true" viewBox="0 0 100 6" preserveAspectRatio="none" className="block mx-auto mt-1 h-1.5 w-16 md:w-24 rounded-full bg-gray-200">
         <rect height="6" width={row.credit_given > 0 ? Math.min((row.recovered / row.credit_given) * 100, 100) : 0} className="fill-green-500" />
     </svg>
 );
@@ -154,11 +154,11 @@ const CustomerCreditReport = ({ endpoint = '/api/customers/report', salesperson 
                             <table aria-label="Credit by salesperson" className="min-w-full divide-y divide-gray-200">
                                 <thead className="bg-blue-50 border-b border-blue-100">
                                     <tr>
-                                        <th className={`${TH} text-left`}>Salesperson</th>
-                                        <th className={`${TH} text-right`}>Credit given</th>
-                                        <th className={`${TH} text-right`}>Recovered</th>
-                                        <th className={`${TH} text-right`}>Recovered %</th>
-                                        <th className={`${TH} text-right`}>Balance</th>
+                                        <th className={TH}>Salesperson</th>
+                                        <th className={TH}>Credit given</th>
+                                        <th className={TH}>Recovered</th>
+                                        <th className={TH}>Recovered %</th>
+                                        <th className={TH}>Balance</th>
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-gray-200">
@@ -178,7 +178,7 @@ const CustomerCreditReport = ({ endpoint = '/api/customers/report', salesperson 
                                 </tbody>
                                 <tfoot className="bg-indigo-50 border-t-2 border-indigo-200 font-bold">
                                     <tr>
-                                        <th scope="row" className="px-3 md:px-4 py-3 text-sm text-left">Total</th>
+                                        <th scope="row" className="px-3 md:px-4 py-3 text-sm">Total</th>
                                         <AmountCells row={totals} />
                                     </tr>
                                 </tfoot>
@@ -218,13 +218,13 @@ const CustomerCreditReport = ({ endpoint = '/api/customers/report', salesperson 
                         <table className="min-w-full divide-y divide-gray-200 mt-2">
                             <thead className="bg-blue-50 border-b border-blue-100">
                                 <tr>
-                                    <th className={`${TH} text-left`}>Date</th>
-                                    <th className={`${TH} text-left`}>Customer</th>
-                                    <th className={`${TH} text-left`}>Type</th>
-                                    <th className={`${TH} text-left`}>Products</th>
-                                    <th className={`${TH} text-left`}>Note</th>
-                                    {!salesperson && <th className={`${TH} text-left`}>Added by</th>}
-                                    <th className={`${TH} text-right`}>Amount</th>
+                                    <th className={TH}>Date</th>
+                                    <th className={TH}>Customer</th>
+                                    <th className={TH}>Type</th>
+                                    <th className={TH}>Products</th>
+                                    <th className={TH}>Note</th>
+                                    {!salesperson && <th className={TH}>Added by</th>}
+                                    <th className={TH}>Amount</th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-gray-200">
@@ -258,7 +258,7 @@ const CustomerCreditReport = ({ endpoint = '/api/customers/report', salesperson 
                                                 ) : '—'}
                                             </td>
                                         )}
-                                        <td className={`px-3 md:px-4 py-3 text-sm text-right font-semibold whitespace-nowrap ${e.type === 'PAYMENT' ? 'text-green-600' : 'text-red-600'}`}>
+                                        <td className={`px-3 md:px-4 py-3 text-sm font-semibold whitespace-nowrap ${e.type === 'PAYMENT' ? 'text-green-600' : 'text-red-600'}`}>
                                             {e.type === 'PAYMENT' ? '−' : '+'}{formatRupees(e.amount)}
                                         </td>
                                     </tr>

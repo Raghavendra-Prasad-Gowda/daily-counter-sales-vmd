@@ -3,6 +3,9 @@ import api from '../api/axios';
 import { Plus, Edit2, Archive, Search, ChevronLeft, ChevronRight } from 'lucide-react';
 import Notification from '../components/Notification';
 import ConfirmationModal from '../components/ConfirmationModal';
+import Modal from '../components/Modal';
+import ModalActions from '../components/ModalActions';
+import PageHeader from '../components/PageHeader';
 
 const Products = () => {
     const [products, setProducts] = useState([]);
@@ -196,10 +199,7 @@ const Products = () => {
                     </div>
                 </div>
             )}
-            <div className="bg-slate-50/80 backdrop-blur-sm rounded-xl shadow-sm border border-slate-200 p-6 flex justify-between items-center">
-                <h2 className="text-3xl font-extrabold text-gray-900 tracking-tight">
-                    Product Management
-                </h2>
+            <PageHeader title="Product Management">
                 <button
                     onClick={() => {
                         setEditingProduct(null);
@@ -211,7 +211,7 @@ const Products = () => {
                     <Plus className="w-5 h-5 mr-2" />
                     Add Product
                 </button>
-            </div>
+            </PageHeader>
 
             {/* Search/Filter Bar */}
             <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-4">
@@ -276,7 +276,7 @@ const Products = () => {
                         {paginatedCategories.map(([category, categoryProducts]) => (
                             <React.Fragment key={category}>
                                 <tr className="bg-gray-100 border-l-4 border-blue-500">
-                                    <td colSpan={6} className="px-6 py-2 text-sm font-bold text-gray-800 uppercase tracking-wide">
+                                    <td colSpan={6} className="group-label px-6 py-2 text-sm font-bold text-gray-800 uppercase tracking-wide">
                                         {category}
                                     </td>
                                 </tr>
@@ -311,10 +311,8 @@ const Products = () => {
             </div>
 
             {isModalOpen && (
-                <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50">
-                    <div className="bg-white rounded-lg p-8 max-w-md w-full">
-                        <h3 className="text-lg font-bold mb-4">{editingProduct ? 'Edit Product' : 'Add New Product'}</h3>
-                        <form onSubmit={handleSubmit} className="space-y-4">
+                <Modal title={editingProduct ? 'Edit Product' : 'Add New Product'} onClose={() => setIsModalOpen(false)}>
+                    <form onSubmit={handleSubmit} className="space-y-4">
                             <div>
                                 <label className="block text-sm font-medium text-gray-700">Name</label>
                                 <input
@@ -372,25 +370,9 @@ const Products = () => {
                                     <label className="ml-2 block text-sm text-gray-900">Active</label>
                                 </div>
                             )}
-                            <div className="flex justify-end space-x-3 mt-6">
-                                <button
-                                    type="button"
-                                    onClick={() => setIsModalOpen(false)}
-                                    className="px-4 py-2 border border-gray-300 rounded-md text-gray-700 hover:bg-gray-50"
-                                >
-                                    Cancel
-                                </button>
-                                <button
-                                    type="submit"
-                                    disabled={submitting}
-                                    className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50"
-                                >
-                                    Save
-                                </button>
-                            </div>
+                            <ModalActions onCancel={() => setIsModalOpen(false)} disabled={submitting} />
                         </form>
-                    </div>
-                </div>
+                </Modal>
             )}
             {notification && (
                 <Notification

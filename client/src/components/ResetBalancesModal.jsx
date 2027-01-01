@@ -2,6 +2,8 @@ import { useState, useEffect } from 'react';
 import { Loader2 } from 'lucide-react';
 import api from '../api/axios';
 import { fetchAllPages } from '../utils/fetchAllPages';
+import Modal from './Modal';
+import ModalActions from './ModalActions';
 
 const PAGE_SIZE = 100;
 const ALL = 'all';
@@ -54,9 +56,8 @@ const ResetBalancesModal = ({ onClose, onDone }) => {
     };
 
     return (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4">
-            <form onSubmit={submit} role="dialog" aria-label="Reset credit balances" className="bg-white rounded-2xl shadow-2xl w-full max-w-md p-6 space-y-4">
-                <h3 className="text-lg font-bold text-gray-900">Reset credit balances</h3>
+        <Modal title="Reset credit balances" onClose={onClose} busy={saving}>
+            <form onSubmit={submit} className="space-y-4">
                 <p className="text-sm text-red-600">This permanently deletes every credit and payment entry and sets the balance to zero. It cannot be undone.</p>
                 {/* The list is only drawn once loaded: iOS Safari can keep showing a select's first label after it changes. */}
                 <label className="block text-sm font-medium text-gray-700">
@@ -87,16 +88,13 @@ const ResetBalancesModal = ({ onClose, onDone }) => {
                 </label>
                 {saveError && <p role="alert" className="text-sm text-red-700">{saveError}</p>}
                 {saving && <p role="status" className="text-sm text-gray-600">Deleting entries… this can take a while. Please keep this page open.</p>}
-                <div className="flex justify-end gap-3">
-                    <button type="button" onClick={onClose} disabled={saving} className="disabled:opacity-50 px-4 py-2 text-sm font-medium text-gray-700 border border-gray-300 rounded-lg hover:bg-gray-50">Cancel</button>
-                    <button type="submit" disabled={!target || typed !== 'RESET' || saving}
-                        className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-red-600 rounded-lg hover:bg-red-700 disabled:opacity-50 disabled:cursor-not-allowed">
+                <ModalActions onCancel={onClose} cancelDisabled={saving} danger disabled={!target || typed !== 'RESET' || saving}
+                    submitLabel={<>
                         {saving && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
                         {saving ? 'Deleting…' : 'Delete entries'}
-                    </button>
-                </div>
+                    </>} />
             </form>
-        </div>
+        </Modal>
     );
 };
 

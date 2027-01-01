@@ -104,3 +104,26 @@
   }
 
 }
+
+/* One table style for the whole app: headings and values centred, one heading look.
+   Unlayered on purpose, so a stray utility class on a cell cannot drift from it. */
+table th,
+table td {
+  text-align: center;
+}
+
+table thead th {
+  background-color: #eff6ff;
+  color: #1e40af;
+  font-size: 0.75rem;
+  line-height: 1rem;
+  font-weight: 700;
+  letter-spacing: 0.025em;
+  text-transform: uppercase;
+}
+
+/* Section rows (a category name above its products) are labels, not values: they stay left, where a wide
+   table scrolled on a phone still shows them. */
+table td.group-label {
+  text-align: left;
+}

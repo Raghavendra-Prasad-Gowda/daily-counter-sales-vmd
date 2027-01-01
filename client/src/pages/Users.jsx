@@ -5,6 +5,10 @@ import { useAuth } from '../context/AuthContext';
 import Notification from '../components/Notification';
 import ConfirmationModal from '../components/ConfirmationModal';
 import { MIN_PASSWORD_LENGTH } from '../utils/constants';
+import Modal from '../components/Modal';
+import ModalActions from '../components/ModalActions';
+import PageHeader from '../components/PageHeader';
+import { formatShortDate } from '../utils/dateUtils';
 
 const Users = () => {
     const { user: currentUser } = useAuth();
@@ -219,10 +223,7 @@ const Users = () => {
                     </div>
                 </div>
             )}
-            <div className="bg-slate-50/80 backdrop-blur-sm rounded-xl shadow-sm border border-slate-200 p-6 flex justify-between items-center">
-                <h2 className="text-3xl font-extrabold text-gray-900 tracking-tight">
-                    User Management
-                </h2>
+            <PageHeader title="User Management">
                 <button
                     onClick={handleOpenCreateModal}
                     className="flex items-center px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
@@ -230,7 +231,7 @@ const Users = () => {
                     <Plus className="w-5 h-5 mr-2" />
                     Add User
                 </button>
-            </div>
+            </PageHeader>
 
             {/* Search Bar */}
             <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-4">
@@ -341,7 +342,7 @@ const Users = () => {
                                     )}
                                 </td>
                                 <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 text-center">
-                                    {new Date(user.created_at).toLocaleDateString()}
+                                    {formatShortDate(user.created_at)}
                                 </td>
                                 <td className="px-6 py-4 whitespace-nowrap text-center text-sm font-medium">
                                     {/* Admin accounts are managed by super admins only */}
@@ -394,19 +395,8 @@ const Users = () => {
 
             {/* Create/Edit User Modal */}
             {isModalOpen && (
-                <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50">
-                    <div className="bg-white rounded-lg p-8 max-w-md w-full relative">
-                        <button
-                            onClick={() => setIsModalOpen(false)}
-                            className="absolute top-4 right-4 text-gray-400 hover:text-gray-600"
-                        >
-                            <X className="w-6 h-6" />
-                        </button>
-                        <div className="flex items-center mb-6">
-                            <UserPlus className="w-6 h-6 text-blue-600 mr-2" />
-                            <h3 className="text-lg font-bold">{editingUser ? 'Edit User' : 'Add New User'}</h3>
-                        </div>
-                        <form onSubmit={handleSubmit} className="space-y-4">
+                <Modal title={editingUser ? 'Edit User' : 'Add New User'} onClose={() => setIsModalOpen(false)}>
+                    <form onSubmit={handleSubmit} className="space-y-4">
                             <div>
                                 <label className="block text-sm font-medium text-gray-700">Username</label>
                                 <input
@@ -513,42 +503,15 @@ const Users = () => {
                                     )}
                                 </div>
                             )}
-                            <div className="flex justify-end space-x-3 mt-6">
-                                <button
-                                    type="button"
-                                    onClick={() => setIsModalOpen(false)}
-                                    className="px-4 py-2 border border-gray-300 rounded-md text-gray-700 hover:bg-gray-50"
-                                >
-                                    Cancel
-                                </button>
-                                <button
-                                    type="submit"
-                                    disabled={submitting}
-                                    className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50"
-                                >
-                                    {editingUser ? 'Update User' : 'Create User'}
-                                </button>
-                            </div>
+                            <ModalActions onCancel={() => setIsModalOpen(false)} disabled={submitting} submitLabel={editingUser ? 'Update User' : 'Create User'} />
                         </form>
-                    </div>
-                </div>
+                </Modal>
             )}
 
             {/* Reset Password Modal */}
             {isResetModalOpen && (
-                <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50">
-                    <div className="bg-white rounded-lg p-8 max-w-md w-full relative">
-                        <button
-                            onClick={() => setIsResetModalOpen(false)}
-                            className="absolute top-4 right-4 text-gray-400 hover:text-gray-600"
-                        >
-                            <X className="w-6 h-6" />
-                        </button>
-                        <div className="flex items-center mb-6">
-                            <Key className="w-6 h-6 text-yellow-600 mr-2" />
-                            <h3 className="text-lg font-bold">Reset Password</h3>
-                        </div>
-                        <form onSubmit={handleResetPasswordSubmit} className="space-y-4">
+                <Modal title="Reset Password" onClose={() => setIsResetModalOpen(false)}>
+                    <form onSubmit={handleResetPasswordSubmit} className="space-y-4">
                             <div>
                                 <label className="block text-sm font-medium text-gray-700">New Password</label>
                                 <input
@@ -561,25 +524,9 @@ const Users = () => {
                                     placeholder="Enter new password"
                                 />
                             </div>
-                            <div className="flex justify-end space-x-3 mt-6">
-                                <button
-                                    type="button"
-                                    onClick={() => setIsResetModalOpen(false)}
-                                    className="px-4 py-2 border border-gray-300 rounded-md text-gray-700 hover:bg-gray-50"
-                                >
-                                    Cancel
-                                </button>
-                                <button
-                                    type="submit"
-                                    disabled={submitting}
-                                    className="px-4 py-2 bg-yellow-600 text-white rounded-md hover:bg-yellow-700 disabled:opacity-50"
-                                >
-                                    Reset Password
-                                </button>
-                            </div>
+                            <ModalActions onCancel={() => setIsResetModalOpen(false)} disabled={submitting} submitLabel="Reset Password" />
                         </form>
-                    </div>
-                </div>
+                </Modal>
             )}
 
             {notification && (

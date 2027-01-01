@@ -34,7 +34,7 @@ src/
 │   └── SalesCredit, SalesDailySummary, SalesCreditReport          # salesperson credit
 │
 ├── components/             # Reusable UI components
-│   ├── Layout, ErrorBoundary, ConfirmationModal, Notification, PageLoader, InlineLoader, VersionTag
+│   ├── Layout, ErrorBoundary, PageHeader, Modal, ModalActions, ConfirmationModal, Notification, PageLoader, InlineLoader, VersionTag
 │   ├── InventoryForm, SortableComponents, ProductPicker, DateRangePicker, Pagination
 │   ├── CustomerLedgerPanel, LedgerFilters, BulkItemsSheet, ResetBalancesModal
 │   ├── CustomerCreditReport, CustomerStatementReport
@@ -249,27 +249,17 @@ Disable submit button while `submitting = true` to prevent double-submission.
 Always require confirmation before delete, lock, or password reset:
 
 ```jsx
-const [confirmModal, setConfirmModal] = useState(null);
+const [confirmation, setConfirmation] = useState({ isOpen: false, title: '', message: '', action: () => { }, isDanger: false });
 
-// Trigger:
-const handleDeleteClick = (id, name) => {
-    setConfirmModal({
-        title: 'Delete Product',
-        message: `Are you sure you want to delete "${name}"? This cannot be undone.`,
-        onConfirm: () => {
-            setConfirmModal(null);
-            handleDelete(id);
-        }
-    });
-};
-
-// Render:
-{confirmModal && (
-    <ConfirmationModal
-        {...confirmModal}
-        onCancel={() => setConfirmModal(null)}
-    />
-)}
+<ConfirmationModal
+    isOpen={confirmation.isOpen}
+    onClose={() => setConfirmation({ ...confirmation, isOpen: false })}
+    onConfirm={confirmation.action}
+    title={confirmation.title}
+    message={confirmation.message}
+    isDanger={confirmation.isDanger}
+    confirmText="Delete"
+/>
 ```
 
 ### 6.4 Notification Pattern
@@ -439,8 +429,14 @@ Color mapping:
 - `warning` → yellow-100 bg, yellow-600 text, yellow border
 - `info` → blue-100 bg, blue-600 text, blue border
 
+### `PageHeader.jsx`
+The heading card of every page (title, optional `subtitle`, page actions as children), left-aligned with actions on the right. Use it for any new page; do not hand-build a header.
+
+### `Modal.jsx` / `ModalActions.jsx`
+Every dialog uses `Modal` (`title`, `subtitle?`, `onClose`, `busy?`: blocks the X and Escape) with `ModalActions` as its footer (`onCancel`, `onSubmit?` — without it the button submits the form, `submitLabel`, `disabled`, `cancelDisabled`, `danger`). Blue is the action button; red only for destructive actions. Result popups are `Notification`. The one exception is `BulkItemsSheet`, a full-height panel.
+
 ### `ConfirmationModal.jsx`
-Confirm/cancel dialog for destructive actions.
+Confirm/cancel dialog, built on `Modal`.
 
 Props: `isOpen`, `title`, `message`, `onConfirm`, `onClose`, `confirmText?` (default "Confirm"), `cancelText?` (default "Cancel"), `isDanger?`
 
@@ -494,17 +490,18 @@ Full-page centered spinner. Use for:
 | Card | `bg-white rounded-lg shadow p-6` |
 | Table wrapper | `overflow-hidden shadow ring-1 ring-black ring-opacity-5 rounded-lg` |
 | Table | `min-w-full divide-y divide-gray-200` |
-| Table head | `bg-gray-50` |
 | Table body | `bg-white divide-y divide-gray-200` |
-| Table header cell | `px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider` |
+| Table header cell | padding only, e.g. `px-6 py-3` — look and centring come from `index.css` |
 | Table data cell | `px-6 py-4 whitespace-nowrap text-sm text-gray-900` |
+
+**One table style:** `src/index.css` centres every `th` / `td` and gives every `thead th` the same look (blue-50 background, blue-800 bold uppercase `text-xs`). Do not add `text-left` / `text-right` to cells; flex content inside a cell is centred too. The only left-aligned cells are category label rows (`td.group-label`). Printed report tables (inline styles in `Reports.jsx`) follow the same centring.
 
 ### Responsive Design
 - **Mobile-first.** Default styles are for small screens.
 - Expand layouts at `md:` (768px+) and `lg:` (1024px+).
 - Sidebar is hidden on mobile, shown on `md:` and above.
 - Tables use horizontal scroll on mobile: wrap in `<div className="overflow-x-auto">`.
-- **Full-screen overlays (modals, "Saving…", "Done!" popups) are `fixed inset-0` — keep using exactly that.** `src/index.css` has an unlayered `@supports (height: 100lvh) { .fixed.inset-0 { height: 100lvh; padding-bottom: max(1rem, calc(100lvh - 100dvh)); … } }` rule because on iPhone Safari `bottom: 0` stops above the browser's bottom toolbar, which left a strip of page under the popup that was neither dimmed nor blurred. Do not remove it, do not give an overlay its own `h-*`/`bottom-*`, and do not build a popup from some other positioning. `src/index.css.test.js` guards the rule. (If a device ever still shows the strip, the next step is `viewport-fit=cover` in `index.html`, which also needs `env(safe-area-inset-*)` padding on the app shell.)
+- **Full-screen overlays (modals, "Saving…", "Success!" popups) are `fixed inset-0` — keep using exactly that.** `src/index.css` has an unlayered `@supports (height: 100lvh) { .fixed.inset-0 { height: 100lvh; padding-bottom: max(1rem, calc(100lvh - 100dvh)); … } }` rule because on iPhone Safari `bottom: 0` stops above the browser's bottom toolbar, which left a strip of page under the popup that was neither dimmed nor blurred. Do not remove it, do not give an overlay its own `h-*`/`bottom-*`, and do not build a popup from some other positioning. `src/index.css.test.js` guards the rule. (If a device ever still shows the strip, the next step is `viewport-fit=cover` in `index.html`, which also needs `env(safe-area-inset-*)` padding on the app shell.)
 
 ---
 

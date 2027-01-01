@@ -11,6 +11,7 @@ import CustomerCreditReport from '../components/CustomerCreditReport';
 import CustomerStatementReport from '../components/CustomerStatementReport';
 import { getIndiaDate, getYesterday } from '../utils/dateUtils';
 import { formatQty, formatAmount } from '../utils/sheetFormat';
+import PageHeader from '../components/PageHeader';
 
 const buildDateLabel = (fromDate, toDate) => {
     if (fromDate === toDate) {
@@ -97,12 +98,12 @@ const P = {
     sub: { fontSize: '10px', color: '#444', margin: '0' },
     totals: { textAlign: 'right', fontSize: '11px' },
     tbl: { width: '100%', borderCollapse: 'collapse', fontSize: '10px' },
-    th: (align = 'center') => ({ padding: '4px 7px', textAlign: align, fontWeight: '700', fontSize: '9px', textTransform: 'uppercase', letterSpacing: '0.04em', background: '#e8e8e8', border: '1px solid #aaa' }),
-    td: (align = 'center') => ({ padding: '3px 7px', textAlign: align, border: '1px solid #ccc', verticalAlign: 'middle' }),
+    th: () => ({ padding: '4px 7px', textAlign: 'center', fontWeight: '700', fontSize: '9px', textTransform: 'uppercase', letterSpacing: '0.04em', background: '#e8e8e8', border: '1px solid #aaa' }),
+    td: () => ({ padding: '3px 7px', textAlign: 'center', border: '1px solid #ccc', verticalAlign: 'middle' }),
     catRow: { background: '#f0f0f0', borderTop: '2px solid #555', borderBottom: '1px solid #999' },
     catTd: { padding: '4px 8px', fontWeight: '700', fontSize: '10px', border: '1px solid #aaa', borderLeft: '3px solid #333' },
     foot: { background: '#e8e8e8', borderTop: '2px solid #333', fontWeight: '700' },
-    footTd: (align = 'center') => ({ padding: '4px 8px', border: '1px solid #aaa', fontWeight: '700', textAlign: align }),
+    footTd: () => ({ padding: '4px 8px', border: '1px solid #aaa', fontWeight: '700', textAlign: 'center' }),
 };
 
 // ─── Print Counter Sales Table ────────────────────────────────────────────────
@@ -128,7 +129,7 @@ const PrintCounterReport = ({ data, grouped, dateLabel, isSingleDay }) => {
                 <table style={P.tbl}>
                     <thead>
                         <tr>
-                            <th style={P.th('left')}>Product</th>
+                            <th style={P.th()}>Product</th>
                             <th style={P.th()}>Stock Received</th>
                             <th style={P.th()}>Sold Qty</th>
                             {isSingleDay && <th style={P.th()}>Remaining</th>}
@@ -153,7 +154,7 @@ const PrintCounterReport = ({ data, grouped, dateLabel, isSingleDay }) => {
                                     </tr>
                                     {cat.items.map((item, idx) => (
                                         <tr key={idx} style={{ background: idx % 2 ? '#fafafa' : '#fff' }}>
-                                            <td style={P.td('left')}>
+                                            <td style={P.td()}>
                                                 <strong>{item.productType || item.productName}</strong>
                                                 {item.unit && <span style={{ color: '#666', fontSize: '9px' }}> ({item.unit})</span>}
                                             </td>
@@ -171,7 +172,7 @@ const PrintCounterReport = ({ data, grouped, dateLabel, isSingleDay }) => {
                     </tbody>
                     <tfoot>
                         <tr style={P.foot}>
-                            <td colSpan={isSingleDay ? 5 : 4} style={P.footTd('right')}>GRAND TOTAL</td>
+                            <td colSpan={isSingleDay ? 5 : 4} style={P.footTd()}>GRAND TOTAL</td>
                             <td style={P.footTd()}>{formatAmount(data.totalAmount)}</td>
                             <td style={P.footTd()}>{formatAmount(data.totalProfit)}</td>
                         </tr>
@@ -204,7 +205,7 @@ const PrintSalespersonReport = ({ sp, grouped, dateLabel, username }) => {
                 <table style={P.tbl}>
                     <thead>
                         <tr>
-                            <th style={P.th('left')}>Product</th>
+                            <th style={P.th()}>Product</th>
                             <th style={P.th()}>Sold Qty</th>
                             <th style={P.th()}>Price (₹)</th>
                             <th style={P.th()}>Sales (₹)</th>
@@ -227,7 +228,7 @@ const PrintSalespersonReport = ({ sp, grouped, dateLabel, username }) => {
                                     </tr>
                                     {cat.products.map((p, idx) => (
                                         <tr key={idx} style={{ background: idx % 2 ? '#fafafa' : '#fff' }}>
-                                            <td style={P.td('left')}>
+                                            <td style={P.td()}>
                                                 <strong>{p.productName}</strong>
                                                 {p.unit && <span style={{ color: '#666', fontSize: '9px' }}> ({p.unit})</span>}
                                             </td>
@@ -243,7 +244,7 @@ const PrintSalespersonReport = ({ sp, grouped, dateLabel, username }) => {
                     </tbody>
                     <tfoot>
                         <tr style={P.foot}>
-                            <td colSpan={3} style={P.footTd('right')}>GRAND TOTAL</td>
+                            <td colSpan={3} style={P.footTd()}>GRAND TOTAL</td>
                             <td style={P.footTd()}>{formatAmount(sp.totalSales)}</td>
                             <td style={P.footTd()}>{formatAmount(sp.totalProfit)}</td>
                         </tr>
@@ -685,10 +686,7 @@ const Reports = () => {
     return (
         <div className="space-y-6">
             {/* Page Header */}
-            <div className="no-print bg-slate-50/80 backdrop-blur-sm rounded-xl shadow-sm border border-slate-200 p-6 flex flex-col items-center gap-2">
-                <h2 className="text-3xl font-extrabold text-gray-900">Reports</h2>
-                <p className="text-sm text-gray-500">Generate and print sales reports for any date range</p>
-            </div>
+            <PageHeader title="Reports" subtitle="Generate and print sales reports for any date range" />
 
             {/* Tab Switcher */}
             <div className="no-print">

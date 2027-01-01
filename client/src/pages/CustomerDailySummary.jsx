@@ -9,6 +9,7 @@ import Pagination from '../components/Pagination';
 import { formatRupees } from '../utils/constants';
 import { balanceTextClass, formatBalance } from '../utils/balance';
 import { getIndiaDate, formatDateDisplay, formatShortDate } from '../utils/dateUtils';
+import PageHeader from '../components/PageHeader';
 
 const EMPTY_SUMMARY = {
     rows: [],
@@ -30,7 +31,7 @@ const MODE_LABELS = { CASH: 'Cash', UPI: 'UPI', BANK: 'Bank' };
 const formatProduct = (p) => `${p.name}${p.quantity == null ? '' : ` × ${p.quantity}${p.unit ? ` ${p.unit}` : ''}`}`;
 
 const HEAD = 'px-3 md:px-6 py-3 text-[11px] sm:text-xs font-bold text-blue-800 uppercase tracking-wide align-bottom';
-const CELL = 'px-3 md:px-6 py-3 sm:py-4 text-xs sm:text-sm text-right whitespace-nowrap';
+const CELL = 'px-3 md:px-6 py-3 sm:py-4 text-xs sm:text-sm whitespace-nowrap';
 
 /**
  * Admin-only daily view: for one day (today by default) how much credit was given to and recovered
@@ -101,11 +102,7 @@ const CustomerDailySummary = ({ endpoint = '/api/customers/daily-summary', backT
                 )}
             </div>
 
-            <div className="bg-slate-50/80 rounded-xl shadow-sm border border-slate-200 p-4 md:p-6 flex flex-col sm:flex-row gap-4 sm:justify-between sm:items-end">
-                <div>
-                    <h2 className="text-2xl md:text-3xl font-extrabold text-gray-900 tracking-tight">Daily Summary</h2>
-                    <p className="text-sm text-gray-500 mt-1">{date === today ? 'Today · ' : ''}{formatDateDisplay(date, { timeZone: 'UTC' })}</p>
-                </div>
+            <PageHeader title="Daily Summary" subtitle={<>{date === today ? 'Today · ' : ''}{formatDateDisplay(date, { timeZone: 'UTC' })}</>}>
                 <div className="flex items-end gap-3">
                     <div>
                         <label htmlFor="summary-date" className="block text-xs font-semibold text-gray-600 uppercase tracking-wide">Date</label>
@@ -133,7 +130,7 @@ const CustomerDailySummary = ({ endpoint = '/api/customers/daily-summary', backT
                         </button>
                     )}
                 </div>
-            </div>
+            </PageHeader>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <button type="button" aria-pressed={isCredit} onClick={() => changeView(isCredit ? '' : 'credit')}
@@ -166,13 +163,13 @@ const CustomerDailySummary = ({ endpoint = '/api/customers/daily-summary', backT
                 <table className="min-w-full divide-y divide-gray-200">
                     <thead className="bg-blue-50 border-b border-blue-100">
                         <tr>
-                            <th className={`${HEAD} text-left`}>Customer</th>
-                            {!isRecovery && <th className={`${HEAD} text-right`}>{labels.credit}</th>}
-                            {!isCredit && <th className={`${HEAD} text-right`}>{labels.recovered}</th>}
-                            {isCredit && <th className={`${HEAD} text-left`}>Products</th>}
-                            {isRecovery && <th className={`${HEAD} text-left`}>Mode</th>}
-                            {view && <th className={`${HEAD} text-left`}>Added by</th>}
-                            <th className={`${HEAD} text-right`}>{labels.owes}</th>
+                            <th className={HEAD}>Customer</th>
+                            {!isRecovery && <th className={HEAD}>{labels.credit}</th>}
+                            {!isCredit && <th className={HEAD}>{labels.recovered}</th>}
+                            {isCredit && <th className={HEAD}>Products</th>}
+                            {isRecovery && <th className={HEAD}>Mode</th>}
+                            {view && <th className={HEAD}>Added by</th>}
+                            <th className={HEAD}>{labels.owes}</th>
                             {!salesperson && <th className="px-2 sm:px-4 py-3 text-center text-xs font-bold text-blue-800 uppercase tracking-wide align-bottom"><span className="sr-only sm:not-sr-only">Ledger</span></th>}
                         </tr>
                     </thead>
@@ -239,7 +236,7 @@ const CustomerDailySummary = ({ endpoint = '/api/customers/daily-summary', backT
                     {!loading && rows.length > 0 && (
                         <tfoot className="bg-gray-50 border-t-2 border-gray-200">
                             <tr>
-                                <th scope="row" className="px-3 md:px-6 py-3 text-left text-xs sm:text-sm font-bold text-gray-700">
+                                <th scope="row" className="px-3 md:px-6 py-3 text-xs sm:text-sm font-bold text-gray-700">
                                     Total ({pagination?.total ?? rows.length} {(pagination?.total ?? rows.length) === 1 ? 'customer' : 'customers'})
                                 </th>
                                 {!isRecovery && <td className={`${CELL} py-3 font-bold text-red-600`}>{formatRupees(totals.credit_given)}</td>}

@@ -11,6 +11,8 @@ import { formatRupees, PAYMENT_MODES } from '../utils/constants';
 import { balanceTextClass, formatBalance } from '../utils/balance';
 import { getIndiaDate, formatShortDate } from '../utils/dateUtils';
 import { fetchAllPages } from '../utils/fetchAllPages';
+import Modal from './Modal';
+import ModalActions from './ModalActions';
 
 const LEDGER_FETCH_SIZE = 100; // the server's largest page; the whole ledger is read in pages of this size and shown in one scrolling table
 const FILTER_DEBOUNCE_MS = 300;
@@ -246,13 +248,13 @@ const CustomerLedgerPanel = ({ customerId: id, onChanged }) => {
                 <table className="min-w-full divide-y divide-gray-200">
                     <thead className="bg-blue-50 border-b border-blue-100 sticky top-0 z-10">
                         <tr>
-                            <th className="px-1.5 xl:px-4 py-3 text-left text-xs xl:text-sm font-bold text-blue-800 uppercase tracking-wide">Date</th>
-                            <th className="px-1.5 xl:px-4 py-3 text-left text-xs xl:text-sm font-bold text-blue-800 uppercase tracking-wide">Type</th>
-                            <th className="px-1.5 xl:px-4 py-3 text-left text-xs xl:text-sm font-bold text-blue-800 uppercase tracking-wide">Products</th>
-                            <th className="px-1.5 xl:px-4 py-3 text-left text-xs xl:text-sm font-bold text-blue-800 uppercase tracking-wide">Note</th>
-                            <th className="px-1.5 xl:px-4 py-3 text-left text-xs xl:text-sm font-bold text-blue-800 uppercase tracking-wide">Added By</th>
-                            <th className="px-1.5 xl:px-4 py-3 text-right text-xs xl:text-sm font-bold text-blue-800 uppercase tracking-wide">Amount</th>
-                            <th className="px-1.5 xl:px-4 py-3 text-right text-xs xl:text-sm font-bold text-blue-800 uppercase tracking-wide">Balance</th>
+                            <th className="px-1.5 xl:px-4 py-3 text-xs xl:text-sm font-bold text-blue-800 uppercase tracking-wide">Date</th>
+                            <th className="px-1.5 xl:px-4 py-3 text-xs xl:text-sm font-bold text-blue-800 uppercase tracking-wide">Type</th>
+                            <th className="px-1.5 xl:px-4 py-3 text-xs xl:text-sm font-bold text-blue-800 uppercase tracking-wide">Products</th>
+                            <th className="px-1.5 xl:px-4 py-3 text-xs xl:text-sm font-bold text-blue-800 uppercase tracking-wide">Note</th>
+                            <th className="px-1.5 xl:px-4 py-3 text-xs xl:text-sm font-bold text-blue-800 uppercase tracking-wide">Added By</th>
+                            <th className="px-1.5 xl:px-4 py-3 text-xs xl:text-sm font-bold text-blue-800 uppercase tracking-wide">Amount</th>
+                            <th className="px-1.5 xl:px-4 py-3 text-xs xl:text-sm font-bold text-blue-800 uppercase tracking-wide">Balance</th>
                             <th className="px-1.5 xl:px-4 py-3 text-center text-xs xl:text-sm font-bold text-blue-800 uppercase tracking-wide">Action</th>
                         </tr>
                     </thead>
@@ -273,7 +275,7 @@ const CustomerLedgerPanel = ({ customerId: id, onChanged }) => {
                                 </td>
                                 <td className="px-1.5 xl:px-4 py-3 text-xs xl:text-sm">
                                     {e.products?.length > 0 ? (
-                                        <div className="flex flex-col items-start gap-1 min-w-[5rem] xl:min-w-[8rem]">
+                                        <div className="flex flex-col items-center gap-1 min-w-[5rem] xl:min-w-[8rem]">
                                             {e.products.map(p => (
                                                 <span key={p.id} className="px-2 py-0.5 text-xs font-medium rounded-full bg-blue-100 text-blue-800 whitespace-nowrap">
                                                     {p.name}{p.quantity != null && <span className="font-semibold"> × {p.quantity}{p.unit ? ` ${p.unit}` : ''}</span>}
@@ -288,10 +290,10 @@ const CustomerLedgerPanel = ({ customerId: id, onChanged }) => {
                                         <span className="px-2 py-0.5 text-xs font-medium rounded-full bg-purple-100 text-purple-800">{e.created_by_name}</span>
                                     ) : '—'}
                                 </td>
-                                <td className={`px-1.5 xl:px-4 py-3 text-xs xl:text-sm text-right font-medium whitespace-nowrap ${e.signed_amount > 0 ? 'text-red-600' : 'text-green-600'}`}>
+                                <td className={`px-1.5 xl:px-4 py-3 text-xs xl:text-sm font-medium whitespace-nowrap ${e.signed_amount > 0 ? 'text-red-600' : 'text-green-600'}`}>
                                     {e.signed_amount > 0 ? '+' : '−'}{formatRupees(e.amount)}
                                 </td>
-                                <td className={`px-1.5 xl:px-4 py-3 text-xs xl:text-sm text-right font-semibold whitespace-nowrap ${e.running_balance < 0 ? 'text-purple-600' : ''}`}>{formatBalance(e.running_balance)}</td>
+                                <td className={`px-1.5 xl:px-4 py-3 text-xs xl:text-sm font-semibold whitespace-nowrap ${e.running_balance < 0 ? 'text-purple-600' : ''}`}>{formatBalance(e.running_balance)}</td>
                                 <td className="px-1.5 xl:px-4 py-3 text-center">
                                     {canAdd && !e.is_reversed && e.type !== 'REVERSAL' && (
                                         <div className="flex items-center justify-center gap-3">
@@ -311,17 +313,10 @@ const CustomerLedgerPanel = ({ customerId: id, onChanged }) => {
             </div>
 
             {entryType && (
-                <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-                    <div className="bg-white rounded-lg p-6 md:p-8 max-w-md w-full">
-                        <h3 className="text-lg font-bold mb-1">{editing ? `Edit ${EDIT_LABELS[editing.type]}` : (entryType === 'PAYMENT' ? 'Record Payment' : 'Add Credit')}</h3>
-                        {entryType === 'PAYMENT' && (
-                            <p className="text-sm text-gray-500 mb-4">
-                                {balance > 0 ? `Currently owed: ${formatRupees(balance)}`
+                <Modal title={editing ? `Edit ${EDIT_LABELS[editing.type]}` : (entryType === 'PAYMENT' ? 'Record Payment' : 'Add Credit')} subtitle={entryType === 'PAYMENT' ? <>{balance > 0 ? `Currently owed: ${formatRupees(balance)}`
                                     : balance < 0 ? `Advance held: ${formatRupees(-balance)}`
-                                        : 'Nothing is owed. Anything collected is kept as an advance.'}
-                            </p>
-                        )}
-                        <form onSubmit={handleSubmit} className="space-y-4">
+                                        : 'Nothing is owed. Anything collected is kept as an advance.'}</> : null} onClose={closeEntryModal}>
+                    <form onSubmit={handleSubmit} className="space-y-4">
                             <div>
                                 <label className="block text-sm font-medium text-gray-700">Amount (₹)</label>
                                 <input
@@ -388,17 +383,9 @@ const CustomerLedgerPanel = ({ customerId: id, onChanged }) => {
                                     className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 resize-y"
                                 />
                             </div>
-                            <div className="flex justify-end space-x-3 mt-6">
-                                <button type="button" onClick={closeEntryModal} className="px-4 py-2 border border-gray-300 rounded-md text-gray-700 hover:bg-gray-50">
-                                    Cancel
-                                </button>
-                                <button type="submit" disabled={submitting} className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50">
-                                    Save
-                                </button>
-                            </div>
+                            <ModalActions onCancel={closeEntryModal} disabled={submitting} />
                         </form>
-                    </div>
-                </div>
+                </Modal>
             )}
 
             {notification && (

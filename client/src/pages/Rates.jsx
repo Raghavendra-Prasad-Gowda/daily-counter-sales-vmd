@@ -6,7 +6,11 @@ import ConfirmationModal from '../components/ConfirmationModal';
 
 import { useAuth } from '../context/AuthContext';
 
-import { getIndiaDate } from '../utils/dateUtils';
+import { getIndiaDate, formatShortDate } from '../utils/dateUtils';
+import { formatAmount } from '../utils/sheetFormat';
+import Modal from '../components/Modal';
+import ModalActions from '../components/ModalActions';
+import PageHeader from '../components/PageHeader';
 
 const Rates = () => {
     const { user } = useAuth();
@@ -201,10 +205,7 @@ const Rates = () => {
                     </div>
                 </div>
             )}
-            <div className="bg-slate-50/80 backdrop-blur-sm rounded-xl shadow-sm border border-slate-200 p-6 flex justify-between items-center">
-                <h2 className="text-3xl font-extrabold text-gray-900 tracking-tight">
-                    Rate Sheet
-                </h2>
+            <PageHeader title="Rate Sheet">
                 {isAdmin && (
                     <button
                         onClick={() => {
@@ -223,7 +224,7 @@ const Rates = () => {
                         Update Rates
                     </button>
                 )}
-            </div>
+            </PageHeader>
 
             {/* Search/Filter Bar */}
             <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-4">
@@ -288,7 +289,7 @@ const Rates = () => {
                         {paginatedCategories.map(([category, categoryRates]) => (
                             <React.Fragment key={category}>
                                 <tr className="bg-gray-100 border-l-4 border-blue-500">
-                                    <td colSpan={isAdmin ? 6 : 3} className="px-6 py-2 text-sm font-bold text-gray-800 uppercase tracking-wide">
+                                    <td colSpan={isAdmin ? 6 : 3} className="group-label px-6 py-2 text-sm font-bold text-gray-800 uppercase tracking-wide">
                                         {category}
                                     </td>
                                 </tr>
@@ -300,11 +301,11 @@ const Rates = () => {
                                     return (
                                         <tr key={rate.id} className="hover:bg-gray-50">
                                             <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900 text-center">{rate.product.name || 'Unknown Product'}</td>
-                                            {isAdmin && <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 text-center">₹{rate.purchase_price}</td>}
-                                            <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 text-center">₹{rate.selling_price}</td>
-                                            {isAdmin && <td className="px-6 py-4 whitespace-nowrap text-sm text-green-600 font-medium text-center">₹{rate.profit?.toFixed(2) || '0.00'}</td>}
+                                            {isAdmin && <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 text-center">{formatAmount(rate.purchase_price)}</td>}
+                                            <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 text-center">{formatAmount(rate.selling_price)}</td>
+                                            {isAdmin && <td className="px-6 py-4 whitespace-nowrap text-sm text-green-600 font-medium text-center">{formatAmount(rate.profit || 0)}</td>}
                                             <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 text-center">
-                                                {new Date(rate.effective_date).toLocaleDateString()}
+                                                {formatShortDate(rate.effective_date)}
                                                 {rate.is_scheduled && <span className="ml-2 px-2 py-0.5 text-xs font-semibold rounded-full bg-amber-100 text-amber-800">Scheduled</span>}
                                             </td>
                                             {isAdmin && (
@@ -327,10 +328,8 @@ const Rates = () => {
             </div>
 
             {isModalOpen && (
-                <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50">
-                    <div className="bg-white rounded-lg p-8 max-w-md w-full">
-                        <h3 className="text-lg font-bold mb-4">{editingRate ? 'Edit Rate' : 'Add New Rate'}</h3>
-                        <form onSubmit={handleSubmit} className="space-y-4">
+                <Modal title={editingRate ? 'Edit Rate' : 'Add New Rate'} onClose={() => setIsModalOpen(false)}>
+                    <form onSubmit={handleSubmit} className="space-y-4">
                             <div>
                                 <label className="block text-sm font-medium text-gray-700">Product</label>
                                 <select
@@ -383,25 +382,9 @@ const Rates = () => {
                                     <p className="mt-1 text-xs text-gray-500">Only super admins can set past dates</p>
                                 )}
                             </div>
-                            <div className="flex justify-end space-x-3 mt-6">
-                                <button
-                                    type="button"
-                                    onClick={() => setIsModalOpen(false)}
-                                    className="px-4 py-2 border border-gray-300 rounded-md text-gray-700 hover:bg-gray-50"
-                                >
-                                    Cancel
-                                </button>
-                                <button
-                                    type="submit"
-                                    disabled={submitting}
-                                    className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50"
-                                >
-                                    Save
-                                </button>
-                            </div>
+                            <ModalActions onCancel={() => setIsModalOpen(false)} disabled={submitting} />
                         </form>
-                    </div>
-                </div>
+                </Modal>
             )}
 
             {notification && (

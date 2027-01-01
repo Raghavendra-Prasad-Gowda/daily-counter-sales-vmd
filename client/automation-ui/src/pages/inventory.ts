@@ -101,9 +101,9 @@ export class InventoryPage {
     await this.common.confirm('Finalize & Submit Shift?', 'Yes, Finalize & Submit');
   }
 
-  /** The green "Done!" overlay of the stock form: asserts its message and closes it. */
+  /** The success popup after a stock save: asserts its message and closes it. */
   async expectDone(message: string | RegExp): Promise<void> {
-    const overlay = this.page.locator('div.fixed.inset-0').filter({ has: this.page.getByRole('heading', { name: 'Done!' }) });
+    const overlay = this.page.locator('div.fixed.inset-0').filter({ has: this.page.getByRole('heading', { name: 'Success!' }) });
     await expect(overlay).toContainText(message);
     await overlay.getByRole('button', { name: 'OK' }).click();
     await expect(overlay).toBeHidden();

@@ -19,6 +19,8 @@ import {
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { formatShiftTime } from '../utils/sheetFormat';
+import ConfirmationModal from './ConfirmationModal';
+import Notification from './Notification';
 
 const InventoryForm = ({
     date,
@@ -422,38 +424,8 @@ const InventoryForm = ({
                 </div>
             )}
 
-            {/* Error Overlay */}
-            {error && (
-                <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 backdrop-blur-sm" onClick={() => setError('')}>
-                    <div className="bg-white rounded-3xl shadow-2xl p-8 mx-4 max-w-sm w-full text-center" onClick={e => e.stopPropagation()}>
-                        <div className="mx-auto w-20 h-20 bg-gradient-to-br from-red-400 to-red-600 rounded-full flex items-center justify-center shadow-lg mb-5">
-                            <AlertCircle className="w-10 h-10 text-white" strokeWidth={2.5} />
-                        </div>
-                        <h3 className="text-xl font-bold text-gray-900 mb-2">Something went wrong</h3>
-                        <p className="text-gray-500 text-sm mb-6">{error}</p>
-                        <button onClick={() => setError('')} className="px-8 py-2.5 bg-red-600 text-white font-semibold rounded-xl hover:bg-red-700 transition-all shadow-md">OK</button>
-                    </div>
-                </div>
-            )}
-
-            {/* Success Overlay */}
-            {success && (
-                <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 backdrop-blur-sm" onClick={() => setSuccess('')}>
-                    <div className="bg-white rounded-3xl shadow-2xl p-8 mx-4 max-w-sm w-full text-center" onClick={e => e.stopPropagation()}>
-                        <div className="mx-auto w-20 h-20 bg-gradient-to-br from-green-400 to-emerald-600 rounded-full flex items-center justify-center shadow-lg mb-5">
-                            <CheckCircle className="w-10 h-10 text-white" strokeWidth={2.5} />
-                        </div>
-                        <h3 className="text-xl font-bold text-gray-900 mb-2">Done!</h3>
-                        <p className="text-gray-500 text-sm mb-6">{success}</p>
-                        <button onClick={() => setSuccess('')} className="px-8 py-2.5 bg-emerald-600 text-white font-semibold rounded-xl hover:bg-emerald-700 transition-all shadow-md">OK</button>
-                    </div>
-                </div>
-            )}
-
-            <style>{`
-                @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
-                @keyframes popIn { from { opacity: 0; transform: scale(0.8) translateY(20px); } to { opacity: 1; transform: scale(1) translateY(0); } }
-            `}</style>
+            {error && <Notification type="error" message={error} onClose={() => setError('')} duration={0} />}
+            {success && <Notification type="success" message={success} onClose={() => setSuccess('')} duration={0} />}
 
             {/* Negative value warning */}
             {hasNegativeValues && (
@@ -710,84 +682,31 @@ const InventoryForm = ({
                 </div>
             </DndContext>
 
-            {/* Save Confirmation Modal */}
-            {showSaveConfirm && (
-                <div className="fixed inset-0 bg-gray-600 bg-opacity-50 h-full w-full z-50 flex items-center justify-center">
-                    <div className="relative p-6 border w-96 shadow-xl rounded-xl bg-white">
-                        <div className="text-center">
-                            <div className="mx-auto w-14 h-14 bg-green-100 rounded-full flex items-center justify-center mb-4">
-                                <Save className="w-7 h-7 text-green-600" />
-                            </div>
-                            <h3 className="text-lg font-bold text-gray-900 mb-2">Save Entries?</h3>
-                            <p className="text-sm text-gray-600 mb-6">
-                                Your entries will be saved. You can continue editing and save again before finalizing.
-                            </p>
-                            <button
-                                onClick={() => { setShowSaveConfirm(false); executeSave(); }}
-                                className="px-4 py-2 bg-green-600 text-white text-base font-semibold rounded-lg w-full shadow-sm hover:bg-green-700 mb-3"
-                            >
-                                Yes, Save
-                            </button>
-                            <button
-                                onClick={() => setShowSaveConfirm(false)}
-                                className="px-4 py-2 bg-gray-100 text-gray-700 text-base font-medium rounded-lg w-full shadow-sm hover:bg-gray-200"
-                            >
-                                Cancel
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            )}
-
-            {/* Finalize Confirmation Modal */}
-            {showFinalizeConfirm && (
-                <div className="fixed inset-0 bg-gray-600 bg-opacity-50 h-full w-full z-50 flex items-center justify-center">
-                    <div className="relative p-6 border w-96 shadow-xl rounded-xl bg-white">
-                        <div className="text-center">
-                            <div className="mx-auto w-14 h-14 bg-blue-100 rounded-full flex items-center justify-center mb-4">
-                                <Lock className="w-7 h-7 text-blue-600" />
-                            </div>
-                            <h3 className="text-lg font-bold text-gray-900 mb-2">Finalize & Submit Shift?</h3>
-                            <p className="text-sm text-gray-600 mb-1">
-                                This will <strong>lock your shift permanently</strong>. You will not be able to make any changes after submission.
-                            </p>
-                            <p className="text-xs text-gray-400 mb-6">Only an admin can unlock your shift if you need to make corrections.</p>
-                            <button
-                                onClick={executeFinalize}
-                                className="px-4 py-2 bg-blue-600 text-white text-base font-semibold rounded-lg w-full shadow-sm hover:bg-blue-700 mb-3"
-                            >
-                                Yes, Finalize & Submit
-                            </button>
-                            <button
-                                onClick={() => setShowFinalizeConfirm(false)}
-                                className="px-4 py-2 bg-gray-100 text-gray-700 text-base font-medium rounded-lg w-full shadow-sm hover:bg-gray-200"
-                            >
-                                Cancel — Keep Editing
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            )}
-
-            {/* Layout Save Confirmation Modal */}
-            {showLayoutConfirmation && (
-                <div className="fixed inset-0 bg-gray-600 bg-opacity-50 h-full w-full z-50 flex items-center justify-center">
-                    <div className="relative p-5 border w-96 shadow-lg rounded-md bg-white">
-                        <div className="mt-3 text-center">
-                            <h3 className="text-lg font-medium text-gray-900">Save Layout Changes?</h3>
-                            <p className="text-sm text-gray-500 mt-2 mb-4">This will update the category and product order for all users.</p>
-                            <button onClick={saveLayoutOrder} disabled={savingLayout}
-                                className="px-4 py-2 bg-blue-600 text-white font-medium rounded-md w-full hover:bg-blue-700 disabled:opacity-50 mb-2">
-                                {savingLayout ? 'Saving...' : 'Yes, Save Layout'}
-                            </button>
-                            <button onClick={() => setShowLayoutConfirmation(false)} disabled={savingLayout}
-                                className="px-4 py-2 bg-gray-100 text-gray-700 font-medium rounded-md w-full hover:bg-gray-200 disabled:opacity-30">
-                                Cancel
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            )}
+            <ConfirmationModal
+                isOpen={showSaveConfirm}
+                onClose={() => setShowSaveConfirm(false)}
+                onConfirm={executeSave}
+                title="Save Entries?"
+                message="Your entries will be saved. You can continue editing and save again before finalizing."
+                confirmText="Yes, Save"
+            />
+            <ConfirmationModal
+                isOpen={showFinalizeConfirm}
+                onClose={() => setShowFinalizeConfirm(false)}
+                onConfirm={executeFinalize}
+                title="Finalize & Submit Shift?"
+                message={<>This will <strong>lock your shift permanently</strong>. You will not be able to make any changes after submission. Only an admin can unlock your shift if you need to make corrections.</>}
+                confirmText="Yes, Finalize & Submit"
+                cancelText="Cancel — Keep Editing"
+            />
+            <ConfirmationModal
+                isOpen={showLayoutConfirmation}
+                onClose={() => setShowLayoutConfirmation(false)}
+                onConfirm={saveLayoutOrder}
+                title="Save Layout Changes?"
+                message="This will update the category and product order for all users."
+                confirmText="Yes, Save Layout"
+            />
         </div>
     );
 };

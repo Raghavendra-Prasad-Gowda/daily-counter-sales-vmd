@@ -13,6 +13,9 @@ import ResetBalancesModal from '../components/ResetBalancesModal';
 import { useAuth } from '../context/AuthContext';
 import { formatRupees } from '../utils/constants';
 import { balanceTextClass, balanceAvatarClass, formatBalance } from '../utils/balance';
+import Modal from '../components/Modal';
+import ModalActions from '../components/ModalActions';
+import PageHeader from '../components/PageHeader';
 
 const FETCH_PAGE_SIZE = 100; // the server's largest page; the whole list is read in pages of this size and shown in one scrolling list
 const SEARCH_DEBOUNCE_MS = 300;
@@ -323,11 +326,7 @@ const Customers = () => {
                 </div>
             )}
 
-            <div className="bg-slate-50/80 backdrop-blur-sm rounded-xl shadow-sm border border-slate-200 p-3 sm:p-4 md:p-6 flex flex-col sm:flex-row sm:flex-wrap gap-2 sm:gap-4 sm:justify-between sm:items-center">
-                <div>
-                    <h2 className="text-xl sm:text-2xl md:text-3xl font-extrabold text-gray-900 tracking-tight">Customer Credit</h2>
-                    <p className="hidden sm:block text-sm text-gray-500 mt-1">Pick a customer to record a payment or credit</p>
-                </div>
+            <PageHeader title="Customer Credit" subtitle="Pick a customer to record a payment or credit">
                 <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-3">
                     <div className="sm:text-right sm:mr-2">
                         <p className="text-xs font-medium text-gray-500">Total outstanding (active customers)</p>
@@ -376,7 +375,7 @@ const Customers = () => {
                         )}
                     </div>
                 </div>
-            </div>
+            </PageHeader>
 
             <div className="flex flex-row gap-2 sm:gap-4 items-start">
                 {/* Left: customer list. Same side-by-side layout on every screen size; compact on phones. */}
@@ -564,10 +563,8 @@ const Customers = () => {
             </div>
 
             {isModalOpen && (
-                <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-                    <div className="bg-white rounded-lg p-6 md:p-8 max-w-md w-full">
-                        <h3 className="text-lg font-bold mb-4">Add New Customer</h3>
-                        <form onSubmit={handleCreate} className="space-y-4">
+                <Modal title="Add New Customer" onClose={() => setIsModalOpen(false)}>
+                    <form onSubmit={handleCreate} className="space-y-4">
                             <div>
                                 <label className="block text-sm font-medium text-gray-700">Name</label>
                                 <input
@@ -603,17 +600,9 @@ const Customers = () => {
                                     required
                                 />
                             </div>
-                            <div className="flex justify-end space-x-3 mt-6">
-                                <button type="button" onClick={() => setIsModalOpen(false)} className="px-4 py-2 border border-gray-300 rounded-md text-gray-700 hover:bg-gray-50">
-                                    Cancel
-                                </button>
-                                <button type="submit" disabled={submitting || nameTaken} className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50">
-                                    Save
-                                </button>
-                            </div>
+                            <ModalActions onCancel={() => setIsModalOpen(false)} disabled={submitting || nameTaken} />
                         </form>
-                    </div>
-                </div>
+                </Modal>
             )}
 
             {notification && (

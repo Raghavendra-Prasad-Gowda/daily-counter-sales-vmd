@@ -3,6 +3,9 @@ import api from '../api/axios';
 import { Plus, Edit2, Archive, Search, ChevronLeft, ChevronRight } from 'lucide-react';
 import Notification from '../components/Notification';
 import ConfirmationModal from '../components/ConfirmationModal';
+import Modal from '../components/Modal';
+import ModalActions from '../components/ModalActions';
+import PageHeader from '../components/PageHeader';
 
 const Categories = () => {
     const [categories, setCategories] = useState([]);
@@ -123,10 +126,7 @@ const Categories = () => {
                     </div>
                 </div>
             )}
-            <div className="bg-slate-50/80 backdrop-blur-sm rounded-xl shadow-sm border border-slate-200 p-6 flex justify-between items-center">
-                <h2 className="text-3xl font-extrabold text-gray-900 tracking-tight">
-                    Category Management
-                </h2>
+            <PageHeader title="Category Management">
                 <button
                     onClick={() => {
                         setEditingCategory(null);
@@ -138,7 +138,7 @@ const Categories = () => {
                     <Plus className="w-5 h-5 mr-2" />
                     Add Category
                 </button>
-            </div>
+            </PageHeader>
 
             {/* Search Bar */}
             <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-4">
@@ -226,10 +226,8 @@ const Categories = () => {
             </div>
 
             {isModalOpen && (
-                <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50">
-                    <div className="bg-white rounded-lg p-8 max-w-md w-full">
-                        <h3 className="text-lg font-bold mb-4">{editingCategory ? 'Edit Category' : 'Add New Category'}</h3>
-                        <form onSubmit={handleSubmit} className="space-y-4">
+                <Modal title={editingCategory ? 'Edit Category' : 'Add New Category'} onClose={() => setIsModalOpen(false)}>
+                    <form onSubmit={handleSubmit} className="space-y-4">
                             <div>
                                 <label className="block text-sm font-medium text-gray-700">Name</label>
                                 <input
@@ -260,25 +258,9 @@ const Categories = () => {
                                     <label className="ml-2 block text-sm text-gray-900">Active</label>
                                 </div>
                             )}
-                            <div className="flex justify-end space-x-3 mt-6">
-                                <button
-                                    type="button"
-                                    onClick={() => setIsModalOpen(false)}
-                                    className="px-4 py-2 border border-gray-300 rounded-md text-gray-700 hover:bg-gray-50"
-                                >
-                                    Cancel
-                                </button>
-                                <button
-                                    type="submit"
-                                    disabled={submitting}
-                                    className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50"
-                                >
-                                    Save
-                                </button>
-                            </div>
+                            <ModalActions onCancel={() => setIsModalOpen(false)} disabled={submitting} />
                         </form>
-                    </div>
-                </div>
+                </Modal>
             )}
 
             {notification && (

@@ -12,6 +12,9 @@ import { formatShortDate, getIndiaDate } from '../utils/dateUtils';
 import { useAuth } from '../context/AuthContext';
 import { fetchAllPages } from '../utils/fetchAllPages';
 import { readCreditLock } from '../utils/creditLock';
+import Modal from '../components/Modal';
+import ModalActions from '../components/ModalActions';
+import PageHeader from '../components/PageHeader';
 
 const LIST_FETCH_SIZE = 100; // the server's largest page; the whole list is read in pages of this size and shown in one scrolling list
 const SEARCH_DEBOUNCE_MS = 300;
@@ -197,11 +200,7 @@ const SalesCredit = () => {
 
     return (
         <div className="space-y-4">
-            <div className="bg-slate-50/80 backdrop-blur-sm rounded-xl shadow-sm border border-slate-200 p-3 sm:p-4 md:p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                <div>
-                    <h2 className="text-xl sm:text-2xl md:text-3xl font-extrabold text-gray-900 tracking-tight">Customer Credit</h2>
-                    <p className="text-xs sm:text-sm text-gray-500 mt-1">Pick a customer to record a payment or credit. You can edit or delete your own entries of today until you finalize your shift.</p>
-                </div>
+            <PageHeader title="Customer Credit" subtitle="Pick a customer to record a payment or credit. You can edit or delete your own entries of today until you finalize your shift.">
                 <div className="flex gap-3">
                     <Link to="/sales-credit/daily-summary"
                         className="flex-1 sm:flex-none flex items-center justify-center whitespace-nowrap text-sm sm:text-base px-4 py-2 bg-white text-blue-700 border border-blue-200 rounded-lg hover:bg-blue-50">
@@ -212,7 +211,7 @@ const SalesCredit = () => {
                         <ListPlus className="w-4 h-4 sm:w-5 sm:h-5 mr-2" /> Bulk Entry
                     </Link>
                 </div>
-            </div>
+            </PageHeader>
 
             {creditLocked && (
                 <div role="status" className="bg-red-50 border border-red-200 text-red-700 px-4 py-2 rounded-lg text-sm font-medium">
@@ -318,10 +317,10 @@ const SalesCredit = () => {
                                 <thead className="bg-blue-50 border-b border-blue-100 sticky top-0 z-10">
                                     <tr>
                                         {['Date', 'Type', 'Products', 'Note', 'Added By'].map(h => (
-                                            <th key={h} className="px-4 py-3 text-left text-sm font-bold text-blue-800 uppercase tracking-wide">{h}</th>
+                                            <th key={h} className="px-4 py-3 text-sm font-bold text-blue-800 uppercase tracking-wide">{h}</th>
                                         ))}
-                                        <th className="px-4 py-3 text-right text-sm font-bold text-blue-800 uppercase tracking-wide">Amount</th>
-                                        <th className="px-4 py-3 text-right text-sm font-bold text-blue-800 uppercase tracking-wide">Balance</th>
+                                        <th className="px-4 py-3 text-sm font-bold text-blue-800 uppercase tracking-wide">Amount</th>
+                                        <th className="px-4 py-3 text-sm font-bold text-blue-800 uppercase tracking-wide">Balance</th>
                                         <th className="px-4 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide">Action</th>
                                     </tr>
                                 </thead>
@@ -347,10 +346,10 @@ const SalesCredit = () => {
                                             </td>
                                             <td className="px-4 py-3 text-sm whitespace-pre-wrap break-words max-w-xs">{e.note || '—'}</td>
                                             <td className="px-4 py-3 text-sm whitespace-nowrap">{e.created_by_name || '—'}</td>
-                                            <td className={`px-4 py-3 text-sm text-right font-medium whitespace-nowrap ${e.signed_amount > 0 ? 'text-red-600' : 'text-green-600'}`}>
+                                            <td className={`px-4 py-3 text-sm font-medium whitespace-nowrap ${e.signed_amount > 0 ? 'text-red-600' : 'text-green-600'}`}>
                                                 {e.signed_amount > 0 ? '+' : '−'}{formatRupees(e.amount)}
                                             </td>
-                                            <td className="px-4 py-3 text-sm text-right font-semibold whitespace-nowrap">{formatBalance(e.running_balance)}</td>
+                                            <td className="px-4 py-3 text-sm font-semibold whitespace-nowrap">{formatBalance(e.running_balance)}</td>
                                             <td className="px-4 py-3 text-center">
                                                 {e.can_edit && (
                                                     <div className="flex items-center justify-center gap-3">
@@ -374,14 +373,9 @@ const SalesCredit = () => {
             </div>
 
             {entryType && (
-                <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-                    <div className="bg-white rounded-lg p-6 md:p-8 max-w-md w-full max-h-[90vh] overflow-y-auto">
-                        <h3 className="text-lg font-bold mb-1">{editing ? (entryType === 'PAYMENT' ? 'Edit Payment' : 'Edit Credit') : (entryType === 'PAYMENT' ? 'Record Payment' : 'Add Credit')}</h3>
-                        <p className="text-sm text-gray-500 mb-4">
-                            {selected.name}
-                            {entryType === 'PAYMENT' && ` — ${balance < 0 ? `advance held ${formatRupees(-balance)}` : owed > 0 ? `owes ${formatRupees(owed)}` : 'owes nothing'}`}
-                        </p>
-                        <form onSubmit={handleSubmit} className="space-y-4">
+                <Modal title={editing ? (entryType === 'PAYMENT' ? 'Edit Payment' : 'Edit Credit') : (entryType === 'PAYMENT' ? 'Record Payment' : 'Add Credit')} subtitle={<>{selected.name}
+                            {entryType === 'PAYMENT' && ` — ${balance < 0 ? `advance held ${formatRupees(-balance)}` : owed > 0 ? `owes ${formatRupees(owed)}` : 'owes nothing'}`}</>} onClose={closeEntry}>
+                    <form onSubmit={handleSubmit} className="space-y-4">
                             <div>
                                 <label htmlFor="sales-entry-date" className="block text-sm font-medium text-gray-700">Date</label>
                                 <input
@@ -431,13 +425,9 @@ const SalesCredit = () => {
                                     className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 resize-y" />
                             </div>
                             <p className="text-xs text-gray-500">{editing ? 'You can move it to another date that is open for you.' : 'You can edit or delete it while its date is open for you.'}</p>
-                            <div className="flex justify-end space-x-3">
-                                <button type="button" onClick={closeEntry} className="px-4 py-2 border border-gray-300 rounded-md text-gray-700 hover:bg-gray-50">Cancel</button>
-                                <button type="submit" disabled={submitting || dateLocked} className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50">Save</button>
-                            </div>
+                            <ModalActions onCancel={closeEntry} disabled={submitting || dateLocked} />
                         </form>
-                    </div>
-                </div>
+                </Modal>
             )}
 
             <ConfirmationModal

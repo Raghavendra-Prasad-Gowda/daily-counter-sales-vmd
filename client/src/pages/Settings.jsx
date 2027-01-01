@@ -11,6 +11,7 @@ import clsx from 'clsx';
 import InventoryForm from '../components/InventoryForm';
 import Notification from '../components/Notification';
 import MfaSettings from '../components/MfaSettings';
+import PageHeader from '../components/PageHeader';
 
 const Settings = () => {
     const { user } = useAuth();
@@ -161,10 +162,7 @@ const Settings = () => {
                 </div>
             )}
             {/* Header - Sticky */}
-            <div className="sticky top-0 z-30 bg-slate-50/80 backdrop-blur-sm rounded-xl shadow-sm border border-slate-200 p-6">
-                <h2 className="text-3xl font-extrabold text-gray-900">Settings</h2>
-                <p className="text-gray-600 mt-1">Manage your profile and application preferences</p>
-            </div>
+            <PageHeader title="Settings" subtitle="Manage your profile and application preferences" />
 
             {/* Notification */}
             {notification && (

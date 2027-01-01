@@ -5,6 +5,7 @@ import { useLatestRequest } from '../utils/useLatestRequest';
 import { getIndiaDate } from '../utils/dateUtils';
 import Notification from '../components/Notification';
 import { ShieldCheck, ChevronDown, ChevronUp, Search, RefreshCw } from 'lucide-react';
+import PageHeader from '../components/PageHeader';
 
 // ─── Action badge config ──────────────────────────────────────────────────────
 const ACTION_META = {
@@ -215,26 +216,16 @@ const AuditLogs = () => {
         <div className="space-y-4 md:space-y-6">
 
             {/* ── Header ────────────────────────────────────────────────── */}
-            <div className="flex flex-wrap items-start gap-3">
-                <div className="p-2 bg-blue-100 rounded-lg shrink-0">
-                    <ShieldCheck className="w-5 h-5 md:w-6 md:h-6 text-blue-600" />
-                </div>
-                <div className="flex-1 min-w-0">
-                    <h1 className="text-xl md:text-2xl font-bold text-gray-900 leading-tight">Audit Logs</h1>
-                    <p className="text-xs md:text-sm text-gray-500 mt-0.5">
-                        Complete history of all actions — super admin only
-                    </p>
-                </div>
-                {/* Fix #3: focus:outline-none prevents blue box flash on click */}
+            <PageHeader title="Audit Logs" subtitle="Complete history of all actions — super admin only">
                 <button
                     onClick={() => fetchLogs(filters)}
                     className="flex items-center gap-2 px-3 py-2 text-sm text-gray-600 border border-gray-300 rounded-md hover:bg-gray-50 focus:outline-none active:bg-gray-100 shrink-0"
                     title="Refresh"
                 >
                     <RefreshCw className="w-4 h-4" />
-                    <span className="hidden sm:inline">Refresh</span>
+                    Refresh
                 </button>
-            </div>
+            </PageHeader>
 
             {notification && (
                 <Notification
@@ -348,19 +339,19 @@ const AuditLogs = () => {
                             <thead className="bg-gray-50">
                                 <tr>
                                     <th className="w-8 px-2 md:px-3 py-3" />
-                                    <th className="px-3 md:px-5 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider whitespace-nowrap">
+                                    <th className="px-3 md:px-5 py-3 text-xs font-medium text-gray-500 uppercase tracking-wider whitespace-nowrap">
                                         Timestamp
                                     </th>
-                                    <th className="px-3 md:px-5 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                                    <th className="px-3 md:px-5 py-3 text-xs font-medium text-gray-500 uppercase tracking-wider">
                                         Done By
                                     </th>
-                                    <th className="px-3 md:px-5 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                                    <th className="px-3 md:px-5 py-3 text-xs font-medium text-gray-500 uppercase tracking-wider">
                                         Action
                                     </th>
-                                    <th className="px-3 md:px-5 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider hidden md:table-cell">
+                                    <th className="px-3 md:px-5 py-3 text-xs font-medium text-gray-500 uppercase tracking-wider hidden md:table-cell">
                                         Area
                                     </th>
-                                    <th className="px-3 md:px-5 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                                    <th className="px-3 md:px-5 py-3 text-xs font-medium text-gray-500 uppercase tracking-wider">
                                         Details
                                     </th>
                                 </tr>

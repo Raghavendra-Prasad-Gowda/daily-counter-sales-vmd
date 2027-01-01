@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { getIndiaDate, getIndiaMinutesOfDay } from '../utils/dateUtils';
 import { formatQty, formatAmount, formatShiftTime, formatFinalizedAt } from '../utils/sheetFormat';
+import PageHeader from '../components/PageHeader';
 
 const SalespersonBreakdown = () => {
     const today = getIndiaDate();
@@ -141,10 +142,7 @@ const SalespersonBreakdown = () => {
     return (
         <div className="space-y-6">
             {/* ── Page header ─────────────────────────────────────────────── */}
-            <div className="bg-slate-50/80 backdrop-blur-sm rounded-xl shadow-sm border border-slate-200 p-6 flex flex-col items-center gap-2">
-                <h2 className="text-3xl font-extrabold text-gray-900">Sales Breakdown by Shift</h2>
-                <p className="text-sm text-gray-500">Select a date and salesperson to view their exact entries</p>
-            </div>
+            <PageHeader title="Sales Breakdown by Shift" subtitle="Select a date and salesperson to view their exact entries" />
 
             {/* ── Filters ─────────────────────────────────────────────────── */}
             <div className="bg-slate-50/80 backdrop-blur-sm rounded-xl shadow-sm border border-slate-200 p-5 flex flex-col gap-4">

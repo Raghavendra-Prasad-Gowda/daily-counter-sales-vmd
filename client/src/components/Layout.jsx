@@ -68,6 +68,11 @@ const Layout = () => {
         return true;
     });
 
+    // The most specific menu entry that contains this page, so /customers/bulk is still "Customer Credit".
+    const pageTitle = filteredNavItems
+        .filter(({ path }) => location.pathname === path || location.pathname.startsWith(`${path}/`))
+        .sort((a, b) => b.path.length - a.path.length)[0]?.label || 'Dashboard';
+
     return (
         <div className="min-h-screen bg-[#FEFDFB] flex print:block print:min-h-0 print:bg-white">
             {/* Sidebar for Desktop (lg and up = 1024px+) */}
@@ -201,7 +206,7 @@ const Layout = () => {
                     <div className="flex items-center gap-2">
                         <div className="h-8 w-1 bg-white/80 rounded-full"></div>
                         <h2 className="text-lg font-semibold text-white">
-                            {filteredNavItems.find(item => item.path === location.pathname)?.label || 'Dashboard'}
+                            {pageTitle}
                         </h2>
                     </div>
 

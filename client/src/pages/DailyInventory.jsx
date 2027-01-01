@@ -7,6 +7,7 @@ import Notification from '../components/Notification';
 import ConfirmationModal from '../components/ConfirmationModal';
 
 import { getIndiaDate } from '../utils/dateUtils';
+import PageHeader from '../components/PageHeader';
 
 const DailyInventory = () => {
     const { user } = useAuth();
@@ -186,16 +187,13 @@ const DailyInventory = () => {
                 </div>
             )}
             {/* Header */}
-            <div className="bg-slate-50/80 backdrop-blur-sm rounded-xl shadow-sm border border-slate-200 p-6 flex flex-col items-center gap-6">
-                <div className="flex flex-col items-center gap-2">
-                    <h2 className="text-3xl font-extrabold text-gray-900">Daily Sales Counter</h2>
-                    {!isAdmin && user?.shift && (
-                        <span className="text-sm font-medium bg-blue-100 text-blue-800 px-3 py-1 rounded-full">
-                            {user.shift.name} Shift
-                        </span>
-                    )}
-                </div>
-            </div>
+            <PageHeader title="Daily Sales Counter">
+                {!isAdmin && user?.shift && (
+                    <span className="text-sm font-medium bg-blue-100 text-blue-800 px-3 py-1 rounded-full">
+                        {user.shift.name} Shift
+                    </span>
+                )}
+            </PageHeader>
 
             {/* Date + Controls Bar */}
             <div className="bg-slate-50/80 backdrop-blur-sm rounded-xl shadow-sm border border-slate-200 p-4">

@@ -28,3 +28,13 @@ describe('full-screen overlays (iPhone Safari toolbar gap)', () => {
     expect(/@layer[^{]*\{(?:[^{}]|\{[^{}]*\})*@supports \(height: 100lvh\)/.test(css)).toBe(false);
   });
 });
+
+describe('one table style', () => {
+  it('centres every heading and value', () => {
+    expect(css).toMatch(/table th,\s*table td\s*\{\s*text-align:\s*center;/);
+  });
+
+  it('leaves category label rows on the left', () => {
+    expect(css).toMatch(/table td\.group-label\s*\{\s*text-align:\s*left;/);
+  });
+});
