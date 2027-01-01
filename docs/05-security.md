@@ -4,7 +4,7 @@
 
 | Control | Detail |
 |---|---|
-| Authentication | JWT in an httpOnly cookie or `Authorization: Bearer`; the super-admin flag and the salesperson credit routes are re-checked against the database, so those changes take effect at once. Other role changes and deactivation apply when the token expires (2 hours) |
+| Authentication | JWT in an httpOnly cookie or `Authorization: Bearer`; every request re-checks that the account is still active with the same role (and the super-admin flag), so deactivation, role changes and demotion take effect at once |
 | MFA | Optional TOTP for admins; a super admin can require it for other admins; salespeople never use MFA |
 | Authorisation | Role guards on the route: `[verifyToken, isAdmin]`, `isSuperAdmin`, `isSalesperson` |
 | Passwords | bcrypt, 10 rounds; never logged |
@@ -13,7 +13,7 @@
 | CORS | Only origins in `CLIENT_URL` |
 | Rate limits | See below |
 | Audit | Destructive and financial changes write an `AuditLog` row |
-| Super-admin protection | A super admin can never be deleted; the root super admin and yourself cannot be demoted |
+| Super-admin protection | A super admin can never be deleted, and must be demoted before deactivation; the root super admin and yourself cannot be demoted |
 
 ## Rate limits
 

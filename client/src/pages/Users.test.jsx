@@ -204,6 +204,16 @@ describe('Users — super admin role', () => {
     expect(await screen.findByText('The root super admin account cannot be demoted.')).toBeInTheDocument();
   });
 
+  it('a super admin can only be deactivated after choosing Admin', async () => {
+    currentUser = { role: 'admin', isSuperAdmin: true };
+    const f = await openEdit('boss');
+    const active = within(f).getByRole('checkbox', { name: 'Active Account' });
+    expect(active).toBeDisabled();
+    expect(within(f).getByText('Change to Admin to deactivate')).toBeInTheDocument();
+    fireEvent.change(fieldByLabel(f, 'Role'), { target: { value: 'admin' } });
+    expect(active).toBeEnabled();
+  });
+
   it('a regular admin never sees the Super Admin option', async () => {
     mount();
     await screen.findByText('ravi', { selector: 'td' });

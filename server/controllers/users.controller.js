@@ -75,6 +75,13 @@ const updateUser = asyncHandler(async (req, res) => {
         throw new AppError('The root super admin account cannot be demoted.', 400);
     }
 
+    // An active super admin must be changed to Admin before deactivation. That also protects the root
+    // super admin and the caller, who cannot be demoted.
+    const staysSuperAdmin = promoteToSuperAdmin || (userToUpdate.is_super_admin && !demoteToAdmin);
+    if (is_active === false && userToUpdate.is_active && staysSuperAdmin) {
+        throw new AppError('A super admin cannot be deactivated. Change them to Admin first.', 400);
+    }
+
     // Role update permissions:
     // - Only super admins can set role to 'admin' or 'super_admin'
     // - Regular admins can only set role to 'salesperson'
@@ -207,7 +214,7 @@ const deleteUser = asyncHandler(async (req, res) => {
 
     // Prevent deleting super admin users
     if (userToDelete.is_super_admin) {
-        throw new AppError('Cannot delete super admin users. Please deactivate the account instead.', 403);
+        throw new AppError('Cannot delete super admin users. Change them to Admin first.', 403);
     }
 
     // Check if user has related records — hard delete would break referential integrity

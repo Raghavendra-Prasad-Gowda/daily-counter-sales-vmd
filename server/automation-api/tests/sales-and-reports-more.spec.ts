@@ -33,11 +33,12 @@ test.describe('Salesperson access is re-checked on every request', () => {
     const sp = await salespersonWithoutShift(admin, run, onCleanup);
     expect((await sp.api.get('/api/sales-credit/customers')).status).toBe(200);
     expect((await admin.put(`/api/users/${sp.id}`, { is_active: false })).status).toBe(200);
-    expect((await sp.api.get('/api/sales-credit/customers')).status).toBe(403);
+    expect((await sp.api.get('/api/sales-credit/customers')).status).toBe(401);
+    expect((await sp.api.get('/api/products')).status).toBe(401);
     expect((await admin.put(`/api/users/${sp.id}`, { is_active: true })).status).toBe(200);
     expect((await sp.api.get('/api/sales-credit/customers')).status).toBe(200);
     expect((await superAdmin.put(`/api/users/${sp.id}`, { role: 'admin' })).status).toBe(200);
-    expect((await sp.api.get('/api/sales-credit/customers')).status).toBe(403);
+    expect((await sp.api.get('/api/sales-credit/customers')).status).toBe(401);
   });
 
   test('there is no customer-changing route under /api/sales-credit', async ({ sales }) => {

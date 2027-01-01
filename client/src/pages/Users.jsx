@@ -190,6 +190,9 @@ const Users = () => {
         }
     };
 
+    // The server refuses to deactivate a super admin until they are changed to Admin
+    const mustStayActive = Boolean(editingUser?.is_active) && formData.role === 'super_admin';
+
     // Filter and paginate users
     const filteredUsers = users.filter(user => {
         if (!searchTerm) return true;
@@ -492,12 +495,16 @@ const Users = () => {
                                         type="checkbox"
                                         id="is_active"
                                         checked={formData.is_active}
+                                        disabled={mustStayActive}
                                         onChange={e => setFormData({ ...formData, is_active: e.target.checked })}
                                         className="h-4 w-4 text-blue-600 focus:ring-blue-500 border-gray-300 rounded"
                                     />
                                     <label htmlFor="is_active" className="ml-2 block text-sm text-gray-900">
                                         Active Account
                                     </label>
+                                    {mustStayActive && (
+                                        <span className="ml-2 text-xs text-gray-500">Change to Admin to deactivate</span>
+                                    )}
                                 </div>
                             )}
                             <div className="flex justify-end space-x-3 mt-6">

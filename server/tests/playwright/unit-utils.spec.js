@@ -386,6 +386,15 @@ test.describe('auth middleware', () => {
     expect(req.user).toEqual({ id: 5, role: 'admin', is_super_admin: true });
   });
 
+  test('401 when the account no longer is active with the role in the token', async () => {
+    let asked;
+    ctx.mockPrisma.user.count.mockImplementation(async (args) => { asked = args; return 0; });
+    const out = await run({ cookies: { token: sign({ id: 5, role: 'admin' }) } });
+    expect(out.nextCalled).toBe(false);
+    expect(out.res.statusCode).toBe(401);
+    expect(asked).toEqual({ where: { id: 5, role: 'admin', is_active: true } });
+  });
+
   test('accepts the Authorization Bearer header', async () => {
     const req = { headers: { authorization: `Bearer ${sign({ id: 6, role: 'salesperson' })}` } };
     const out = await run(req);

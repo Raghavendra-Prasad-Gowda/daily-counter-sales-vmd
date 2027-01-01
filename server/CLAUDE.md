@@ -56,18 +56,18 @@ Extracts JWT from one of (priority order):
 2. `Authorization: Bearer <token>` header — primary method for API calls
 3. `x-access-token` header — legacy fallback
 
-Sets `req.user = { id, role, is_super_admin }` on success. When the token claims `isSuperAdmin`, `is_super_admin` is **re-checked in the database** (`prisma.user.count({ where: { id, is_super_admin: true } })`) on every request, so a demoted super admin loses the rights immediately instead of keeping them until the token expires (a database error there is a 500, never a pass).
+Sets `req.user = { id, role, is_super_admin }` on success. **Every request re-checks the account in the database**: it must still exist, be active and have the role in the token (`prisma.user.count({ where: { id, role, is_active: true } })`), else 401, so deactivation or a role change takes effect at once. When the token claims `isSuperAdmin`, the flag is re-checked too, so a demoted super admin loses the rights immediately. A database error in either check is a 500, never a pass.
 
 | Failure Condition | HTTP Status | Message |
 |-------------------|:-----------:|---------|
 | No token present | 403 | "No token provided!" |
-| Invalid or expired token | 401 | "Unauthorized!" |
+| Invalid or expired token, or the account is gone, inactive or re-roled | 401 | "Unauthorized!" |
 
 ### `isAdmin`
 Requires `req.user.role === 'admin'`. Returns 403 "Require Admin Role!" otherwise.
 
 ### `isSalesperson`
-Requires `req.user.role === 'salesperson'` **and re-checks the database** (`user.findUnique` → still exists, `is_active`, role still `salesperson`), because the JWT outlives a deactivation or role change. Admins are refused (403 "Require Salesperson Role!"); they use `/api/customers`. A database error is a 500, never a pass.
+Requires `req.user.role === 'salesperson'` (`verifyToken` has already checked the account) and loads the salesperson's current `shift_id`. Admins are refused (403 "Require Salesperson Role!"); they use `/api/customers`. A database error is a 500, never a pass.
 
 ### `isSuperAdmin`
 Requires `req.user.role === 'admin' && req.user.is_super_admin === true`. Returns 403 otherwise.
@@ -319,9 +319,9 @@ All routes are under `/api/`. All routes require `verifyToken` unless explicitly
 | Method | Path | Middleware | Notes |
 |--------|------|-----------|-------|
 | GET | `/` | verifyToken, isAdmin | Excludes current user; super-admins hidden from non-super-admins |
-| PUT | `/:id` | verifyToken, isAdmin | Only super-admins can modify super-admins. **Demotion:** a super admin sends `role: 'admin'` for another super admin → `is_super_admin` becomes false (audited with old/new `is_super_admin`). Refused with 400: yourself, the root super admin (`ROOT_SUPER_ADMIN_USERNAME`), and `role: 'salesperson'` on a super admin (go via admin first) |
+| PUT | `/:id` | verifyToken, isAdmin | Only super-admins can modify super-admins. **Demotion:** a super admin sends `role: 'admin'` for another super admin → `is_super_admin` becomes false (audited with old/new `is_super_admin`). Refused with 400: yourself, the root super admin (`ROOT_SUPER_ADMIN_USERNAME`), and `role: 'salesperson'` on a super admin (go via admin first). **Deactivation:** `is_active: false` on an active super admin (or together with promotion) is 400 unless the same request demotes them, so the root account and yourself cannot be deactivated |
 | POST | `/:id/reset-password` | verifyToken, isAdmin | Rate limited to 20 req/hr |
-| DELETE | `/:id` | verifyToken, isAdmin | Cannot delete if has related records; cannot delete super-admins |
+| DELETE | `/:id` | verifyToken, isAdmin | Cannot delete if has related records; cannot delete super-admins (change them to admin first) |
 
 ### Settings — `/api/settings`
 | Method | Path | Middleware | Notes |

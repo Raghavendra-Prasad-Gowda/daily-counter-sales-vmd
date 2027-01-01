@@ -104,11 +104,15 @@ test.describe('Registration and user updates: who may do what', () => {
     expect(((await admin.get('/api/users')).body as any[]).some((u) => u.id === target.id)).toBe(false);
   });
 
-  test('a super admin cannot be deleted, only deactivated', async ({ superAdmin }) => {
+  test('a super admin cannot be deleted or deactivated until changed to admin', async ({ superAdmin }) => {
     const target = await newUser(superAdmin, 'super_admin', 'nodel', false);
     const del = await superAdmin.del(`/api/users/${target.id}`);
     expect(del.status).toBe(403);
-    expect(del.body.message).toBe('Cannot delete super admin users. Please deactivate the account instead.');
+    expect(del.body.message).toBe('Cannot delete super admin users. Change them to Admin first.');
+    const off = await superAdmin.put(`/api/users/${target.id}`, { is_active: false });
+    expect(off.status).toBe(400);
+    expect(off.body.message).toBe('A super admin cannot be deactivated. Change them to Admin first.');
+    expect((await superAdmin.put(`/api/users/${target.id}`, { role: 'admin' })).status).toBe(200);
     expect((await superAdmin.put(`/api/users/${target.id}`, { is_active: false })).status).toBe(200);
   });
 
