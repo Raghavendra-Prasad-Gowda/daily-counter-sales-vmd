@@ -353,13 +353,13 @@ const { user } = useAuth();
 
 ### `Categories.jsx` — `/categories`
 - Admin only — full CRUD
-- Archiving a category cascades to its products (server enforces). The confirmation does not yet say so
+- Archiving a category cascades to its products (server enforces). The confirmation says so
 - Calls: `GET /api/categories`, `POST`, `PUT /:id`, `DELETE /:id`
 
 ### `Rates.jsx` — `/rates`
 - Admin only
 - Shows `purchase_price` only to admins (server hides it for others — do not try to show it)
-- Historical rate entries are viewable (sorted by `effective_date`)
+- Shows today's rate per product; a scheduled one (`is_scheduled`) is listed too with a "Scheduled" badge and keeps its own date when edited
 - Calls: `GET /api/rates`, `POST`, `PUT /:id`, `DELETE /:id`
 
 ### `Users.jsx` — `/users`
@@ -373,7 +373,7 @@ const { user } = useAuth();
 - Admin only
 - Four views (tabs): **Counter Sales Report**, **Salesperson Report**, **Customer Credit Report** (`components/CustomerCreditReport.jsx`, see §16) and **Customer Statement** (`components/CustomerStatementReport.jsx`)
 - Default date range: yesterday to yesterday
-- No future date selection
+- No future date selection; `?date=YYYY-MM-DD` (the Dashboard link) opens the counter report on that day, today included
 - Print support via `window.print()`
 - Calls: `GET /api/reports/daily/:date`, `GET /api/reports/daily/:from/:to`, `GET /api/reports/salespersons/:from/:to`
 

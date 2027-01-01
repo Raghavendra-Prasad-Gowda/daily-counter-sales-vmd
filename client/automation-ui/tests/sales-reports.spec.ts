@@ -41,6 +41,13 @@ test.describe('Sales summaries for one day', () => {
     });
   });
 
+  test('the Dashboard link opens Reports on the chosen day', async ({ day, adminPage }) => {
+    await adminPage.goto(`/reports?date=${day.date}`);
+    await expect(adminPage.getByLabel('From date')).toHaveValue(day.date);
+    await expect(adminPage.getByLabel('To date')).toHaveValue(day.date);
+    await expect(adminPage.locator('.no-print').getByText(day.product.name)).toBeVisible();
+  });
+
   test('Sales Breakdown narrows the day to one salesperson', async ({ day, adminPage }) => {
     const breakdown = new BreakdownPage(adminPage);
     await breakdown.openFor(day.date, day.midday.username);

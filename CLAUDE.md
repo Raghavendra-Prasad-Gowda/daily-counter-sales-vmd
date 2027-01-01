@@ -62,7 +62,7 @@ daily-counter-sales-vmd/
 │   ├── lib/prisma.js                  # Singleton Prisma client — ALWAYS use this
 │   ├── prisma/                        # schema.prisma (13 models), migrations/ (never edit), seed.js (41 products)
 │   ├── scripts/                       # seed-super-admin, lock-previous-dates, write-version, copy-prod-data
-│   ├── tests/playwright/              # 20 mocked-Prisma specs (server/CLAUDE.md §13)
+│   ├── tests/playwright/              # 21 mocked-Prisma specs (server/CLAUDE.md §13)
 │   └── automation-api/                # Live API suite (own CLAUDE.md)
 │
 └── client/                            # React 19 frontend (port 5173)
@@ -125,7 +125,7 @@ This is atomic with the lock operation — both succeed or both roll back.
 Admins can use TOTP (authenticator app) two-factor login. A super admin enrols themselves (Settings → Security) and can **require** MFA on other admins (Users page); a required admin who isn't enrolled must enrol at their next login before any session is issued. Salespersons never use MFA. Login pauses with a short-lived pending token that `verifyToken` rejects; see `server/CLAUDE.md` (Auth routes) for the flow. Files: `server/services/mfaService.js`, `server/utils/mfaCrypto.js`, `server/controllers/mfa.controller.js`, `server/routes/mfa.routes.js`, `client/src/components/MfaSettings.jsx`.
 
 ### 4.6 Rate History
-`RateSheet` records are **immutable historical records**. Changing an `effective_date` creates a new entry rather than updating in place. `is_current = true` marks the active rate. Use `getRatesMapForDate(date)` from `server/utils/ratesHelper.js` — never query rates directly in reports/aggregation.
+`RateSheet` records are **immutable historical records**. Changing an `effective_date` creates a new entry rather than updating in place. `is_current = true` marks the active rate (a future-dated one is also `is_current` but not in force until its day). Use `getRatesMapForDate(date)` from `server/utils/ratesHelper.js` — never query rates directly in reports/aggregation.
 
 ---
 
@@ -452,7 +452,7 @@ Supabase (PostgreSQL)
 | `server/utils/customerLedger.js` | Pure ledger helpers: running balance, ledger floor (integer paise) |
 | `.github/workflows/` | CI/CD: `pr-checks` → `auto-merge-develop` → `staging-pipeline` (deploy wait, API + UI automation, release PR) → `production-verify`; runbook in `docs/release-pipeline.md` |
 | `server/automation-api/` | Realtime API suite (Playwright + TypeScript) against the deployed backend and its real database; rules in its `CLAUDE.md`, usage in its `README.md`, mocked-spec map in `COVERAGE.md`. New endpoint behaviour gets a spec here as well as in `server/tests/playwright` |
-| `client/automation-ui/` | Black-box UI suite (Playwright + TypeScript) against the deployed frontend and its real API: 78 tests in 12 spec files (auth, catalog, users, settings, customers, ledger, sales credit, credit summaries, stock entry + locks, sales reports, audit); rules in its `CLAUDE.md`, spec list in `README.md`, Vitest-test map in `COVERAGE.md`. New user-facing flows get a journey here as well as a Vitest test |
+| `client/automation-ui/` | Black-box UI suite (Playwright + TypeScript) against the deployed frontend and its real API: 80 tests in 12 spec files (auth, catalog, users, settings, customers, ledger, sales credit, credit summaries, stock entry + locks, sales reports, audit); rules in its `CLAUDE.md`, spec list in `README.md`, Vitest-test map in `COVERAGE.md`. New user-facing flows get a journey here as well as a Vitest test |
 | `docs/` | System documentation library (`docs/README.md`): product, architecture, domain, workflows, security, testing, CI/CD, contributing, glossary |
 | `server/utils/rateLimitConfig.js` | `limitFromEnv()`: reads a rate-limit ceiling from an env var, falling back to the production default on anything invalid |
 | `client/src/App.jsx` | Route tree, `ProtectedRoute`, `AdminRoute` |

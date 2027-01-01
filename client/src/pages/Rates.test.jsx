@@ -41,6 +41,19 @@ const mount = () => render(<Rates />);
 const rowOf = (name) => screen.getByText(name, { selector: 'td' }).closest('tr');
 const form = (title) => screen.getByRole('heading', { name: title }).parentElement.querySelector('form');
 
+describe('Rates — scheduled price', () => {
+  it('is labelled, and editing it keeps its own day', async () => {
+    const later = { ...rates[0], id: 20, selling_price: '55.00', effective_date: '2026-05-01T00:00:00.000Z', is_scheduled: true };
+    api.get.mockImplementation((url) => resolved(url.startsWith('/api/rates') ? [rates[0], later] : products));
+    mount();
+    await screen.findByText('Scheduled');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit rate for Toned Milk' })[1]);
+    const date = fieldByLabel(form('Edit Rate'), 'Effective Date');
+    expect(date.value).toBe('2026-05-01');
+    expect(date).not.toHaveAttribute('max', '2026-04-03');
+  });
+});
+
 describe('Rates — list', () => {
   it('loads rates and active products and groups by category', async () => {
     mount();

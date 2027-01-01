@@ -66,6 +66,20 @@ const ADMIN_ONLY = [
 
 beforeEach(() => { vi.clearAllMocks(); });
 
+describe('App routing — unknown addresses', () => {
+  it('goes home when signed in', () => {
+    signIn(salesperson);
+    goto('/no-such-page');
+    expect(page()).toBe('Dashboard');
+  });
+
+  it('goes to login when signed out', () => {
+    localStorage.clear();
+    goto('/no-such-page');
+    expect(page()).toBe('Login');
+  });
+});
+
 describe('App routing — logged out', () => {
   it('the login page is public and has no app shell', () => {
     goto('/login');

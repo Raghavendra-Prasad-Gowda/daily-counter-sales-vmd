@@ -114,6 +114,7 @@ describe('Categories — archive', () => {
     mount();
     await screen.findByText('Ghee');
     fireEvent.click(within(rowOf('Ghee')).getAllByRole('button')[1]);
+    expect(screen.getByText(/All of its products are archived too/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
     expect(await screen.findByText('Failed to archive category')).toBeInTheDocument();
   });

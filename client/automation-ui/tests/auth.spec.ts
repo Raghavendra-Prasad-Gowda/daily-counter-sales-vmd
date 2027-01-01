@@ -5,6 +5,11 @@ import { Common } from '../src/pages/common';
 // Real sign-ins through the form. Login is limited to 20/hour/IP (shared with the API suite), so this file holds the
 // only form sign-ins of the run: one success and one wrong password.
 test.describe('Sign in and out', () => {
+  test('an unknown address ends up on the login page, not a blank screen', async ({ page }) => {
+    await page.goto('/no-such-page');
+    await expect(page).toHaveURL(/\/login$/);
+  });
+
   test('a salesperson signs in with the form, lands on the dashboard, and the session survives a reload', async ({ page, run }) => {
     test.skip(!run.sales, 'E2E admin credentials are not configured');
     const login = new LoginPage(page);

@@ -1,7 +1,7 @@
 # Coverage map: mocked specs → realtime specs
 
-`server/tests/playwright` has **378 tests in 20 files** (mocked Prisma, run on every PR). This suite has **460**
-(459 in the gate; the one left out is `@shared-state`). A mocked test stays only if it adds business value a live test
+`server/tests/playwright` has **387 tests in 21 files** (mocked Prisma, run on every PR). This suite has **461**
+(460 in the gate; the one left out is `@shared-state`). A mocked test stays only if it adds business value a live test
 cannot give; the rest were deleted or moved here. The tables below name mocked specs by what they covered, including
 specs that have since been merged or deleted.
 

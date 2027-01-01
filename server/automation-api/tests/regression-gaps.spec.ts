@@ -77,6 +77,19 @@ test.describe('Rate edge cases', () => {
     expect(later.status, JSON.stringify(later.body)).toBe(201);
   });
 
+  test('a scheduled price does not replace today\'s until its day', async ({ admin, make }) => {
+    const product = await make.product();
+    const today = await admin.post('/api/rates', { product_id: product.id, purchase_price: 5, selling_price: 8, effective_date: istDate() });
+    const later = await admin.post('/api/rates', { product_id: product.id, purchase_price: 6, selling_price: 9, effective_date: istDate(5) });
+    const mine = async () => ((await admin.get('/api/rates')).body as any[]).filter((r) => r.product_id === product.id)
+      .map((r) => [r.id, r.is_scheduled]).sort((a, b) => a[0] - b[0]);
+    expect(await mine()).toEqual([[today.body.id, false], [later.body.id, true]]);
+
+    // A new price for today leaves the scheduled one waiting
+    const newer = await admin.post('/api/rates', { product_id: product.id, purchase_price: 5, selling_price: 8.5, effective_date: istDate() });
+    expect(await mine()).toEqual([[later.body.id, true], [newer.body.id, false]]);
+  });
+
   test('an unknown rate is 404 on update and a malformed id is 400 on update and delete', async ({ admin }) => {
     expect((await admin.put('/api/rates/99999999', { selling_price: 5 })).status).toBe(404);
     expect((await admin.put('/api/rates/abc', { selling_price: 5 })).status).toBe(400);

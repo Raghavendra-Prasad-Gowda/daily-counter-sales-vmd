@@ -6,6 +6,7 @@
 import React from 'react';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { MemoryRouter } from 'react-router-dom';
 import { mockApi, resolved, rejected } from '../test/helpers';
 
 const api = mockApi();
@@ -57,7 +58,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 
-const mount = () => render(<Reports />);
+const mount = (url = '/reports') => render(<MemoryRouter initialEntries={[url]}><Reports /></MemoryRouter>);
 const lastReportUrl = () => api.get.mock.calls.map((c) => c[0]).filter((u) => u.startsWith('/api/reports')).at(-1);
 const dateInputs = (container) => container.querySelectorAll('input[type="date"]');
 
@@ -75,6 +76,20 @@ const pending = () => {
 const loadingShown = () => screen.queryByText('Loading report…') !== null;
 
 describe('Reports — counter sales report', () => {
+  it('opens on the day the Dashboard links to, including today', async () => {
+    const { container } = mount('/reports?date=2026-04-03');
+    await screen.findByText('Period Summary');
+    expect(lastReportUrl()).toBe('/api/reports/daily/2026-04-03');
+    expect(dateInputs(container)[0].value).toBe('2026-04-03');
+    expect(dateInputs(container)[1].max).toBe('2026-04-03');
+  });
+
+  it.each(['2026-05-01', 'nonsense'])('ignores the link date %s and shows yesterday', async (date) => {
+    mount(`/reports?date=${date}`);
+    await screen.findByText('Period Summary');
+    expect(lastReportUrl()).toBe('/api/reports/daily/2026-04-02');
+  });
+
   it('defaults to yesterday (India) as a single day', async () => {
     const { container } = mount();
     await screen.findByText('Period Summary');

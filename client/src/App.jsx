@@ -167,6 +167,9 @@ function App() {
               </SuperAdminRoute>
             } />
           </Route>
+
+          {/* Unknown addresses go home (and from there to /login when signed out) */}
+          <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </AuthProvider>
     </BrowserRouter>

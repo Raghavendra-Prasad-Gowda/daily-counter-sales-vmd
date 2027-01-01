@@ -2,7 +2,7 @@ const prisma = require('../lib/prisma');
 const { getIndiaDate } = require('../utils/indiaDate');
 const asyncHandler = require('../middleware/asyncHandler');
 const AppError = require('../utils/AppError');
-const { getRatesMapForDate } = require('../utils/ratesHelper');
+const { getRatesMapForDate, isScheduled, startOfTomorrow, toRateSheet } = require('../utils/ratesHelper');
 const { schemas, validate, parseId, parseDateParam } = require('../utils/validate');
 const { DB_TRANSACTION_TIMEOUT_MS } = require('../utils/constants');
 const { createAuditLog, AUDIT_ACTIONS } = require('../utils/auditLog');
@@ -11,6 +11,10 @@ const { createAuditLog, AUDIT_ACTIONS } = require('../utils/auditLog');
 // between 00:00 and 05:30 IST the UTC date is still yesterday, which let an admin backdate.
 // Rate dates are calendar days stored at UTC midnight, so their ISO date is the day itself.
 const isBeforeIndiaToday = (date) => new Date(date).toISOString().slice(0, 10) < getIndiaDate();
+
+// A new price replaces only its own kind: today's (or a past one) leaves scheduled prices waiting, and a
+// scheduled one leaves today's price in force until its day.
+const replacedBy = (effectiveDate) => (isScheduled(effectiveDate) ? { gte: startOfTomorrow() } : { lt: startOfTomorrow() });
 
 const getRates = asyncHandler(async (req, res) => {
     const { date } = req.query;
@@ -30,8 +34,8 @@ const getRates = asyncHandler(async (req, res) => {
         return res.status(200).json(datedRates);
     }
 
-    // Default: return current rates
-    const rates = await prisma.rateSheet.findMany({
+    // Default: today's rate for each product, plus any scheduled for later
+    const rows = await prisma.rateSheet.findMany({
         where: { is_current: true },
         include: {
             product: { include: { category: true } }
@@ -39,7 +43,7 @@ const getRates = asyncHandler(async (req, res) => {
         orderBy: { product: { name: 'asc' } }
     });
 
-    const ratesWithProfit = rates.map(rate => {
+    const ratesWithProfit = toRateSheet(rows).map(rate => {
         const profit = parseFloat(rate.selling_price) - parseFloat(rate.purchase_price);
 
         if (req.user.role === 'admin') {
@@ -75,9 +79,12 @@ const createRate = asyncHandler(async (req, res) => {
     // The price being replaced, for the audit trail
     let previous;
     const rate = await prisma.$transaction(async (tx) => {
-        previous = await tx.rateSheet.findFirst({ where: { product_id: productId, is_current: true } });
+        previous = await tx.rateSheet.findFirst({
+            where: { product_id: productId, is_current: true, effective_date: { lt: startOfTomorrow() } },
+            orderBy: [{ effective_date: 'desc' }, { id: 'desc' }]
+        });
         await tx.rateSheet.updateMany({
-            where: { product_id: productId, is_current: true },
+            where: { product_id: productId, is_current: true, effective_date: replacedBy(effectiveDate) },
             data: { is_current: false }
         });
 
@@ -140,7 +147,11 @@ const updateRate = asyncHandler(async (req, res) => {
         // Both writes are atomic: if the create fails the old rate stays current.
         const newRate = await prisma.$transaction(async (tx) => {
             await tx.rateSheet.updateMany({
-                where: { product_id: existingRate.product_id, is_current: true },
+                where: {
+                    product_id: existingRate.product_id,
+                    is_current: true,
+                    OR: [{ effective_date: replacedBy(newEffectiveDate) }, { id: existingRate.id }]
+                },
                 data: { is_current: false }
             });
 
@@ -211,13 +222,24 @@ const updateRate = asyncHandler(async (req, res) => {
 const deactivateRate = asyncHandler(async (req, res) => {
     const id = parseId(req.params.id, 'Rate ID');
 
-    const deactivated = await prisma.rateSheet.update({
-        where: { id },
-        data: { is_current: false }
-    }).catch(error => {
-        if (error.code === 'P2025') throw new AppError('Rate not found', 404);
-        throw error;
-    });
+    const deactivated = await prisma.$transaction(async (tx) => {
+        const rate = await tx.rateSheet.update({
+            where: { id },
+            data: { is_current: false }
+        }).catch(error => {
+            if (error.code === 'P2025') throw new AppError('Rate not found', 404);
+            throw error;
+        });
+
+        // Removing today's price must not bring back the one it took over from when its scheduled day came
+        if (!isScheduled(rate.effective_date)) {
+            await tx.rateSheet.updateMany({
+                where: { product_id: rate.product_id, is_current: true, effective_date: { lte: rate.effective_date } },
+                data: { is_current: false }
+            });
+        }
+        return rate;
+    }, { timeout: DB_TRANSACTION_TIMEOUT_MS });
 
     await createAuditLog({
         userId: req.user.id,

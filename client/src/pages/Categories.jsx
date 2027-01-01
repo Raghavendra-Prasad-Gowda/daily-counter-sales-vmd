@@ -81,7 +81,7 @@ const Categories = () => {
         setConfirmation({
             isOpen: true,
             title: 'Archive Category',
-            message: `Are you sure you want to archive "${category.name}"? This action cannot be undone immediately.`,
+            message: `Are you sure you want to archive "${category.name}"? All of its products are archived too, and their rates are removed.`,
             action: () => handleDelete(category.id),
             isDanger: true
         });

@@ -62,6 +62,9 @@ const register = asyncHandler(async (req, res) => {
     res.status(201).json({ message: 'User registered successfully' });
 });
 
+// A bcrypt hash of a discarded random value: compared against when there is no such user
+const NO_ACCOUNT_HASH = '$2b$10$1UrW/pE0g9OoPKsmfDTdH.IUD/fUq8mD49YW29HEFP7nOCLs5N/B.';
+
 const login = asyncHandler(async (req, res) => {
     const data = validate(schemas.login, req, res);
     if (!data) return;
@@ -69,8 +72,10 @@ const login = asyncHandler(async (req, res) => {
     const { username, password } = data;
     const user = await prisma.user.findUnique({ where: { username }, include: { shift: true } });
 
-    // Generic message for non-existent user — do not reveal whether the
-    // username or the password was wrong (prevents username enumeration).
+    // Generic message for an unknown user or a wrong password — nothing reveals whether the account exists
+    // (prevents username enumeration), so an unknown name also pays for a bcrypt comparison.
+    const passwordIsValid = await bcrypt.compare(password, user?.password_hash ?? NO_ACCOUNT_HASH);
+
     if (!user) {
         await createAuditLog({
             userId: SYSTEM_USER_ID,
@@ -83,31 +88,18 @@ const login = asyncHandler(async (req, res) => {
         throw new AppError('Invalid username or password', 401);
     }
 
-    if (!user.is_active) {
+    // Only someone who knows the password is told that the account is inactive
+    if (!passwordIsValid || !user.is_active) {
         await createAuditLog({
             userId: user.id,
             action: AUDIT_ACTIONS.FAILED_LOGIN,
             tableName: 'users',
             recordId: user.id,
-            newValues: { reason: 'account_inactive' },
+            newValues: { reason: user.is_active ? 'wrong_password' : 'account_inactive' },
             ipAddress: req.ip,
             outcome: 'FAILURE'
         });
-        throw new AppError('Account is inactive', 401);
-    }
-
-    const passwordIsValid = await bcrypt.compare(password, user.password_hash);
-    if (!passwordIsValid) {
-        await createAuditLog({
-            userId: user.id,
-            action: AUDIT_ACTIONS.FAILED_LOGIN,
-            tableName: 'users',
-            recordId: user.id,
-            newValues: { reason: 'wrong_password' },
-            ipAddress: req.ip,
-            outcome: 'FAILURE'
-        });
-        throw new AppError('Invalid username or password', 401);
+        throw new AppError(passwordIsValid ? 'Account is inactive' : 'Invalid username or password', 401);
     }
 
     // Password is proven. Admins with MFA on (or required by a super admin)

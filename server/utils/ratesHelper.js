@@ -1,4 +1,5 @@
 const prisma = require('../lib/prisma');
+const { getIndiaDate } = require('./indiaDate');
 
 /**
  * Returns a map of { [product_id]: rate } containing the most recent rate
@@ -45,4 +46,26 @@ const getRatesMapForDate = async (date, { include } = {}) => {
     return ratesMap;
 };
 
-module.exports = { getRatesMapForDate };
+/** True for a rate that takes effect after today in India. */
+const isScheduled = (effectiveDate) => new Date(effectiveDate).toISOString().slice(0, 10) > getIndiaDate();
+
+/** Midnight UTC after today in India: rate days before it are in force, the rest are scheduled. */
+const startOfTomorrow = () => new Date(new Date(getIndiaDate()).getTime() + 24 * 60 * 60 * 1000);
+
+/**
+ * The rate sheet from the `is_current` rows: for each product the row in force today (the latest effective
+ * one), plus any scheduled for a later date. A scheduled row does not replace today's price until its day.
+ */
+const toRateSheet = (rows) => {
+    const inForce = new Map();
+    const newer = (a, b) => (new Date(a.effective_date) - new Date(b.effective_date) || a.id - b.id) > 0;
+    rows.filter((r) => !isScheduled(r.effective_date)).forEach((r) => {
+        const held = inForce.get(r.product_id);
+        if (!held || newer(r, held)) inForce.set(r.product_id, r);
+    });
+    return rows
+        .filter((r) => isScheduled(r.effective_date) || inForce.get(r.product_id) === r)
+        .map((r) => ({ ...r, is_scheduled: isScheduled(r.effective_date) }));
+};
+
+module.exports = { getRatesMapForDate, isScheduled, startOfTomorrow, toRateSheet };

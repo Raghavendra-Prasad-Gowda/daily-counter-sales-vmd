@@ -88,7 +88,8 @@ const Rates = () => {
             product_id: rate.product_id,
             purchase_price: rate.purchase_price,
             selling_price: rate.selling_price,
-            effective_date: getIndiaDate(),
+            // A scheduled price keeps its own day unless the admin changes it
+            effective_date: rate.is_scheduled ? rate.effective_date.slice(0, 10) : getIndiaDate(),
             is_current: rate.is_current
         });
         setIsModalOpen(true);
@@ -302,7 +303,10 @@ const Rates = () => {
                                             {isAdmin && <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 text-center">₹{rate.purchase_price}</td>}
                                             <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 text-center">₹{rate.selling_price}</td>
                                             {isAdmin && <td className="px-6 py-4 whitespace-nowrap text-sm text-green-600 font-medium text-center">₹{rate.profit?.toFixed(2) || '0.00'}</td>}
-                                            <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 text-center">{new Date(rate.effective_date).toLocaleDateString()}</td>
+                                            <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 text-center">
+                                                {new Date(rate.effective_date).toLocaleDateString()}
+                                                {rate.is_scheduled && <span className="ml-2 px-2 py-0.5 text-xs font-semibold rounded-full bg-amber-100 text-amber-800">Scheduled</span>}
+                                            </td>
                                             {isAdmin && (
                                                 <td className="px-6 py-4 whitespace-nowrap text-center text-sm font-medium">
                                                     <button onClick={() => handleEdit(rate)} aria-label={`Edit rate for ${rate.product.name}`} className="text-blue-600 hover:text-blue-900">
@@ -371,7 +375,7 @@ const Rates = () => {
                                     value={formData.effective_date}
                                     onChange={e => setFormData({ ...formData, effective_date: e.target.value })}
                                     min={user?.isSuperAdmin ? undefined : getIndiaDate()}
-                                    max={getIndiaDate()}
+                                    max={editingRate?.is_scheduled ? undefined : getIndiaDate()}
                                     className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2"
                                     required
                                 />

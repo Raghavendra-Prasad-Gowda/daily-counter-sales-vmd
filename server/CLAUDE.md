@@ -203,7 +203,7 @@ AppSettings (key-value store)
 - Upsert on this table MUST use the unique constraint, never find-then-create
 
 **`RateSheet`** — immutable rate history
-- `is_current = true` = currently active rate for that product
+- `is_current = true` = on the rate sheet: the price in force, plus any scheduled for a later date (a new row retires only its own kind, so a scheduled price never replaces today's early)
 - Historical records are never deleted — only `is_current` is set to `false`
 - `effective_date` change → new record created, old one marked `is_current = false`
 - No cascade delete on `product_id` FK — rates survive product deactivation
@@ -240,7 +240,7 @@ All routes are under `/api/`. All routes require `verifyToken` unless explicitly
 ### Auth — `/api/auth`
 | Method | Path | Middleware | Description |
 |--------|------|-----------|-------------|
-| POST | `/login` | — | Authenticate; sets httpOnly cookie + returns `accessToken` in body |
+| POST | `/login` | — | Authenticate; sets httpOnly cookie + returns `accessToken` in body. An unknown name, a wrong password and an inactive account with a wrong password get the same 401; "Account is inactive" needs the right password |
 | POST | `/logout` | verifyToken | Clears httpOnly cookie; logs LOGOUT audit event |
 | POST | `/register` | verifyToken, isAdmin | Create new user; only super-admins can create admins |
 | POST | `/mfa/verify` | — (pending `mfaToken`; 15 req / 15 min) | MFA login step 2 for an enrolled admin: `{ mfaToken, code }` (6-digit TOTP or `XXXXX-XXXXX` backup code, which is consumed). Returns the normal login body |
@@ -282,10 +282,10 @@ All routes are under `/api/`. All routes require `verifyToken` unless explicitly
 ### Rates — `/api/rates`
 | Method | Path | Middleware | Notes |
 |--------|------|-----------|-------|
-| GET | `/` | verifyToken | Non-admins: `purchase_price` is hidden. `?date=YYYY-MM-DD` for historical (resolved by `getRatesMapForDate`; a malformed or impossible date is 400). |
+| GET | `/` | verifyToken | Without `date`: today's rate per product plus scheduled ones, each with `is_scheduled` (`toRateSheet`). Non-admins: `purchase_price` is hidden. `?date=YYYY-MM-DD` for historical (resolved by `getRatesMapForDate`; a malformed or impossible date is 400). |
 | POST | `/` | verifyToken, isAdmin | Super-admins can backdate `effective_date`; "past" means before today **in India**, not the server's UTC date (an admin is refused yesterday even between 00:00 and 05:30 IST) — same rule on `PUT` |
 | PUT | `/:id` | verifyToken, isAdmin | Changing `effective_date` creates new entry |
-| DELETE | `/:id` | verifyToken, isAdmin | Sets `is_current = false` only |
+| DELETE | `/:id` | verifyToken, isAdmin | Sets `is_current = false` only; removing a price already in force also retires the ones it replaced |
 
 ### Inventory — `/api/inventory`
 | Method | Path | Middleware | Notes |
@@ -558,7 +558,7 @@ Tests run the real Express app **in-process against a mocked Prisma client** —
 
 | Style | Files | Purpose |
 |-------|-------|---------|
-| Failure injection, clock and startup | `app`, `catalog`, `inventory-logic`, `rates-logic`, `settings-audit-locks`, `scripts`, `sales-credit` `.spec.js` | What a live server cannot be made to do: atomic lock + propagation rollback, product + rate in one transaction, a failed rate write leaves the old rate, rate backdating judged by the India date (frozen just after IST midnight), auto-lock with a frozen India clock (before 1 AM, today, fresh vs expired unlock), startup scripts, CORS from `CLIENT_URL`, rate limits, role re-check on DB failure, shift states a shared database cannot hold (a shift with no users) |
+| Failure injection, clock and startup | `app`, `catalog`, `inventory-logic`, `rates-logic`, `rate-sheet`, `settings-audit-locks`, `scripts`, `sales-credit` `.spec.js` | What a live server cannot be made to do: atomic lock + propagation rollback, product + rate in one transaction, a failed rate write leaves the old rate, rate backdating judged by the India date (frozen just after IST midnight), auto-lock with a frozen India clock (before 1 AM, today, fresh vs expired unlock), startup scripts, CORS from `CLIENT_URL`, rate limits, role re-check on DB failure, scheduled-rate replacement rules, login answers that hide whether an account exists, shift states a shared database cannot hold (a shift with no users) |
 | Old data and customers | `customers`, `customer-credit-aggregate`, `ledger-filters` `.spec.js` | Legacy `REVERSAL` / `OPENING` rows and creator-less customers the API can no longer create; ledger filter edge cases |
 | MFA | `mfa.spec.js` | Needs live TOTP codes; stays mocked by decision |
 | Slack alerts | `error-alerts`, `risk-alerts`, `alerts-wiring` `.spec.js` | Which responses, crashes and changes post a card, masking and limits; a live run would post to a real channel |

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import api from '../api/axios';
 import {
     Calendar, Printer, BarChart3, Users, User, AlertCircle, Wallet, FileText
@@ -8,7 +9,7 @@ import Notification from '../components/Notification';
 import DateRangePicker from '../components/DateRangePicker';
 import CustomerCreditReport from '../components/CustomerCreditReport';
 import CustomerStatementReport from '../components/CustomerStatementReport';
-import { getYesterday } from '../utils/dateUtils';
+import { getIndiaDate, getYesterday } from '../utils/dateUtils';
 import { formatQty, formatAmount } from '../utils/sheetFormat';
 
 const buildDateLabel = (fromDate, toDate) => {
@@ -256,8 +257,13 @@ const PrintSalespersonReport = ({ sp, grouped, dateLabel, username }) => {
 // ─── Counter Sales Report ─────────────────────────────────────────────────────
 const CounterSalesReport = () => {
     const yesterday = getYesterday();
-    const [fromDate, setFromDate] = useState(yesterday);
-    const [toDate, setToDate] = useState(yesterday);
+    // The Dashboard links here with ?date=; that day may be today, which the picker otherwise stops short of
+    const [searchParams] = useSearchParams();
+    const linked = searchParams.get('date');
+    const linkedDate = /^\d{4}-\d{2}-\d{2}$/.test(linked ?? '') && linked <= getIndiaDate() ? linked : null;
+    const maxDate = linkedDate && linkedDate > yesterday ? linkedDate : yesterday;
+    const [fromDate, setFromDate] = useState(linkedDate ?? yesterday);
+    const [toDate, setToDate] = useState(linkedDate ?? yesterday);
     const [data, setData] = useState(null);
     // Key of the request whose answer is on screen; loading while it differs
     // from the current one (derived, so the effect never sets state synchronously).
@@ -327,7 +333,7 @@ const CounterSalesReport = () => {
                 <div className="bg-slate-50/80 backdrop-blur-sm rounded-xl shadow-sm border border-slate-200 p-5">
                     <div className="flex flex-col md:flex-row md:items-center gap-4 flex-wrap">
                         <DateRangePicker
-                            fromDate={fromDate} toDate={toDate} maxDate={yesterday}
+                            fromDate={fromDate} toDate={toDate} maxDate={maxDate}
                             onChange={(f, t) => { setFromDate(f); setToDate(t); }}
                         />
                         <div className="flex items-center gap-2 px-4 py-2 bg-amber-50 border border-amber-200 rounded-full text-amber-800 text-sm font-medium min-h-[44px]">

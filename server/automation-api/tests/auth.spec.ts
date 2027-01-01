@@ -37,6 +37,10 @@ test.describe('Authentication', () => {
     const res = await Api.login(sp.username, sp.password);
     expect(res.status).toBe(401);
     expect(res.body.message).toBe('Account is inactive');
+    // Without the password, nothing says the account exists
+    const guess = await Api.login(sp.username, `${sp.password}-wrong`);
+    expect(guess.status).toBe(401);
+    expect(guess.body.message).toBe('Invalid username or password');
   });
 
   test('a token works for its owner: profile matches the account', async ({ sales, run }) => {
