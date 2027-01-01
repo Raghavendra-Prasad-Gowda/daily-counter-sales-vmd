@@ -4,7 +4,7 @@
 
 | Control | Detail |
 |---|---|
-| Authentication | JWT in an httpOnly cookie or `Authorization: Bearer`; tokens are re-checked against the database on every request, so a demotion takes effect at once |
+| Authentication | JWT in an httpOnly cookie or `Authorization: Bearer`; the super-admin flag and the salesperson credit routes are re-checked against the database, so those changes take effect at once. Other role changes and deactivation apply when the token expires (2 hours) |
 | MFA | Optional TOTP for admins; a super admin can require it for other admins; salespeople never use MFA |
 | Authorisation | Role guards on the route: `[verifyToken, isAdmin]`, `isSuperAdmin`, `isSalesperson` |
 | Passwords | bcrypt, 10 rounds; never logged |

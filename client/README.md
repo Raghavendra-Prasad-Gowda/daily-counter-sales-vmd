@@ -1,6 +1,6 @@
 # ⚛️ Client — React SPA
 
-React 19 · Vite · Tailwind CSS · React Router v6 · Axios. Binding rules: [CLAUDE.md](CLAUDE.md). System docs:
+React 19 · Vite · Tailwind CSS · React Router v7 · Axios. Binding rules: [CLAUDE.md](CLAUDE.md). System docs:
 [../docs/README.md](../docs/README.md).
 
 ## Run it
@@ -35,7 +35,7 @@ client/
 ├── src/context/             # AuthContext → useAuth()
 ├── src/api/axios.js         # the one shared Axios instance (JWT interceptors, 90 s timeout)
 ├── src/pages/ · components/ # route pages · reusable UI, each with a *.test.jsx
-├── src/utils/               # dateUtils.js (IST helpers), balance.js, constants.js
+├── src/utils/               # dateUtils.js (IST helpers), sheetFormat.js, balance.js, constants.js
 └── automation-ui/           # live UI suite → README.md
 ```
 

@@ -35,12 +35,12 @@ src/
 │
 ├── components/             # Reusable UI components
 │   ├── Layout, ErrorBoundary, ConfirmationModal, Notification, PageLoader, InlineLoader, VersionTag
-│   ├── InventoryForm, CategoryNavigator, SortableComponents, ProductPicker, DateRangePicker, Pagination
+│   ├── InventoryForm, SortableComponents, ProductPicker, DateRangePicker, Pagination
 │   ├── CustomerLedgerPanel, LedgerFilters, BulkItemsSheet, ResetBalancesModal
 │   ├── CustomerCreditReport, CustomerStatementReport
 │   └── MfaSettings, MfaManualKey
 │
-└── utils/                  # dateUtils (ALWAYS), constants, balance, ledgerFilters, creditLock,
+└── utils/                  # dateUtils (ALWAYS), sheetFormat, constants, balance, ledgerFilters, creditLock,
                             # fetchAllPages, appVersion, device, errorReporting
 ```
 
@@ -164,13 +164,19 @@ import { getIndiaDate, getYesterday, formatDateDisplay } from '../utils/dateUtil
 
 getIndiaDate()               // → "2026-04-03"  (Asia/Kolkata timezone)
 getYesterday()               // → "2026-04-02"
+getIndiaMinutesOfDay()       // → 615 at 10:15 India time
 formatDateDisplay('2026-04-03')  // → "Friday, April 3, 2026"
 ```
 
 **When to use each:**
+- "What time of day is it" (auto-picking a shift) → `getIndiaMinutesOfDay()`
 - Default selected date in DailyInventory → `getIndiaDate()`
 - Default date range start in Reports → `getYesterday()` to yesterday
 - Human-readable date in table headers → `formatDateDisplay(dateString)`
+
+---
+
+**Sheet formatting** (`src/utils/sheetFormat.js`): the stock form and the sales reports share `formatQty` (2 decimals or —), `formatAmount` (₹, from a number or numeric string), `formatShiftTime` ("5AM") and `formatFinalizedAt(ts, { withYear })`. Do not redefine these in a page.
 
 ---
 
@@ -341,16 +347,14 @@ const { user } = useAuth();
 
 ### `Products.jsx` — `/products`
 - Admin only — full CRUD
-- Drag-and-drop reordering via `<SortableComponents />`
-- Category-aware navigation via `<CategoryNavigator />`
+- No reordering here: product and category order is set in Settings → Daily Sales Counter Layout (`InventoryForm` with `enableDragDrop`)
 - Create/edit via inline modals
-- Calls: `GET /api/products`, `POST`, `PUT /:id`, `DELETE /:id`, `PATCH /reorder`
+- Calls: `GET /api/products`, `POST`, `PUT /:id`, `DELETE /:id`
 
 ### `Categories.jsx` — `/categories`
 - Admin only — full CRUD
-- Drag-and-drop reordering
-- Deactivating a category cascades to its products (server enforces; show warning to user)
-- Calls: `GET /api/categories`, `POST`, `PUT /:id`, `DELETE /:id`, `PATCH /reorder`
+- Archiving a category cascades to its products (server enforces). The confirmation does not yet say so
+- Calls: `GET /api/categories`, `POST`, `PUT /:id`, `DELETE /:id`
 
 ### `Rates.jsx` — `/rates`
 - Admin only
@@ -409,18 +413,17 @@ App shell. Wraps all authenticated routes via `<Outlet />`.
 Responsive: hamburger menu on mobile, expanded sidebar on desktop.
 
 ### `InventoryForm.jsx`
-Core stock entry form. Rendered inside `DailyInventory.jsx`.
+Core stock entry form, used by `DailyInventory.jsx` and, as the layout editor, by `Settings.jsx` (`enableDragDrop`, `showLayoutSaveButton`, `hideSaveButton`, `readOnly`).
 
-**Shift-aware field visibility:**
-- Morning: shows `stock_5am` (stock received)
-- Midday: shows `stock_12pm`, `stock_3pm`, `route_return`
-- Evening: shows `night_stock` (closing stock)
+**Shift-aware columns** (every shift has opening stock, one "stock received" input and one "stock remaining" input, sent as `stock_received` and `night_stock`):
+- Midday (`has_route_return`) adds `stock_3pm_received` and `route_return`
+- The last shift labels the columns "5PM Stock Received" and "Night Stock"
 
 **Behaviour:**
-- Tracks unsaved changes via `isDirty` state
-- Warns on navigation with unsaved changes (`beforeunload` event)
-- Submit calls `POST /api/inventory/daily`
-- Entire form is disabled when `isLocked = true`
+- Reports unsaved changes through `onDirtyChange`; `DailyInventory` does the `beforeunload` warning
+- **Save** and **Finalize & Submit** both call `POST /api/inventory/daily` (`finalize` false / true), each after a confirmation
+- Inputs are disabled when the day is locked (`lockStatus.is_locked`), the shift is finalized (`shiftLocked`) or `readOnly`
+- Layout save calls `PATCH /api/categories/reorder` and `PATCH /api/products/reorder`
 
 ### `Notification.jsx`
 Toast notification. Always auto-dismisses after a timeout.
@@ -436,20 +439,14 @@ Color mapping:
 ### `ConfirmationModal.jsx`
 Confirm/cancel dialog for destructive actions.
 
-Props: `title`, `message`, `onConfirm`, `onCancel`, `confirmText?` (default "Confirm"), `cancelText?` (default "Cancel")
+Props: `isOpen`, `title`, `message`, `onConfirm`, `onClose`, `confirmText?` (default "Confirm"), `cancelText?` (default "Cancel"), `isDanger?`
 
-Always render conditionally: `{confirmModal && <ConfirmationModal ... />}`
+It renders nothing while `isOpen` is false.
 
 ### `SortableComponents.jsx`
-Drag-and-drop reordering using `@dnd-kit/core` + `@dnd-kit/sortable`.
-- Used in `Products.jsx` and `Categories.jsx`
-- Emits reordered array on drag end → parent calls `PATCH /reorder`
+`SortableCategoryHeader` and `SortableProductRow`, the draggable table rows of `InventoryForm` (`@dnd-kit`).
+- Dragging is on only with `enableDragDrop`
 - Do not add other drag-and-drop libraries
-
-### `CategoryNavigator.jsx`
-Sidebar tab component for product list navigation.
-- Highlights active category
-- Clicking a category scrolls/filters the product list
 
 ### `ErrorBoundary.jsx`
 React error boundary wrapping the full app.
@@ -570,7 +567,7 @@ This app uses **local component state only** (no Redux, no Zustand, no MobX).
 
 **Run:** `npm test` · `npm run test:coverage` (same + v8 coverage gate; this is what CI runs on every PR)
 
-Thresholds live in `vite.config.js` (`statements 88 / branches 83 / functions 83 / lines 89`, ~4 points under the measured baseline of 91.8 / 86.5 / 87.0 / 93.0). They were 92 / 82 / 86 / 93 until the happy-path page tests moved to the live UI suite (`automation-ui/`, map in `automation-ui/COVERAGE.md`). Raise them when coverage rises; never lower them to get a PR through.
+Thresholds live in `vite.config.js` (`statements 88 / branches 83 / functions 83 / lines 89`, ~4 points under the measured baseline of 92.7 / 87.5 / 88.4 / 93.7). They were 92 / 82 / 86 / 93 until the happy-path page tests moved to the live UI suite (`automation-ui/`, map in `automation-ui/COVERAGE.md`). Raise them when coverage rises; never lower them to get a PR through.
 
 **Two layers.** Vitest (here) proves component logic against a mocked API. The live suite in `automation-ui/` proves user journeys against the deployed frontend, API and database (create / edit / delete, role navigation, totals from real data). **A mocked test earns its place only if it gives something a live run cannot**: failure / loading / empty states, races ("only the newest request updates the screen"), timers and debounce, MFA, browser quirks, drag-and-drop internals, pure units. A new user-facing flow gets a journey there as well as its Vitest file here.
 

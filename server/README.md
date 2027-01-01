@@ -10,7 +10,7 @@ cd server
 npm install
 # create server/.env (see below)
 npx prisma migrate deploy
-node prisma/seed.js        # 44 dairy products
+node prisma/seed.js        # 41 dairy products
 npm start                  # http://localhost:5001
 ```
 
@@ -51,7 +51,8 @@ server/
 
 ## Behaviour worth knowing
 
-- Stock quantities are blank (0) or 0–9,999,999; negative or non-numeric values are 400; unknown products are 400.
+- Stock quantities are blank (0) or a number within ±9,999,999 (negatives are accepted); anything else, and unknown products, are 400.
+- Impossible or unreadable dates in a path or query are 400.
 - Active product names are unique (case-insensitive); the check is in the controller, not the database.
 - Rates are read through `getRatesMapForDate()`; `purchase_price` never reaches a non-admin.
 - There is no account lock-out; brute force is limited by per-endpoint rate limiters.

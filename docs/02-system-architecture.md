@@ -13,7 +13,7 @@ flowchart LR
 
 | Container | Technology | Notes |
 |---|---|---|
-| SPA (`client/`) | React 19, Vite, Tailwind, React Router v6, Axios, dnd-kit | Shared Axios instance with a 90 s timeout for Render cold starts |
+| SPA (`client/`) | React 19, Vite, Tailwind, React Router v7, Axios, dnd-kit | Shared Axios instance with a 90 s timeout for Render cold starts |
 | API (`server/`) | Node.js, Express 5, Prisma, Zod, Winston + Morgan | Thin routes → controllers → Prisma; global error handler |
 | Database | PostgreSQL on Supabase | Pooled `DATABASE_URL`, direct `DIRECT_URL` for migrations |
 
@@ -21,7 +21,7 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    R[request] --> H[helmet] --> C[CORS] --> M[morgan] --> L[rate limits] --> P[cookie + JSON parsers]
+    R[request] --> H[helmet] --> C[error alerts + CORS] --> M[request log] --> L[rate limits] --> P[cookie + JSON parsers]
     P --> RT[route] --> AUTH[verifyToken · role guard] --> V[Zod validate] --> CT[controller] --> DB[(Prisma)]
     CT --> E[global error handler]
 ```

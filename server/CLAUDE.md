@@ -153,8 +153,8 @@ Parses a route param string to a positive integer.
 |-----------|---------|-----------------|-----------------|
 | `login` | POST /api/auth/login | `username`, `password` | — |
 | `register` | POST /api/auth/register | `username`, `password` | `mobile`, `role` (`super_admin` \| `admin` \| `salesperson`), `shift_id` |
-| `createProduct` | POST /api/products | `name`, `unit` | `category_id`, `type` |
-| `updateProduct` | PUT /api/products/:id | — | `name`, `category_id`, `type`, `unit`, `is_active` |
+| `createProduct` | POST /api/products | `name`, `unit` | `category_id`, `type` (may be `null`) |
+| `updateProduct` | PUT /api/products/:id | — | `name`, `category_id`, `type` (may be `null`), `unit`, `is_active` |
 | `createCategory` | POST /api/categories | `name` | `description` |
 | `updateCategory` | PUT /api/categories/:id | — | `name`, `description`, `is_active` |
 | `createRate` | POST /api/rates | `product_id`, `purchase_price`, `selling_price`, `effective_date` | — |
@@ -173,6 +173,8 @@ Parses a route param string to a positive integer.
 | `updateAppSettings` | PUT /api/settings/app | `{ key: value }` map | — |
 | `reorderProducts` | PATCH /api/products/reorder | `productOrders[]` | — |
 | `reorderCategories` | PATCH /api/categories/reorder | `categoryOrders[]` | — |
+
+**Dates in the path or query** go through `parseDateParam(value, name)`: anything that is not a real `YYYY-MM-DD` calendar date (`2026-02-31`, `today`) is 400. **"Today"** is always `getIndiaDate()` from `utils/indiaDate.js`; never derive it from the server clock's own day.
 
 Adding new schemas: append to the `schemas` object in `validate.js`. Never rename or restructure existing schemas.
 
@@ -233,7 +235,7 @@ const prisma = new PrismaClient();
 
 ## 8. API Routes Reference
 
-All routes are under `/api/`. All routes require `verifyToken` unless explicitly marked public.
+All routes are under `/api/`. All routes require `verifyToken` unless explicitly marked public. Every `:date`, `startDate` and `endDate` on the inventory, lock and shift-lock routes is validated (400 otherwise).
 
 ### Auth — `/api/auth`
 | Method | Path | Middleware | Description |
@@ -280,7 +282,7 @@ All routes are under `/api/`. All routes require `verifyToken` unless explicitly
 ### Rates — `/api/rates`
 | Method | Path | Middleware | Notes |
 |--------|------|-----------|-------|
-| GET | `/` | verifyToken | Non-admins: `purchase_price` is hidden. `?date=YYYY-MM-DD` for historical. |
+| GET | `/` | verifyToken | Non-admins: `purchase_price` is hidden. `?date=YYYY-MM-DD` for historical (resolved by `getRatesMapForDate`; a malformed or impossible date is 400). |
 | POST | `/` | verifyToken, isAdmin | Super-admins can backdate `effective_date`; "past" means before today **in India**, not the server's UTC date (an admin is refused yesterday even between 00:00 and 05:30 IST) — same rule on `PUT` |
 | PUT | `/:id` | verifyToken, isAdmin | Changing `effective_date` creates new entry |
 | DELETE | `/:id` | verifyToken, isAdmin | Sets `is_current = false` only |
@@ -378,7 +380,7 @@ Pagination contract (`utils/pagination.js`, same as audit logs): 1-based `page`,
 ### Crash reports
 | Method | Path | Middleware | Notes |
 |--------|------|-----------|-------|
-| POST | `/api/errors/client` | — (public; 30 / hour) | `{ message, stack?, page?, version?, device? }`. Logs `Client error` and posts a crash card. Over the limit it still answers 200. The username is added when the request carries a valid session |
+| POST | `/api/errors/client` | — (public; 30 / hour; `controllers/client-errors.controller.js`) | `{ message, stack?, page?, version?, device? }`. Logs `Client error` and posts a crash card. Over the limit it still answers 200. The username is added when the request carries a valid session |
 
 ### Shifts & Health
 | Method | Path | Middleware | Notes |
@@ -548,7 +550,7 @@ Bodies are cut at 2000 characters; passwords, tokens, MFA codes and secrets, bac
 
 **Run:** `npm test` (sequential, single worker) · `npm run test:coverage` (same + c8 coverage gate, used by CI)
 
-Coverage gate (`.c8rc.json`): lines/statements ≥ 68 %, functions ≥ 77 %, branches ≥ 70 %. Current: ~76 % lines, 81 % branches, 85 % functions. It was 95 / 90 / 80, then 78 / 78 / 70, as endpoint-behaviour and low-value tests were removed in favour of `server/automation-api`. **A mocked test earns its place only if it adds business value a live API test cannot give** (failure injection / rollback, frozen clock, startup scripts, MFA, rate limits, pure maths, data the API can no longer create). Never add a mocked test just to lift the gate; raise the gate only when matching valuable tests exist.
+Coverage gate (`.c8rc.json`): lines/statements ≥ 68 %, functions ≥ 77 %, branches ≥ 70 %. Current: ~77 % lines, 81 % branches, 85 % functions. It was 95 / 90 / 80, then 78 / 78 / 70, as endpoint-behaviour and low-value tests were removed in favour of `server/automation-api`. **A mocked test earns its place only if it adds business value a live API test cannot give** (failure injection / rollback, frozen clock, startup scripts, MFA, rate limits, pure maths, data the API can no longer create). Never add a mocked test just to lift the gate; raise the gate only when matching valuable tests exist.
 
 `package.json` `overrides` pins `c8` → `test-exclude`'s `glob` (^15.0.20) and `minimatch` (^11.0.13) to patched versions (npm audit advisories; `npm audit fix --force` would downgrade c8 to 9). Remove the override once a c8 release ships those versions itself.
 
@@ -580,9 +582,11 @@ Endpoint behaviour (status codes, validation, happy paths, flows) lives in `auto
 
 | Script | When It Runs | What It Does |
 |--------|:---:|---------|
-| `seed-super-admin.js` | Server startup (`index.js`) | Idempotently creates/updates the super admin from `ROOT_SUPER_ADMIN_USERNAME` / `ROOT_SUPER_ADMIN_PASSWORD` (both required) |
+| `seed-super-admin.js` | Server startup (`index.js`) | Idempotently creates/updates the super admin from `ROOT_SUPER_ADMIN_USERNAME` / `ROOT_SUPER_ADMIN_PASSWORD` (both required). Uses the shared `lib/prisma` client and disconnects only when run on its own |
 | `lock-previous-dates.js` | Server startup (`index.js`) | Locks all past unlocked dates + propagates stock |
 | `copy-prod-data.js` | Manual (dev only) | Copies production data for local debugging |
+
+`copy-prod-data.js` (two databases at once) and `prisma/seed.js` are the only places that build their own `PrismaClient`.
 
 `lock-previous-dates.js` is idempotent. Running it multiple times is safe.
 

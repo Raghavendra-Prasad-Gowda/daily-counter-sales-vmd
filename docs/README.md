@@ -40,7 +40,6 @@ flowchart LR
 | 08 | [🤝 Contributing guide](08-contributing.md) | Contributors | Workflow and definition of done |
 | 09 | [📖 Glossary](09-glossary.md) | Everyone | Shared vocabulary |
 | — | [🛠️ Release pipeline setup](release-pipeline.md) | Repository admins | One-time setup + troubleshooting |
-| — | [🔎 Codebase audit](CODEBASE_AUDIT.md) | Engineers | Findings from the codebase review |
 
 ## 🧩 Component documentation
 

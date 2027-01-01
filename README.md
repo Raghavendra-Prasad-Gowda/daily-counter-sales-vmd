@@ -119,7 +119,6 @@ Documentation is layered: **system → component → module**. Start at the leve
 | 08 | [🤝 Contributing guide](docs/08-contributing.md) | Branching, commits, PR checklist, definition of done |
 | 09 | [📖 Glossary](docs/09-glossary.md) | Business and technical vocabulary |
 | — | [🛠️ Release pipeline setup](docs/release-pipeline.md) | One-time GitHub / Vercel / Render setup and troubleshooting |
-| — | [🔎 Codebase audit](docs/CODEBASE_AUDIT.md) | Findings from the codebase review |
 
 ### 🧩 Component level
 
@@ -145,7 +144,7 @@ cd server
 npm install
 # create server/.env: DATABASE_URL, DIRECT_URL, JWT_SECRET, CLIENT_URL, ROOT_SUPER_ADMIN_USERNAME/PASSWORD (see CLAUDE.md §10)
 npx prisma migrate deploy
-node prisma/seed.js           # 44 dairy products
+node prisma/seed.js           # 41 dairy products
 npm start
 
 # 3️⃣  Frontend →  http://localhost:5173

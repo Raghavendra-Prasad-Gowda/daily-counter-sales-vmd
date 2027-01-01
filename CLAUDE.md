@@ -48,14 +48,14 @@ daily-counter-sales-vmd/
 ├── server/                            # Node.js/Express 5 backend (port 5001)
 │   ├── CLAUDE.md                      # Backend engineering contract
 │   ├── app.js · index.js              # Middleware + routes + error handler · start-up, SIGTERM shutdown
-│   ├── controllers/                   # 15 files: audit-logs, auth, categories, customers, inventory,
-│   │                                  # inventory-lock, mfa, products, rates, reports, sales-credit,
+│   ├── controllers/                   # 16 files: audit-logs, auth, categories, client-errors, customers,
+│   │                                  # inventory, inventory-lock, mfa, products, rates, reports, sales-credit,
 │   │                                  # settings, shift, shift-lock, users
 │   ├── routes/                        # 15 thin route files (incl. client-errors, mfa, customers, sales-credit)
 │   ├── services/                      # autoLock, bulkEntry, creditReport, customerLedger, dailySummary,
 │   │                                  # dailyTotals, mfa
 │   ├── middleware/                    # auth.middleware, csrf.middleware, asyncHandler
-│   ├── utils/                         # validate, AppError, constants, calculations, ratesHelper,
+│   ├── utils/                         # validate, indiaDate, AppError, constants, calculations, ratesHelper,
 │   │                                  # customerLedger, ledgerFilters, pagination, auditLog, auditLine,
 │   │                                  # errorAlerts, riskAlerts, slack, maskBody, mfaCrypto, rateLimitConfig, version
 │   ├── config/                        # logger, crashLogging, requestLog (morgan), runtimeStats, lokiTransport
@@ -74,7 +74,7 @@ daily-counter-sales-vmd/
     │   ├── api/axios.js               # Shared Axios instance with JWT interceptors
     │   ├── pages/                     # Route-level pages (client/CLAUDE.md §2)
     │   ├── components/                # Reusable UI components
-    │   └── utils/                     # dateUtils (India time — ALWAYS), balance, ledgerFilters, creditLock, ...
+    │   └── utils/                     # dateUtils (India time — ALWAYS), sheetFormat, balance, ledgerFilters, creditLock, ...
     └── automation-ui/                 # Live UI suite (own CLAUDE.md)
 ```
 
@@ -432,6 +432,8 @@ Supabase (PostgreSQL)
 | `server/utils/validate.js` | All Zod schemas, `validate()`, `parseId()` |
 | `server/utils/AppError.js` | Operational error class |
 | `server/utils/calculations.js` | `calculateInventoryStats()` |
+| `server/utils/indiaDate.js` | `getIndiaDate()`: today as `YYYY-MM-DD` in India — the only definition on the server |
+| `client/src/utils/sheetFormat.js` | Quantity, rupee, shift-time and finalized-at formatting shared by the stock form and sales reports |
 | `server/utils/ratesHelper.js` | `getRatesMapForDate()` — historical rate lookup |
 | `server/utils/constants.js` | `SYSTEM_USER_ID`, `JWT_EXPIRES_IN`, `AUTO_LOCK_HOUR`, etc. |
 | `server/lib/prisma.js` | Prisma singleton — always import this |
