@@ -196,3 +196,24 @@ test.describe('route inventory', () => {
     expect(declared.length - publicRoutes).toBe(covered);
   });
 });
+
+test.describe('managing another admin is for super admins only', () => {
+  const calls = [
+    ['put', '/api/users/50', { is_active: false }],
+    ['post', '/api/users/50/reset-password', { password: 'brandnew123' }],
+    ['delete', '/api/users/50', undefined],
+  ];
+  const target = { role: 'admin', is_super_admin: false, username: 'other', is_active: true, _count: { inventory_entries: 0, inventory_locks: 0, audit_logs: 0 } };
+
+  for (const [method, path, data] of calls) {
+    test(`${method.toUpperCase()} ${path}: a regular admin is refused and nothing is written`, async ({ request }) => {
+      ctx.mockPrisma.user.findUnique.mockResolvedValue(target);
+      let writes = 0;
+      ctx.mockPrisma.user.update.mockImplementation(async () => { writes += 1; return {}; });
+      ctx.mockPrisma.user.delete.mockImplementation(async () => { writes += 1; return {}; });
+      const res = await request[method](path, { headers: bearer(makeAdminToken()), data });
+      expect(res.status()).toBe(403);
+      expect(writes).toBe(0);
+    });
+  }
+});

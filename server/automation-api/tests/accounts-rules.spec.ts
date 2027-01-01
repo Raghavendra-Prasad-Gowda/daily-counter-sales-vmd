@@ -92,6 +92,17 @@ test.describe('Registration and user updates: who may do what', () => {
     void superAdmin;
   });
 
+  test('a plain admin cannot edit, reset or delete another admin', async ({ superAdmin }) => {
+    const target = await newUser(superAdmin, 'admin', 'peer', false);
+    const admin = plainAdmin!.api;
+    expect((await admin.put(`/api/users/${target.id}`, { is_active: false })).status).toBe(403);
+    expect((await admin.put(`/api/users/${target.id}`, { role: 'salesperson' })).status).toBe(403);
+    expect((await admin.post(`/api/users/${target.id}/reset-password`, { password: 'Passw0rd-999' })).status).toBe(403);
+    expect((await admin.del(`/api/users/${target.id}`)).status).toBe(403);
+    const list = (await superAdmin.get('/api/users')).body as any[];
+    expect(list.find((u) => u.id === target.id)).toMatchObject({ role: 'admin', is_active: true });
+  });
+
   test('a plain admin cannot edit, reset or see a super admin', async ({ superAdmin }) => {
     const target = await newUser(superAdmin, 'super_admin', 'tgt', false);
     const admin = plainAdmin!.api;

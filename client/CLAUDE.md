@@ -366,6 +366,7 @@ const { user } = useAuth();
 
 ### `Users.jsx` — `/users`
 - Admin only
+- A regular admin sees admin accounts but no actions on them ("Super admin only"); the server refuses with 403
 - Cannot delete `is_super_admin = true` users (show informative error if attempted)
 - Reset password action requires `<ConfirmationModal />`
 - Role dropdown offers Super Admin to super admins (sent as `role: 'super_admin'`; rows show a "Super Admin" badge; the Active Account box is disabled for an active super admin until Admin is chosen; editing a super admin offers only **Admin** (demote — an amber "will lose super admin rights" warning shows) or **Super Admin**, never Salesperson; the server's refusals for yourself / the root super admin are shown as the error). MFA column (On / Required / Off for admins); super admins also get a shield button per admin to require / stop requiring MFA (`PUT /:id/mfa-required`, confirmation modal)

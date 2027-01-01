@@ -344,42 +344,47 @@ const Users = () => {
                                     {new Date(user.created_at).toLocaleDateString()}
                                 </td>
                                 <td className="px-6 py-4 whitespace-nowrap text-center text-sm font-medium">
-                                    <div className="flex justify-center space-x-2">
-                                        <button
-                                            onClick={() => handleOpenEditModal(user)}
-                                            className="text-blue-600 hover:text-blue-900"
-                                            title="Edit User"
-                                        >
-                                            <Pencil className="w-4 h-4" />
-                                        </button>
-                                        <button
-                                            onClick={() => handleOpenResetModal(user)}
-                                            className="text-yellow-600 hover:text-yellow-900"
-                                            title="Reset Password"
-                                        >
-                                            <Key className="w-4 h-4" />
-                                        </button>
-                                        {currentUser?.isSuperAdmin && user.role === 'admin' && (
+                                    {/* Admin accounts are managed by super admins only */}
+                                    {!currentUser?.isSuperAdmin && user.role === 'admin' ? (
+                                        <span className="text-xs text-gray-400">Super admin only</span>
+                                    ) : (
+                                        <div className="flex justify-center space-x-2">
                                             <button
-                                                onClick={() => handleToggleMfaRequired(user)}
-                                                className={user.mfa_required ? 'text-green-600 hover:text-green-900' : 'text-gray-500 hover:text-gray-800'}
-                                                title={user.mfa_required ? `Stop requiring MFA for ${user.username}` : `Require MFA for ${user.username}`}
+                                                onClick={() => handleOpenEditModal(user)}
+                                                className="text-blue-600 hover:text-blue-900"
+                                                title="Edit User"
                                             >
-                                                <ShieldCheck className="w-4 h-4" />
+                                                <Pencil className="w-4 h-4" />
                                             </button>
-                                        )}
-                                        <button
-                                            onClick={() => handleDeleteClick(user)}
-                                            className={`${user.is_super_admin
-                                                ? 'text-gray-400 cursor-not-allowed'
-                                                : 'text-red-600 hover:text-red-900'
-                                                }`}
-                                            disabled={user.is_super_admin}
-                                            title={user.is_super_admin ? "Cannot delete super admin users" : "Delete User"}
-                                        >
-                                            <Trash2 className="w-4 h-4" />
-                                        </button>
-                                    </div>
+                                            <button
+                                                onClick={() => handleOpenResetModal(user)}
+                                                className="text-yellow-600 hover:text-yellow-900"
+                                                title="Reset Password"
+                                            >
+                                                <Key className="w-4 h-4" />
+                                            </button>
+                                            {currentUser?.isSuperAdmin && user.role === 'admin' && (
+                                                <button
+                                                    onClick={() => handleToggleMfaRequired(user)}
+                                                    className={user.mfa_required ? 'text-green-600 hover:text-green-900' : 'text-gray-500 hover:text-gray-800'}
+                                                    title={user.mfa_required ? `Stop requiring MFA for ${user.username}` : `Require MFA for ${user.username}`}
+                                                >
+                                                    <ShieldCheck className="w-4 h-4" />
+                                                </button>
+                                            )}
+                                            <button
+                                                onClick={() => handleDeleteClick(user)}
+                                                className={`${user.is_super_admin
+                                                    ? 'text-gray-400 cursor-not-allowed'
+                                                    : 'text-red-600 hover:text-red-900'
+                                                    }`}
+                                                disabled={user.is_super_admin}
+                                                title={user.is_super_admin ? "Cannot delete super admin users" : "Delete User"}
+                                            >
+                                                <Trash2 className="w-4 h-4" />
+                                            </button>
+                                        </div>
+                                    )}
                                 </td>
                             </tr>
                         ))}

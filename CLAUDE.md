@@ -119,6 +119,8 @@ This is atomic with the lock operation — both succeed or both roll back.
 | `admin` | Full access to all shifts, users, reports, settings |
 | `super_admin` | `admin` + can create other admins, backdate rates, override protected records |
 
+Only a super admin can edit, reset the password of, or delete another admin's account.
+
 `is_super_admin` is a boolean flag on the User model, used alongside `role`. Super admins are created/promoted through the API's `super_admin` request role (stored as `admin` + flag). Another super admin can demote one to `admin` (`PUT /api/users/:id` with `role: 'admin'`) — never yourself, never the root super admin named by `ROOT_SUPER_ADMIN_USERNAME`, and never straight to `salesperson`. Only `admin + is_super_admin = true` gets super-admin privileges. An active super admin cannot be deactivated until demoted. `verifyToken` re-checks on every request that the account is active with the token's role (and still holds the flag), so deactivation, role changes and demotion take effect at once rather than when the token expires.
 
 ### 4.5a MFA

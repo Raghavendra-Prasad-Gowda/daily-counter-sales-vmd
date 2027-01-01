@@ -37,10 +37,28 @@ const form = (title) => screen.getByRole('heading', { name: title }).closest('di
 describe('Users — list', () => {
 
   it('super admin accounts cannot be deleted from the UI', async () => {
+    currentUser = { role: 'admin', isSuperAdmin: true };
     mount();
     await screen.findByText('boss', { selector: 'td' });
     expect(within(rowOf('boss')).getByTitle('Cannot delete super admin users')).toBeDisabled();
     expect(within(rowOf('ravi')).getByTitle('Delete User')).toBeEnabled();
+  });
+
+  it('a regular admin gets no actions on admin accounts', async () => {
+    mount();
+    await screen.findByText('manager', { selector: 'td' });
+    expect(within(rowOf('manager')).getByText('Super admin only')).toBeInTheDocument();
+    expect(within(rowOf('manager')).queryByRole('button')).not.toBeInTheDocument();
+    expect(within(rowOf('ravi')).getByTitle('Reset Password')).toBeInTheDocument();
+  });
+
+  it('a super admin can act on admin accounts', async () => {
+    currentUser = { role: 'admin', isSuperAdmin: true };
+    mount();
+    await screen.findByText('manager', { selector: 'td' });
+    for (const title of ['Edit User', 'Reset Password', 'Delete User']) {
+      expect(within(rowOf('manager')).getByTitle(title)).toBeEnabled();
+    }
   });
 
   it('paginates ten per page', async () => {
@@ -114,6 +132,7 @@ describe('Users — edit', () => {
   };
 
   it('prefills blanks for a missing mobile and shift', async () => {
+    currentUser = { role: 'admin', isSuperAdmin: true };
     const f = await open('manager');
     expect(fieldByLabel(f, 'Mobile Number')).toHaveValue('');
     expect(screen.getByLabelText('Active Account')).not.toBeChecked();

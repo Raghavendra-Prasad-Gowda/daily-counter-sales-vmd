@@ -6,6 +6,11 @@ const { schemas, validate, parseId } = require('../utils/validate');
 const { BCRYPT_ROUNDS } = require('../utils/constants');
 const { createAuditLog, AUDIT_ACTIONS } = require('../utils/auditLog');
 
+// Admin and super admin accounts are managed by super admins only; a regular admin manages salespersons
+// (and may still act on their own account).
+const isAnotherAdmin = (req, id, target) =>
+    !req.user.is_super_admin && id !== req.user.id && (target.role === 'admin' || target.is_super_admin);
+
 const getAllUsers = asyncHandler(async (req, res) => {
     // Build filter criteria based on user role
     const where = {};
@@ -56,8 +61,7 @@ const updateUser = asyncHandler(async (req, res) => {
 
     if (!userToUpdate) throw new AppError('User not found', 404);
 
-    // Regular admins cannot edit super admin accounts
-    if (userToUpdate.is_super_admin && !req.user.is_super_admin) {
+    if (isAnotherAdmin(req, id, userToUpdate)) {
         throw new AppError('You do not have permission to edit this user', 403);
     }
 
@@ -159,14 +163,13 @@ const resetPassword = asyncHandler(async (req, res) => {
     if (!data) return;
     const { password } = data;
 
-    // Regular admins must not be able to take over a super admin account by
-    // resetting its password (mirrors the protection in updateUser).
+    // Resetting an admin's password would be taking over their account
     const target = await prisma.user.findUnique({
         where: { id },
-        select: { is_super_admin: true }
+        select: { is_super_admin: true, role: true }
     });
     if (!target) throw new AppError('User not found', 404);
-    if (target.is_super_admin && !req.user.is_super_admin) {
+    if (isAnotherAdmin(req, id, target)) {
         throw new AppError('You do not have permission to reset this user\'s password', 403);
     }
 
@@ -199,6 +202,7 @@ const deleteUser = asyncHandler(async (req, res) => {
         where: { id },
         select: {
             username: true,
+            role: true,
             is_super_admin: true,
             _count: {
                 select: {
@@ -215,6 +219,10 @@ const deleteUser = asyncHandler(async (req, res) => {
     // Prevent deleting super admin users
     if (userToDelete.is_super_admin) {
         throw new AppError('Cannot delete super admin users. Change them to Admin first.', 403);
+    }
+
+    if (isAnotherAdmin(req, id, userToDelete)) {
+        throw new AppError('You do not have permission to delete this user', 403);
     }
 
     // Check if user has related records — hard delete would break referential integrity

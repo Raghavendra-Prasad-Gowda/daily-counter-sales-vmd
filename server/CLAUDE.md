@@ -321,9 +321,9 @@ All routes are under `/api/`. All routes require `verifyToken` unless explicitly
 | Method | Path | Middleware | Notes |
 |--------|------|-----------|-------|
 | GET | `/` | verifyToken, isAdmin | Excludes current user; super-admins hidden from non-super-admins |
-| PUT | `/:id` | verifyToken, isAdmin | Only super-admins can modify super-admins. **Demotion:** a super admin sends `role: 'admin'` for another super admin → `is_super_admin` becomes false (audited with old/new `is_super_admin`). Refused with 400: yourself, the root super admin (`ROOT_SUPER_ADMIN_USERNAME`), and `role: 'salesperson'` on a super admin (go via admin first). **Deactivation:** `is_active: false` on an active super admin (or together with promotion) is 400 unless the same request demotes them, so the root account and yourself cannot be deactivated |
+| PUT | `/:id` | verifyToken, isAdmin | Only super-admins can modify another admin or super admin (403); the same holds for reset-password and delete. A regular admin manages salespersons. **Demotion:** a super admin sends `role: 'admin'` for another super admin → `is_super_admin` becomes false (audited with old/new `is_super_admin`). Refused with 400: yourself, the root super admin (`ROOT_SUPER_ADMIN_USERNAME`), and `role: 'salesperson'` on a super admin (go via admin first). **Deactivation:** `is_active: false` on an active super admin (or together with promotion) is 400 unless the same request demotes them, so the root account and yourself cannot be deactivated |
 | POST | `/:id/reset-password` | verifyToken, isAdmin | Rate limited to 20 req/hr |
-| DELETE | `/:id` | verifyToken, isAdmin | Cannot delete if has related records; cannot delete super-admins (change them to admin first) |
+| DELETE | `/:id` | verifyToken, isAdmin | Cannot delete if has related records; only super-admins can delete an admin; cannot delete super-admins (change them to admin first) |
 
 ### Settings — `/api/settings`
 | Method | Path | Middleware | Notes |
