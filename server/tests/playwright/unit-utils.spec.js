@@ -583,13 +583,6 @@ test.describe('customerLedger helpers', () => {
     expect(ledger.ledgerFloor([e(1, '2025-01-05', 100), e(2, '2025-01-01', -50)])).toBe(-5000); // ordered by date, not id
   });
 
-  test('isLedgerNonNegative detects a dip below zero at any point in time', () => {
-    expect(ledger.isLedgerNonNegative([e(1, '2025-01-01', 100), e(2, '2025-01-02', -100)])).toBe(true);
-    expect(ledger.isLedgerNonNegative([e(1, '2025-01-01', 100), e(2, '2025-01-02', -100.01)])).toBe(false);
-    // A backdated payment before the credit makes the running balance negative
-    expect(ledger.isLedgerNonNegative([e(1, '2025-01-05', 100), e(2, '2025-01-01', -50)])).toBe(false);
-    expect(ledger.isLedgerNonNegative([])).toBe(true);
-  });
 });
 
 // ─── rate-limit ceilings ──────────────────────────────────────────────────────

@@ -33,3 +33,7 @@ Automation accounts must not use MFA. This system has no PINs and no account loc
 lock anyone out; failed logins only spend the per-IP login budget.
 
 Next: [06 — Quality & testing strategy](06-quality-and-testing.md)
+
+## Data sent to Slack
+
+With alerts on, cards carry usernames, customer names, amounts and request and response bodies (secrets and mobile numbers masked by `server/utils/maskBody.js`). Keep the channel private. The crash beacon `POST /api/errors/client` is public by design, limited to 30 an hour, validated and escaped.

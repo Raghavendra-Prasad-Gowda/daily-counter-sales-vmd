@@ -4,7 +4,6 @@ const AppError = require('../utils/AppError');
 const { schemas, validate, parseId } = require('../utils/validate');
 const { DB_TRANSACTION_TIMEOUT_MS } = require('../utils/constants');
 const { createAuditLog, AUDIT_ACTIONS } = require('../utils/auditLog');
-const { notifySlack, SLACK_EVENTS } = require('../utils/slack');
 
 // "Past" is judged against today's date in India, not the server's clock (UTC on Render):
 // between 00:00 and 05:30 IST the UTC date is still yesterday, which let an admin backdate.
@@ -102,7 +101,10 @@ const createRate = asyncHandler(async (req, res) => {
     }
 
     // Both writes are atomic: if the create fails the old rate stays current.
+    // The price being replaced, for the audit trail
+    let previous;
     const rate = await prisma.$transaction(async (tx) => {
+        previous = await tx.rateSheet.findFirst({ where: { product_id: productId, is_current: true } });
         await tx.rateSheet.updateMany({
             where: { product_id: productId, is_current: true },
             data: { is_current: false }
@@ -124,6 +126,12 @@ const createRate = asyncHandler(async (req, res) => {
         action: AUDIT_ACTIONS.RATE_CREATED,
         tableName: 'rate_sheet',
         recordId: rate.id,
+        ...(previous && {
+            oldValues: {
+                selling_price: previous.selling_price.toString(),
+                purchase_price: previous.purchase_price.toString()
+            }
+        }),
         newValues: {
             product_id: rate.product_id,
             selling_price: rate.selling_price.toString(),
@@ -131,15 +139,6 @@ const createRate = asyncHandler(async (req, res) => {
             effective_date: rate.effective_date
         },
         ipAddress: req.ip
-    });
-
-    void notifySlack(SLACK_EVENTS.RATE_CREATED, {
-        productId: productId,
-        productName: product.name,
-        sellingPrice: rate.selling_price.toString(),
-        purchasePrice: rate.purchase_price.toString(),
-        effectiveDate: rate.effective_date instanceof Date ? rate.effective_date.toISOString().split('T')[0] : rate.effective_date,
-        actorId: req.user.id
     });
 
     res.status(201).json(rate);
@@ -205,14 +204,6 @@ const updateRate = asyncHandler(async (req, res) => {
             ipAddress: req.ip
         });
 
-        void notifySlack(SLACK_EVENTS.RATE_UPDATED, {
-            productId: existingRate.product_id,
-            sellingPrice: newRate.selling_price.toString(),
-            purchasePrice: newRate.purchase_price.toString(),
-            effectiveDate: newRate.effective_date instanceof Date ? newRate.effective_date.toISOString().split('T')[0] : newRate.effective_date,
-            actorId: req.user.id
-        });
-
         return res.status(200).json(newRate);
     }
 
@@ -243,13 +234,6 @@ const updateRate = asyncHandler(async (req, res) => {
         ipAddress: req.ip
     });
 
-    void notifySlack(SLACK_EVENTS.RATE_UPDATED, {
-        productId: existingRate.product_id,
-        sellingPrice: rate.selling_price.toString(),
-        purchasePrice: rate.purchase_price.toString(),
-        actorId: req.user.id
-    });
-
     res.status(200).json(rate);
 });
 
@@ -272,11 +256,6 @@ const deactivateRate = asyncHandler(async (req, res) => {
         oldValues: { is_current: true },
         newValues: { is_current: false, product_id: deactivated.product_id },
         ipAddress: req.ip
-    });
-
-    void notifySlack(SLACK_EVENTS.RATE_DEACTIVATED, {
-        productId: deactivated.product_id,
-        actorId: req.user.id
     });
 
     res.status(200).json({ message: 'Rate removed from current sheet' });

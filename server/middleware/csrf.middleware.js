@@ -7,9 +7,11 @@
 const crypto = require('crypto');
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
-// Signing in cannot use an existing session, and a stale cookie must not block it.
-const SIGN_IN_PATHS = new Set([
-    '/api/auth/login', '/api/auth/mfa/verify', '/api/auth/mfa/setup-required', '/api/auth/mfa/confirm-required'
+// Signing in cannot use an existing session, and a stale cookie must not block it. The crash beacon changes
+// nothing and must get through whatever state the session is in.
+const EXEMPT_PATHS = new Set([
+    '/api/auth/login', '/api/auth/mfa/verify', '/api/auth/mfa/setup-required', '/api/auth/mfa/confirm-required',
+    '/api/errors/client'
 ]);
 
 const tokensEqual = (expected, given) => {
@@ -22,7 +24,7 @@ const tokensEqual = (expected, given) => {
 const csrfProtection = (req, res, next) => {
     if (SAFE_METHODS.has(req.method) || !req.cookies?.token) return next();
     if (req.headers['authorization'] || req.headers['x-access-token']) return next();
-    if (SIGN_IN_PATHS.has(req.path.replace(/\/$/, '').toLowerCase())) return next();
+    if (EXEMPT_PATHS.has(req.path.replace(/\/$/, '').toLowerCase())) return next();
     if (tokensEqual(req.cookies.csrfToken, req.headers['x-csrf-token'])) return next();
     return res.status(403).json({ message: 'CSRF token missing or invalid' });
 };

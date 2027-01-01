@@ -6,7 +6,7 @@ const logger = require('./config/logger');
 const { startRuntimeStats } = require('./config/runtimeStats');
 const prisma = require('./lib/prisma');
 const { versionLabel } = require('./utils/version');
-const { notifySlack, SLACK_EVENTS } = require('./utils/slack');
+const { alertServer } = require('./utils/errorAlerts');
 const { startDailyTotals } = require('./services/dailyTotals');
 
 const PORT = process.env.PORT || 5001;
@@ -15,7 +15,8 @@ const PORT = process.env.PORT || 5001;
 // Without this, in-flight requests and Prisma connections are killed instantly.
 process.on('SIGTERM', async () => {
     logger.info('SIGTERM received — closing database connections and exiting...');
-    await notifySlack(SLACK_EVENTS.SERVER_SHUTDOWN, { env: process.env.NODE_ENV, signal: 'SIGTERM' });
+    // Sent before closing: the host may kill the process while connections drain.
+    await alertServer('stopped', 'SIGTERM');
     await prisma.$disconnect();
     process.exit(0);
 });
@@ -23,7 +24,7 @@ process.on('SIGTERM', async () => {
 app.listen(PORT, async () => {
     startRuntimeStats();
     logger.info(`Server is running on port ${PORT} (${versionLabel()})`);
-    void notifySlack(SLACK_EVENTS.SERVER_STARTED, { env: process.env.NODE_ENV, build: versionLabel() });
+    void alertServer('started');
 
     // Seed super admin on startup
     try {

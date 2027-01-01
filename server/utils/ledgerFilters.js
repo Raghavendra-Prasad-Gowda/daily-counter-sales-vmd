@@ -97,4 +97,4 @@ const buildFilterOptions = (entries) => {
     return { users: [...users.values()].sort(byName), products: [...products.values()].sort(byName) };
 };
 
-module.exports = { FILTER_TYPES, parseLedgerFilters, applyLedgerFilters, buildFilterOptions };
+module.exports = { parseLedgerFilters, applyLedgerFilters, buildFilterOptions };

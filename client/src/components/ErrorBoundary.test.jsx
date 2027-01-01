@@ -2,6 +2,9 @@ import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import ErrorBoundary from './ErrorBoundary';
+import api from '../api/axios';
+
+vi.mock('../api/axios', () => ({ default: { post: vi.fn(() => Promise.resolve({})) } }));
 
 const Boom = ({ explode = true }) => {
   if (explode) throw new Error('kaboom');
@@ -27,6 +30,14 @@ describe('ErrorBoundary', () => {
   it('logs the error for diagnosis', () => {
     render(<ErrorBoundary><Boom /></ErrorBoundary>);
     expect(errorSpy).toHaveBeenCalledWith('ErrorBoundary caught:', expect.any(Error), expect.any(String));
+  });
+
+  it('reports the crash to the server', () => {
+    render(<ErrorBoundary><Boom /></ErrorBoundary>);
+    expect(api.post).toHaveBeenCalledWith('/api/errors/client', expect.objectContaining({
+      message: 'kaboom',
+      stack: expect.stringContaining('Component stack:'),
+    }));
   });
 
   it('the Reload button reloads the page', () => {

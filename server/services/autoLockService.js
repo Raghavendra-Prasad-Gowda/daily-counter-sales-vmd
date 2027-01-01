@@ -34,7 +34,7 @@ const applyAutoLock = async (date, triggeredBy) => {
 
     const lockDay = !dayLock || (!dayLock.is_locked && isStale(dayLock, cutoff));
     const [shifts, rows] = await Promise.all([
-        prisma.shift.findMany({ select: { id: true } }),
+        prisma.shift.findMany({ select: { id: true, name: true } }),
         prisma.shiftLock.findMany({ where: { date: day } })
     ]);
     // Rows that exist are closed again once their unlock expires; missing rows are created when the day is locked.
@@ -43,6 +43,8 @@ const applyAutoLock = async (date, triggeredBy) => {
         return row ? (!row.is_locked || !row.credit_locked) && isStale(row, cutoff) : lockDay;
     });
     if (!lockDay && shiftIds.length === 0) return { lock: dayLock, changed: false };
+    // Noted for the alert: shifts nobody submitted before the day closed
+    const unsubmitted = lockDay ? shifts.filter((s) => !rows.find((r) => r.shift_id === s.id)?.is_locked).map((s) => s.name) : [];
 
     // Required here: inventory.controller imports this service.
     const { propagateOpeningStockFromLastShift } = require('../controllers/inventory.controller');
@@ -67,7 +69,7 @@ const applyAutoLock = async (date, triggeredBy) => {
             action: AUDIT_ACTIONS.AUTO_LOCKED,
             tableName: lockDay ? 'inventory_locks' : 'shift_locks',
             recordId: lockDay ? result.id : undefined,
-            newValues: { date, ...(triggeredBy ? { triggered_by: triggeredBy } : { locked_by: 'system' }), shift_ids: shiftIds },
+            newValues: { date, ...(triggeredBy ? { triggered_by: triggeredBy } : { locked_by: 'system' }), shift_ids: shiftIds, ...(unsubmitted.length && { unsubmitted_shifts: unsubmitted }) },
             tx
         });
         return result;

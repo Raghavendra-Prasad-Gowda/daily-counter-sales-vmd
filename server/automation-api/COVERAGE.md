@@ -39,7 +39,7 @@
 | Mocked spec (tests) | Status | Realtime spec | Still missing |
 |---|---|---|---|
 | `inventory` (19) | ✅ | `inventory`, `inventory-flow`, `inventory-logic` | — |
-| `inventory-flow` (30) | ✅ | `inventory`, `locks`, `inventory-flow` | Done in batch 2 on an isolated far-past day (no `@shared-state` needed): full day, chain, locks, propagation. Not covered: Slack events, audit rows |
+| `inventory-flow` (30) | ✅ | `inventory`, `locks`, `inventory-flow` | Done in batch 2 on an isolated far-past day (no `@shared-state` needed): full day, chain, locks, propagation. Not covered: audit rows |
 | `inventory-logic` (47) | ✅ | `inventory-flow`, `inventory-logic` | Computed values, per-shift columns, several salespersons on one shift, user-filtered chain, unfinalised view, multi-day range sums |
 | `inventory-lock` (20), `locks-audit-flow` (25) | ✅ | `locks`, `locks-rules`, `inventory-flow` | Lock / unlock / re-lock propagation (also read back through the next day's shifts summary), auto-lock, shift-lock scopes, audit rows |
 | `reports` (15), `reports-flow` (17), `reports-logic` (21) | ✅ | `reports`, `reports-rules` | A day worked out by hand through every report, last-shift-only night stock, range rule, rate on the end date, role filtering (`?userId=` on a day and on a range), item order by category then product position (day and per-salesperson reports, with products created out of order), date validation |
@@ -63,7 +63,7 @@
 | `settings-audit-locks`, `scripts` | Lock + propagation rolling back as one transaction, unlock, auto-lock with a frozen clock (India calendar day, nothing before 1 AM, never today, a manual unlock is respected), `lock-previous-dates` and `seed-super-admin` at startup |
 | `rates-logic`, `catalog`, `inventory-logic`, `app`, `sales-credit` | A failed rate write leaves the old rate, backdating judged by the India date just after IST midnight (needs a frozen clock; live only between 00:00 and 05:30 IST), audit-log day filters on India-time bounds (`settings-audit-locks`), product + rate in one transaction, null / missing-shift openings, dev-only stack traces, DB failure while checking a role, login and sales-credit rate limits, an old duplicate entry (needs a 60 s wait live) |
 | `access-control` | Fails when a route is added without a guard row; a deployed server cannot list its routes |
-| `slack`, `slack-events` | Delivery never breaks a request, ID resolution, shift / day-summary maths. A live run would post to a real channel |
+| `error-alerts`, `risk-alerts`, `alerts-wiring` | Which responses, crashes and changes post a Slack card, masking and limits. A live run would post to a real channel; `client-errors` covers the public beacon live |
 | `customers`, `customer-credit-aggregate` (legacy data) | `REVERSAL` and `OPENING` rows, and customers with no recorded creator, can no longer be created through the API |
 | `mfa` | Needs live TOTP codes |
 
@@ -75,11 +75,11 @@ mocked 71.1 % / 73.1 %, together 96.8 % / 95.9 % (routes and middleware 100 %). 
 
 | Code | Why it is not tested |
 |---|---|
-| `utils/slack.js` card rendering | Card layout is deliberately untested; delivery and maths are mocked |
+| `utils/errorAlerts.js` card rendering | Delivery and the alert rules are covered in the mocked specs only |
 | `P2025` catches after a `findUnique` check (products, categories, rates) | Only a record deleted between two queries reaches them |
 | Non-admin `?userId=` refusals in the inventory aggregate and range views | Unreachable: both routes are guarded by `isAdmin` first |
 | `\|\| 0`, `?? 999`, `\|\| 'Uncategorized'` fallbacks in reports and inventory | Columns are `NOT NULL` with defaults; the API cannot store the missing value |
-| Production cookie `sameSite: 'none'`, admin-logout Slack card, audit-log JSON parse fallback | Production-only setting, a Slack post, and a malformed stored value |
+| Production cookie `sameSite: 'none'`, audit-log JSON parse fallback | Production-only setting and a malformed stored value |
 
 ## Status
 
