@@ -24,14 +24,14 @@
 | Frontend | React | 19 |
 | Build Tool | Vite | Latest |
 | Styling | Tailwind CSS | Latest |
-| Routing | React Router | v6 |
+| Routing | React Router | 7 |
 | HTTP Client | Axios | Latest |
 | Backend | Node.js + Express | Express 5 |
 | ORM | Prisma | Latest |
 | Database | PostgreSQL | (Supabase) |
 | Authentication | JWT (httpOnly cookies + Bearer header); optional TOTP MFA for admins (otplib + qrcode) | — |
 | Input Validation | Zod | Latest |
-| Testing | Playwright | e2e / API-level |
+| Testing | Playwright (server, live API and UI suites), Vitest + React Testing Library (client) | — |
 | Logging | Winston (+ Morgan request log; optional Grafana Loki shipping) | — |
 | Drag-and-drop | @dnd-kit/core, @dnd-kit/sortable | — |
 
@@ -42,67 +42,40 @@
 ```
 daily-counter-sales-vmd/
 ├── CLAUDE.md                          # This file — root engineering contract
-├── README.md
-├── docker-compose.yml
+├── README.md · docker-compose.yml · docs/ (system docs + grafana/ dashboard)
+├── .github/                           # workflows + pipeline scripts (docs/release-pipeline.md)
 │
 ├── server/                            # Node.js/Express 5 backend (port 5001)
 │   ├── CLAUDE.md                      # Backend engineering contract
-│   ├── app.js                         # Express setup, middleware stack, global error handler
-│   ├── index.js                       # Server entry point, graceful shutdown
-│   ├── controllers/                   # Business logic (11 files)
-│   │   ├── auth.controller.js
-│   │   ├── products.controller.js
-│   │   ├── categories.controller.js
-│   │   ├── rates.controller.js
-│   │   ├── inventory.controller.js    # Core domain logic — 907 lines
-│   │   ├── inventory-lock.controller.js
-│   │   ├── shift-lock.controller.js
-│   │   ├── shift.controller.js
-│   │   ├── users.controller.js
-│   │   ├── reports.controller.js
-│   │   └── settings.controller.js
-│   ├── routes/                        # Thin route definitions (10 files)
-│   ├── middleware/
-│   │   ├── auth.middleware.js         # verifyToken, isAdmin, isSuperAdmin
-│   │   └── asyncHandler.js            # Async error propagation wrapper
-│   ├── utils/
-│   │   ├── validate.js                # All Zod schemas + validate() + parseId()
-│   │   ├── AppError.js                # Operational error class
-│   │   ├── calculations.js            # Inventory stats computation
-│   │   ├── ratesHelper.js             # Historical rate resolution
-│   │   └── constants.js              # App-wide constants
-│   ├── lib/
-│   │   └── prisma.js                  # Singleton Prisma client — ALWAYS use this
-│   ├── config/
-│   │   └── logger.js                  # Winston logger configuration
-│   ├── prisma/
-│   │   ├── schema.prisma              # All 13 DB models, indexes, relations
-│   │   ├── migrations/                # 11 migration files — never edit manually
-│   │   └── seed.js                    # Seeds 44 dairy products
-│   ├── scripts/
-│   │   ├── seed-super-admin.js        # Idempotent super-admin seed on startup
-│   │   ├── lock-previous-dates.js     # Auto-locks past dates (startup + daily)
-│   │   └── copy-prod-data.js          # Dev utility to copy production data
-│   ├── tests/
-│   │   └── playwright/                # 15 specs: failure injection, units, MFA, Slack alerts, access-control (see server/CLAUDE.md §13); `npm run test:coverage` gates CI
-│   └── package.json
+│   ├── app.js · index.js              # Middleware + routes + error handler · start-up, SIGTERM shutdown
+│   ├── controllers/                   # 15 files: audit-logs, auth, categories, customers, inventory,
+│   │                                  # inventory-lock, mfa, products, rates, reports, sales-credit,
+│   │                                  # settings, shift, shift-lock, users
+│   ├── routes/                        # 15 thin route files (incl. client-errors, mfa, customers, sales-credit)
+│   ├── services/                      # autoLock, bulkEntry, creditReport, customerLedger, dailySummary,
+│   │                                  # dailyTotals, mfa
+│   ├── middleware/                    # auth.middleware, csrf.middleware, asyncHandler
+│   ├── utils/                         # validate, AppError, constants, calculations, ratesHelper,
+│   │                                  # customerLedger, ledgerFilters, pagination, auditLog, auditLine,
+│   │                                  # errorAlerts, riskAlerts, slack, maskBody, mfaCrypto, rateLimitConfig, version
+│   ├── config/                        # logger, requestLog (morgan), runtimeStats, lokiTransport
+│   ├── lib/prisma.js                  # Singleton Prisma client — ALWAYS use this
+│   ├── prisma/                        # schema.prisma (13 models), migrations/ (never edit), seed.js (41 products)
+│   ├── scripts/                       # seed-super-admin, lock-previous-dates, write-version, copy-prod-data
+│   ├── tests/playwright/              # 19 mocked-Prisma specs (server/CLAUDE.md §13)
+│   └── automation-api/                # Live API suite (own CLAUDE.md)
 │
 └── client/                            # React 19 frontend (port 5173)
     ├── CLAUDE.md                      # Frontend engineering contract
     ├── src/
-    │   ├── App.jsx                    # Route tree, ProtectedRoute, AdminRoute
-    │   ├── main.jsx                   # React entry point
-    │   ├── context/
-    │   │   └── AuthContext.jsx        # Global auth state — useAuth() hook
-    │   ├── api/
-    │   │   └── axios.js               # Shared Axios instance with JWT interceptors
-    │   ├── pages/                     # Route-level page components (11 files)
-    │   ├── components/                # Reusable UI components (8 files)
-    │   └── utils/
-    │       ├── dateUtils.js           # India timezone helpers — ALWAYS use these
-    │       └── constants.js           # Client-side constants
-    ├── vite.config.js
-    └── package.json
+    │   ├── App.jsx · main.jsx         # Route tree and guards · entry point
+    │   ├── VersionChecker.jsx         # Prompts a reload when a newer build is deployed
+    │   ├── context/AuthContext.jsx    # Global auth state — useAuth()
+    │   ├── api/axios.js               # Shared Axios instance with JWT interceptors
+    │   ├── pages/                     # Route-level pages (client/CLAUDE.md §2)
+    │   ├── components/                # Reusable UI components
+    │   └── utils/                     # dateUtils (India time — ALWAYS), balance, ledgerFilters, creditLock, ...
+    └── automation-ui/                 # Live UI suite (own CLAUDE.md)
 ```
 
 ---
@@ -357,9 +330,9 @@ The following security controls are always required:
 ```bash
 cd server
 npm install
-cp .env.example .env          # fill in DATABASE_URL, JWT_SECRET, etc.
+# create .env with the variables in §10 (there is no server/.env.example)
 npx prisma migrate deploy
-node prisma/seed.js            # seeds 44 dairy products
+node prisma/seed.js            # seeds the product catalogue (41 products)
 npm start                      # http://localhost:5001
 ```
 
@@ -367,7 +340,7 @@ npm start                      # http://localhost:5001
 ```bash
 cd client
 npm install
-# .env: VITE_API_URL=http://localhost:5001
+cp .env.example .env           # VITE_API_URL=http://localhost:5001
 npm run dev                    # http://localhost:5173
 ```
 
@@ -434,6 +407,8 @@ Supabase (PostgreSQL)
 
 **Alerts:** Slack cards only (Grafana has no alert rules), on when `SLACK_ERROR_ALERTS_ENABLED=true` and a webhook is set. They cover every 4xx / 5xx response, server start and stop, frontend crashes, and risky changes (including backdated or large credit entries, repeated failed sign-ins and unsubmitted shifts). Normal daily entry stays quiet. Which change is risky is decided in one place, `server/utils/riskAlerts.js`, from the audit record: add a rule there, never a card call in a controller. Bodies are masked by `server/utils/maskBody.js`: add any new secret field name there.
 
+**Grafana:** with Loki on, the once-a-minute `runtime` lines carry `version` and `commit` (the dashboard's release panel and start markers read them).
+
 **Build version:** the git tag (falls back to `package.json` version) and short commit are shown in the sidebar footer and login page (`client/src/components/VersionTag.jsx`), in `GET /health` (`version`, `commit`, `builtAt`), boot logs and the Slack alert cards.
 - **Server:** `utils/version.js` reads `server/version.json` (written by `npm run build` via `scripts/write-version.js`, gitignored), else detects live from `RENDER_GIT_COMMIT` / git. `APP_VERSION` env overrides the tag.
 - **Client:** `vite.config.js` injects `__APP_VERSION__`, `__APP_COMMIT__`, `__APP_BUILT_AT__`; read them only via `utils/appVersion.js`. `VITE_APP_VERSION` overrides the tag.
@@ -461,7 +436,7 @@ Supabase (PostgreSQL)
 | `server/utils/constants.js` | `SYSTEM_USER_ID`, `JWT_EXPIRES_IN`, `AUTO_LOCK_HOUR`, etc. |
 | `server/lib/prisma.js` | Prisma singleton — always import this |
 | `server/config/logger.js` | Winston logger — use instead of `console.log` |
-| `server/controllers/inventory.controller.js` | Core domain logic (907 lines) |
+| `server/controllers/inventory.controller.js` | Core domain logic: shift stock entry and opening-stock propagation |
 | `server/controllers/inventory-lock.controller.js` | Day-level lock + auto-lock logic |
 | `server/controllers/customers.controller.js` | Admin-only customer credit ledger (balance = SUM of `signed_amount`, negative = advance from a confirmed excess payment; every entry is corrected by edit or delete, audited; no reversals) |
 | `server/controllers/sales-credit.controller.js` + `routes/sales-credit.routes.js` | Salesperson customer credit: read customers/ledger, create credit/payment entries (today by default, overpayment kept as advance, closed once the shift or day is locked) and edit/delete their own (today's, or an admin-unlocked date); guarded by `isSalesperson` |
@@ -475,7 +450,7 @@ Supabase (PostgreSQL)
 | `server/utils/customerLedger.js` | Pure ledger helpers: running balance, ledger floor (integer paise) |
 | `.github/workflows/` | CI/CD: `pr-checks` → `auto-merge-develop` → `staging-pipeline` (deploy wait, API + UI automation, release PR) → `production-verify`; runbook in `docs/release-pipeline.md` |
 | `server/automation-api/` | Realtime API suite (Playwright + TypeScript) against the deployed backend and its real database; rules in its `CLAUDE.md`, usage in its `README.md`, mocked-spec map in `COVERAGE.md`. New endpoint behaviour gets a spec here as well as in `server/tests/playwright` |
-| `client/automation-ui/` | Black-box UI suite (Playwright + TypeScript) against the deployed frontend and its real API: 68 journeys (auth, catalog, users, settings, customers, ledger, sales credit, credit summaries, stock entry + locks, sales reports, audit); rules in its `CLAUDE.md`, spec list in `README.md`, Vitest-test map in `COVERAGE.md`. New user-facing flows get a journey here as well as a Vitest test |
+| `client/automation-ui/` | Black-box UI suite (Playwright + TypeScript) against the deployed frontend and its real API: 78 tests in 12 spec files (auth, catalog, users, settings, customers, ledger, sales credit, credit summaries, stock entry + locks, sales reports, audit); rules in its `CLAUDE.md`, spec list in `README.md`, Vitest-test map in `COVERAGE.md`. New user-facing flows get a journey here as well as a Vitest test |
 | `docs/` | System documentation library (`docs/README.md`): product, architecture, domain, workflows, security, testing, CI/CD, contributing, glossary |
 | `server/utils/rateLimitConfig.js` | `limitFromEnv()`: reads a rate-limit ceiling from an env var, falling back to the production default on anything invalid |
 | `client/src/App.jsx` | Route tree, `ProtectedRoute`, `AdminRoute` |

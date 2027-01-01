@@ -10,7 +10,7 @@
 
 - **Runtime:** Node.js, Express 5
 - **Port:** 5001 (configurable via `PORT` env var)
-- **Entry point:** `server/index.js` — starts server, runs startup scripts (super-admin seed, lock past dates), handles graceful shutdown on `SIGTERM`/`SIGINT`
+- **Entry point:** `server/index.js` — starts server, runs startup scripts (super-admin seed, lock past dates), handles graceful shutdown on `SIGTERM`
 - **App setup:** `server/app.js` — middleware stack, route mounting, global error handler
 
 ---
@@ -519,7 +519,7 @@ Log files rotate at 5 MB, keep 5 files max:
 
 ### Grafana Loki (optional)
 
-Set `LOKI_URL`, `LOKI_USER` and `LOKI_TOKEN` (a token with `logs:write`) and `config/lokiTransport.js` also sends `request` lines, `runtime` lines (CPU and memory once a minute, `config/runtimeStats.js`), `audit` lines, `dailyTotals` lines, warnings and errors (not other `info` logs) to Loki with the labels `app="daily-counter-sales-vmd-server"` and `env` (`LOKI_ENV`, else `NODE_ENV`). Matched API routes are also a `route` label.
+Set `LOKI_URL`, `LOKI_USER` and `LOKI_TOKEN` (a token with `logs:write`) and `config/lokiTransport.js` also sends `request` lines, `runtime` lines (CPU and memory once a minute, with the build `version` and `commit`, `config/runtimeStats.js`), `audit` lines, `dailyTotals` lines, warnings and errors (not other `info` logs) to Loki with the labels `app="daily-counter-sales-vmd-server"` and `env` (`LOKI_ENV`, else `NODE_ENV`). Matched API routes are also a `route` label.
 
 - **Audit lines** (`utils/auditLine.js`): `createAuditLog` writes one per audit record (who, what, business date, old and new values; no mobile numbers). A transaction that records audit rows must use `auditedTransaction()` instead of `prisma.$transaction()`, so a rolled-back change leaves no line.
 - **Daily totals** (`services/dailyTotals.js`): today's figures read from the database at start-up, every 10 minutes and after a change. Use the latest value; never add the lines up.
@@ -545,7 +545,7 @@ Bodies are cut at 2000 characters; passwords, tokens, MFA codes and secrets, bac
 
 **Run:** `npm test` (sequential, single worker) · `npm run test:coverage` (same + c8 coverage gate, used by CI)
 
-Coverage gate (`.c8rc.json`): lines/statements ≥ 68 %, functions ≥ 77 %, branches ≥ 70 %. Current: ~68.8 % lines, 72.3 % branches. It was 95 / 90 / 80, then 78 / 78 / 70, as endpoint-behaviour and low-value tests were removed in favour of `server/automation-api`. **A mocked test earns its place only if it adds business value a live API test cannot give** (failure injection / rollback, frozen clock, startup scripts, MFA, rate limits, pure maths, data the API can no longer create). Never add a mocked test just to lift the gate; raise the gate only when matching valuable tests exist.
+Coverage gate (`.c8rc.json`): lines/statements ≥ 68 %, functions ≥ 77 %, branches ≥ 70 %. Current: ~76 % lines, 81 % branches, 85 % functions. It was 95 / 90 / 80, then 78 / 78 / 70, as endpoint-behaviour and low-value tests were removed in favour of `server/automation-api`. **A mocked test earns its place only if it adds business value a live API test cannot give** (failure injection / rollback, frozen clock, startup scripts, MFA, rate limits, pure maths, data the API can no longer create). Never add a mocked test just to lift the gate; raise the gate only when matching valuable tests exist.
 
 `package.json` `overrides` pins `c8` → `test-exclude`'s `glob` (^15.0.20) and `minimatch` (^11.0.13) to patched versions (npm audit advisories; `npm audit fix --force` would downgrade c8 to 9). Remove the override once a c8 release ships those versions itself.
 
