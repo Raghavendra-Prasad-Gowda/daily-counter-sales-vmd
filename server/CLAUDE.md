@@ -493,6 +493,9 @@ The JWT is also returned in the response body as `accessToken` for the frontend 
 
 ## 12. Logging (`config/logger.js`)
 
+A crash (uncaught exception or unhandled rejection) is logged by `config/crashLogging.js` and flushed to Loki before
+the process exits with code 1. Call `logger.flushBeforeExit()` before any other `process.exit()`.
+
 **Always use the Winston logger. Never `console.log` in server code.**
 
 ```js
@@ -557,7 +560,7 @@ Tests run the real Express app **in-process against a mocked Prisma client** —
 | Old data and customers | `customers`, `customer-credit-aggregate`, `ledger-filters` `.spec.js` | Legacy `REVERSAL` / `OPENING` rows and creator-less customers the API can no longer create; ledger filter edge cases |
 | MFA | `mfa.spec.js` | Needs live TOTP codes; stays mocked by decision |
 | Slack alerts | `error-alerts`, `risk-alerts`, `alerts-wiring` `.spec.js` | Which responses, crashes and changes post a card, masking and limits; a live run would post to a real channel |
-| Request log and Loki | `request-logging`, `runtime-stats` `.spec.js` | Log line shape, masking, what is shipped, CPU / memory sampling; none of it is visible through the API |
+| Request log and Loki | `request-logging`, `runtime-stats`, `crash-logging` `.spec.js` | Log line shape, masking, what is shipped, CPU / memory sampling; none of it is visible through the API |
 | Pure units | `unit-utils.spec.js` | `calculateInventoryStats`, ledger maths, rate resolution, schemas, middleware, `limitFromEnv`, dates |
 | Cross-cutting | `access-control.spec.js` (every route × every guard, super-admin re-check on DB failure; **fails if a route is added without a row**) | The pre-merge guard against an unprotected route. Bad / forged / expired tokens are middleware units (`unit-utils`) and live (`security`) |
 
