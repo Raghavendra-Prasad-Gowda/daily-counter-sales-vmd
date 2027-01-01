@@ -58,11 +58,11 @@ daily-counter-sales-vmd/
 │   ├── utils/                         # validate, AppError, constants, calculations, ratesHelper,
 │   │                                  # customerLedger, ledgerFilters, pagination, auditLog, auditLine,
 │   │                                  # errorAlerts, riskAlerts, slack, maskBody, mfaCrypto, rateLimitConfig, version
-│   ├── config/                        # logger, requestLog (morgan), runtimeStats, lokiTransport
+│   ├── config/                        # logger, crashLogging, requestLog (morgan), runtimeStats, lokiTransport
 │   ├── lib/prisma.js                  # Singleton Prisma client — ALWAYS use this
 │   ├── prisma/                        # schema.prisma (13 models), migrations/ (never edit), seed.js (41 products)
 │   ├── scripts/                       # seed-super-admin, lock-previous-dates, write-version, copy-prod-data
-│   ├── tests/playwright/              # 19 mocked-Prisma specs (server/CLAUDE.md §13)
+│   ├── tests/playwright/              # 20 mocked-Prisma specs (server/CLAUDE.md §13)
 │   └── automation-api/                # Live API suite (own CLAUDE.md)
 │
 └── client/                            # React 19 frontend (port 5173)

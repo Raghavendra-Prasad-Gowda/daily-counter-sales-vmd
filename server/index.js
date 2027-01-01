@@ -1,8 +1,10 @@
 const dotenv = require('dotenv');
 dotenv.config();
 
-const app = require('./app');
 const logger = require('./config/logger');
+// Registered before the app loads, so a crash during start-up is recorded too.
+require('./config/crashLogging').logCrashes();
+const app = require('./app');
 const { startRuntimeStats } = require('./config/runtimeStats');
 const prisma = require('./lib/prisma');
 const { versionLabel } = require('./utils/version');
@@ -18,6 +20,7 @@ process.on('SIGTERM', async () => {
     // Sent before closing: the host may kill the process while connections drain.
     await alertServer('stopped', 'SIGTERM');
     await prisma.$disconnect();
+    await logger.flushBeforeExit();
     process.exit(0);
 });
 
