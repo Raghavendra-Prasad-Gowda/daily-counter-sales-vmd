@@ -4,8 +4,16 @@
 
 const logger = require('./logger');
 const { RUNTIME_MESSAGE } = require('./lokiTransport');
+const { appVersion } = require('../utils/version');
 
 const INTERVAL_MS = 60 * 1000;
+
+/** Which release is running. `builtAtMs` is a number so a dashboard can show it as a date. */
+const release = () => ({
+  version: appVersion.version,
+  commit: appVersion.commit,
+  builtAtMs: Date.parse(appVersion.builtAt) || undefined,
+});
 
 const toMb = (bytes) => Math.round(bytes / 1024 / 1024);
 
@@ -33,8 +41,10 @@ function createSampler() {
 
 function startRuntimeStats(intervalMs = INTERVAL_MS) {
   const sample = createSampler();
+  // One line per start, so the dashboard can mark restarts and new releases on its graphs.
+  logger.info(RUNTIME_MESSAGE, { event: 'started', ...release() });
   // unref: this timer must never keep a stopping process alive.
-  return setInterval(() => logger.info(RUNTIME_MESSAGE, sample()), intervalMs).unref();
+  return setInterval(() => logger.info(RUNTIME_MESSAGE, { ...sample(), ...release() }), intervalMs).unref();
 }
 
 module.exports = { createSampler, startRuntimeStats };

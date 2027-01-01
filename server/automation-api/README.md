@@ -73,6 +73,7 @@ restart a local backend to reset the limiter.
 | `customers-more.spec.ts` | customer list counts, ledger paging and filter edges, daily-summary edges (exact money, deleted customers), product quantities on credits, reorder rules |
 | `sales-and-reports-more.spec.ts` | salesperson access re-checks, attribution and audit, a salesperson without a shift, report openings and uncategorised products |
 | `edge-http.spec.ts` | rate-limit headers, every API prefix protected, public health, cookie-only authentication |
+| `client-errors.spec.ts` | the public crash-report beacon: accepted report, invalid bodies |
 | `regression-gaps.spec.ts` | edge cases moved from the mocked suite: report filters and negative sold quantities, rate and catalog id checks, malformed or oversized bodies, sign-out cookie |
 | `sales-credit-rules.spec.ts` | salesperson list and ledger, entry rules, credit locks, own-entries summary |
 | `customers-rules.spec.ts` | customer credit rules: create/update/delete/restore, filters and paging, reorder, entry create/edit/delete limits, ledger filters, statement, report, daily summaries |

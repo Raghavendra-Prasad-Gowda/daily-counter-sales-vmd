@@ -35,7 +35,7 @@ cd client/automation-ui && npm run typecheck
 
 ## What stays mocked on purpose
 
-Pure unit logic, Slack delivery (not card layout), startup scripts, MFA flows, rate-limit exhaustion, and failure injection
+Pure unit logic, Slack alert rules and cards, startup scripts, MFA flows, rate-limit exhaustion, and failure injection
 (a lock or rate write that fails and must roll back). A mocked test is kept only if it adds business value a live API test
 cannot give; endpoint behaviour is a live test in `server/automation-api`, and the mocked coverage gate is never a reason to
 keep or add a test. The map is in [`server/automation-api/COVERAGE.md`](../server/automation-api/COVERAGE.md).

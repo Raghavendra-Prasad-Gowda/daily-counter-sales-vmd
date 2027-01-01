@@ -19,4 +19,4 @@ const buildPagination = ({ page, limit, total }) => {
     return { total, page: Math.min(page, totalPages), limit, totalPages };
 };
 
-module.exports = { parsePaging, buildPagination, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE };
+module.exports = { parsePaging, buildPagination };

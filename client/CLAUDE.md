@@ -20,48 +20,28 @@
 
 ```
 src/
-├── App.jsx                 # Route tree, ProtectedRoute, AdminRoute
-├── main.jsx                # React entry point
+├── App.jsx                 # Route tree, ProtectedRoute, AdminRoute, SalespersonRoute, SuperAdminRoute
+├── main.jsx                # React entry point (starts error reporting)
+├── VersionChecker.jsx      # Prompts a reload when a newer build is deployed
 │
-├── context/
-│   └── AuthContext.jsx     # Global auth state — the ONLY auth state source
+├── context/AuthContext.jsx # Global auth state — the ONLY auth state source
+├── api/axios.js            # Shared Axios instance — the ONLY HTTP client
 │
-├── api/
-│   └── axios.js            # Shared Axios instance — the ONLY HTTP client
-│
-├── pages/                  # Route-level components (one per route)
-│   ├── Login.jsx
-│   ├── Dashboard.jsx
-│   ├── DailyInventory.jsx
-│   ├── AggregatedInventory.jsx
-│   ├── SalespersonBreakdown.jsx
-│   ├── Products.jsx
-│   ├── Categories.jsx
-│   ├── Rates.jsx
-│   ├── Users.jsx
-│   ├── Reports.jsx
-│   └── Settings.jsx
+├── pages/                  # Route-level components
+│   ├── Login, Dashboard, DailyInventory, AggregatedInventory, SalespersonBreakdown
+│   ├── Products, Categories, Rates, Users, Reports, Settings, AuditLogs
+│   ├── Customers, CustomerLedger, CustomerDailySummary, CustomerCreditAggregate, BulkEntry
+│   └── SalesCredit, SalesDailySummary, SalesCreditReport          # salesperson credit
 │
 ├── components/             # Reusable UI components
-│   ├── Layout.jsx          # App shell — sidebar, nav, Outlet
-│   ├── InventoryForm.jsx   # Core stock entry form
-│   ├── Notification.jsx    # Toast notifications
-│   ├── MfaSettings.jsx     # Settings → Security: super admin's own MFA enroll / disable
-│   ├── MfaManualKey.jsx    # Typed setup key + Copy button shown under the MFA QR code
-│   ├── ConfirmationModal.jsx
-│   ├── PageLoader.jsx      # Full-page spinner
-│   ├── DateRangePicker.jsx # From/To date inputs shared by the Reports tabs
-│   ├── CustomerCreditReport.jsx # Reports tab: credit given / recovered by person
-│   ├── CustomerLedgerPanel.jsx  # One customer's balance, Record Payment / Add Credit and ledger (split view + /customers/:id)
-│   ├── InlineLoader.jsx    # In-page bouncing 🥛 spinner (sections/tables that are loading)
-│   ├── ErrorBoundary.jsx   # React error boundary
-│   ├── SortableComponents.jsx  # dnd-kit drag-drop reorder
-│   └── CategoryNavigator.jsx   # Category sidebar nav
+│   ├── Layout, ErrorBoundary, ConfirmationModal, Notification, PageLoader, InlineLoader, VersionTag
+│   ├── InventoryForm, CategoryNavigator, SortableComponents, ProductPicker, DateRangePicker, Pagination
+│   ├── CustomerLedgerPanel, LedgerFilters, BulkItemsSheet, ResetBalancesModal
+│   ├── CustomerCreditReport, CustomerStatementReport
+│   └── MfaSettings, MfaManualKey
 │
-└── utils/
-    ├── dateUtils.js        # India timezone helpers — ALWAYS use these
-    ├── balance.js          # Customer balance colours/text: owed red, settled green, advance purple
-    └── constants.js        # Client-side constants (MIN_PASSWORD_LENGTH = 8)
+└── utils/                  # dateUtils (ALWAYS), constants, balance, ledgerFilters, creditLock,
+                            # fetchAllPages, appVersion, device, errorReporting
 ```
 
 ---
@@ -78,6 +58,12 @@ src/
   /products                    → AdminRoute → Products
   /categories                  → AdminRoute → Categories
   /rates                       → AdminRoute → Rates
+  /customers                   → AdminRoute → Customers
+  /customers/daily-summary     → AdminRoute → CustomerDailySummary
+  /customers/daily-summary/salespersons → AdminRoute → CustomerCreditAggregate
+  /customers/:id               → AdminRoute → CustomerLedger
+  /sales-credit/daily-summary  → SalespersonRoute → SalesDailySummary
+  /audit-logs                  → SuperAdminRoute → AuditLogs
   /users                       → AdminRoute → Users
   /reports                     → AdminRoute → Reports
   /sales-credit                → SalespersonRoute → SalesCredit  (salespersons only)
@@ -95,6 +81,8 @@ src/
 - Otherwise → renders `{children}`
 
 **`SalespersonRoute`** — salespersons only (`user.role === 'salesperson'`, else redirect to `/`)
+
+**`SuperAdminRoute`** — admin with `isSuperAdmin`, else redirect to `/`
 
 **`AdminRoute`** — admin users only
 - `loading = true` → renders `<PageLoader />`
@@ -404,18 +392,19 @@ App shell. Wraps all authenticated routes via `<Outlet />`.
 | Link | Admin | Salesperson |
 |------|:---:|:---:|
 | Dashboard | ✓ | ✓ |
-| Inventory | ✓ | ✓ |
-| Aggregated | ✓ | — |
+| Daily Sales Counter | ✓ | ✓ |
+| Aggregated Sales | ✓ | — |
 | Aggregated Credit | ✓ (`/customers/daily-summary/salespersons`) | — |
-| Breakdown | ✓ | — |
+| Sales Breakdown | ✓ | — |
 | Products | ✓ | — |
 | Categories | ✓ | — |
-| Rates | ✓ | — |
+| Rate Sheet | ✓ | — |
 | Users | ✓ | — |
 | Reports | ✓ | — |
 | Customer Credit | ✓ (`/customers`) | ✓ (`/sales-credit`) |
 | My Credit Report | — | ✓ (`/sales-credit/report`) |
 | Settings | ✓ | ✓ |
+| Audit Logs | super admin only | — |
 
 Responsive: hamburger menu on mobile, expanded sidebar on desktop.
 
@@ -466,7 +455,10 @@ Sidebar tab component for product list navigation.
 React error boundary wrapping the full app.
 - Catches uncaught render errors
 - Shows a fallback UI instead of blank screen
+- Reports the crash with `sendCrashReport()` (`utils/errorReporting.js`)
 - Do not remove — prevents white-screen-of-death in production
+
+Errors outside rendering (clicks, timers, promises) are reported by `startErrorReporting()`, called once in `main.jsx`. Failed API calls are skipped: the server already alerts them.
 
 ### `PageLoader.jsx`
 Full-page centered spinner. Use for:

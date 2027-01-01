@@ -47,7 +47,7 @@ test.describe('lock-previous-dates', () => {
     p.dailyInventory.upsert.mockImplementation(invUpserts);
     p.dailyInventory.groupBy.mockResolvedValue([{ product_id: 1, _sum: { night_stock: '9' } }]);
     p.shift.findFirst.mockResolvedValue(SHIFTS.evening);
-    p.shift.findMany.mockResolvedValue([{ id: 1 }, { id: 2 }]);
+    p.shift.findMany.mockResolvedValue([{ id: 1, name: 'Morning' }, { id: 2, name: 'Evening' }]);
     p.shiftLock.findMany.mockResolvedValue([]);
     shiftUpserts = recorder(async () => ({}));
     p.shiftLock.upsert.mockImplementation(shiftUpserts);
@@ -77,7 +77,7 @@ test.describe('lock-previous-dates', () => {
 
     expect(audit.calls).toHaveLength(2);
     expect(audit.calls[0][0].data).toMatchObject({ action: 'AUTO_LOCKED', user_id: 1 });
-    expect(JSON.parse(audit.calls[0][0].data.new_values)).toEqual({ date: '2025-03-07', triggered_by: 'server_startup', shift_ids: [1, 2] });
+    expect(JSON.parse(audit.calls[0][0].data.new_values)).toEqual({ date: '2025-03-07', triggered_by: 'server_startup', shift_ids: [1, 2], unsubmitted_shifts: ['Morning', 'Evening'] });
     // every shift of each day is closed for stock and credit, submitted or not
     expect(shiftUpserts.calls).toHaveLength(4);
     expect(shiftUpserts.calls[0][0].create).toMatchObject({ is_locked: true, credit_locked: true, locked_by: null });

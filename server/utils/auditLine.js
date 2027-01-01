@@ -3,6 +3,7 @@
 /**
  * One structured log line per audit record, for the Grafana dashboard: who changed what, the business date it belongs
  * to and the old and new values. Written only when Loki is on (the audit_log table stays the record of truth).
+ * The same record decides whether Slack gets a card (utils/riskAlerts.js).
  */
 
 const { AsyncLocalStorage } = require('async_hooks');
@@ -11,9 +12,13 @@ const logger = require('../config/logger');
 const { AUDIT_MESSAGE } = require('../config/lokiTransport');
 const { SYSTEM_USER_ID } = require('./constants');
 const { refreshDailyTotals } = require('../services/dailyTotals');
+const { alertsEnabled, alertRisk } = require('./errorAlerts');
+const { riskOf, groupRisks } = require('./riskAlerts');
 
 // Lines of the transaction that is running, held until it commits.
 const held = new AsyncLocalStorage();
+
+const AUDIT_RESET = 'CUSTOMER_CREDIT_RESET';
 
 // Recorded under the reserved system id when nobody was signed in.
 const BY_SYSTEM = new Set(['AUTO_LOCKED', 'FAILED_LOGIN']);
@@ -40,7 +45,8 @@ async function describe({ userId, action, tableName, recordId, oldValues, newVal
     const bySystem = userId === SYSTEM_USER_ID && BY_SYSTEM.has(action);
     const actor = bySystem ? undefined : await lookup('user', userId, { username: true, role: true });
 
-    const customerId = both.customer_id ?? (tableName === 'customers' ? recordId : undefined);
+    // A one-customer balance reset records the customer as the record itself
+    const customerId = both.customer_id ?? (tableName === 'customers' || action === AUDIT_RESET ? recordId : undefined);
     const productId = both.product_id ?? (tableName === 'products' ? recordId : undefined);
     const accountId = tableName === 'users' ? recordId : undefined;
     const [customer, product, account, shift] = await Promise.all([
@@ -84,26 +90,46 @@ async function describe({ userId, action, tableName, recordId, oldValues, newVal
         oldCostPrice: before.purchase_price,
         newCostPrice: after.purchase_price,
         ...(changed.length && { changed: changed.join(', ') }),
+        ...(before.is_active === true && after.is_active === false && { deactivated: true }),
+        ...(after.keys_updated && { settings: after.keys_updated.join(', ') }),
         reason: after.reason,
+        ...(after.excess_kept_as_advance && { excess: true }),
+        ...(after.unsubmitted_shifts?.length && { unsubmitted: after.unsubmitted_shifts.join(', ') }),
         scope: after.scope,
         entriesDeleted: after.entries_deleted
     };
 }
 
+/** Logs the Loki line and returns the Slack card to send when the change is a risky one, else null. */
 async function write(entry) {
-    logger.info(AUDIT_MESSAGE, await describe(entry));
+    const line = await describe(entry);
+    if (logger.shipsToLoki) logger.info(AUDIT_MESSAGE, line);
+    const title = alertsEnabled && riskOf(entry.action, line);
+    return title ? { title, details: line } : null;
+}
+
+const failed = (err) => {
+    logger.warn(`Audit line failed: ${err.message}`);
+    return null;
+};
+
+/** Writes the lines of one save, then sends its cards together so a bulk save can be grouped. */
+function writeAll(entries) {
+    if (logger.shipsToLoki) refreshDailyTotals();
+    void Promise.all(entries.map((entry) => write(entry).catch(failed)))
+        .then((risks) => groupRisks(risks.filter(Boolean)).forEach(({ title, details }) => void alertRisk(title, details)))
+        .catch(failed);
 }
 
 /** Call once the audit record is saved. Never throws and never holds the request up. */
 function auditLine(entry, { inTransaction = false } = {}) {
-    if (!logger.shipsToLoki) return;
+    if (!logger.shipsToLoki && !alertsEnabled) return;
     const queue = inTransaction ? held.getStore() : undefined;
     if (queue) {
         queue.push(entry);
         return;
     }
-    refreshDailyTotals();
-    void write(entry).catch((err) => logger.warn(`Audit line failed: ${err.message}`));
+    writeAll([entry]);
 }
 
 /**
@@ -113,7 +139,7 @@ function auditLine(entry, { inTransaction = false } = {}) {
 async function auditedTransaction(fn, options) {
     const queue = [];
     const result = await held.run(queue, async () => prisma.$transaction(fn, options));
-    queue.forEach((entry) => auditLine(entry));
+    if (queue.length) writeAll(queue);
     return result;
 }
 

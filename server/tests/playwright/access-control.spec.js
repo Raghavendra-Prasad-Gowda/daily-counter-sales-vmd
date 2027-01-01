@@ -190,8 +190,9 @@ test.describe('route inventory', () => {
     });
     // 8 + 8 + ... — exact count guards against adding a route without a matrix row
     const covered = ROUTES.length;
-    // login and the pending-token MFA steps are public (no session yet) and therefore not in the matrix
-    const publicRoutes = declared.filter((d) => d.startsWith('auth POST /login') || d.startsWith('auth POST /mfa/')).length;
+    // login, the pending-token MFA steps (no session yet) and the crash beacon are public, so not in the matrix
+    const publicRoutes = declared.filter((d) => d.startsWith('auth POST /login') || d.startsWith('auth POST /mfa/')
+      || d === 'client-errors POST /client').length;
     expect(declared.length - publicRoutes).toBe(covered);
   });
 });

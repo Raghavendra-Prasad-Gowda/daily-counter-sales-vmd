@@ -271,4 +271,4 @@ const loadDailySummaryBySalesperson = async (query) => {
     };
 };
 
-module.exports = { loadDailySummary, loadDailySummaryBySalesperson, parseSummaryDate, owedOf, advanceOf, mergeProducts, distinct, SUMMARY_VIEWS };
+module.exports = { loadDailySummary, loadDailySummaryBySalesperson, distinct };

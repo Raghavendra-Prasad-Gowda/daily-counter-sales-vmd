@@ -1,7 +1,7 @@
 const winston = require('winston');
 const path = require('path');
 const { stripVTControlCharacters } = require('util');
-const { buildLokiTransport, REQUEST_MESSAGE, RUNTIME_MESSAGE, AUDIT_MESSAGE, DAILY_TOTALS_MESSAGE } = require('./lokiTransport');
+const { buildLokiTransport, closeLokiTransport, REQUEST_MESSAGE, RUNTIME_MESSAGE, AUDIT_MESSAGE, DAILY_TOTALS_MESSAGE } = require('./lokiTransport');
 
 // Define log format
 const logFormat = winston.format.combine(
@@ -78,5 +78,8 @@ const logger = winston.createLogger({
 const lokiTransport = buildLokiTransport();
 if (lokiTransport) logger.add(lokiTransport);
 logger.shipsToLoki = Boolean(lokiTransport);
+
+/** Call only right before process.exit(): sends the lines still waiting to go to Loki. */
+logger.flushBeforeExit = () => closeLokiTransport(lokiTransport);
 
 module.exports = logger;

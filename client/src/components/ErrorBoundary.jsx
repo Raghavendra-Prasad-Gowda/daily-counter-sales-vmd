@@ -1,4 +1,5 @@
 import { Component } from 'react';
+import { sendCrashReport } from '../utils/errorReporting';
 
 class ErrorBoundary extends Component {
     constructor(props) {
@@ -12,6 +13,10 @@ class ErrorBoundary extends Component {
 
     componentDidCatch(error, info) {
         console.error('ErrorBoundary caught:', error, info.componentStack);
+        sendCrashReport({
+            message: error?.message || String(error),
+            stack: `${error?.stack || ''}\n\nComponent stack:${info.componentStack || ''}`,
+        });
     }
 
     render() {

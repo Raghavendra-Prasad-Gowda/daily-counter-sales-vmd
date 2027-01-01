@@ -16,7 +16,7 @@ Documentation: `docs/06-quality-and-testing.md` and `docs/07-ci-cd-and-release.m
 |---|---|---|
 | Proves | code logic with a mocked Prisma | the deployed backend + real DB |
 | Runs | every PR | after merge to `develop` (gate); `@smoke` after merge to `main` |
-| Owns | unit logic, rate-limit exhaustion, MFA flows, Slack card shape, forged-token internals, races | **endpoint behaviour**: status codes, validation, role matrix, ledger balances, reports |
+| Owns | unit logic, rate-limit exhaustion, MFA flows, Slack alert rules and cards, forged-token internals, races | **endpoint behaviour**: status codes, validation, role matrix, ledger balances, reports |
 
 New endpoint behaviour gets a spec **here as well as** in `server/tests/playwright`. When a mocked spec is added,
 removed or its tests move here, update `COVERAGE.md` in the same PR.

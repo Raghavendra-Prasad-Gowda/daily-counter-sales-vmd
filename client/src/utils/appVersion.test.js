@@ -18,3 +18,21 @@ describe('formatBuiltAt', () => {
     expect(formatBuiltAt('not-a-date')).toBe('');
   });
 });
+
+import { formatBuildAge, reportVersion, APP_VERSION_LABEL } from './appVersion';
+
+describe('formatBuildAge', () => {
+  const now = Date.parse('2026-10-24T12:00:00Z');
+  it('counts whole days since the build', () => {
+    expect(formatBuildAge('2026-10-24T09:00:00Z', now)).toBe('built today');
+    expect(formatBuildAge('2026-10-23T09:00:00Z', now)).toBe('1 day old');
+    expect(formatBuildAge('2026-10-20T09:00:00Z', now)).toBe('4 days old');
+  });
+  it('is empty for missing or invalid input', () => {
+    expect(formatBuildAge('', now)).toBe('');
+    expect(formatBuildAge('nope', now)).toBe('');
+  });
+  it('labels a crash report with the version first', () => {
+    expect(reportVersion().startsWith(APP_VERSION_LABEL)).toBe(true);
+  });
+});

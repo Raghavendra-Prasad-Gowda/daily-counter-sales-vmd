@@ -3,7 +3,6 @@ const asyncHandler = require('../middleware/asyncHandler');
 const AppError = require('../utils/AppError');
 const { parseId } = require('../utils/validate');
 const { createAuditLog, AUDIT_ACTIONS } = require('../utils/auditLog');
-const { notifySlack, SLACK_EVENTS } = require('../utils/slack');
 const { autoLockDate } = require('../services/autoLockService');
 
 /**
@@ -111,13 +110,6 @@ const unlockShift = asyncHandler(async (req, res) => {
         recordId: lock.id,
         newValues: { date, shift_id: shiftIdNum, scope },
         ipAddress: req.ip
-    });
-
-    void notifySlack(SLACK_EVENTS.SHIFT_UNLOCKED, {
-        date,
-        shiftId: shiftIdNum,
-        scope,
-        userId: req.user.id
     });
 
     res.status(200).json(lock);

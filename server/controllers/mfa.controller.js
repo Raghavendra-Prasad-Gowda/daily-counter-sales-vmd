@@ -4,7 +4,6 @@ const asyncHandler = require('../middleware/asyncHandler');
 const AppError = require('../utils/AppError');
 const { schemas, validate, parseId } = require('../utils/validate');
 const { createAuditLog, AUDIT_ACTIONS } = require('../utils/auditLog');
-const { notifySlack, SLACK_EVENTS } = require('../utils/slack');
 const mfaService = require('../services/mfaService');
 const mfaCrypto = require('../utils/mfaCrypto');
 
@@ -67,7 +66,6 @@ const confirm = asyncHandler(async (req, res) => {
         recordId: me.id,
         ipAddress: req.ip
     });
-    void notifySlack(SLACK_EVENTS.MFA_ENABLED, { username: me.username });
 
     // Returned once, in plaintext — the hashed copy can never be shown again.
     res.status(200).send({ backupCodes });
@@ -95,7 +93,6 @@ const disable = asyncHandler(async (req, res) => {
         recordId: me.id,
         ipAddress: req.ip
     });
-    void notifySlack(SLACK_EVENTS.MFA_DISABLED, { username: me.username });
 
     res.status(200).send({ message: 'MFA disabled' });
 });
@@ -138,10 +135,6 @@ const setRequired = asyncHandler(async (req, res) => {
         recordId: id,
         newValues: { mfa_required: data.required },
         ipAddress: req.ip
-    });
-    void notifySlack(data.required ? SLACK_EVENTS.MFA_REQUIRED_SET : SLACK_EVENTS.MFA_REQUIRED_UNSET, {
-        username: target.username,
-        actorId: req.user.id
     });
 
     res.status(200).send({ message: 'MFA requirement updated', user });

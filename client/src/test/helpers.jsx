@@ -2,12 +2,8 @@
  * Shared test helpers.
  *
  *   mockApi()            — a stand-in for `src/api/axios` with vi.fn() verbs.
- *   renderWithProviders  — render inside a MemoryRouter (optionally at a route).
  *   fakeJwt()            — an unsigned JWT with a given expiry, for AuthContext.
  */
-import React from 'react';
-import { render } from '@testing-library/react';
-import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { vi } from 'vitest';
 
 export const mockApi = () => ({
@@ -17,18 +13,6 @@ export const mockApi = () => ({
   patch: vi.fn(),
   delete: vi.fn(),
 });
-
-/** Render `ui` at `route`; `path` lets param routes (e.g. /customers/:id) resolve. */
-export function renderWithProviders(ui, { route = '/', path = '*' } = {}) {
-  return render(
-    <MemoryRouter initialEntries={[route]}>
-      <Routes>
-        <Route path={path} element={ui} />
-        <Route path="*" element={<div data-testid="elsewhere" />} />
-      </Routes>
-    </MemoryRouter>
-  );
-}
 
 const b64 = (obj) => btoa(JSON.stringify(obj)).replace(/=+$/, '');
 export const fakeJwt = (expSecondsFromNow = 3600) =>
