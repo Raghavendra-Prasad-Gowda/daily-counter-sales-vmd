@@ -1,6 +1,6 @@
 # Coverage map: Vitest tests → live UI journeys
 
-`client/src` has **592 Vitest tests in 44 files** (mocked API, run on every PR with the coverage gate). 136 mocked
+The Vitest tests in `client/src` use a mocked API and run on every PR with the coverage gate. 136 mocked
 page tests were removed because a journey here now proves the same thing against the real frontend, API and database
 (happy-path create / edit / delete, role navigation, totals worked out from real data). A further 50 were removed as
 redundant inside Vitest itself: repeats of another test (generic-fallback error text, empty states, cancel buttons),

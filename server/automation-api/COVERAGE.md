@@ -1,7 +1,9 @@
 # Coverage map: mocked specs → realtime specs
 
-`server/tests/playwright` has **296 tests in 15 files** (mocked Prisma, run on every PR). A mocked test stays only if it adds business value a live test cannot give; the rest were deleted or moved here. This suite has **436**
-(435 in the gate, plus one `@known-defect`: `type: null` on a product edit is a 400). Tests that were removed for having no business value (Slack card layout, version label, "record vanishes mid-request" races, repeated Prisma error mapping, duplicated unit tests) are not tracked below.
+`server/tests/playwright` has **378 tests in 20 files** (mocked Prisma, run on every PR). This suite has **460**
+(459 in the gate; the one left out is `@shared-state`). A mocked test stays only if it adds business value a live test
+cannot give; the rest were deleted or moved here. The tables below name mocked specs by what they covered, including
+specs that have since been merged or deleted.
 
 | Status | Meaning |
 |---|---|
@@ -14,35 +16,35 @@
 
 | Mocked spec (tests) | Status | Realtime spec | Still missing |
 |---|---|---|---|
-| `access-control` (121) | ✅ | `access-control`, `access-control-more` | Every route in the API sits in a guard table here (admin / super admin / salesperson / any user), plus token handling. The mocked suite also fails when a route is added without a row; this one cannot see the route list of a deployed server |
-| `auth` (18) | ✅ | `auth`, `auth-rules`, `smoke` | Sign-in shape, cookie, token claims, sign-in / sign-out audit, failed logins, inactive account. Login is limited to 20/hour, so there are few sign-in scenarios on purpose |
-| `accounts-flow` (36) | ✅ | `accounts-rules`, `users`, `auth` | Profile, password change, app settings, user create / update / reset / delete rules, audit trail |
-| `auth-users` (46) | ✅ | `accounts-rules`, `users` | Role matrix, super-admin protection, demotion (incl. live token re-check), delete protection, shift moves. Demoting the **root** super admin runs when `E2E_ROOT_SUPERADMIN_USERNAME` is set (the name is configuration of the target environment) and skips otherwise |
-| `users` (19) | ✅ | `users`, `accounts-rules` | — |
-| `settings` (16) / `settings-audit-locks` (35) | ✅ | `accounts-rules`, `locks-rules`, `users` | Profile, password, app settings, audit rows, day lock / auto-lock rules. Auto-lock is time-dependent: the scenario skips itself before 1 AM India |
-| `audit-logs` (19) | ✅ | `accounts-rules` | Access, content of rows for customer / ledger / rate / user / shift events, filters, paging, filter options |
-| `app` (23) | 🟡 | `smoke`, `security`, `access-control-more` | Headers, CORS, bad tokens, 404 shape. Body-parsing edge cases and the login rate limit stay mocked |
-| `error-handling` (12) | 🟡 | `security`, `access-control-more` | No stack traces / SQL in errors is covered. The 6 "record vanishes between read and write" races stay mocked |
-| `health` (3), `shifts` (5) | ✅ | `smoke`, `users` | — |
-| `version` (7) | 🟡 | `smoke` | `/health` reports a version and commit. `detectVersion` / `versionLabel` stay mocked |
-| `mfa` (32) | 🔒 | none | By decision there are no MFA tests in the realtime suite. Stays mocked |
+| `access-control` | ✅ | `access-control`, `access-control-more` | Every route in the API sits in a guard table here (admin / super admin / salesperson / any user), plus token handling. The mocked suite also fails when a route is added without a row; this one cannot see the route list of a deployed server |
+| `auth` | ✅ | `auth`, `auth-rules`, `smoke` | Sign-in shape, cookie, token claims, sign-in / sign-out audit, failed logins, inactive account. Login is limited to 20/hour, so there are few sign-in scenarios on purpose |
+| `accounts-flow` | ✅ | `accounts-rules`, `users`, `auth` | Profile, password change, app settings, user create / update / reset / delete rules, audit trail |
+| `auth-users` | ✅ | `accounts-rules`, `users` | Role matrix, super-admin protection, demotion (incl. live token re-check), delete protection, shift moves. Demoting the **root** super admin runs when `E2E_ROOT_SUPERADMIN_USERNAME` is set (the name is configuration of the target environment) and skips otherwise |
+| `users` | ✅ | `users`, `accounts-rules` | — |
+| `settings` / `settings-audit-locks` | ✅ | `accounts-rules`, `locks-rules`, `users` | Profile, password, app settings, audit rows, day lock / auto-lock rules. Auto-lock is time-dependent: the scenario skips itself before 1 AM India |
+| `audit-logs` | ✅ | `accounts-rules` | Access, content of rows for customer / ledger / rate / user / shift events, filters, paging, filter options |
+| `app` | 🟡 | `smoke`, `security`, `access-control-more` | Headers, CORS, bad tokens, 404 shape. Body-parsing edge cases and the login rate limit stay mocked |
+| `error-handling` | 🟡 | `security`, `access-control-more` | No stack traces / SQL in errors is covered. The 6 "record vanishes between read and write" races stay mocked |
+| `health`, `shifts` | ✅ | `smoke`, `users` | — |
+| `version` | 🟡 | `smoke` | `/health` reports a version and commit. `detectVersion` / `versionLabel` stay mocked |
+| `mfa` | 🔒 | none | By decision there are no MFA tests in the realtime suite. Stays mocked |
 
 ## Catalog and rates
 
 | Mocked spec (tests) | Status | Realtime spec | Still missing |
 |---|---|---|---|
-| `categories` (20), `catalog` (31), `catalog-flow` (21), `products` (27) | ✅ | `catalog`, `catalog-rules` | Limits, rename clash, reactivation (a product cannot come back while an active product holds its name), soft delete, cascade (a category switched off by edit or delete takes its products and their current rates with it), taking a product out of its category (`category_id: null`), reorder, salesperson refusals. Product names are **not unique** in the real database (the mocked suite asserts a 400 by faking the DB error), so a duplicate product name is accepted |
-| `rates` (18), `rates-flow` (19), `rates-logic` (21) | ✅ | `catalog`, `catalog-rules` | Current vs history, in-place price edit, date change creates a new row, removal, historical lookup, purchase price hidden, super-admin backdating |
+| `categories`, `catalog`, `catalog-flow`, `products` | ✅ | `catalog`, `catalog-rules` | Limits, rename clash, reactivation (a product cannot come back while an active product holds its name), soft delete, cascade (a category switched off by edit or delete takes its products and their current rates with it), taking a product out of its category (`category_id: null`), reorder, salesperson refusals. Active product names are unique (checked in the controller); a duplicate is a 400 |
+| `rates`, `rates-flow`, `rates-logic` | ✅ | `catalog`, `catalog-rules` | Current vs history, in-place price edit, date change creates a new row, removal, historical lookup, purchase price hidden, super-admin backdating |
 
 ## Inventory, locks, reports
 
 | Mocked spec (tests) | Status | Realtime spec | Still missing |
 |---|---|---|---|
-| `inventory` (19) | ✅ | `inventory`, `inventory-flow`, `inventory-logic` | — |
-| `inventory-flow` (30) | ✅ | `inventory`, `locks`, `inventory-flow` | Done in batch 2 on an isolated far-past day (no `@shared-state` needed): full day, chain, locks, propagation. Not covered: audit rows |
-| `inventory-logic` (47) | ✅ | `inventory-flow`, `inventory-logic` | Computed values, per-shift columns, several salespersons on one shift, user-filtered chain, unfinalised view, multi-day range sums |
-| `inventory-lock` (20), `locks-audit-flow` (25) | ✅ | `locks`, `locks-rules`, `inventory-flow` | Lock / unlock / re-lock propagation (also read back through the next day's shifts summary), auto-lock, shift-lock scopes, audit rows |
-| `reports` (15), `reports-flow` (17), `reports-logic` (21) | ✅ | `reports`, `reports-rules` | A day worked out by hand through every report, last-shift-only night stock, range rule, rate on the end date, role filtering (`?userId=` on a day and on a range), item order by category then product position (day and per-salesperson reports, with products created out of order), date validation |
+| `inventory` | ✅ | `inventory`, `inventory-flow`, `inventory-logic` | — |
+| `inventory-flow` | ✅ | `inventory`, `locks`, `inventory-flow` | Done in batch 2 on an isolated far-past day (no `@shared-state` needed): full day, chain, locks, propagation. Not covered: audit rows |
+| `inventory-logic` | ✅ | `inventory-flow`, `inventory-logic` | Computed values, per-shift columns, several salespersons on one shift, user-filtered chain, unfinalised view, multi-day range sums |
+| `inventory-lock`, `locks-audit-flow` | ✅ | `locks`, `locks-rules`, `inventory-flow` | Lock / unlock / re-lock propagation (also read back through the next day's shifts summary), auto-lock, shift-lock scopes, audit rows |
+| `reports`, `reports-flow`, `reports-logic` | ✅ | `reports`, `reports-rules` | A day worked out by hand through every report, last-shift-only night stock, range rule, rate on the end date, role filtering (`?userId=` on a day and on a range), item order by category then product position (day and per-salesperson reports, with products created out of order), date validation |
 
 ## Customer credit
 
@@ -50,10 +52,10 @@
 
 | Mocked spec (tests) | Status | Realtime spec | Still missing |
 |---|---|---|---|
-| `customers` (157) | ✅ | `customers`, `customers-rules` | Done in batch 1: create/update/delete/restore rules, search, status and activity filters, paging, list totals, reorder, entry create/edit/delete rules (balance floor, `allow_excess`, products and quantities), ledger paging and column filters, statement (incl. product names, quantities, units and payment mode), report, daily-summary (views, totals, advance), by-salesperson. Audit rows for entry edit / delete and customer delete / restore are asserted, and the removed `…/reverse` route is a 404 that changes nothing. Not covered: legacy `REVERSAL` rows and `OPENING` entries (cannot be created through the API, so they stay mocked) |
-| `customer-credit-aggregate` (8) | ✅ | `customers-rules`, `sales-credit` | Split by salesperson, admin column, matching totals, date rules |
-| `sales-credit` (41) | ✅ | `sales-credit`, `sales-credit-rules` | List, ledger, entry rules, bulk entry (all or nothing, refused customer named, excess, duplicate, validation, role per route), locks (day, credit shift lock, stock-only lock, finalised shift), duplicate 409, own-entries summary and own-entries credit report (`/api/sales-credit/report`: scoped to the caller, range, paging, validation); admin report per-person breakdown (`by_person` adds up to the totals and ignores the added-by filter; in `customers-rules`). The 20-entries-a-minute limit (429) stays mocked: the suite itself waits it out |
-| `ledger-filters` (15) | ✅ | `customers-rules` | The filters are exercised over the API; the pure helper stays mocked |
+| `customers` | ✅ | `customers`, `customers-rules` | Done in batch 1: create/update/delete/restore rules, search, status and activity filters, paging, list totals, reorder, entry create/edit/delete rules (balance floor, `allow_excess`, products and quantities), ledger paging and column filters, statement (incl. product names, quantities, units and payment mode), report, daily-summary (views, totals, advance), by-salesperson. Audit rows for entry edit / delete and customer delete / restore are asserted, and the removed `…/reverse` route is a 404 that changes nothing. Not covered: legacy `REVERSAL` rows and `OPENING` entries (cannot be created through the API, so they stay mocked) |
+| `customer-credit-aggregate` | ✅ | `customers-rules`, `sales-credit` | Split by salesperson, admin column, matching totals, date rules |
+| `sales-credit` | ✅ | `sales-credit`, `sales-credit-rules` | List, ledger, entry rules, bulk entry (all or nothing, refused customer named, excess, duplicate, validation, role per route), locks (day, credit shift lock, stock-only lock, finalised shift), duplicate 409, own-entries summary and own-entries credit report (`/api/sales-credit/report`: scoped to the caller, range, paging, validation); admin report per-person breakdown (`by_person` adds up to the totals and ignores the added-by filter; in `customers-rules`). The 20-entries-a-minute limit (429) stays mocked: the suite itself waits it out |
+| `ledger-filters` | ✅ | `customers-rules` | The filters are exercised over the API; the pure helper stays mocked |
 
 ## Stays mocked by design
 

@@ -64,7 +64,8 @@ test.describe('Report edge cases', () => {
 });
 
 test.describe('Rate edge cases', () => {
-  test('an admin who is not a super admin can set a rate effective today or later', async ({ admin, make }) => {
+  test('an admin who is not a super admin can set a rate effective today or later', async ({ admin, make, run }) => {
+    test.skip(run.adminIsSuper, 'the configured admin is a super admin, so past dates are allowed');
     const product = await make.product();
     const future = istDate(5);
     const now = await admin.post('/api/rates', { product_id: product.id, purchase_price: 5, selling_price: 8, effective_date: istDate() });

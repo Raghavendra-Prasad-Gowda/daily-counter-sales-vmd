@@ -25,7 +25,8 @@ test.describe('Customers: super admin balance reset', () => {
     expect(again.body).toEqual({ customers_reset: 0, entries_deleted: 0 });
   });
 
-  test('an ordinary admin and a salesperson are refused', async ({ admin, sales, make }) => {
+  test('an ordinary admin and a salesperson are refused', async ({ admin, sales, make, run }) => {
+    test.skip(run.adminIsSuper, 'the configured admin is a super admin, so it is allowed through');
     const customer = await make.customer();
     await admin.post(`/api/customers/${customer.id}/entries`, { type: 'CREDIT_GIVEN', amount: 25 });
     for (const api of [admin, sales]) {
