@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import api from '../api/axios';
+import { useLatestRequest } from '../utils/useLatestRequest';
 import clsx from 'clsx';
 import {
     Calendar, CheckCircle, Clock, AlertCircle, Users,
@@ -72,11 +73,15 @@ const AggregatedInventory = () => {
     const [products, setProducts] = useState([]);
     const [collapsedCategories, setCollapsedCategories] = useState({});
 
+    const startRequest = useLatestRequest();
+
     const fetchData = useCallback(async (date) => {
+        const isLatest = startRequest();
         setLoading(true);
         setError(null);
         try {
             const res = await api.get(`/api/inventory/daily/${date}/aggregate`);
+            if (!isLatest()) return;
             setShiftMeta(res.data.shifts || []);
             const loaded = res.data.products || [];
             setProducts(loaded);
@@ -90,13 +95,14 @@ const AggregatedInventory = () => {
                 });
             }
         } catch (err) {
+            if (!isLatest()) return;
             setError(err.response?.data?.message || 'Failed to load aggregated inventory.');
             setShiftMeta([]);
             setProducts([]);
         } finally {
-            setLoading(false);
+            if (isLatest()) setLoading(false);
         }
-    }, []);
+    }, [startRequest]);
 
     useEffect(() => {
         fetchData(selectedDate);
@@ -164,7 +170,7 @@ const AggregatedInventory = () => {
                                 aria-label="Select date"
                                 value={selectedDate}
                                 max={getIndiaDate()}
-                                onChange={(e) => setSelectedDate(e.target.value)}
+                                onChange={(e) => e.target.value && setSelectedDate(e.target.value)}
                                 className="outline-none text-gray-700 font-medium"
                             />
                         </div>

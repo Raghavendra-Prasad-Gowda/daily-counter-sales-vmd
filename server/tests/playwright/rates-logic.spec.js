@@ -65,3 +65,11 @@ test.describe('backdating is judged by the date in India', () => {
     expect((await res.json()).message).toBe(PAST_MESSAGE);
   });
 });
+
+test('POST /api/rates: a price too large for the column is a 400, not a database error', async ({ request }) => {
+  const res = await request.post('/api/rates', {
+    headers: bearer(makeAdminToken()), data: { product_id: 1, purchase_price: 1, selling_price: 100000000, effective_date: '2099-01-01' },
+  });
+  expect(res.status()).toBe(400);
+  expect(JSON.stringify(await res.json())).toContain('Selling price is too large');
+});

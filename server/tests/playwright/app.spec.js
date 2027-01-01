@@ -40,6 +40,13 @@ test.describe('CORS', () => {
     expect(res.headers()['access-control-allow-origin']).toBe('http://localhost:5173');
   });
 
+  test('refuses an unknown origin with 403', async ({ request }) => {
+    process.env.CLIENT_URL = 'https://app.example.com';
+    const res = await request.get('/', { headers: { Origin: 'https://evil.example.com' } });
+    expect(res.status()).toBe(403);
+    expect(res.headers()['access-control-allow-origin']).toBeUndefined();
+  });
+
   test('answers pre-flight OPTIONS requests with 200', async ({ request }) => {
     process.env.CLIENT_URL = 'https://app.example.com';
     const res = await request.fetch('/api/products', {

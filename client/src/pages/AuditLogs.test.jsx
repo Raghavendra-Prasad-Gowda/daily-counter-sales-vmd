@@ -98,6 +98,16 @@ describe('AuditLogs — friendly names', () => {
     expect(screen.getAllByText('Customer Ledger', { selector: 'td' })).toHaveLength(3); // reversed, edited, deleted
   });
 
+  it('labels the MFA actions', async () => {
+    logsResponse = page(['MFA_ENABLED', 'MFA_DISABLED', 'MFA_FAILED', 'MFA_REQUIRED_SET', 'MFA_REQUIRED_UNSET']
+      .map((action, i) => log(i + 1, { action, table_name: 'users' })));
+    mount();
+    await screen.findByText('MFA Enabled', { selector: 'span' });
+    for (const label of ['MFA Disabled', 'MFA Failed', 'MFA Required', 'MFA No Longer Required']) {
+      expect(screen.getByText(label, { selector: 'span' })).toBeInTheDocument();
+    }
+  });
+
   it('falls back to the raw name for unknown actions and areas', async () => {
     logsResponse = page([log(1, { action: 'BRAND_NEW_ACTION', table_name: 'brand_new_table' })]);
     mount();

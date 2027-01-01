@@ -110,8 +110,8 @@ const Products = () => {
             await api.delete(`/api/products/${id}`);
             setNotification({ type: 'success', message: 'Product archived successfully' });
             fetchProducts();
-        } catch {
-            setNotification({ type: 'error', message: 'Failed to delete product' });
+        } catch (error) {
+            setNotification({ type: 'error', message: error.response?.data?.message || 'Failed to delete product' });
         } finally {
             setSubmitting(false);
         }

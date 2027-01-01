@@ -152,10 +152,20 @@ test.describe('POST /api/auth/mfa/verify', () => {
   test('a backup code logs in and is consumed', async ({ request }) => {
     ctx.mockPrisma.user.findUnique.mockResolvedValue(enrolled());
     ctx.mockBcrypt.compare = async (plain, hash) => plain === 'ABCDE-12345' && hash === 'hash-a';
-    const updates = captureCalls(ctx.mockPrisma.user.update, {});
+    const updates = captureCalls(ctx.mockPrisma.user.updateMany, { count: 1 });
     const res = await request.post('/api/auth/mfa/verify', { data: { mfaToken: pendingToken(), code: 'abcde-12345' } });
     expect(res.status()).toBe(200);
-    expect(updates).toEqual([{ where: { id: 10 }, data: { mfa_backup_codes: ['hash-b'] } }]);
+    // Only matches while the stored list is still the one that was checked
+    expect(updates).toEqual([{ where: { id: 10, mfa_backup_codes: { equals: ['hash-a', 'hash-b'] } }, data: { mfa_backup_codes: ['hash-b'] } }]);
+  });
+
+  test('a backup code another request has just used is refused', async ({ request }) => {
+    ctx.mockPrisma.user.findUnique.mockResolvedValue(enrolled());
+    ctx.mockBcrypt.compare = async (plain, hash) => plain === 'ABCDE-12345' && hash === 'hash-a';
+    ctx.mockPrisma.user.updateMany.mockResolvedValue({ count: 0 });
+    const res = await request.post('/api/auth/mfa/verify', { data: { mfaToken: pendingToken(), code: 'abcde-12345' } });
+    expect(res.status()).toBe(401);
+    expect((await res.json()).accessToken).toBeUndefined();
   });
 });
 
@@ -272,7 +282,7 @@ test.describe('self-service /api/mfa', () => {
     const updates = captureCalls(ctx.mockPrisma.user.update, {});
 
     ctx.mockBcrypt.compare = async () => false;
-    expect((await request.post('/api/mfa/disable', { headers: h(), data: { password: 'bad' } })).status()).toBe(401);
+    expect((await request.post('/api/mfa/disable', { headers: h(), data: { password: 'bad' } })).status()).toBe(400); // not 401, which would sign them out
 
     ctx.mockBcrypt.compare = async () => true;
     const res = await request.post('/api/mfa/disable', { headers: h(), data: { password: 'good' } });

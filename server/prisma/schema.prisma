@@ -209,8 +209,8 @@ model Customer {
   @@map("customers")
 }
 
-// Credits and the opening balance are corrected with a REVERSAL entry. PAYMENT entries can be
-// edited or deleted (audited with their old values). Balance owed = SUM(signed_amount)
+// Entries are corrected by edit or delete (audited with their old values). REVERSAL rows and
+// reverses_entry_id are history from before that. Balance owed = SUM(signed_amount)
 // (positive = customer owes us).
 model CustomerLedgerEntry {
   id                Int                  @id @default(autoincrement())

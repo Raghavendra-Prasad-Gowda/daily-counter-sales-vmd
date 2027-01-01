@@ -102,6 +102,10 @@ const fetchReportData = async ({ fromDate, toDate, userId, userRole, isSuperAdmi
         openingStockMap[row.product_id] = row.opening_stock !== null ? parseFloat(row.opening_stock) : null;
     });
 
+    // One person's report: the shop's day-opening is only the first shift's opening. Later shifts start from
+    // the previous shift's hand-over, so use the figures worked out when each row was saved.
+    const singleUser = userRole !== 'admin' || Boolean(filterUserId);
+
     // 3. Fetch rates effective on the end date (use shared utility)
     const ratesMap = await getRatesMapForDate(toDate);
 
@@ -124,8 +128,22 @@ const fetchReportData = async ({ fromDate, toDate, userId, userRole, isSuperAdmi
                 stock_12pm: 0,
                 stock_3pm: 0,
                 route_return: 0,
-                night_stock: 0
+                night_stock: 0,
+                saved_sold: 0,
+                saved_opening: null
             };
+        }
+
+        const hasSaved = singleUser && item.total_stock != null && item.remaining != null;
+        if (hasSaved) {
+            aggregated[id].saved_sold += parseFloat(item.remaining);
+            if (itemDateStr === startDate.toISOString().split('T')[0]) {
+                const received = [item.stock_5am, item.stock_12pm, item.stock_3pm, item.route_return]
+                    .reduce((sum, v) => sum + parseFloat(v || 0), 0);
+                aggregated[id].saved_opening = parseFloat(item.total_stock) - received;
+            }
+        } else {
+            aggregated[id].unsaved = true;
         }
 
         aggregated[id].stock_5am += parseFloat(item.stock_5am || 0);
@@ -148,13 +166,21 @@ const fetchReportData = async ({ fromDate, toDate, userId, userRole, isSuperAdmi
     let totalRevenue = 0;
     let totalProfit = 0;
 
-    const items = Object.values(aggregated).map(item => {
+    const items = Object.values(aggregated).map(({ saved_sold, saved_opening, unsaved, ...item }) => {
         const rate = ratesMap[item.id];
         const sellingPrice = parseFloat(rate?.selling_price || 0);
         const purchasePrice = parseFloat(rate?.purchase_price || 0);
-        const openingStock = openingStockMap[item.id] ?? null;
+        const useSaved = singleUser && !unsaved;
+        const dayOpening = openingStockMap[item.id] ?? null;
+        // A saved 0 with no system row stays "not recorded" rather than a made-up 0
+        const openingStock = !useSaved ? dayOpening : (saved_opening === 0 && dayOpening === null ? null : saved_opening);
 
         const stats = calculateInventoryStats({ ...item, opening_stock: openingStock ?? 0 }, sellingPrice, purchasePrice);
+        if (useSaved) {
+            stats.soldQty = saved_sold;
+            stats.totalSales = saved_sold * sellingPrice;
+            stats.totalProfit = saved_sold * (sellingPrice - purchasePrice);
+        }
 
         totalRevenue += stats.totalSales;
         totalProfit += stats.totalProfit;

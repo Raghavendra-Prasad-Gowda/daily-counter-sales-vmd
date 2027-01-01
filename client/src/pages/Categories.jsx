@@ -95,7 +95,7 @@ const Categories = () => {
             fetchCategories();
         } catch (error) {
             console.error(error);
-            setNotification({ type: 'error', message: 'Failed to archive category' });
+            setNotification({ type: 'error', message: error.response?.data?.message || 'Failed to archive category' });
         } finally {
             setSubmitting(false);
         }

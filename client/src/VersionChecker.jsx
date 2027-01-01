@@ -19,7 +19,7 @@ const VersionChecker = () => {
 
             // Look for the main JS bundle in the script tag
             // Vite build outputs: <script type="module" crossorigin src="/assets/index-HASH.js"></script>
-            const match = html.match(/\/assets\/index-[a-zA-Z0-9]+\.js/);
+            const match = html.match(/\/assets\/index-[\w-]+\.js/);
             const currentVersion = match ? match[0] : null;
 
             if (!initialAppVersion) {

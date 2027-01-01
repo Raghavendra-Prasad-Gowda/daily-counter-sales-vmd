@@ -79,7 +79,8 @@ const disable = asyncHandler(async (req, res) => {
     if (!me) throw new AppError('User not found', 404);
 
     const valid = await bcrypt.compare(data.password, me.password_hash);
-    if (!valid) throw new AppError('Password is incorrect', 401);
+    // 400, not 401: the client treats a 401 as an expired session and signs the user out
+    if (!valid) throw new AppError('Password is incorrect', 400);
 
     await prisma.user.update({
         where: { id: me.id },

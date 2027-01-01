@@ -48,6 +48,9 @@ const stockQuantity = z.union([z.number(), z.string(), z.literal('')]).optional(
     }
 });
 
+// The price columns are Decimal(10, 2)
+const MAX_PRICE = 99999999.99;
+
 const schemas = {
     login: z.object({
         username: z.string().min(1, 'Username is required'),
@@ -83,21 +86,21 @@ const schemas = {
     }),
 
     updateCategory: z.object({
-        name: z.string().min(1, 'Category name cannot be empty').optional(),
+        name: z.string().min(1, 'Category name cannot be empty').max(255, 'Category name cannot exceed 255 characters').optional(),
         description: z.string().max(500, 'Description cannot exceed 500 characters').optional(),
         is_active: z.boolean().optional(),
     }),
 
     createRate: z.object({
         product_id: z.number().int().positive('Product ID must be a positive integer'),
-        purchase_price: z.number().nonnegative('Purchase price cannot be negative'),
-        selling_price: z.number().nonnegative('Selling price cannot be negative'),
+        purchase_price: z.number().nonnegative('Purchase price cannot be negative').max(MAX_PRICE, 'Purchase price is too large'),
+        selling_price: z.number().nonnegative('Selling price cannot be negative').max(MAX_PRICE, 'Selling price is too large'),
         effective_date: dateString,
     }),
 
     updateRate: z.object({
-        purchase_price: z.number().nonnegative().optional(),
-        selling_price: z.number().nonnegative().optional(),
+        purchase_price: z.number().nonnegative().max(MAX_PRICE, 'Purchase price is too large').optional(),
+        selling_price: z.number().nonnegative().max(MAX_PRICE, 'Selling price is too large').optional(),
         effective_date: dateString.optional(),
         is_current: z.boolean().optional(),
     }),
@@ -358,7 +361,8 @@ const validate = (schema, req, res) => {
  *   const id = parseId(req.params.id, 'Product ID');
  */
 const parseId = (value, name = 'ID') => {
-    const n = parseInt(value, 10);
+    // Digits only: parseInt would read "1abc" as 1
+    const n = /^\d+$/.test(String(value)) ? Number(value) : NaN;
     if (!Number.isInteger(n) || n < 1) {
         throw new AppError(`Invalid ${name}: must be a positive integer`, 400);
     }

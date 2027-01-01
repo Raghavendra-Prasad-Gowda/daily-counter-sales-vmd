@@ -15,6 +15,7 @@ function createMockPrisma() {
       count: mockFn(),
       create: mockFn(),
       update: mockFn(),
+      updateMany: mockFn(),
       delete: mockFn(),
     },
     product: {

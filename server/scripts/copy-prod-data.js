@@ -26,17 +26,35 @@ const prodDb = new PrismaClient({
 // Local DB client (uses DATABASE_URL from .env)
 const localDb = new PrismaClient();
 
-// Tables in order: parent tables first, then children (respecting foreign keys)
-const TABLES_IN_ORDER = [
-    'users',
-    'categories',
-    'products',
-    'rate_sheet',
-    'daily_inventory',
-    'inventory_locks',
-    'audit_log',
-    'app_settings',
+// Tables in order: parent tables first, then children (respecting foreign keys), with their Prisma models
+const TABLES = [
+    ['shifts', 'shift'],
+    ['users', 'user'],
+    ['categories', 'category'],
+    ['products', 'product'],
+    ['rate_sheet', 'rateSheet'],
+    ['daily_inventory', 'dailyInventory'],
+    ['shift_locks', 'shiftLock'],
+    ['inventory_locks', 'inventoryLock'],
+    ['customers', 'customer'],
+    ['customer_ledger_entries', 'customerLedgerEntry'],
+    ['customer_ledger_entry_products', 'customerLedgerEntryProduct'],
+    ['audit_log', 'auditLog'],
+    ['app_settings', 'appSettings'],
 ];
+const TABLES_IN_ORDER = TABLES.map(([table]) => table);
+
+const LOCAL_HOSTS = ['localhost', '127.0.0.1', '::1', '[::1]'];
+
+/** This script empties its target, so the target must be a database on this machine. */
+function assertLocalTarget(url) {
+    let host;
+    try { host = new URL(url).hostname; } catch { host = ''; }
+    if (!LOCAL_HOSTS.includes(host)) {
+        console.error(`✗ DATABASE_URL points at "${host || 'nothing'}", not this machine. Refusing to delete its data.`);
+        process.exit(1);
+    }
+}
 
 // Reverse order for deletion (children first)
 const TABLES_DELETE_ORDER = [...TABLES_IN_ORDER].reverse();
@@ -105,6 +123,7 @@ async function resetSequences() {
 }
 
 async function main() {
+    assertLocalTarget(process.env.DATABASE_URL);
     console.log('═══════════════════════════════════════════');
     console.log('  📦 Copy Production Data to Local DB');
     console.log('═══════════════════════════════════════════');
@@ -135,19 +154,8 @@ async function main() {
     // Step 2: Copy data table by table
     console.log('\n📋 Copying data from Production → Local...');
 
-    const tableModelMap = [
-        { table: 'users', model: 'user' },
-        { table: 'categories', model: 'category' },
-        { table: 'products', model: 'product' },
-        { table: 'rate_sheet', model: 'rateSheet' },
-        { table: 'daily_inventory', model: 'dailyInventory' },
-        { table: 'inventory_locks', model: 'inventoryLock' },
-        { table: 'audit_log', model: 'auditLog' },
-        { table: 'app_settings', model: 'appSettings' },
-    ];
-
     let totalRecords = 0;
-    for (const { table, model } of tableModelMap) {
+    for (const [table, model] of TABLES) {
         const count = await copyTable(table, model, model);
         totalRecords += count;
     }

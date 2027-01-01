@@ -4,6 +4,7 @@ import { UserPlus, Trash2, Plus, Pencil, Key, X, Shield, ShieldCheck, Search, Ch
 import { useAuth } from '../context/AuthContext';
 import Notification from '../components/Notification';
 import ConfirmationModal from '../components/ConfirmationModal';
+import { MIN_PASSWORD_LENGTH } from '../utils/constants';
 
 const Users = () => {
     const { user: currentUser } = useAuth();
@@ -305,7 +306,7 @@ const Users = () => {
                                                 ? 'bg-blue-100 text-blue-800'
                                                 : 'bg-green-100 text-green-800'
                                             }`}>
-                                            {user.is_super_admin ? 'Super Admin' : user.role === 'salesperson' ? 'Salesperson' : user.role === 'user' ? 'Store Manager' : 'Admin'}
+                                            {user.is_super_admin ? 'Super Admin' : user.role === 'salesperson' ? 'Salesperson' : 'Admin'}
                                         </span>
                                         {user.is_super_admin && (
                                             <Shield className="w-4 h-4 text-yellow-500" title="Super Admin" />
@@ -429,7 +430,7 @@ const Users = () => {
                                         onChange={e => setFormData({ ...formData, password: e.target.value })}
                                         className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2"
                                         required
-                                        minLength={8}
+                                        minLength={MIN_PASSWORD_LENGTH}
                                     />
                                 </div>
                             )}
@@ -551,7 +552,7 @@ const Users = () => {
                                     onChange={e => setResetPasswordData({ ...resetPasswordData, password: e.target.value })}
                                     className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2"
                                     required
-                                    minLength={8}
+                                    minLength={MIN_PASSWORD_LENGTH}
                                     placeholder="Enter new password"
                                 />
                             </div>

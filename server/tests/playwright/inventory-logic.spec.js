@@ -96,3 +96,27 @@ test('GET /api/inventory/daily/:date/shifts-summary: a null night-stock sum give
   const body = await (await request.get('/api/inventory/daily/2025-01-01/shifts-summary', { headers: bearer(makeAdminToken()) })).json();
   expect(body.Midday.items[0].opening_stock).toBe(0);
 });
+
+test.describe('one salesperson\'s report uses the opening saved with their shift', () => {
+  const row = (date, over) => ({
+    product_id: 1, created_by: 2, date: new Date(date), product: { ...MILK, is_active: true },
+    stock_5am: 0, stock_12pm: 10, stock_3pm: 0, route_return: 0, night_stock: 4, total_stock: 18, remaining: 14, ...over,
+  });
+  const report = async (request, path) =>
+    (await (await request.get(`/api/reports/daily/${path}`, { headers: bearer(makeSalespersonToken()) })).json());
+  const inventory = (rows) => ctx.mockPrisma.dailyInventory.findMany
+    .mockImplementation(async ({ where }) => (where.is_system_row ? [{ product_id: 1, opening_stock: '50' }] : rows));
+
+  test('a midday shift is not credited with the shop\'s day opening', async ({ request }) => {
+    inventory([row('2025-01-01')]); // 8 handed over by Morning, although the day opened with 50
+    const body = await report(request, '2025-01-01');
+    expect(body.items[0]).toMatchObject({ opening_stock: 8, total_flow: 18, sold_qty: 14, total_sales: 700 });
+    expect(body.totalAmount).toBe(700);
+  });
+
+  test('over a range the sold quantities of each day are added up', async ({ request }) => {
+    inventory([row('2025-01-01'), row('2025-01-02', { night_stock: 1, total_stock: 12, remaining: 11 })]);
+    const body = await report(request, '2025-01-01/2025-01-02');
+    expect(body.items[0]).toMatchObject({ opening_stock: 8, sold_qty: 25, night_stock: 1, total_flow: 28, total_sales: 1250 });
+  });
+});

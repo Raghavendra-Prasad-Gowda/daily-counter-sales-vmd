@@ -267,7 +267,7 @@ const Settings = () => {
                                         <div className="flex items-center gap-2 px-4 py-3 bg-gray-50 border border-gray-200 rounded-lg">
                                             <Shield className="w-4 h-4 text-gray-500" />
                                             <span className="capitalize text-gray-700">
-                                                {profile.role === 'salesperson' ? 'Salesperson' : profile.role === 'user' ? 'Store Manager' : 'Admin'}
+                                                {profile.role === 'salesperson' ? 'Salesperson' : 'Admin'}
                                             </span>
                                             {profile.is_super_admin && (
                                                 <span className="ml-auto text-xs bg-purple-100 text-purple-700 px-2 py-1 rounded-full font-medium">
@@ -325,7 +325,7 @@ const Settings = () => {
                                         <div className="flex items-center gap-2 px-4 py-2 bg-gray-50 border border-gray-200 rounded-lg">
                                             <Shield className="w-4 h-4 text-gray-500" />
                                             <span className="capitalize text-gray-700">
-                                                {profile.role === 'salesperson' ? 'Salesperson' : profile.role === 'user' ? 'Store Manager' : 'Admin'}
+                                                {profile.role === 'salesperson' ? 'Salesperson' : 'Admin'}
                                             </span>
                                             {profile.is_super_admin && (
                                                 <span className="ml-auto text-xs bg-purple-100 text-purple-700 px-2 py-1 rounded-full font-medium">

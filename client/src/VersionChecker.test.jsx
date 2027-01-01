@@ -47,6 +47,14 @@ describe('VersionChecker', () => {
     expect(screen.getByText('New Update Available!')).toBeInTheDocument();
   });
 
+  it('reads bundle hashes containing "-" and "_"', async () => {
+    current = html('a1-B_2');
+    await mount();
+    current = html('c3_D-4');
+    await act(async () => { await vi.advanceTimersByTimeAsync(5 * 60 * 1000); });
+    expect(screen.getByText('New Update Available!')).toBeInTheDocument();
+  });
+
   it('also re-checks when the tab becomes visible again', async () => {
     await mount();
     current = html('ccc333');

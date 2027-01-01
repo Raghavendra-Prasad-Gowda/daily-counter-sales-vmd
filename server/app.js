@@ -13,6 +13,7 @@ const requestLog = require('./config/requestLog');
 const { limitFromEnv } = require('./utils/rateLimitConfig');
 const { appVersion } = require('./utils/version');
 const prisma = require('./lib/prisma');
+const AppError = require('./utils/AppError');
 const { errorAlertMiddleware } = require('./utils/errorAlerts');
 
 const app = express();
@@ -32,7 +33,7 @@ const corsOptions = {
         if (!origin || allowedOrigins.indexOf(origin) !== -1) {
             callback(null, true);
         } else {
-            callback(new Error('Not allowed by CORS'));
+            callback(new AppError('Not allowed by CORS', 403));
         }
     },
     credentials: true,

@@ -17,7 +17,7 @@
  * How to use:
  *   throw new AppError('Product not found', 404);
  *
- * The global error handler in index.js checks `err.isOperational`:
+ * The global error handler in app.js checks `err.isOperational`:
  *   • true  → send err.statusCode + err.message directly to the client
  *   • false → log the error internally, send generic 500
  */

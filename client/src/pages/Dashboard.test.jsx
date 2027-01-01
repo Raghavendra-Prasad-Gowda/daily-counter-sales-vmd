@@ -48,6 +48,16 @@ describe('Dashboard — loading and fetching', () => {
     expect(api.get).toHaveBeenCalledWith('/api/products', expect.any(Object));
   });
 
+  it('keeps the current date when the date box is cleared', async () => {
+    stubApi();
+    const { container } = mount();
+    await screen.findByText('Total Sales');
+    const input = container.querySelector('input[type="date"]');
+    fireEvent.change(input, { target: { value: '' } });
+    expect(input).toHaveValue('2026-04-03');
+    expect(api.get).not.toHaveBeenCalledWith('/api/reports/daily/', expect.any(Object));
+  });
+
   it('refetches for a newly chosen date and caps the picker at today', async () => {
     stubApi();
     const { container } = mount();

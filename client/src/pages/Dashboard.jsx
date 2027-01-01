@@ -7,6 +7,23 @@ import Notification from '../components/Notification';
 
 import { getIndiaDate } from '../utils/dateUtils';
 
+const StatCard = ({ title, value, icon: Icon, color, link, bgClass }) => (
+    <Link to={link} className={`${bgClass || 'bg-white'} p-6 rounded-xl shadow-sm border border-gray-100 hover:shadow-md transition-shadow relative overflow-hidden group`}>
+        <div className="absolute top-0 right-0 p-4 opacity-10 group-hover:opacity-20 transition-opacity">
+            <Icon className="w-24 h-24" />
+        </div>
+        <div className="flex items-center justify-between relative z-10">
+            <div>
+                <p className="text-sm font-medium text-gray-600 uppercase tracking-wide">{title}</p>
+                <p className="text-2xl font-bold mt-2 text-gray-900 truncate max-w-[140px]" title={value}>{value}</p>
+            </div>
+            <div className={`p-3 rounded-xl shadow-md ${color} transform group-hover:scale-110 transition-transform`}>
+                <Icon className="w-6 h-6 text-white" />
+            </div>
+        </div>
+    </Link>
+);
+
 const Dashboard = () => {
     const { user } = useAuth();
     const isAdmin = user?.role === 'admin' || user?.isSuperAdmin;
@@ -55,22 +72,6 @@ const Dashboard = () => {
         return () => controller.abort();
     }, [date]);
 
-    const StatCard = ({ title, value, icon: Icon, color, link, bgClass }) => (
-        <Link to={link} className={`${bgClass || 'bg-white'} p-6 rounded-xl shadow-sm border border-gray-100 hover:shadow-md transition-shadow relative overflow-hidden group`}>
-            <div className="absolute top-0 right-0 p-4 opacity-10 group-hover:opacity-20 transition-opacity">
-                <Icon className="w-24 h-24" />
-            </div>
-            <div className="flex items-center justify-between relative z-10">
-                <div>
-                    <p className="text-sm font-medium text-gray-600 uppercase tracking-wide">{title}</p>
-                    <p className="text-2xl font-bold mt-2 text-gray-900 truncate max-w-[140px]" title={value}>{value}</p>
-                </div>
-                <div className={`p-3 rounded-xl shadow-md ${color} transform group-hover:scale-110 transition-transform`}>
-                    <Icon className="w-6 h-6 text-white" />
-                </div>
-            </div>
-        </Link>
-    );
 
     if (loading) return (
         <div className="flex flex-col items-center justify-center py-16 gap-4">
@@ -106,7 +107,7 @@ const Dashboard = () => {
                             aria-label="Sales overview date"
                             value={date}
                             max={getIndiaDate()}
-                            onChange={(e) => setDate(e.target.value)}
+                            onChange={(e) => e.target.value && setDate(e.target.value)}
                             className="bg-white border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block p-2.5 shadow-sm"
                         />
                     </div>

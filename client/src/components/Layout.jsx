@@ -45,8 +45,8 @@ const Layout = () => {
     };
 
     const navItems = [
-        { path: '/', label: 'Dashboard', icon: LayoutDashboard, roles: ['admin', 'user', 'salesperson'] },
-        { path: '/inventory', label: 'Daily Sales Counter', icon: ClipboardList, roles: ['admin', 'user', 'salesperson'] },
+        { path: '/', label: 'Dashboard', icon: LayoutDashboard, roles: ['admin', 'salesperson'] },
+        { path: '/inventory', label: 'Daily Sales Counter', icon: ClipboardList, roles: ['admin', 'salesperson'] },
         { path: '/aggregated', label: 'Aggregated Sales', icon: BarChart3, roles: ['admin'] },
         { path: '/customers/daily-summary/salespersons', label: 'Aggregated Credit', icon: HandCoins, roles: ['admin'] },
         { path: '/breakdown', label: 'Sales Breakdown', icon: LayoutList, roles: ['admin'] },
@@ -58,7 +58,7 @@ const Layout = () => {
         { path: '/sales-credit', label: 'Customer Credit', icon: Wallet, roles: ['salesperson'] },
         { path: '/sales-credit/report', label: 'My Credit Report', icon: HandCoins, roles: ['salesperson'] },
         { path: '/users', label: 'Users', icon: Users, roles: ['admin'] },
-        { path: '/settings', label: 'Settings', icon: SettingsIcon, roles: ['admin', 'user', 'salesperson'] },
+        { path: '/settings', label: 'Settings', icon: SettingsIcon, roles: ['admin', 'salesperson'] },
         { path: '/audit-logs', label: 'Audit Logs', icon: ShieldCheck, roles: ['admin'], superAdminOnly: true },
     ];
 
@@ -107,6 +107,7 @@ const Layout = () => {
                         );
                     })}
                 </nav>
+                <VersionTag className="px-6 pb-3 text-blue-100/70" />
               </div>
             </aside>
 

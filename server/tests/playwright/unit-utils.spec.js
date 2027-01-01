@@ -74,10 +74,9 @@ test.describe('parseId', () => {
   test('parses positive integers', () => {
     expect(parseId('7')).toBe(7);
     expect(parseId(12)).toBe(12);
-    expect(parseId('42abc')).toBe(42); // parseInt semantics
   });
 
-  for (const bad of ['abc', '', '0', '-3', undefined, null, NaN]) {
+  for (const bad of ['abc', '42abc', '1.5', '', '0', '-3', undefined, null, NaN]) {
     test(`rejects ${String(bad) || "empty string"} (${typeof bad}) with a 400 AppError`, () => {
       let err;
       try { parseId(bad, 'Widget ID'); } catch (e) { err = e; }

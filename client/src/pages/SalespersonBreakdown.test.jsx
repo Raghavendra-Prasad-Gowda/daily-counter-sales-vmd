@@ -13,9 +13,10 @@ vi.mock('../api/axios', () => ({ default: api }));
 const { default: SalespersonBreakdown } = await import('./SalespersonBreakdown');
 
 const users = [
-  { id: 10, username: 'ravi', role: 'salesperson' },
-  { id: 11, username: 'sam', role: 'salesperson' },
-  { id: 12, username: 'tina', role: 'salesperson' },
+  { id: 12, username: 'tina', role: 'salesperson', shift: { display_order: 3, is_last_shift: true } },
+  { id: 9, username: 'old', role: 'salesperson', is_active: false, shift: { display_order: 2, is_last_shift: false } },
+  { id: 10, username: 'ravi', role: 'salesperson', shift: { display_order: 1, is_last_shift: false } },
+  { id: 11, username: 'sam', role: 'salesperson', shift: { display_order: 2, is_last_shift: false } },
   { id: 1, username: 'boss', role: 'admin' },
 ];
 
@@ -63,7 +64,7 @@ describe('SalespersonBreakdown — salesperson selection', () => {
     const { container } = mount();
     await screen.findByText('Day Grand Total', { exact: false });
     const options = within(container.querySelector('select')).getAllByRole('option').map((o) => o.textContent);
-    expect(options).toEqual(['All Salespersons', 'ravi', 'sam', 'tina']);
+    expect(options).toEqual(['All Salespersons', 'tina', 'old', 'ravi', 'sam']);
   });
 
   it.each([
@@ -79,9 +80,9 @@ describe('SalespersonBreakdown — salesperson selection', () => {
     expect(screen.getAllByText(new RegExp(`${name}`)).length).toBeGreaterThan(0);
   });
 
-  it('selects nobody when there are fewer salespeople than the time slot needs', async () => {
+  it('selects nobody when no salesperson works the current shift', async () => {
     setIndiaTime('2026-04-03T12:00:00Z');
-    api.get.mockImplementation((url) => resolved(url === '/api/users' ? users.slice(0, 1) : aggregate()));
+    api.get.mockImplementation((url) => resolved(url === '/api/users' ? users.filter((u) => u.username === 'ravi') : aggregate()));
     const { container } = mount();
     await waitFor(() => expect(api.get).toHaveBeenCalledWith(expect.stringContaining('/aggregate')));
     expect(container.querySelector('select')).toHaveValue('');

@@ -209,7 +209,7 @@ const DailyInventory = () => {
                                 aria-label="Select date"
                                 value={selectedDate}
                                 max={maxDate}
-                                onChange={(e) => setSelectedDate(e.target.value)}
+                                onChange={(e) => e.target.value && setSelectedDate(e.target.value)}
                                 className="outline-none text-gray-700 font-medium"
                             />
                         </div>

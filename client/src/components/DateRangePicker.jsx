@@ -11,6 +11,7 @@ const DateRangePicker = ({ fromDate, toDate, maxDate, onChange }) => (
                     type="date" aria-label="From date" value={fromDate} max={maxDate}
                     onChange={e => {
                         const val = e.target.value;
+                        if (!val) return;
                         onChange(val, val > toDate ? val : toDate);
                     }}
                     className="outline-none text-gray-700 font-medium touch-manipulation"
@@ -24,6 +25,7 @@ const DateRangePicker = ({ fromDate, toDate, maxDate, onChange }) => (
                     type="date" aria-label="To date" value={toDate} min={fromDate} max={maxDate}
                     onChange={e => {
                         const val = e.target.value;
+                        if (!val) return;
                         onChange(val < fromDate ? val : fromDate, val);
                     }}
                     className="outline-none text-gray-700 font-medium touch-manipulation"

@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../api/axios';
+import { useLatestRequest } from '../utils/useLatestRequest';
 import { ArrowLeft, BookOpen } from 'lucide-react';
 import Notification from '../components/Notification';
 import InlineLoader from '../components/InlineLoader';
@@ -44,22 +45,27 @@ const CustomerDailySummary = ({ endpoint = '/api/customers/daily-summary', backT
     const [loading, setLoading] = useState(true);
     const [notification, setNotification] = useState(null);
 
+    const startRequest = useLatestRequest();
+
     const fetchSummary = useCallback(async () => {
+        const isLatest = startRequest();
         setLoading(true);
         try {
             const params = { date, page, limit: PAGE_SIZE };
             if (view) params.view = view;
             const res = await api.get(endpoint, { params });
+            if (!isLatest()) return;
             setSummary({ ...EMPTY_SUMMARY, ...res.data });
             // The server clamps a page past the end (e.g. after switching to a shorter day); follow it.
             if (res.data.pagination && res.data.pagination.page !== page) setPage(res.data.pagination.page);
         } catch (err) {
+            if (!isLatest()) return;
             setSummary(EMPTY_SUMMARY);
             setNotification({ type: 'error', message: err.response?.data?.message || 'Failed to load the daily summary. Please try again.' });
         } finally {
-            setLoading(false);
+            if (isLatest()) setLoading(false);
         }
-    }, [endpoint, date, page, view]);
+    }, [endpoint, date, page, view, startRequest]);
 
     useEffect(() => {
         fetchSummary();

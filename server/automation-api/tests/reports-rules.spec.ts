@@ -62,6 +62,13 @@ test.describe('Reports on a worked-out day', () => {
     expect(JSON.stringify(res.body)).not.toContain('purchase_price');
   });
 
+  test('a later shift\'s own report starts from what was handed over, not the day opening', async ({ day }) => {
+    await fullDay(day);
+    const res = await day.midday.get(`/api/reports/daily/${day.date}`);
+    expect(res.status).toBe(200);
+    expect(item(res.body, day.product.id)).toMatchObject({ opening_stock: 5, night_stock: 6, total_flow: 21, sold_qty: 15, total_sales: 225 });
+  });
+
   test('an admin can narrow the report to one salesperson with ?userId=', async ({ day, admin, run }) => {
     await fullDay(day);
     const res = await admin.get(`/api/reports/daily/${day.date}?userId=${run.salesperson!.id}`);

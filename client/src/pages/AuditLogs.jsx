@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Fragment } from 'react';
 import api from '../api/axios';
+import { useLatestRequest } from '../utils/useLatestRequest';
 import { getIndiaDate } from '../utils/dateUtils';
 import Notification from '../components/Notification';
 import { ShieldCheck, ChevronDown, ChevronUp, Search, RefreshCw } from 'lucide-react';
@@ -17,6 +18,11 @@ const ACTION_META = {
     PROFILE_UPDATED:    { label: 'Profile Updated',    color: 'bg-yellow-100 text-yellow-700' },
     PASSWORD_CHANGED:   { label: 'Password Changed',   color: 'bg-purple-100 text-purple-700' },
     SETTINGS_UPDATED:   { label: 'Settings Updated',   color: 'bg-yellow-100 text-yellow-700' },
+    MFA_ENABLED:        { label: 'MFA Enabled',        color: 'bg-green-100 text-green-700' },
+    MFA_DISABLED:       { label: 'MFA Disabled',       color: 'bg-red-100 text-red-700' },
+    MFA_FAILED:         { label: 'MFA Failed',         color: 'bg-red-100 text-red-700' },
+    MFA_REQUIRED_SET:   { label: 'MFA Required',       color: 'bg-purple-100 text-purple-700' },
+    MFA_REQUIRED_UNSET: { label: 'MFA No Longer Required', color: 'bg-orange-100 text-orange-700' },
     PRODUCT_CREATED:    { label: 'Product Created',    color: 'bg-green-100 text-green-700' },
     PRODUCT_UPDATED:    { label: 'Product Updated',    color: 'bg-yellow-100 text-yellow-700' },
     PRODUCT_DELETED:    { label: 'Product Deleted',    color: 'bg-red-100 text-red-700' },
@@ -149,7 +155,10 @@ const AuditLogs = () => {
         }
     }, []);
 
+    const startRequest = useLatestRequest();
+
     const fetchLogs = useCallback(async (activeFilters) => {
+        const isLatest = startRequest();
         try {
             setLoading(true);
             setError(null);
@@ -163,15 +172,17 @@ const AuditLogs = () => {
             if (activeFilters.tableName) params.set('tableName', activeFilters.tableName);
 
             const res = await api.get(`/api/audit-logs?${params.toString()}`);
+            if (!isLatest()) return;
             setLogs(res.data.data);
             setPagination(res.data.pagination);
             setExpandedRows(new Set());
         } catch (err) {
+            if (!isLatest()) return;
             setError(err.response?.data?.message || 'Failed to load audit logs');
         } finally {
-            setLoading(false);
+            if (isLatest()) setLoading(false);
         }
-    }, []);
+    }, [startRequest]);
 
     useEffect(() => { fetchFilterOptions(); }, [fetchFilterOptions]);
     useEffect(() => { fetchLogs(filters); }, [filters, fetchLogs]);

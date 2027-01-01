@@ -26,7 +26,7 @@ const getAllUsers = asyncHandler(async (req, res) => {
             mobile: true,
             role: true,
             shift_id: true,
-            shift: { select: { id: true, name: true, login_time: true } },
+            shift: { select: { id: true, name: true, login_time: true, display_order: true, is_last_shift: true } },
             is_super_admin: true,
             is_active: true,
             mfa_enabled: true,

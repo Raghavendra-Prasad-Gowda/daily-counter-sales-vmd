@@ -3,7 +3,7 @@
  * Fixture mirrors the server's full-day scenario (milk: sold 42 × ₹50, profit ₹10 each).
  */
 import React from 'react';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mockApi, resolved, rejected } from '../test/helpers';
 
@@ -55,6 +55,19 @@ describe('AggregatedInventory — loading', () => {
     await screen.findByText('TOTALS');
     fireEvent.change(container.querySelector('input[type="date"]'), { target: { value: '2026-04-01' } });
     await waitFor(() => expect(api.get).toHaveBeenCalledWith('/api/inventory/daily/2026-04-01/aggregate'));
+  });
+
+  it('keeps the picked date\'s figures when the answer for today arrives late', async () => {
+    let answerToday;
+    api.get.mockImplementation((url) => (url.includes('2026-04-03')
+      ? new Promise((resolve) => { answerToday = resolve; })
+      : resolved({ shifts: shifts(), products: [milk] })));
+    const { container } = mount();
+    fireEvent.change(container.querySelector('input[type="date"]'), { target: { value: '2026-04-01' } });
+    await screen.findByText(milk.product_name);
+    await act(async () => { answerToday({ data: { shifts: shifts(), products: [curd] } }); });
+    expect(screen.getByText(milk.product_name)).toBeInTheDocument();
+    expect(screen.queryByText(curd.product_name)).not.toBeInTheDocument();
   });
 
   it('shows the server message on error and no tables', async () => {

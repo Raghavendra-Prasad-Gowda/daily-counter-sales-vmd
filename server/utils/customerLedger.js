@@ -4,7 +4,7 @@
  * Money is handled in integer paise to avoid floating-point drift.
  * Sign convention: positive signed_amount = customer owes us more
  * (OPENING, CREDIT_GIVEN); negative = customer owes us less (PAYMENT).
- * A REVERSAL carries the opposite sign of the entry it cancels.
+ * REVERSAL rows are history from before entries could be edited; none are created any more.
  */
 
 const toPaise = (value) => Math.round(Number(value) * 100);

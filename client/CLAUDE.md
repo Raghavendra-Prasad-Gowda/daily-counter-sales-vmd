@@ -41,7 +41,7 @@ src/
 │   └── MfaSettings, MfaManualKey
 │
 └── utils/                  # dateUtils (ALWAYS), sheetFormat, constants, balance, ledgerFilters, creditLock,
-                            # fetchAllPages, appVersion, device, errorReporting
+                            # fetchAllPages, appVersion, device, errorReporting, useLatestRequest
 ```
 
 ---
@@ -217,6 +217,8 @@ if (error) return (
 );
 ```
 
+**Refetch on a filter or date change:** answers can arrive out of order, so only the newest request may update the screen. Use an `AbortController`, or `const startRequest = useLatestRequest()` (`utils/useLatestRequest.js`) and skip every state update once `isLatest()` is false.
+
 ### 6.2 Form Submission Pattern
 
 ```jsx
@@ -341,8 +343,8 @@ const { user } = useAuth();
 
 ### `SalespersonBreakdown.jsx` — `/breakdown`
 - Admin only
-- Calls `GET /api/inventory/daily/:date/shifts-summary`
-- Filterable by salesperson
+- Calls `GET /api/users` and `GET /api/inventory/daily/:date/aggregate?userId=`
+- Filterable by salesperson; preselects the active salesperson of the shift on now (India time: 5:00–10:00 first shift, 10:01–15:00 second, otherwise the last shift)
 - Hides 3PM and route-return columns for Evening shift rows
 
 ### `Products.jsx` — `/products`

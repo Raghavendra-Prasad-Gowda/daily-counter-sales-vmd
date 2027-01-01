@@ -109,6 +109,15 @@ describe('Products — edit', () => {
 
 describe('Products — archive', () => {
 
+  it('shows the server\'s reason when an archive is refused', async () => {
+    api.delete.mockRejectedValue(Object.assign(new Error('x'), { response: { data: { message: 'Product is locked' } } }));
+    mount();
+    await screen.findByText('Set Curd');
+    fireEvent.click(within(rowOf('Set Curd')).getAllByRole('button')[1]);
+    fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
+    expect(await screen.findByText('Product is locked')).toBeInTheDocument();
+  });
+
   it('reports a failed archive and hides the button on archived products', async () => {
     api.delete.mockRejectedValue(new Error('x'));
     mount();

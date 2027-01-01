@@ -13,7 +13,7 @@
  * How it works:
  *   It wraps your async function in a new function that calls next(error)
  *   whenever the promise rejects. Express then forwards the error to the
- *   global error handler registered at the bottom of index.js.
+ *   global error handler registered at the bottom of app.js.
  *
  * Usage:
  *   const asyncHandler = require('../middleware/asyncHandler');

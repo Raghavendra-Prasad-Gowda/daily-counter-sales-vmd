@@ -21,7 +21,7 @@
 |---|-----------|-------|---------|
 | 1 | `helmet()` | All routes | Sets secure HTTP headers (X-Content-Type-Options, X-Frame-Options, etc.) |
 | 2 | `errorAlertMiddleware` (`utils/errorAlerts.js`) | All routes | Posts a Slack card for every 4xx / 5xx response (when alerts are on); before CORS and the limiters so their refusals are included |
-| 2a | `cors(corsOptions)` | All routes | Whitelist from `CLIENT_URL` env var (comma-separated); `credentials: true` |
+| 2a | `cors(corsOptions)` | All routes | Whitelist from `CLIENT_URL` env var (comma-separated); `credentials: true`; any other origin gets 403 |
 | 3 | `requestLog` (`config/requestLog.js`) | All routes except `/health` and `/` | One `request` line per request: method, path, `route` (ids and dates collapsed), status, ms, role and user id, masked request and response bodies |
 | 4 | `rateLimit` (global) | `/api/*` | 5000 req / 15 min — prevents API abuse |
 | 5 | `rateLimit` (strict) | `/api/auth/login` only | 20 req / hr — prevents brute-force. A test environment may raise it with `LOGIN_RATE_LIMIT` (`utils/rateLimitConfig.js`); unset in production |
@@ -143,7 +143,7 @@ Validates `req.body` against the given Zod schema.
 - **Caller must immediately `return` when `null`** — the response is already sent
 
 ### `parseId(value, name?)`
-Parses a route param string to a positive integer.
+Parses a route param string to a positive integer. Digits only (`"1abc"` is refused).
 - **Throws:** `AppError(400, "Invalid <name>")` on non-numeric or negative input
 - **Use:** Always use instead of raw `parseInt(req.params.id)`
 
@@ -257,7 +257,7 @@ All routes are under `/api/`. All routes require `verifyToken` unless explicitly
 | GET | `/api/mfa/status` | verifyToken, isSuperAdmin | `{ mfaEnabled }` |
 | POST | `/api/mfa/setup` | verifyToken, isSuperAdmin | Returns `{ otpauth, qrCodeDataUrl }`; 400 if already enabled |
 | POST | `/api/mfa/confirm` | verifyToken, isSuperAdmin | `{ code }` (6 digits); enables MFA, returns one-time `{ backupCodes }` |
-| POST | `/api/mfa/disable` | verifyToken, isSuperAdmin | `{ password }`; wipes secret + backup codes |
+| POST | `/api/mfa/disable` | verifyToken, isSuperAdmin | `{ password }`; wipes secret + backup codes. A wrong password is 400, not 401 (the client signs out on 401) |
 | PUT | `/api/users/:id/mfa-required` | verifyToken, isSuperAdmin | `{ required: boolean }`; target must be an `admin`, not yourself. `true` only sets the policy (they enrol at next login); `false` also wipes their enrollment. Audited (`MFA_REQUIRED_SET/UNSET`) |
 
 ### Products — `/api/products`
@@ -312,6 +312,8 @@ All routes are under `/api/`. All routes require `verifyToken` unless explicitly
 | GET | `/daily/:date` | verifyToken | Salespersons see own data only; admins can pass `?userId=` to filter |
 | GET | `/daily/:fromDate/:toDate` | verifyToken | Same role-based filtering as above |
 | GET | `/salespersons/:fromDate/:toDate` | verifyToken, isAdmin | Per-salesperson profit breakdown; admin only |
+
+> **One person's report** (a salesperson's own, or `?userId=`): opening and sold quantities come from the figures saved with each row (`total_stock`, `remaining`), because a later shift opens with the previous shift's hand-over, not the shop's day opening. The all-shifts admin view uses the day opening and the last shift's closing stock.
 
 > **Role filtering in reports:** `fetchReportData` always strips `purchase_price` and `total_profit` from responses when `req.user.role !== 'admin'`. The middleware guard is the outer fence; the controller filter is defence-in-depth.
 
@@ -584,7 +586,7 @@ Endpoint behaviour (status codes, validation, happy paths, flows) lives in `auto
 |--------|:---:|---------|
 | `seed-super-admin.js` | Server startup (`index.js`) | Idempotently creates/updates the super admin from `ROOT_SUPER_ADMIN_USERNAME` / `ROOT_SUPER_ADMIN_PASSWORD` (both required). Uses the shared `lib/prisma` client and disconnects only when run on its own |
 | `lock-previous-dates.js` | Server startup (`index.js`) | Locks all past unlocked dates + propagates stock |
-| `copy-prod-data.js` | Manual (dev only) | Copies production data for local debugging |
+| `copy-prod-data.js` | Manual (dev only) | Copies production data for local debugging. Empties the target first, so it refuses to run unless `DATABASE_URL` is on this machine |
 
 `copy-prod-data.js` (two databases at once) and `prisma/seed.js` are the only places that build their own `PrismaClient`.
 

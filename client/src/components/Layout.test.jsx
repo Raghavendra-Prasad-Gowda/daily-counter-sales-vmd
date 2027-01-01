@@ -34,8 +34,8 @@ beforeEach(() => { vi.clearAllMocks(); currentUser = admin; });
 
 describe('Layout — desktop sidebar', () => {
   it('shows the app version in the sidebar footer', () => {
-    mount();
-    expect(screen.getAllByTestId('app-version').length).toBeGreaterThan(0);
+    const { container } = mount();
+    expect(container.querySelector('aside [data-testid="app-version"]')).not.toBeNull();
   });
 
   it('stretches the full page height with a sticky inner panel, so the blue never stops short on a long page', () => {

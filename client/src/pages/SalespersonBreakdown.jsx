@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import api from '../api/axios';
+import { useLatestRequest } from '../utils/useLatestRequest';
 import clsx from 'clsx';
 import {
     Calendar, CheckCircle, Clock, AlertCircle, IndianRupee,
@@ -31,40 +32,38 @@ const SalespersonBreakdown = () => {
                 const nonAdmins = (res.data || []).filter(u => u.role !== 'admin');
                 setUsers(nonAdmins);
 
-                // Auto-select salesperson based on current India time
+                // Preselect whoever works the shift that is on now (India time):
+                // 5:00–10:00 → first shift, 10:01–15:00 → second, otherwise the last shift.
                 const totalMins = getIndiaMinutesOfDay();
-
-                // 5:00 AM–10:00 AM → morning (index 0)
-                // 10:01 AM–3:00 PM → midday (index 1)
-                // 3:01 PM–4:59 AM  → evening/night (index 2)
-                let autoIdx;
-                if (totalMins >= 300 && totalMins <= 600) {
-                    autoIdx = 0;
-                } else if (totalMins >= 601 && totalMins <= 900) {
-                    autoIdx = 1;
-                } else {
-                    autoIdx = 2;
-                }
-
-                if (nonAdmins[autoIdx]) {
-                    setSelectedUserId(String(nonAdmins[autoIdx].id));
-                }
+                const isOnNow = (shift) => {
+                    if (!shift) return false;
+                    if (totalMins >= 300 && totalMins <= 600) return shift.display_order === 1;
+                    if (totalMins >= 601 && totalMins <= 900) return shift.display_order === 2;
+                    return shift.is_last_shift;
+                };
+                const onShift = nonAdmins.find(u => u.is_active !== false && isOnNow(u.shift));
+                if (onShift) setSelectedUserId(String(onShift.id));
             })
             .catch(() => setUsers([]));
     }, []);
 
+    const startRequest = useLatestRequest();
+
     const fetchDay = useCallback(async (date, userId) => {
+        const isLatest = startRequest();
         setLoading(true); setError(null);
         try {
             const params = userId ? `?userId=${userId}` : '';
             const res = await api.get(`/api/inventory/daily/${date}/aggregate${params}`);
+            if (!isLatest()) return;
             setShiftMeta(res.data.shifts || []);
             setProducts(res.data.products || []);
         } catch (err) {
+            if (!isLatest()) return;
             setError(err.response?.data?.message || 'Failed to load data.');
             setShiftMeta([]); setProducts([]);
-        } finally { setLoading(false); }
-    }, []);
+        } finally { if (isLatest()) setLoading(false); }
+    }, [startRequest]);
 
     useEffect(() => {
         setCollapsedByTable({});
@@ -160,7 +159,7 @@ const SalespersonBreakdown = () => {
                                 aria-label="Breakdown date"
                                 value={selectedDate}
                                 max={today}
-                                onChange={e => setSelectedDate(e.target.value)}
+                                onChange={(e) => e.target.value && setSelectedDate(e.target.value)}
                                 className="outline-none text-gray-700 font-medium touch-manipulation"
                             />
                         </div>

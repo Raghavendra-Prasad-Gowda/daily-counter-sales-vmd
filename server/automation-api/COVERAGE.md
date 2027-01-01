@@ -44,7 +44,7 @@ specs that have since been merged or deleted.
 | `inventory-flow` | ✅ | `inventory`, `locks`, `inventory-flow` | Done in batch 2 on an isolated far-past day (no `@shared-state` needed): full day, chain, locks, propagation. Not covered: audit rows |
 | `inventory-logic` | ✅ | `inventory-flow`, `inventory-logic` | Computed values, per-shift columns, several salespersons on one shift, user-filtered chain, unfinalised view, multi-day range sums |
 | `inventory-lock`, `locks-audit-flow` | ✅ | `locks`, `locks-rules`, `inventory-flow` | Lock / unlock / re-lock propagation (also read back through the next day's shifts summary), auto-lock, shift-lock scopes, audit rows |
-| `reports`, `reports-flow`, `reports-logic` | ✅ | `reports`, `reports-rules` | A day worked out by hand through every report, last-shift-only night stock, range rule, rate on the end date, role filtering (`?userId=` on a day and on a range), item order by category then product position (day and per-salesperson reports, with products created out of order), date validation |
+| `reports`, `reports-flow`, `reports-logic` | ✅ | `reports`, `reports-rules` | A day worked out by hand through every report, last-shift-only night stock, range rule, rate on the end date, a later shift's own opening, role filtering (`?userId=` on a day and on a range), item order by category then product position (day and per-salesperson reports, with products created out of order), date validation |
 
 ## Customer credit
 

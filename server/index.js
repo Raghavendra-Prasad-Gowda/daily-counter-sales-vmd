@@ -15,19 +15,25 @@ const { seedSuperAdmin } = require('./scripts/seed-super-admin');
 const { lockPreviousDates } = require('./scripts/lock-previous-dates');
 
 const PORT = process.env.PORT || 5001;
+const SHUTDOWN_TIMEOUT_MS = 10_000;
 
 // Graceful shutdown — Render and Docker send SIGTERM before stopping a process.
 // Without this, in-flight requests and Prisma connections are killed instantly.
 process.on('SIGTERM', async () => {
-    logger.info('SIGTERM received — closing database connections and exiting...');
+    logger.info('SIGTERM received — finishing requests, closing database connections and exiting...');
     // Sent before closing: the host may kill the process while connections drain.
     await alertServer('stopped', 'SIGTERM');
+    // Stop taking requests and let the ones in progress finish, but never hang the shutdown
+    await new Promise((resolve) => {
+        server.close(resolve);
+        setTimeout(resolve, SHUTDOWN_TIMEOUT_MS).unref();
+    });
     await prisma.$disconnect();
     await logger.flushBeforeExit();
     process.exit(0);
 });
 
-app.listen(PORT, async () => {
+const server = app.listen(PORT, async () => {
     startRuntimeStats();
     logger.info(`Server is running on port ${PORT} (${versionLabel()})`);
     void alertServer('started');
@@ -36,7 +42,7 @@ app.listen(PORT, async () => {
     try {
         await seedSuperAdmin();
     } catch (error) {
-        logger.warn('⚠️  Warning: Failed to seed super admin:', error.message);
+        logger.warn(`⚠️  Warning: Failed to seed super admin: ${error.message}`);
         logger.info('   Server will continue running, but super admin may not be available');
     }
 
@@ -45,7 +51,7 @@ app.listen(PORT, async () => {
     try {
         await lockPreviousDates();
     } catch (error) {
-        logger.warn('⚠️  Warning: Auto-lock on startup failed:', error.message);
+        logger.warn(`⚠️  Warning: Auto-lock on startup failed: ${error.message}`);
         logger.info('   Server will continue running. Opening stock may be missing for some dates.');
     }
 

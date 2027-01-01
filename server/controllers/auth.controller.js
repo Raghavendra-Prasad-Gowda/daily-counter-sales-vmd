@@ -227,11 +227,13 @@ const mfaLogin = asyncHandler(async (req, res) => {
     }
 
     if (result.usedBackupCode) {
-        // Backup codes are single-use — drop the one just consumed.
-        await prisma.user.update({
-            where: { id: user.id },
+        // Backup codes are single-use — drop the one just consumed. The update only matches while the stored
+        // list is still the one that was checked, so two requests with the same code cannot both sign in.
+        const consumed = await prisma.user.updateMany({
+            where: { id: user.id, mfa_backup_codes: { equals: user.mfa_backup_codes } },
             data: { mfa_backup_codes: result.remainingBackupCodes }
         });
+        if (consumed.count === 0) throw new AppError('Invalid authentication code', 401);
     }
     await respondWithSession(req, res, user);
 });

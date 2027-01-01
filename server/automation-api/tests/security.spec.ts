@@ -57,6 +57,7 @@ test.describe('Security', () => {
     const res = await anon.get('/health', { Origin: 'https://evil.example.com' });
     expect(res.headers['access-control-allow-origin']).not.toBe('https://evil.example.com');
     expect(res.headers['access-control-allow-origin']).not.toBe('*');
+    expect(res.status).toBe(403);
   });
 
   test('SQL-looking input in a login name is just a failed login', async ({ anon }) => {
