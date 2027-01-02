@@ -6,6 +6,9 @@ import ConfirmationModal from '../components/ConfirmationModal';
 import Modal from '../components/Modal';
 import ModalActions from '../components/ModalActions';
 import PageHeader from '../components/PageHeader';
+import BusyOverlay from '../components/BusyOverlay';
+import { errorMessage } from '../utils/apiError';
+import { FIELD_CLASS } from '../utils/formStyles';
 
 const Products = () => {
     const [products, setProducts] = useState([]);
@@ -79,7 +82,7 @@ const Products = () => {
             setNotification({ type: 'success', message: editingProduct ? 'Product updated successfully' : 'Product created successfully' });
             fetchProducts();
         } catch (error) {
-            setNotification({ type: 'error', message: error.response?.data?.message || 'Failed to save product' });
+            setNotification({ type: 'error', message: errorMessage(error, 'Failed to save product') });
         } finally {
             setSubmitting(false);
         }
@@ -114,7 +117,7 @@ const Products = () => {
             setNotification({ type: 'success', message: 'Product archived successfully' });
             fetchProducts();
         } catch (error) {
-            setNotification({ type: 'error', message: error.response?.data?.message || 'Failed to delete product' });
+            setNotification({ type: 'error', message: errorMessage(error, 'Failed to delete product') });
         } finally {
             setSubmitting(false);
         }
@@ -192,12 +195,7 @@ const Products = () => {
     return (
         <div className="space-y-6">
             {submitting && (
-                <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/50 backdrop-blur-sm">
-                    <div className="bg-white rounded-2xl shadow-2xl px-10 py-8 flex flex-col items-center gap-4">
-                        <span className="text-5xl animate-bounce">🥛</span>
-                        <p className="text-blue-700 font-semibold text-base">Processing…</p>
-                    </div>
-                </div>
+                <BusyOverlay />
             )}
             <PageHeader title="Product Management">
                 <button
@@ -319,7 +317,7 @@ const Products = () => {
                                     type="text"
                                     value={formData.name}
                                     onChange={e => setFormData({ ...formData, name: e.target.value })}
-                                    className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2"
+                                    className={FIELD_CLASS}
                                     required
                                 />
                             </div>
@@ -328,7 +326,7 @@ const Products = () => {
                                 <select
                                     value={formData.category_id}
                                     onChange={e => setFormData({ ...formData, category_id: e.target.value })}
-                                    className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2"
+                                    className={FIELD_CLASS}
                                 >
                                     <option value="">Select a category</option>
                                     {categories.map(cat => (
@@ -342,7 +340,7 @@ const Products = () => {
                                     type="text"
                                     value={formData.type}
                                     onChange={e => setFormData({ ...formData, type: e.target.value })}
-                                    className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2"
+                                    className={FIELD_CLASS}
                                 />
                             </div>
                             <div>
@@ -350,7 +348,7 @@ const Products = () => {
                                 <select
                                     value={formData.unit}
                                     onChange={e => setFormData({ ...formData, unit: e.target.value })}
-                                    className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2"
+                                    className={FIELD_CLASS}
                                 >
                                     <option value="Liters">Liters</option>
                                     <option value="Grams">Grams</option>

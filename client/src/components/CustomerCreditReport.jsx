@@ -7,6 +7,7 @@ import InlineLoader from './InlineLoader';
 import Pagination from './Pagination';
 import { formatRupees } from '../utils/constants';
 import { getIndiaDate, getMonthStart, formatShortDate } from '../utils/dateUtils';
+import { errorMessage } from '../utils/apiError';
 
 const PAGE_SIZE = 25;
 const TH = 'px-3 md:px-4 py-3 text-xs font-bold text-blue-800 uppercase tracking-wide';
@@ -78,7 +79,7 @@ const CustomerCreditReport = ({ endpoint = '/api/customers/report', salesperson 
         } catch (err) {
             if (mine !== latest.current) return;
             setData(null);
-            setNotification({ type: 'error', message: err.response?.data?.message || 'Failed to load the report. Please try again.' });
+            setNotification({ type: 'error', message: errorMessage(err, 'Failed to load the report. Please try again.') });
         } finally {
             if (mine === latest.current) setLoading(false);
         }

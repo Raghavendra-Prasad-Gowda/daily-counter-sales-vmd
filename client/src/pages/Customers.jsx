@@ -16,6 +16,9 @@ import { balanceTextClass, balanceAvatarClass, formatBalance } from '../utils/ba
 import Modal from '../components/Modal';
 import ModalActions from '../components/ModalActions';
 import PageHeader from '../components/PageHeader';
+import BusyOverlay from '../components/BusyOverlay';
+import { errorMessage } from '../utils/apiError';
+import { FIELD_CLASS } from '../utils/formStyles';
 
 const FETCH_PAGE_SIZE = 100; // the server's largest page; the whole list is read in pages of this size and shown in one scrolling list
 const SEARCH_DEBOUNCE_MS = 300;
@@ -122,7 +125,7 @@ const Customers = () => {
             setTotalAdvance(first.data.total_advance ?? 0);
         } catch (err) {
             if (mine !== latestFetch.current) return;
-            setNotification({ type: 'error', message: err.response?.data?.message || 'Failed to load customers. Please refresh.' });
+            setNotification({ type: 'error', message: errorMessage(err, 'Failed to load customers. Please refresh.') });
         } finally {
             if (mine === latestFetch.current) setLoading(false);
         }
@@ -186,7 +189,7 @@ const Customers = () => {
             setLedgerVersion(v => v + 1);
             fetchCustomers();
         } catch (err) {
-            setNotification({ type: 'error', message: err.response?.data?.message || failMessage });
+            setNotification({ type: 'error', message: errorMessage(err, failMessage) });
         } finally {
             setSubmitting(false);
         }
@@ -243,7 +246,7 @@ const Customers = () => {
             setReorderList(all);
             setReorderMode(true);
         } catch (err) {
-            setNotification({ type: 'error', message: err.response?.data?.message || 'Could not load all customers to reorder. Please try again.' });
+            setNotification({ type: 'error', message: errorMessage(err, 'Could not load all customers to reorder. Please try again.') });
         } finally {
             setSubmitting(false);
         }
@@ -305,7 +308,7 @@ const Customers = () => {
                     fetchCustomers();
                 } catch (err) {
                     // Stay in reorder mode with the draft intact so it can be saved again.
-                    setNotification({ type: 'error', message: err.response?.data?.message || 'Failed to save the new order. Please try again.' });
+                    setNotification({ type: 'error', message: errorMessage(err, 'Failed to save the new order. Please try again.') });
                 } finally {
                     setSubmitting(false);
                 }
@@ -318,12 +321,7 @@ const Customers = () => {
     return (
         <div className="space-y-4">
             {submitting && (
-                <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/50 backdrop-blur-sm">
-                    <div className="bg-white rounded-2xl shadow-2xl px-10 py-8 flex flex-col items-center gap-4">
-                        <span className="text-5xl animate-bounce">🥛</span>
-                        <p className="text-blue-700 font-semibold text-base">Processing…</p>
-                    </div>
-                </div>
+                <BusyOverlay />
             )}
 
             <PageHeader title="Customer Credit" subtitle="Pick a customer to record a payment or credit">
@@ -593,7 +591,7 @@ const Customers = () => {
                                     inputMode="tel"
                                     value={formData.mobile}
                                     onChange={e => setFormData({ ...formData, mobile: e.target.value })}
-                                    className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2"
+                                    className={FIELD_CLASS}
                                     maxLength={20}
                                     pattern={MOBILE_PATTERN}
                                     title="Enter a valid mobile number (10–15 digits)"

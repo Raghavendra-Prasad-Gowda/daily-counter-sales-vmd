@@ -11,6 +11,9 @@ import { formatAmount } from '../utils/sheetFormat';
 import Modal from '../components/Modal';
 import ModalActions from '../components/ModalActions';
 import PageHeader from '../components/PageHeader';
+import BusyOverlay from '../components/BusyOverlay';
+import { errorMessage } from '../utils/apiError';
+import { FIELD_CLASS } from '../utils/formStyles';
 
 const Rates = () => {
     const { user } = useAuth();
@@ -80,7 +83,7 @@ const Rates = () => {
             setNotification({ type: 'success', message: editingRate ? 'Rate updated successfully' : 'Rate added successfully' });
             fetchRates();
         } catch (error) {
-            setNotification({ type: 'error', message: error.response?.data?.message || 'Failed to save rate' });
+            setNotification({ type: 'error', message: errorMessage(error, 'Failed to save rate') });
         } finally {
             setSubmitting(false);
         }
@@ -198,12 +201,7 @@ const Rates = () => {
     return (
         <div className="space-y-6">
             {submitting && (
-                <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/50 backdrop-blur-sm">
-                    <div className="bg-white rounded-2xl shadow-2xl px-10 py-8 flex flex-col items-center gap-4">
-                        <span className="text-5xl animate-bounce">🥛</span>
-                        <p className="text-blue-700 font-semibold text-base">Processing…</p>
-                    </div>
-                </div>
+                <BusyOverlay />
             )}
             <PageHeader title="Rate Sheet">
                 {isAdmin && (
@@ -335,7 +333,7 @@ const Rates = () => {
                                 <select
                                     value={formData.product_id}
                                     onChange={e => setFormData({ ...formData, product_id: e.target.value })}
-                                    className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2"
+                                    className={FIELD_CLASS}
                                     disabled={!!editingRate}
                                     required
                                 >
@@ -352,7 +350,7 @@ const Rates = () => {
                                     step="0.01"
                                     value={formData.purchase_price}
                                     onChange={e => setFormData({ ...formData, purchase_price: e.target.value })}
-                                    className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2"
+                                    className={FIELD_CLASS}
                                     required
                                 />
                             </div>
@@ -363,7 +361,7 @@ const Rates = () => {
                                     step="0.01"
                                     value={formData.selling_price}
                                     onChange={e => setFormData({ ...formData, selling_price: e.target.value })}
-                                    className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2"
+                                    className={FIELD_CLASS}
                                     required
                                 />
                             </div>
@@ -375,7 +373,7 @@ const Rates = () => {
                                     onChange={e => setFormData({ ...formData, effective_date: e.target.value })}
                                     min={user?.isSuperAdmin ? undefined : getIndiaDate()}
                                     max={editingRate?.is_scheduled ? undefined : getIndiaDate()}
-                                    className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2"
+                                    className={FIELD_CLASS}
                                     required
                                 />
                                 {!user?.isSuperAdmin && (

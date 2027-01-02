@@ -21,6 +21,7 @@ import { CSS } from '@dnd-kit/utilities';
 import { formatShiftTime } from '../utils/sheetFormat';
 import ConfirmationModal from './ConfirmationModal';
 import Notification from './Notification';
+import BusyOverlay from './BusyOverlay';
 
 const InventoryForm = ({
     date,
@@ -414,14 +415,7 @@ const InventoryForm = ({
         <div className="space-y-4">
             {/* Loading / Freeze Overlay — shown while save or finalize is in flight */}
             {(saving || finalizing) && (
-                <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/50 backdrop-blur-sm">
-                    <div className="bg-white rounded-2xl shadow-2xl px-10 py-8 flex flex-col items-center gap-4">
-                        <span className="text-5xl animate-bounce">🥛</span>
-                        <p className="text-gray-700 font-semibold text-base">
-                            {finalizing ? 'Finalizing shift…' : 'Saving entries…'}
-                        </p>
-                    </div>
-                </div>
+                <BusyOverlay message={finalizing ? 'Finalizing shift…' : 'Saving entries…'} tone="text-gray-700" />
             )}
 
             {error && <Notification type="error" message={error} onClose={() => setError('')} duration={0} />}

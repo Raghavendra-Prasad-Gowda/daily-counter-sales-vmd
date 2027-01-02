@@ -10,6 +10,7 @@ import { formatRupees } from '../utils/constants';
 import { balanceTextClass, formatBalance } from '../utils/balance';
 import { getIndiaDate, formatDateDisplay, formatShortDate } from '../utils/dateUtils';
 import PageHeader from '../components/PageHeader';
+import { errorMessage } from '../utils/apiError';
 
 const EMPTY_SUMMARY = {
     rows: [],
@@ -62,7 +63,7 @@ const CustomerDailySummary = ({ endpoint = '/api/customers/daily-summary', backT
         } catch (err) {
             if (!isLatest()) return;
             setSummary(EMPTY_SUMMARY);
-            setNotification({ type: 'error', message: err.response?.data?.message || 'Failed to load the daily summary. Please try again.' });
+            setNotification({ type: 'error', message: errorMessage(err, 'Failed to load the daily summary. Please try again.') });
         } finally {
             if (isLatest()) setLoading(false);
         }

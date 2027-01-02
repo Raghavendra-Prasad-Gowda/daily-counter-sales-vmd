@@ -9,6 +9,9 @@ import Modal from '../components/Modal';
 import ModalActions from '../components/ModalActions';
 import PageHeader from '../components/PageHeader';
 import { formatShortDate } from '../utils/dateUtils';
+import BusyOverlay from '../components/BusyOverlay';
+import { errorMessage } from '../utils/apiError';
+import { FIELD_CLASS } from '../utils/formStyles';
 
 const Users = () => {
     const { user: currentUser } = useAuth();
@@ -54,7 +57,7 @@ const Users = () => {
                     setNotification({ type: 'success', message: `MFA ${requiring ? 'required' : 'no longer required'} for ${user.username}` });
                     await fetchUsers();
                 } catch (error) {
-                    setNotification({ type: 'error', message: error.response?.data?.message || 'Failed to update MFA requirement' });
+                    setNotification({ type: 'error', message: errorMessage(error, 'Failed to update MFA requirement') });
                 }
                 setConfirmation({ isOpen: false });
             }
@@ -66,7 +69,7 @@ const Users = () => {
             const res = await api.get('/api/users');
             setUsers(res.data);
         } catch (error) {
-            setNotification({ type: 'error', message: error.response?.data?.message || 'Failed to fetch users' });
+            setNotification({ type: 'error', message: errorMessage(error, 'Failed to fetch users') });
         }
     };
 
@@ -83,7 +86,7 @@ const Users = () => {
             })
             .catch(error => {
                 if (error.name !== 'CanceledError' && error.name !== 'AbortError') {
-                            setNotification({ type: 'error', message: error.response?.data?.message || 'Failed to fetch data' });
+                            setNotification({ type: 'error', message: errorMessage(error, 'Failed to fetch data') });
                 }
             });
 
@@ -147,7 +150,7 @@ const Users = () => {
             setNotification({ type: 'success', message: editingUser ? 'User updated successfully' : 'User created successfully' });
             fetchUsers();
         } catch (error) {
-            setNotification({ type: 'error', message: error.response?.data?.message || 'Operation failed' });
+            setNotification({ type: 'error', message: errorMessage(error, 'Operation failed') });
         } finally {
             setSubmitting(false);
         }
@@ -164,7 +167,7 @@ const Users = () => {
             setResetPasswordData({ userId: null, password: '' });
             setNotification({ type: 'success', message: 'Password reset successfully' });
         } catch (error) {
-            setNotification({ type: 'error', message: error.response?.data?.message || 'Failed to reset password' });
+            setNotification({ type: 'error', message: errorMessage(error, 'Failed to reset password') });
         } finally {
             setSubmitting(false);
         }
@@ -187,7 +190,7 @@ const Users = () => {
             setNotification({ type: 'success', message: 'User deleted successfully' });
             fetchUsers();
         } catch (error) {
-            const errorMessage = error.response?.data?.message || 'Failed to delete user';
+            const errorMessage = errorMessage(error, 'Failed to delete user');
             setNotification({ type: 'error', message: errorMessage });
         } finally {
             setConfirmation({ ...confirmation, isOpen: false });
@@ -216,12 +219,7 @@ const Users = () => {
     return (
         <div className="space-y-6">
             {submitting && (
-                <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/50 backdrop-blur-sm">
-                    <div className="bg-white rounded-2xl shadow-2xl px-10 py-8 flex flex-col items-center gap-4">
-                        <span className="text-5xl animate-bounce">🥛</span>
-                        <p className="text-blue-700 font-semibold text-base">Processing…</p>
-                    </div>
-                </div>
+                <BusyOverlay />
             )}
             <PageHeader title="User Management">
                 <button
@@ -403,7 +401,7 @@ const Users = () => {
                                     type="text"
                                     value={formData.username}
                                     onChange={e => setFormData({ ...formData, username: e.target.value })}
-                                    className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2"
+                                    className={FIELD_CLASS}
                                     required
                                 />
                             </div>
@@ -413,7 +411,7 @@ const Users = () => {
                                     type="tel"
                                     value={formData.mobile}
                                     onChange={e => setFormData({ ...formData, mobile: e.target.value })}
-                                    className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2"
+                                    className={FIELD_CLASS}
                                 />
                             </div>
                             {!editingUser && (
@@ -423,7 +421,7 @@ const Users = () => {
                                         type="password"
                                         value={formData.password}
                                         onChange={e => setFormData({ ...formData, password: e.target.value })}
-                                        className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2"
+                                        className={FIELD_CLASS}
                                         required
                                         minLength={MIN_PASSWORD_LENGTH}
                                     />
@@ -434,7 +432,7 @@ const Users = () => {
                                 <select
                                     value={formData.role}
                                     onChange={e => setFormData({ ...formData, role: e.target.value })}
-                                    className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 disabled:bg-gray-100"
+                                    className={`${FIELD_CLASS} disabled:bg-gray-100`}
                                 >
                                     {/* Salesperson option - available to both admin and super admin (a super admin must go via Admin first) */}
                                     {!editingUser?.is_super_admin && <option value="salesperson">Salesperson</option>}
@@ -474,7 +472,7 @@ const Users = () => {
                                     <select
                                         value={formData.shift_id}
                                         onChange={e => setFormData({ ...formData, shift_id: e.target.value })}
-                                        className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2"
+                                        className={FIELD_CLASS}
                                     >
                                         <option value="">— No shift assigned —</option>
                                         {shifts.map(shift => (
@@ -518,7 +516,7 @@ const Users = () => {
                                     type="password"
                                     value={resetPasswordData.password}
                                     onChange={e => setResetPasswordData({ ...resetPasswordData, password: e.target.value })}
-                                    className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2"
+                                    className={FIELD_CLASS}
                                     required
                                     minLength={MIN_PASSWORD_LENGTH}
                                     placeholder="Enter new password"

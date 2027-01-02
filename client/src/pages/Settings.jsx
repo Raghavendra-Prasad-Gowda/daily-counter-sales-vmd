@@ -12,6 +12,8 @@ import InventoryForm from '../components/InventoryForm';
 import Notification from '../components/Notification';
 import MfaSettings from '../components/MfaSettings';
 import PageHeader from '../components/PageHeader';
+import BusyOverlay from '../components/BusyOverlay';
+import { errorMessage } from '../utils/apiError';
 
 const Settings = () => {
     const { user } = useAuth();
@@ -101,7 +103,7 @@ const Settings = () => {
         } catch (error) {
             setNotification({
                 type: 'error',
-                message: error.response?.data?.message || 'Failed to update profile'
+                message: errorMessage(error, 'Failed to update profile')
             });
             setTimeout(() => setNotification(null), 3000);
         } finally {
@@ -136,7 +138,7 @@ const Settings = () => {
         } catch (error) {
             setNotification({
                 type: 'error',
-                message: error.response?.data?.message || 'Failed to change password'
+                message: errorMessage(error, 'Failed to change password')
             });
             setTimeout(() => setNotification(null), 3000);
         } finally {
@@ -154,12 +156,7 @@ const Settings = () => {
     return (
         <div className="space-y-6">
             {loading && (
-                <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/50 backdrop-blur-sm">
-                    <div className="bg-white rounded-2xl shadow-2xl px-10 py-8 flex flex-col items-center gap-4">
-                        <span className="text-5xl animate-bounce">🥛</span>
-                        <p className="text-blue-700 font-semibold text-base">Processing…</p>
-                    </div>
-                </div>
+                <BusyOverlay />
             )}
             {/* Header - Sticky */}
             <PageHeader title="Settings" subtitle="Manage your profile and application preferences" />

@@ -8,6 +8,7 @@ import ConfirmationModal from '../components/ConfirmationModal';
 
 import { getIndiaDate } from '../utils/dateUtils';
 import PageHeader from '../components/PageHeader';
+import BusyOverlay from '../components/BusyOverlay';
 
 const DailyInventory = () => {
     const { user } = useAuth();
@@ -179,12 +180,7 @@ const DailyInventory = () => {
     return (
         <div className="space-y-6">
             {loading && (
-                <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/50 backdrop-blur-sm">
-                    <div className="bg-white rounded-2xl shadow-2xl px-10 py-8 flex flex-col items-center gap-4">
-                        <span className="text-5xl animate-bounce">🥛</span>
-                        <p className="text-blue-700 font-semibold text-base">Processing…</p>
-                    </div>
-                </div>
+                <BusyOverlay />
             )}
             {/* Header */}
             <PageHeader title="Daily Sales Counter">

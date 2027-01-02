@@ -9,6 +9,7 @@ import {
 import { getIndiaDate, getIndiaMinutesOfDay } from '../utils/dateUtils';
 import { formatQty, formatAmount, formatShiftTime, formatFinalizedAt } from '../utils/sheetFormat';
 import PageHeader from '../components/PageHeader';
+import { errorMessage } from '../utils/apiError';
 
 const SalespersonBreakdown = () => {
     const today = getIndiaDate();
@@ -61,7 +62,7 @@ const SalespersonBreakdown = () => {
             setProducts(res.data.products || []);
         } catch (err) {
             if (!isLatest()) return;
-            setError(err.response?.data?.message || 'Failed to load data.');
+            setError(errorMessage(err, 'Failed to load data.'));
             setShiftMeta([]); setProducts([]);
         } finally { if (isLatest()) setLoading(false); }
     }, [startRequest]);

@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import api from '../api/axios';
 import MfaManualKey from './MfaManualKey';
+import { errorMessage } from '../utils/apiError';
 
 /**
  * Self-service MFA for the signed-in super admin (Settings → Security).
@@ -27,7 +28,7 @@ const MfaSettings = ({ onNotify }) => {
             .catch(() => notifyRef.current('Failed to load MFA status', 'error'));
     }, []);
 
-    const fail = (err, fallback) => onNotify(err.response?.data?.message || fallback, 'error');
+    const fail = (err, fallback) => onNotify(errorMessage(err, fallback), 'error');
 
     const startSetup = async () => {
         setBusy(true);

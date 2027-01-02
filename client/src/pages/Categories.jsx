@@ -6,6 +6,9 @@ import ConfirmationModal from '../components/ConfirmationModal';
 import Modal from '../components/Modal';
 import ModalActions from '../components/ModalActions';
 import PageHeader from '../components/PageHeader';
+import BusyOverlay from '../components/BusyOverlay';
+import { errorMessage } from '../utils/apiError';
+import { FIELD_CLASS } from '../utils/formStyles';
 
 const Categories = () => {
     const [categories, setCategories] = useState([]);
@@ -64,7 +67,7 @@ const Categories = () => {
             setNotification({ type: 'success', message: editingCategory ? 'Category updated successfully' : 'Category created successfully' });
         } catch (error) {
             console.error(error);
-            setNotification({ type: 'error', message: error.response?.data?.message || 'Failed to save category' });
+            setNotification({ type: 'error', message: errorMessage(error, 'Failed to save category') });
         } finally {
             setSubmitting(false);
         }
@@ -98,7 +101,7 @@ const Categories = () => {
             fetchCategories();
         } catch (error) {
             console.error(error);
-            setNotification({ type: 'error', message: error.response?.data?.message || 'Failed to archive category' });
+            setNotification({ type: 'error', message: errorMessage(error, 'Failed to archive category') });
         } finally {
             setSubmitting(false);
         }
@@ -119,12 +122,7 @@ const Categories = () => {
     return (
         <div className="space-y-6">
             {submitting && (
-                <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/50 backdrop-blur-sm">
-                    <div className="bg-white rounded-2xl shadow-2xl px-10 py-8 flex flex-col items-center gap-4">
-                        <span className="text-5xl animate-bounce">🥛</span>
-                        <p className="text-blue-700 font-semibold text-base">Processing…</p>
-                    </div>
-                </div>
+                <BusyOverlay />
             )}
             <PageHeader title="Category Management">
                 <button
@@ -234,7 +232,7 @@ const Categories = () => {
                                     type="text"
                                     value={formData.name}
                                     onChange={e => setFormData({ ...formData, name: e.target.value })}
-                                    className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2"
+                                    className={FIELD_CLASS}
                                     required
                                 />
                             </div>
@@ -243,7 +241,7 @@ const Categories = () => {
                                 <textarea
                                     value={formData.description}
                                     onChange={e => setFormData({ ...formData, description: e.target.value })}
-                                    className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2"
+                                    className={FIELD_CLASS}
                                     rows="3"
                                 />
                             </div>

@@ -8,6 +8,7 @@ import { formatRupees } from '../utils/constants';
 import { formatBalance } from '../utils/balance';
 import { fetchAllPages } from '../utils/fetchAllPages';
 import { getIndiaDate, formatShortDate } from '../utils/dateUtils';
+import { errorMessage } from '../utils/apiError';
 
 const LIST_FETCH_SIZE = 100; // the server's largest page; the whole customer list is read in pages of this size
 const TYPE_LABELS = { OPENING: 'Opening balance', CREDIT_GIVEN: 'Credit given', PAYMENT: 'Payment received', REVERSAL: 'Reversal' };
@@ -89,7 +90,7 @@ const CustomerStatementReport = () => {
             (d) => d.customers
         )
             .then(({ rows }) => { if (!stale) setCustomers([...rows].sort((a, b) => a.name.localeCompare(b.name))); })
-            .catch((err) => { if (!stale) setNotification({ type: 'error', message: err.response?.data?.message || 'Failed to load customers. Please try again.' }); });
+            .catch((err) => { if (!stale) setNotification({ type: 'error', message: errorMessage(err, 'Failed to load customers. Please try again.') }); });
         return () => { stale = true; };
     }, []);
 
@@ -103,7 +104,7 @@ const CustomerStatementReport = () => {
         } catch (err) {
             if (mine !== latest.current) return;
             setData(null);
-            setNotification({ type: 'error', message: err.response?.data?.message || 'Failed to load the statement. Please try again.' });
+            setNotification({ type: 'error', message: errorMessage(err, 'Failed to load the statement. Please try again.') });
         } finally {
             if (mine === latest.current) setLoading(false);
         }

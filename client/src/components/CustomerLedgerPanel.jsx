@@ -13,6 +13,9 @@ import { getIndiaDate, formatShortDate } from '../utils/dateUtils';
 import { fetchAllPages } from '../utils/fetchAllPages';
 import Modal from './Modal';
 import ModalActions from './ModalActions';
+import BusyOverlay from './BusyOverlay';
+import { errorMessage } from '../utils/apiError';
+import { FIELD_CLASS } from '../utils/formStyles';
 
 const LEDGER_FETCH_SIZE = 100; // the server's largest page; the whole ledger is read in pages of this size and shown in one scrolling table
 const FILTER_DEBOUNCE_MS = 300;
@@ -74,7 +77,7 @@ const CustomerLedgerPanel = ({ customerId: id, onChanged }) => {
             if (first.filter_options) setFilterOptions(first.filter_options);
         } catch (err) {
             if (mine !== latestFetch.current) return;
-            setNotification({ type: 'error', message: err.response?.data?.message || 'Failed to load ledger. Please refresh.' });
+            setNotification({ type: 'error', message: errorMessage(err, 'Failed to load ledger. Please refresh.') });
         } finally {
             if (mine === latestFetch.current) setLoading(false);
         }
@@ -158,7 +161,7 @@ const CustomerLedgerPanel = ({ customerId: id, onChanged }) => {
             setNotification({ type: 'success', message: entryType === 'PAYMENT' ? 'Payment recorded' : 'Credit recorded' });
             fetchLedger();
         } catch (err) {
-            setNotification({ type: 'error', message: err.response?.data?.message || 'Failed to save entry. Please try again.' });
+            setNotification({ type: 'error', message: errorMessage(err, 'Failed to save entry. Please try again.') });
         } finally {
             setSubmitting(false);
         }
@@ -172,7 +175,7 @@ const CustomerLedgerPanel = ({ customerId: id, onChanged }) => {
             setNotification({ type: 'success', message: 'Entry deleted' });
             fetchLedger();
         } catch (err) {
-            setNotification({ type: 'error', message: err.response?.data?.message || 'Failed to delete entry.' });
+            setNotification({ type: 'error', message: errorMessage(err, 'Failed to delete entry.') });
         } finally {
             setSubmitting(false);
         }
@@ -206,12 +209,7 @@ const CustomerLedgerPanel = ({ customerId: id, onChanged }) => {
     return (
         <div className="space-y-6">
             {submitting && (
-                <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/50 backdrop-blur-sm">
-                    <div className="bg-white rounded-2xl shadow-2xl px-10 py-8 flex flex-col items-center gap-4">
-                        <span className="text-5xl animate-bounce">🥛</span>
-                        <p className="text-blue-700 font-semibold text-base">Processing…</p>
-                    </div>
-                </div>
+                <BusyOverlay />
             )}
 
             <div className="bg-slate-50/80 rounded-xl shadow-sm border border-slate-200 p-4 md:p-6 flex flex-col sm:flex-row gap-4 sm:justify-between sm:items-center">
@@ -323,7 +321,7 @@ const CustomerLedgerPanel = ({ customerId: id, onChanged }) => {
                                     type="number" min="0.01" step="0.01"
                                     value={form.amount}
                                     onChange={e => setForm({ ...form, amount: e.target.value })}
-                                    className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2"
+                                    className={FIELD_CLASS}
                                     required autoFocus
                                 />
                                 {entryType === 'PAYMENT' && fullPayment > 0 && (
@@ -354,7 +352,7 @@ const CustomerLedgerPanel = ({ customerId: id, onChanged }) => {
                                     type="date" max={getIndiaDate()}
                                     value={form.entry_date}
                                     onChange={e => setForm({ ...form, entry_date: e.target.value })}
-                                    className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2"
+                                    className={FIELD_CLASS}
                                     required
                                 />
                             </div>
@@ -364,7 +362,7 @@ const CustomerLedgerPanel = ({ customerId: id, onChanged }) => {
                                     <select
                                         value={form.payment_mode}
                                         onChange={e => setForm({ ...form, payment_mode: e.target.value })}
-                                        className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2"
+                                        className={FIELD_CLASS}
                                     >
                                         {PAYMENT_MODES.map(m => <option key={m.value} value={m.value}>{m.label}</option>)}
                                     </select>
@@ -380,7 +378,7 @@ const CustomerLedgerPanel = ({ customerId: id, onChanged }) => {
                                     rows={5} maxLength={2000}
                                     value={form.note}
                                     onChange={e => setForm({ ...form, note: e.target.value })}
-                                    className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 resize-y"
+                                    className={`${FIELD_CLASS} resize-y`}
                                 />
                             </div>
                             <ModalActions onCancel={closeEntryModal} disabled={submitting} />

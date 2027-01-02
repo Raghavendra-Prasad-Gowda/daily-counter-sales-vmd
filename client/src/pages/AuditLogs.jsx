@@ -6,6 +6,7 @@ import { getIndiaDate } from '../utils/dateUtils';
 import Notification from '../components/Notification';
 import { ShieldCheck, ChevronDown, ChevronUp, Search, RefreshCw } from 'lucide-react';
 import PageHeader from '../components/PageHeader';
+import { errorMessage } from '../utils/apiError';
 
 // ─── Action badge config ──────────────────────────────────────────────────────
 const ACTION_META = {
@@ -179,7 +180,7 @@ const AuditLogs = () => {
             setExpandedRows(new Set());
         } catch (err) {
             if (!isLatest()) return;
-            setError(err.response?.data?.message || 'Failed to load audit logs');
+            setError(errorMessage(err, 'Failed to load audit logs'));
         } finally {
             if (isLatest()) setLoading(false);
         }

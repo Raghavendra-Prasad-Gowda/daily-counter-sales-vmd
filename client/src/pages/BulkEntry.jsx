@@ -12,6 +12,7 @@ import { getIndiaDate, formatShortDate } from '../utils/dateUtils';
 import { fetchAllPages } from '../utils/fetchAllPages';
 import { readCreditLock } from '../utils/creditLock';
 import { useAuth } from '../context/AuthContext';
+import { errorMessage } from '../utils/apiError';
 
 const MAX_CUSTOMERS = 50; // the server's limit per save
 const LIST_FETCH_SIZE = 100;
@@ -62,7 +63,7 @@ const BulkEntry = ({ salesperson = false }) => {
             setRows(prev => prev.map(r => ({ ...r, customer: all.find(c => c.id === r.customer.id) || r.customer })));
         } catch (err) {
             setCustomers(prev => prev || []);
-            setNotification({ type: 'error', message: err.response?.data?.message || 'Failed to load customers. Please refresh.' });
+            setNotification({ type: 'error', message: errorMessage(err, 'Failed to load customers. Please refresh.') });
         }
     }, [listUrl, salesperson]);
 

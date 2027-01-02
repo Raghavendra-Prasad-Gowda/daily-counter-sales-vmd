@@ -8,6 +8,7 @@ import { formatRupees } from '../utils/constants';
 import { balanceTextClass, formatBalance } from '../utils/balance';
 import { getIndiaDate, formatDateDisplay, formatShortDate } from '../utils/dateUtils';
 import PageHeader from '../components/PageHeader';
+import { errorMessage } from '../utils/apiError';
 
 const EMPTY = { columns: [], rows: [], totals: { credit_given: 0, recovered: 0, customers: 0, balance_owed: 0 }, total_outstanding: 0, total_advance: 0 };
 const MODE_LABELS = { CASH: 'Cash', UPI: 'UPI', BANK: 'Bank' };
@@ -48,7 +49,7 @@ const CustomerCreditAggregate = () => {
         } catch (err) {
             if (call !== latest.current) return;
             setData(EMPTY);
-            setNotification({ type: 'error', message: err.response?.data?.message || 'Failed to load the aggregated credit. Please try again.' });
+            setNotification({ type: 'error', message: errorMessage(err, 'Failed to load the aggregated credit. Please try again.') });
         } finally {
             if (call === latest.current) setLoading(false);
         }

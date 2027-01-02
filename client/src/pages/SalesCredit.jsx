@@ -15,6 +15,8 @@ import { readCreditLock } from '../utils/creditLock';
 import Modal from '../components/Modal';
 import ModalActions from '../components/ModalActions';
 import PageHeader from '../components/PageHeader';
+import { errorMessage } from '../utils/apiError';
+import { FIELD_CLASS } from '../utils/formStyles';
 
 const LIST_FETCH_SIZE = 100; // the server's largest page; the whole list is read in pages of this size and shown in one scrolling list
 const SEARCH_DEBOUNCE_MS = 300;
@@ -82,7 +84,7 @@ const SalesCredit = () => {
             }
             if (mine === latestFetch.current) setCustomers(rows);
         } catch (err) {
-            if (mine === latestFetch.current) setNotification({ type: 'error', message: err.response?.data?.message || 'Failed to load customers. Please refresh.' });
+            if (mine === latestFetch.current) setNotification({ type: 'error', message: errorMessage(err, 'Failed to load customers. Please refresh.') });
         } finally {
             if (mine === latestFetch.current) setListLoading(false);
         }
@@ -106,7 +108,7 @@ const SalesCredit = () => {
             );
             if (mine === latestLedgerFetch.current) setLedger({ ...first, entries: rows });
         } catch (err) {
-            if (mine === latestLedgerFetch.current) setNotification({ type: 'error', message: err.response?.data?.message || 'Failed to load ledger. Please refresh.' });
+            if (mine === latestLedgerFetch.current) setNotification({ type: 'error', message: errorMessage(err, 'Failed to load ledger. Please refresh.') });
         } finally {
             if (mine === latestLedgerFetch.current) setLedgerLoading(false);
         }
@@ -177,7 +179,7 @@ const SalesCredit = () => {
             fetchLedger();
             fetchCustomers(search.trim()); // keep the list's balance current
         } catch (err) {
-            setNotification({ type: 'error', message: err.response?.data?.message || 'Failed to save entry. Please try again.' });
+            setNotification({ type: 'error', message: errorMessage(err, 'Failed to save entry. Please try again.') });
         } finally {
             setSubmitting(false);
         }
@@ -188,7 +190,7 @@ const SalesCredit = () => {
             await api.delete(`/api/sales-credit/customers/${selected.id}/entries/${entry.id}`);
             setNotification({ type: 'success', message: 'Entry deleted' });
         } catch (err) {
-            setNotification({ type: 'error', message: err.response?.data?.message || 'Failed to delete entry. Please try again.' });
+            setNotification({ type: 'error', message: errorMessage(err, 'Failed to delete entry. Please try again.') });
         }
         fetchLedger(); // also refreshes which entries are still editable
         fetchCustomers(search.trim());
@@ -381,7 +383,7 @@ const SalesCredit = () => {
                                 <input
                                     id="sales-entry-date" type="date" max={getIndiaDate()}
                                     value={form.entry_date} onChange={e => setForm({ ...form, entry_date: e.target.value })}
-                                    className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2" required
+                                    className={FIELD_CLASS} required
                                 />
                                 {dateLocked && (
                                     <p role="alert" className="mt-1 text-sm font-medium text-red-700">This date is locked. Pick another date or contact admin.</p>
@@ -392,7 +394,7 @@ const SalesCredit = () => {
                                 <input
                                     type="number" inputMode="decimal" min="0.01" step="0.01"
                                     value={form.amount} onChange={e => setForm({ ...form, amount: e.target.value })}
-                                    className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2" required autoFocus
+                                    className={FIELD_CLASS} required autoFocus
                                 />
                                 {entryType === 'PAYMENT' && owed > 0 && (
                                     <button type="button" onClick={() => setForm({ ...form, amount: String(owed) })}
@@ -412,7 +414,7 @@ const SalesCredit = () => {
                                 <div>
                                     <label className="block text-sm font-medium text-gray-700">Payment mode</label>
                                     <select value={form.payment_mode} onChange={e => setForm({ ...form, payment_mode: e.target.value })}
-                                        className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2">
+                                        className={FIELD_CLASS}>
                                         {PAYMENT_MODES.map(m => <option key={m.value} value={m.value}>{m.label}</option>)}
                                     </select>
                                 </div>
@@ -422,7 +424,7 @@ const SalesCredit = () => {
                             <div>
                                 <label className="block text-sm font-medium text-gray-700">Note (optional)</label>
                                 <textarea rows={3} maxLength={2000} value={form.note} onChange={e => setForm({ ...form, note: e.target.value })}
-                                    className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 resize-y" />
+                                    className={`${FIELD_CLASS} resize-y`} />
                             </div>
                             <p className="text-xs text-gray-500">{editing ? 'You can move it to another date that is open for you.' : 'You can edit or delete it while its date is open for you.'}</p>
                             <ModalActions onCancel={closeEntry} disabled={submitting || dateLocked} />

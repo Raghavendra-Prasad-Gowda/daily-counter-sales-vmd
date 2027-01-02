@@ -4,6 +4,7 @@ import api from '../api/axios';
 import { fetchAllPages } from '../utils/fetchAllPages';
 import Modal from './Modal';
 import ModalActions from './ModalActions';
+import { errorMessage } from '../utils/apiError';
 
 const PAGE_SIZE = 100;
 const ALL = 'all';
@@ -32,7 +33,7 @@ const ResetBalancesModal = ({ onClose, onDone }) => {
                 if (!stale) setCustomers(rows);
             } catch (err) {
                 // Shown inside the dialog: the page's error popup would sit behind it.
-                if (!stale) setLoadError(err.response?.data?.message || 'Failed to load customers.');
+                if (!stale) setLoadError(errorMessage(err, 'Failed to load customers.'));
             }
         };
         load();
@@ -50,7 +51,7 @@ const ResetBalancesModal = ({ onClose, onDone }) => {
             const res = await api.post('/api/customers/reset', { ...scope, confirm: typed });
             onDone(res.data);
         } catch (err) {
-            setSaveError(err.response?.data?.message || 'Operation failed. Please try again.');
+            setSaveError(errorMessage(err, 'Operation failed. Please try again.'));
             setSaving(false);
         }
     };

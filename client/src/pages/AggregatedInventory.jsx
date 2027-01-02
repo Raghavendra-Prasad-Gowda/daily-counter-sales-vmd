@@ -9,6 +9,7 @@ import {
 import { getIndiaDate } from '../utils/dateUtils';
 import { formatQty, formatAmount, formatFinalizedAt } from '../utils/sheetFormat';
 import PageHeader from '../components/PageHeader';
+import { errorMessage } from '../utils/apiError';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // ShiftStatusBar
@@ -97,7 +98,7 @@ const AggregatedInventory = () => {
             }
         } catch (err) {
             if (!isLatest()) return;
-            setError(err.response?.data?.message || 'Failed to load aggregated inventory.');
+            setError(errorMessage(err, 'Failed to load aggregated inventory.'));
             setShiftMeta([]);
             setProducts([]);
         } finally {
