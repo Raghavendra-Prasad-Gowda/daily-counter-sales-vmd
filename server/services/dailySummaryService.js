@@ -54,7 +54,8 @@ const byAdminOrder = (a, b) =>
 /**
  * `activeOnly` leaves deleted customers out (salespersons never see them).
  * `createdBy` (a user id) limits the day's credit / recovery figures to entries that user recorded.
- * Balances stay the customer's real balance. Returns the response body.
+ * Each customer's balance stays their real balance, but `total_outstanding` becomes that user's own: see below.
+ * Returns the response body.
  */
 const loadDailySummary = async (query, { activeOnly = false, createdBy = null } = {}) => {
     const view = query.view;
@@ -90,7 +91,7 @@ const loadDailySummary = async (query, { activeOnly = false, createdBy = null } 
     });
 
     const ids = [...byCustomer.keys()];
-    const [customers, balances, activeBalances] = await Promise.all([
+    const [customers, balances, activeBalances, ownBalances] = await Promise.all([
         ids.length ? prisma.customer.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, mobile: true, display_order: true } }) : [],
         ids.length
             ? prisma.customerLedgerEntry.groupBy({
@@ -102,6 +103,14 @@ const loadDailySummary = async (query, { activeOnly = false, createdBy = null } 
         prisma.customerLedgerEntry.groupBy({
             by: ['customer_id'],
             where: { customer: { is_active: true }, entry_date: { lte: day } },
+            _sum: { signed_amount: true }
+        }),
+        createdBy == null ? null : prisma.customerLedgerEntry.groupBy({
+            by: ['customer_id'],
+            where: {
+                customer: { is_active: true }, entry_date: { lte: day }, created_by: createdBy,
+                type: { in: [LEDGER_TYPES.CREDIT_GIVEN, LEDGER_TYPES.PAYMENT] }
+            },
             _sum: { signed_amount: true }
         })
     ]);
@@ -140,16 +149,26 @@ const loadDailySummary = async (query, { activeOnly = false, createdBy = null } 
     // balance_owed / advance_held cover the customers listed, so they follow the view.
     const sum = (key) => fromPaise(allRows.reduce((acc, r) => acc + toPaise(r[key]), 0));
     const pagination = buildPagination({ ...parsePaging(query), total: rows.length });
+    // Everything owed by all active customers at the end of that day, whether or not they had activity.
+    // Advances (negative balances) are not netted off; they are reported separately.
+    const activePaise = activeBalances.map(b => toPaise(b._sum.signed_amount || 0));
+    let outstanding = owedOf(activePaise);
+    let advance = advanceOf(activePaise);
+    // For one user: per customer, the credit they gave less what they collected, never more than the
+    // customer really owes (someone else may have collected it). An advance belongs to no one user.
+    if (ownBalances) {
+        const realById = new Map(activeBalances.map((b, i) => [b.customer_id, activePaise[i]]));
+        outstanding = owedOf(ownBalances.map(b => Math.min(toPaise(b._sum.signed_amount || 0), realById.get(b.customer_id) || 0)));
+        advance = 0;
+    }
     return {
         date,
         view: view || null,
         rows: rows.slice((pagination.page - 1) * pagination.limit, pagination.page * pagination.limit),
         pagination,
         totals: { credit_given: sum('credit_given'), recovered: sum('recovered'), balance_owed: owedOf(rows.map(r => toPaise(r.balance_owed))), advance_held: advanceOf(rows.map(r => toPaise(r.balance_owed))) },
-        // Everything owed by all active customers at the end of that day, whether or not they had activity.
-        // Advances (negative balances) are not netted off; they are reported separately.
-        total_outstanding: owedOf(activeBalances.map(b => toPaise(b._sum.signed_amount || 0))),
-        total_advance: advanceOf(activeBalances.map(b => toPaise(b._sum.signed_amount || 0)))
+        total_outstanding: outstanding,
+        total_advance: advance
     };
 };
 
