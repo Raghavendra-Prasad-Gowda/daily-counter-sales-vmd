@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import api from '../api/axios';
-import { Plus, Edit2, Archive, Search, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Plus, Edit2, Archive, Search } from 'lucide-react';
 import Notification from '../components/Notification';
 import ConfirmationModal from '../components/ConfirmationModal';
 import Modal from '../components/Modal';
@@ -9,6 +9,7 @@ import PageHeader from '../components/PageHeader';
 import BusyOverlay from '../components/BusyOverlay';
 import { errorMessage } from '../utils/apiError';
 import { FIELD_CLASS } from '../utils/formStyles';
+import TablePager from '../components/TablePager';
 
 const Categories = () => {
     const [categories, setCategories] = useState([]);
@@ -154,35 +155,8 @@ const Categories = () => {
                 </div>
             </div>
 
-            {/* Pagination Controls */}
             {filteredCategories.length > 0 && (
-                <div className="bg-white rounded-lg shadow-sm border border-gray-200 px-6 py-3 flex items-center justify-between">
-                    <div className="text-sm text-gray-700">
-                        Showing <span className="font-medium">{startIndex + 1}</span> to <span className="font-medium">{endIndex}</span> of{' '}
-                        <span className="font-medium">{filteredCategories.length}</span> results
-                    </div>
-                    <div className="flex items-center gap-2">
-                        <button
-                            onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
-                            disabled={currentPage === 1}
-                            className="flex items-center gap-1 px-3 py-1.5 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-md hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
-                        >
-                            <ChevronLeft className="w-4 h-4" />
-                            Previous
-                        </button>
-                        <span className="text-sm text-gray-700">
-                            Page <span className="font-medium">{currentPage}</span> of <span className="font-medium">{totalPages}</span>
-                        </span>
-                        <button
-                            onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
-                            disabled={currentPage === totalPages}
-                            className="flex items-center gap-1 px-3 py-1.5 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-md hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
-                        >
-                            Next
-                            <ChevronRight className="w-4 h-4" />
-                        </button>
-                    </div>
-                </div>
+                <TablePager from={startIndex} to={endIndex} total={filteredCategories.length} page={currentPage} totalPages={totalPages} onPage={setCurrentPage} />
             )}
 
             <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">

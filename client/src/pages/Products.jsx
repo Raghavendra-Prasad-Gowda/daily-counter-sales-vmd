@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import api from '../api/axios';
-import { Plus, Edit2, Archive, Search, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Plus, Edit2, Archive, Search } from 'lucide-react';
 import Notification from '../components/Notification';
 import ConfirmationModal from '../components/ConfirmationModal';
 import Modal from '../components/Modal';
@@ -9,6 +9,8 @@ import PageHeader from '../components/PageHeader';
 import BusyOverlay from '../components/BusyOverlay';
 import { errorMessage } from '../utils/apiError';
 import { FIELD_CLASS } from '../utils/formStyles';
+import TablePager from '../components/TablePager';
+import { paginateGroups } from '../utils/paginateGroups';
 
 const Products = () => {
     const [products, setProducts] = useState([]);
@@ -158,39 +160,8 @@ const Products = () => {
             return [name, sortedProducts];
         });
 
-    // Category-aware pagination: keep categories together
-    const categoryEntries = sortedCategoryEntries;
-    const pages = [];
-    let currentPageItems = [];
-    let currentPageProductCount = 0;
-
-    categoryEntries.forEach(([categoryName, categoryProducts]) => {
-        const categorySize = categoryProducts.length;
-
-        // If adding this category exceeds page size and current page is not empty
-        if (currentPageProductCount + categorySize > itemsPerPage && currentPageProductCount > 0) {
-            // Start new page
-            pages.push(currentPageItems);
-            currentPageItems = [];
-            currentPageProductCount = 0;
-        }
-
-        // Add category to current page
-        currentPageItems.push([categoryName, categoryProducts]);
-        currentPageProductCount += categorySize;
-    });
-
-    // Add last page if not empty
-    if (currentPageItems.length > 0) {
-        pages.push(currentPageItems);
-    }
-
-    const totalPages = pages.length || 1;
-    const paginatedCategories = pages[currentPage - 1] || [];
-    const startIndex = pages.slice(0, currentPage - 1).reduce((sum, page) =>
-        sum + page.reduce((acc, [, prods]) => acc + prods.length, 0), 0
-    );
-    const endIndex = startIndex + (paginatedCategories.reduce((acc, [, prods]) => acc + prods.length, 0));
+    const { shown: paginatedCategories, totalPages, from: startIndex, to: endIndex } =
+        paginateGroups(sortedCategoryEntries, currentPage, itemsPerPage);
 
     return (
         <div className="space-y-6">
@@ -227,35 +198,8 @@ const Products = () => {
                 </div>
             </div>
 
-            {/* Pagination Controls */}
             {filteredProducts.length > 0 && (
-                <div className="bg-white rounded-lg shadow-sm border border-gray-200 px-6 py-3 flex items-center justify-between">
-                    <div className="text-sm text-gray-700">
-                        Showing <span className="font-medium">{startIndex + 1}</span> to <span className="font-medium">{endIndex}</span> of{' '}
-                        <span className="font-medium">{filteredProducts.length}</span> results
-                    </div>
-                    <div className="flex items-center gap-2">
-                        <button
-                            onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
-                            disabled={currentPage === 1}
-                            className="flex items-center gap-1 px-3 py-1.5 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-md hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
-                        >
-                            <ChevronLeft className="w-4 h-4" />
-                            Previous
-                        </button>
-                        <span className="text-sm text-gray-700">
-                            Page <span className="font-medium">{currentPage}</span> of <span className="font-medium">{totalPages}</span>
-                        </span>
-                        <button
-                            onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
-                            disabled={currentPage === totalPages}
-                            className="flex items-center gap-1 px-3 py-1.5 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-md hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
-                        >
-                            Next
-                            <ChevronRight className="w-4 h-4" />
-                        </button>
-                    </div>
-                </div>
+                <TablePager from={startIndex} to={endIndex} total={filteredProducts.length} page={currentPage} totalPages={totalPages} onPage={setCurrentPage} />
             )}
 
             <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
