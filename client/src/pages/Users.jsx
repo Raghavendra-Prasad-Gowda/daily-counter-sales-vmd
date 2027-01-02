@@ -1,25 +1,22 @@
 import { useState, useEffect } from 'react';
 import api from '../api/axios';
-import { UserPlus, Trash2, Plus, Pencil, Key, X, Shield, ShieldCheck, Search } from 'lucide-react';
+import { Plus, Search } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import Notification from '../components/Notification';
 import ConfirmationModal from '../components/ConfirmationModal';
-import { MIN_PASSWORD_LENGTH } from '../utils/constants';
-import Modal from '../components/Modal';
-import ModalActions from '../components/ModalActions';
 import PageHeader from '../components/PageHeader';
-import { formatShortDate } from '../utils/dateUtils';
 import BusyOverlay from '../components/BusyOverlay';
-import { errorMessage } from '../utils/apiError';
-import { FIELD_CLASS } from '../utils/formStyles';
 import TablePager from '../components/TablePager';
+import UserTable from '../components/users/UserTable';
+import UserFormModal from '../components/users/UserFormModal';
+import ResetPasswordModal from '../components/users/ResetPasswordModal';
+import { errorMessage } from '../utils/apiError';
 
 const Users = () => {
     const { user: currentUser } = useAuth();
     const [users, setUsers] = useState([]);
     const [shifts, setShifts] = useState([]);
     const [isModalOpen, setIsModalOpen] = useState(false);
-    const [isResetModalOpen, setIsResetModalOpen] = useState(false);
     const [editingUser, setEditingUser] = useState(null);
     const [notification, setNotification] = useState(null);
     const [confirmation, setConfirmation] = useState({ isOpen: false });
@@ -37,10 +34,7 @@ const Users = () => {
         is_active: true
     });
 
-    const [resetPasswordData, setResetPasswordData] = useState({
-        userId: null,
-        password: ''
-    });
+    const [resetUserId, setResetUserId] = useState(null);
 
     // Super admin forcing/lifting the MFA requirement on another admin.
     const handleToggleMfaRequired = (user) => {
@@ -118,11 +112,6 @@ const Users = () => {
         setIsModalOpen(true);
     };
 
-    const handleOpenResetModal = (user) => {
-        setResetPasswordData({ userId: user.id, password: '' });
-        setIsResetModalOpen(true);
-    };
-
     const handleSubmit = async (e) => {
         e.preventDefault();
         setSubmitting(true);
@@ -157,15 +146,11 @@ const Users = () => {
         }
     };
 
-    const handleResetPasswordSubmit = async (e) => {
-        e.preventDefault();
+    const handleResetPassword = async (password) => {
         setSubmitting(true);
         try {
-            await api.post(`/api/users/${resetPasswordData.userId}/reset-password`, {
-                password: resetPasswordData.password
-            });
-            setIsResetModalOpen(false);
-            setResetPasswordData({ userId: null, password: '' });
+            await api.post(`/api/users/${resetUserId}/reset-password`, { password });
+            setResetUserId(null);
             setNotification({ type: 'success', message: 'Password reset successfully' });
         } catch (error) {
             setNotification({ type: 'error', message: errorMessage(error, 'Failed to reset password') });
@@ -197,9 +182,6 @@ const Users = () => {
             setSubmitting(false);
         }
     };
-
-    // The server refuses to deactivate a super admin until they are changed to Admin
-    const mustStayActive = Boolean(editingUser?.is_active) && formData.role === 'super_admin';
 
     // Filter and paginate users
     const filteredUsers = users.filter(user => {
@@ -251,253 +233,16 @@ const Users = () => {
                 <TablePager from={startIndex} to={endIndex} total={filteredUsers.length} page={currentPage} totalPages={totalPages} onPage={setCurrentPage} />
             )}
 
-            <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-x-auto">
-                <table className="min-w-full divide-y divide-gray-200">
-                    <thead className="bg-blue-50 border-b border-blue-100">
-                        <tr>
-                            <th className="px-6 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide">Username</th>
-                            <th className="px-6 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide">Mobile</th>
-                            <th className="px-6 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide">Role</th>
-                            <th className="px-6 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide">Shift</th>
-                            <th className="px-6 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide">Status</th>
-                            <th className="px-6 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide">MFA</th>
-                            <th className="px-6 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide">Created At</th>
-                            <th className="px-6 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide">Actions</th>
-                        </tr>
-                    </thead>
-                    <tbody className="bg-white divide-y divide-gray-200">
-                        {paginatedUsers.map((user) => (
-                            <tr key={user.id} className="hover:bg-gray-50">
-                                <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900 text-center">{user.username}</td>
-                                <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 text-center">{user.mobile}</td>
-                                <td className="px-6 py-4 whitespace-nowrap text-center">
-                                    <div className="flex items-center justify-center gap-2">
-                                        <span className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${user.role === 'admin'
-                                            ? 'bg-purple-100 text-purple-800'
-                                            : user.role === 'salesperson'
-                                                ? 'bg-blue-100 text-blue-800'
-                                                : 'bg-green-100 text-green-800'
-                                            }`}>
-                                            {user.is_super_admin ? 'Super Admin' : user.role === 'salesperson' ? 'Salesperson' : 'Admin'}
-                                        </span>
-                                        {user.is_super_admin && (
-                                            <Shield className="w-4 h-4 text-yellow-500" title="Super Admin" />
-                                        )}
-                                    </div>
-                                </td>
-                                <td className="px-6 py-4 whitespace-nowrap text-center">
-                                    {user.shift ? (
-                                        <span className="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-blue-100 text-blue-800">
-                                            {user.shift.name} ({user.shift.login_time})
-                                        </span>
-                                    ) : (
-                                        <span className="text-xs text-gray-400">—</span>
-                                    )}
-                                </td>
-                                <td className="px-6 py-4 whitespace-nowrap text-center">
-                                    <span className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${user.is_active ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'
-                                        }`}>
-                                        {user.is_active ? 'Active' : 'Inactive'}
-                                    </span>
-                                </td>
-                                <td className="px-6 py-4 whitespace-nowrap text-center">
-                                    {user.role === 'admin' ? (
-                                        <span className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${user.mfa_enabled
-                                            ? 'bg-green-100 text-green-800'
-                                            : user.mfa_required ? 'bg-amber-100 text-amber-800' : 'bg-gray-100 text-gray-600'
-                                            }`}>
-                                            {user.mfa_enabled ? 'On' : user.mfa_required ? 'Required' : 'Off'}
-                                        </span>
-                                    ) : (
-                                        <span className="text-xs text-gray-400">—</span>
-                                    )}
-                                </td>
-                                <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 text-center">
-                                    {formatShortDate(user.created_at)}
-                                </td>
-                                <td className="px-6 py-4 whitespace-nowrap text-center text-sm font-medium">
-                                    {/* Admin accounts are managed by super admins only */}
-                                    {!currentUser?.isSuperAdmin && user.role === 'admin' ? (
-                                        <span className="text-xs text-gray-400">Super admin only</span>
-                                    ) : (
-                                        <div className="flex justify-center space-x-2">
-                                            <button
-                                                onClick={() => handleOpenEditModal(user)}
-                                                className="text-blue-600 hover:text-blue-900"
-                                                title="Edit User"
-                                            >
-                                                <Pencil className="w-4 h-4" />
-                                            </button>
-                                            <button
-                                                onClick={() => handleOpenResetModal(user)}
-                                                className="text-yellow-600 hover:text-yellow-900"
-                                                title="Reset Password"
-                                            >
-                                                <Key className="w-4 h-4" />
-                                            </button>
-                                            {currentUser?.isSuperAdmin && user.role === 'admin' && (
-                                                <button
-                                                    onClick={() => handleToggleMfaRequired(user)}
-                                                    className={user.mfa_required ? 'text-green-600 hover:text-green-900' : 'text-gray-500 hover:text-gray-800'}
-                                                    title={user.mfa_required ? `Stop requiring MFA for ${user.username}` : `Require MFA for ${user.username}`}
-                                                >
-                                                    <ShieldCheck className="w-4 h-4" />
-                                                </button>
-                                            )}
-                                            <button
-                                                onClick={() => handleDeleteClick(user)}
-                                                className={`${user.is_super_admin
-                                                    ? 'text-gray-400 cursor-not-allowed'
-                                                    : 'text-red-600 hover:text-red-900'
-                                                    }`}
-                                                disabled={user.is_super_admin}
-                                                title={user.is_super_admin ? "Cannot delete super admin users" : "Delete User"}
-                                            >
-                                                <Trash2 className="w-4 h-4" />
-                                            </button>
-                                        </div>
-                                    )}
-                                </td>
-                            </tr>
-                        ))}
-                    </tbody>
-                </table>
-            </div>
+            <UserTable users={paginatedUsers} currentUser={currentUser} onEdit={handleOpenEditModal}
+                onResetPassword={(user) => setResetUserId(user.id)} onToggleMfa={handleToggleMfaRequired} onDelete={handleDeleteClick} />
 
-            {/* Create/Edit User Modal */}
             {isModalOpen && (
-                <Modal title={editingUser ? 'Edit User' : 'Add New User'} onClose={() => setIsModalOpen(false)}>
-                    <form onSubmit={handleSubmit} className="space-y-4">
-                            <div>
-                                <label className="block text-sm font-medium text-gray-700">Username</label>
-                                <input
-                                    type="text"
-                                    value={formData.username}
-                                    onChange={e => setFormData({ ...formData, username: e.target.value })}
-                                    className={FIELD_CLASS}
-                                    required
-                                />
-                            </div>
-                            <div>
-                                <label className="block text-sm font-medium text-gray-700">Mobile Number</label>
-                                <input
-                                    type="tel"
-                                    value={formData.mobile}
-                                    onChange={e => setFormData({ ...formData, mobile: e.target.value })}
-                                    className={FIELD_CLASS}
-                                />
-                            </div>
-                            {!editingUser && (
-                                <div>
-                                    <label className="block text-sm font-medium text-gray-700">Password</label>
-                                    <input
-                                        type="password"
-                                        value={formData.password}
-                                        onChange={e => setFormData({ ...formData, password: e.target.value })}
-                                        className={FIELD_CLASS}
-                                        required
-                                        minLength={MIN_PASSWORD_LENGTH}
-                                    />
-                                </div>
-                            )}
-                            <div>
-                                <label className="block text-sm font-medium text-gray-700">Role</label>
-                                <select
-                                    value={formData.role}
-                                    onChange={e => setFormData({ ...formData, role: e.target.value })}
-                                    className={`${FIELD_CLASS} disabled:bg-gray-100`}
-                                >
-                                    {/* Salesperson option - available to both admin and super admin (a super admin must go via Admin first) */}
-                                    {!editingUser?.is_super_admin && <option value="salesperson">Salesperson</option>}
-
-                                    {/* Admin option - only for super admins */}
-                                    {currentUser?.isSuperAdmin && (
-                                        <option value="admin">Admin</option>
-                                    )}
-
-                                    {/* Super Admin option - only for super admins */}
-                                    {currentUser?.isSuperAdmin && (
-                                        <option value="super_admin">Super Admin</option>
-                                    )}
-                                </select>
-                                {editingUser?.is_super_admin && formData.role === 'admin' && (
-                                    <p role="alert" className="mt-1 text-xs font-medium text-amber-700">
-                                        {editingUser.username} will lose super admin rights as soon as you save: Audit Logs, MFA settings, creating admins and backdating rates.
-                                    </p>
-                                )}
-                                {editingUser?.is_super_admin && formData.role !== 'admin' && (
-                                    <p className="mt-1 text-xs text-gray-500">Choose Admin to remove this person's super admin rights.</p>
-                                )}
-                                {!currentUser?.isSuperAdmin && (
-                                    <p className="mt-1 text-xs text-gray-500">
-                                        You can only create salesperson users. Only super admins can create admin users.
-                                    </p>
-                                )}
-                                {currentUser?.isSuperAdmin && (
-                                    <p className="mt-1 text-xs text-blue-600">
-                                        As a super admin, you can create super admin, admin and salesperson users.
-                                    </p>
-                                )}
-                            </div>
-                            {formData.role === 'salesperson' && (
-                                <div>
-                                    <label className="block text-sm font-medium text-gray-700">Shift Assignment</label>
-                                    <select
-                                        value={formData.shift_id}
-                                        onChange={e => setFormData({ ...formData, shift_id: e.target.value })}
-                                        className={FIELD_CLASS}
-                                    >
-                                        <option value="">— No shift assigned —</option>
-                                        {shifts.map(shift => (
-                                            <option key={shift.id} value={shift.id}>
-                                                {shift.name} ({shift.login_time})
-                                            </option>
-                                        ))}
-                                    </select>
-                                </div>
-                            )}
-                            {editingUser && (
-                                <div className="flex items-center">
-                                    <input
-                                        type="checkbox"
-                                        id="is_active"
-                                        checked={formData.is_active}
-                                        disabled={mustStayActive}
-                                        onChange={e => setFormData({ ...formData, is_active: e.target.checked })}
-                                        className="h-4 w-4 text-blue-600 focus:ring-blue-500 border-gray-300 rounded"
-                                    />
-                                    <label htmlFor="is_active" className="ml-2 block text-sm text-gray-900">
-                                        Active Account
-                                    </label>
-                                    {mustStayActive && (
-                                        <span className="ml-2 text-xs text-gray-500">Change to Admin to deactivate</span>
-                                    )}
-                                </div>
-                            )}
-                            <ModalActions onCancel={() => setIsModalOpen(false)} disabled={submitting} submitLabel={editingUser ? 'Update User' : 'Create User'} />
-                        </form>
-                </Modal>
+                <UserFormModal editingUser={editingUser} formData={formData} setFormData={setFormData} shifts={shifts}
+                    currentUser={currentUser} submitting={submitting} onSubmit={handleSubmit} onClose={() => setIsModalOpen(false)} />
             )}
 
-            {/* Reset Password Modal */}
-            {isResetModalOpen && (
-                <Modal title="Reset Password" onClose={() => setIsResetModalOpen(false)}>
-                    <form onSubmit={handleResetPasswordSubmit} className="space-y-4">
-                            <div>
-                                <label className="block text-sm font-medium text-gray-700">New Password</label>
-                                <input
-                                    type="password"
-                                    value={resetPasswordData.password}
-                                    onChange={e => setResetPasswordData({ ...resetPasswordData, password: e.target.value })}
-                                    className={FIELD_CLASS}
-                                    required
-                                    minLength={MIN_PASSWORD_LENGTH}
-                                    placeholder="Enter new password"
-                                />
-                            </div>
-                            <ModalActions onCancel={() => setIsResetModalOpen(false)} disabled={submitting} submitLabel="Reset Password" />
-                        </form>
-                </Modal>
+            {resetUserId !== null && (
+                <ResetPasswordModal submitting={submitting} onSubmit={handleResetPassword} onClose={() => setResetUserId(null)} />
             )}
 
             {notification && (
