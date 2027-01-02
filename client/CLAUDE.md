@@ -34,14 +34,20 @@ src/
 │   └── SalesCredit, SalesDailySummary, SalesCreditReport          # salesperson credit
 │
 ├── components/             # Reusable UI components
-│   ├── Layout, ErrorBoundary, PageHeader, Modal, ModalActions, ConfirmationModal, Notification, PageLoader, InlineLoader, VersionTag
-│   ├── InventoryForm, SortableComponents, ProductPicker, DateRangePicker, Pagination
+│   ├── Layout, ErrorBoundary, PageHeader, Modal, ModalActions, ConfirmationModal, Notification, PageLoader, InlineLoader, BusyOverlay, VersionTag
+│   ├── InventoryForm, SortableComponents, ProductPicker, DateRangePicker, Pagination, TablePager, SearchBox
 │   ├── CustomerLedgerPanel, LedgerFilters, BulkItemsSheet, ResetBalancesModal
 │   ├── CustomerCreditReport, CustomerStatementReport
-│   └── MfaSettings, MfaManualKey
+│   ├── MfaSettings, MfaManualKey
+│   └── aggregated/ audit/ breakdown/ bulk/ catalog/ creditReport/ customers/ daily/ dailySummary/
+│       layout/ ledger/ login/ reports/ settings/ stock/ users/     # the parts of one screen each
+│
+├── hooks/                  # useStockSheet, useLayoutEditor, useSheetLocks, useCustomerReorder, useReport
 │
 └── utils/                  # dateUtils (ALWAYS), sheetFormat, constants, balance, ledgerFilters, creditLock,
-                            # fetchAllPages, appVersion, device, errorReporting, useLatestRequest
+                            # fetchAllPages, appVersion, device, errorReporting, useLatestRequest,
+                            # apiError, formStyles, paginateGroups, auditLabels,
+                            # stockMath, ledgerEntry, bulkEntry, breakdownMath, reportGroups, creditReportMath
 ```
 
 ---
@@ -181,6 +187,10 @@ formatDateDisplay('2026-04-03')  // → "Friday, April 3, 2026"
 ---
 
 ## 6. Component Patterns
+
+**Where code goes:** a page in `pages/` holds the state, the requests and the handlers; its table, dialogs and toolbars are components in a folder under `components/` named after the screen. Sums and payload building are plain functions in `utils/`; state shared by several effects is a hook in `hooks/`. ESLint warns past 150 lines per function, 400 per file or complexity 20 — split instead of adding to a file that already warns.
+
+**Shared pieces, do not rewrite them:** `BusyOverlay` (saving), `errorMessage(err, fallback)` from `utils/apiError.js`, `FIELD_CLASS` from `utils/formStyles.js` (dialog fields), `TablePager` with `paginateGroups()`, `SearchBox`.
 
 ### 6.1 Page-Level Loading & Error Pattern
 

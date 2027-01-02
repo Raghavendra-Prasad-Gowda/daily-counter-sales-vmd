@@ -52,8 +52,9 @@ daily-counter-sales-vmd/
 │   │                                  # inventory, inventory-lock, mfa, products, rates, reports, sales-credit,
 │   │                                  # settings, shift, shift-lock, users
 │   ├── routes/                        # 15 thin route files (incl. client-errors, mfa, customers, sales-credit)
-│   ├── services/                      # autoLock, bulkEntry, creditReport, customerLedger, dailySummary,
-│   │                                  # dailyTotals, mfa
+│   ├── services/                      # autoLock, bulkEntry, creditReport, customerLedger, customerList,
+│   │                                  # dailySummary, dailyTotals, mfa, openingStock, salesReport,
+│   │                                  # shiftStock, stockEntry, stockView
 │   ├── middleware/                    # auth.middleware, csrf.middleware, asyncHandler
 │   ├── utils/                         # validate, indiaDate, AppError, constants, calculations, ratesHelper,
 │   │                                  # customerLedger, ledgerFilters, pagination, auditLog, auditLine,
@@ -73,7 +74,8 @@ daily-counter-sales-vmd/
     │   ├── context/AuthContext.jsx    # Global auth state — useAuth()
     │   ├── api/axios.js               # Shared Axios instance with JWT interceptors
     │   ├── pages/                     # Route-level pages (client/CLAUDE.md §2)
-    │   ├── components/                # Reusable UI components
+    │   ├── components/                # Shared UI, plus one folder of parts per screen
+    │   ├── hooks/                     # State shared by several effects (stock sheet, sheet locks, report loading)
     │   └── utils/                     # dateUtils (India time — ALWAYS), sheetFormat, balance, ledgerFilters, creditLock, ...
     └── automation-ui/                 # Live UI suite (own CLAUDE.md)
 ```
@@ -349,6 +351,7 @@ npm run dev                    # http://localhost:5173
 ### Run Tests
 ```bash
 cd server
+npm run lint                   # ESLint (the client has the same script); size and complexity are warnings
 npm test                       # Playwright API tests (mock Prisma), sequential, single worker
 npm run test:coverage          # same, with the c8 coverage gate used in CI
 
@@ -440,7 +443,9 @@ Supabase (PostgreSQL)
 | `server/utils/constants.js` | `SYSTEM_USER_ID`, `JWT_EXPIRES_IN`, `AUTO_LOCK_HOUR`, etc. |
 | `server/lib/prisma.js` | Prisma singleton — always import this |
 | `server/config/logger.js` | Winston logger — use instead of `console.log` |
-| `server/controllers/inventory.controller.js` | Core domain logic: shift stock entry and opening-stock propagation |
+| `server/controllers/inventory.controller.js` | Stock endpoints: validate, call a service, answer |
+| `server/services/stockEntryService.js` + `stockViewService.js` + `shiftStock.js` | Core domain logic: saving and reading a shift's stock, and which columns each shift writes |
+| `server/services/openingStockService.js` | Opening stock: propagation to the next day, and what each shift starts with |
 | `server/controllers/inventory-lock.controller.js` | Day-level lock + auto-lock logic |
 | `server/controllers/customers.controller.js` | Admin-only customer credit ledger (balance = SUM of `signed_amount`, negative = advance from a confirmed excess payment; every entry is corrected by edit or delete, audited; no reversals) |
 | `server/controllers/sales-credit.controller.js` + `routes/sales-credit.routes.js` | Salesperson customer credit: read customers/ledger, create credit/payment entries (today by default, overpayment kept as advance, closed once the shift or day is locked) and edit/delete their own (today's, or an admin-unlocked date); guarded by `isSalesperson` |
@@ -462,7 +467,7 @@ Supabase (PostgreSQL)
 | `client/src/api/axios.js` | Shared Axios instance with JWT interceptors |
 | `client/src/utils/dateUtils.js` | India timezone date helpers |
 | `client/src/components/Layout.jsx` | App shell, sidebar nav, role-based menu |
-| `client/src/components/InventoryForm.jsx` | Core stock entry form |
+| `client/src/components/InventoryForm.jsx` | Core stock entry form; state in `hooks/useStockSheet.js`, sums in `utils/stockMath.js`, table in `components/stock/` |
 | `client/src/components/PageHeader.jsx` · `Modal.jsx` · `ModalActions.jsx` | The one page heading and dialog design; table look lives in `client/src/index.css` |
 | `client/src/pages/Customers.jsx` | Customer Credit split view: collapsible customer list (search, All/Pending/Cleared) + the open customer's ledger |
 | `client/src/components/CustomerLedgerPanel.jsx` | One customer's balance, Record Payment / Add Credit and ledger — used by the split view and `/customers/:id` |

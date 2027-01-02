@@ -134,6 +134,10 @@ module.exports.lockDay = asyncHandler(async (req, res) => {
 
 ---
 
+**Where code goes:** controllers validate, call and answer. Anything longer lives in `services/`: stock (`shiftStock`, `openingStockService`, `stockEntryService`, `stockViewService`), reports (`salesReportService`, `creditReportService`, `dailySummaryService`), customers (`customerListService`, `customerLedgerService`, `bulkEntryService`), plus `autoLockService`, `dailyTotals` and `mfaService`. `npm run lint` must pass; it warns past complexity 20, 100 lines per function or 400 per file.
+
+---
+
 ## 6. Validation (`utils/validate.js`)
 
 ### `validate(schema, req, res)`
@@ -394,7 +398,7 @@ Pagination contract (`utils/pagination.js`, same as audit logs): 1-based `page`,
 
 ## 9. Core Business Logic
 
-### 9.1 Shift → Column Mapping (`inventory.controller.js`)
+### 9.1 Shift → Column Mapping (`services/shiftStock.js`)
 ```js
 function shiftStockField(displayOrder) {
     if (displayOrder === 1) return 'stock_5am';     // Morning
@@ -408,7 +412,7 @@ function shiftStockField(displayOrder) {
 - Only the last (Evening) shift's `night_stock` propagates to next day's opening stock; earlier shifts' `night_stock` is the hand-off to the next shift
 
 ### 9.2 Opening Stock Propagation
-Function: `propagateOpeningStockFromLastShift(date)` in `inventory.controller.js`
+Function: `propagateOpeningStockFromLastShift(date)` in `services/openingStockService.js`
 
 Trigger: Called when `POST /api/inventory/lock/:date` OR when last shift submits with `finalize=true`
 
@@ -426,7 +430,7 @@ Algorithm:
 **Atomicity:** The lock upsert + propagation upserts run in a single `prisma.$transaction`. Failure rolls back entirely.
 
 ### 9.3 Opening Stock Computation for Earlier Shifts
-Function: `computeOpeningStockMap(targetDate, shift)` in `inventory.controller.js`
+Function: `computeOpeningStockMap(targetDate, shift)` in `services/openingStockService.js`
 
 - **Morning shift (display_order = 1):** Opening stock from system row (previous day's propagation)
 - **Later shifts:** Opening stock = previous shift's `night_stock` (only if previous shift is locked/finalized)
@@ -538,7 +542,7 @@ On when `SLACK_ERROR_ALERTS_ENABLED=true` and `SLACK_ALERT_WEBHOOK_URL` (or `SLA
 
 - **Every 4xx and 5xx response**, with masked bodies. A repeat of the same status, method and route within 5 minutes is counted and sent as one follow-up; 4xx cards are capped at 20 a minute.
 - **Server started / stopping**, and **frontend crashes** (at most 10 a minute).
-- **Risky changes** (`utils/riskAlerts.js`): accounts and MFA, settings, prices, removed products and categories, reopened past days and shifts, deleted customers, balance resets, deleted credit entries and edits to their amount or date. `utils/auditLine.js` checks every audit record; inside `auditedTransaction()` the card is held until commit. Stock saves have no audit record, so `inventory.controller.js` calls `savedStock()` / `flagStockSave()`: more left than available on submit, received stock wiped or more than halved, or stock changed for a date before yesterday. Also: a new credit / payment dated before yesterday, of ₹5000 or more (`LARGE_AMOUNT_ALERT` changes the limit, 0 turns it off) or above what was owed; a selling price below cost; 5 failed sign-ins (password or MFA) on one account within 10 minutes, or any attempt on a deactivated account (counted in memory, so a restart resets it); and shifts not submitted when yesterday is auto-locked. More than 3 cards of one kind from one save (bulk entry) are sent as one card listing them (`groupRisks`).
+- **Risky changes** (`utils/riskAlerts.js`): accounts and MFA, settings, prices, removed products and categories, reopened past days and shifts, deleted customers, balance resets, deleted credit entries and edits to their amount or date. `utils/auditLine.js` checks every audit record; inside `auditedTransaction()` the card is held until commit. Stock saves have no audit record, so `services/stockEntryService.js` calls `savedStock()` / `flagStockSave()`: more left than available on submit, received stock wiped or more than halved, or stock changed for a date before yesterday. Also: a new credit / payment dated before yesterday, of ₹5000 or more (`LARGE_AMOUNT_ALERT` changes the limit, 0 turns it off) or above what was owed; a selling price below cost; 5 failed sign-ins (password or MFA) on one account within 10 minutes, or any attempt on a deactivated account (counted in memory, so a restart resets it); and shifts not submitted when yesterday is auto-locked. More than 3 cards of one kind from one save (bulk entry) are sent as one card listing them (`groupRisks`).
 
 A card never delays or fails a request. Set `GRAFANA_DASHBOARD_URL` to link each card to the dashboard.
 
