@@ -2,15 +2,15 @@ import { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../api/axios';
 import { useLatestRequest } from '../utils/useLatestRequest';
-import { ArrowLeft, BookOpen } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 import Notification from '../components/Notification';
-import InlineLoader from '../components/InlineLoader';
 import Pagination from '../components/Pagination';
-import { formatRupees } from '../utils/constants';
-import { balanceTextClass, formatBalance } from '../utils/balance';
 import { getIndiaDate, formatDateDisplay, formatShortDate } from '../utils/dateUtils';
 import PageHeader from '../components/PageHeader';
 import { errorMessage } from '../utils/apiError';
+import SummaryDate from '../components/dailySummary/SummaryDate';
+import SummaryCards from '../components/dailySummary/SummaryCards';
+import SummaryTable from '../components/dailySummary/SummaryTable';
 
 const EMPTY_SUMMARY = {
     rows: [],
@@ -28,12 +28,6 @@ const VIEWS = [
     { value: 'credit', label: 'Credit given' },
     { value: 'recovery', label: 'Recovered' },
 ];
-const MODE_LABELS = { CASH: 'Cash', UPI: 'UPI', BANK: 'Bank' };
-const formatProduct = (p) => `${p.name}${p.quantity == null ? '' : ` × ${p.quantity}${p.unit ? ` ${p.unit}` : ''}`}`;
-
-const HEAD = 'px-3 md:px-6 py-3 text-[11px] sm:text-xs font-bold text-blue-800 uppercase tracking-wide align-bottom';
-const CELL = 'px-3 md:px-6 py-3 sm:py-4 text-xs sm:text-sm whitespace-nowrap';
-
 /**
  * Admin-only daily view: for one day (today by default) how much credit was given to and recovered
  * from each customer who had activity, and what each of them owes as of the end of that day.
@@ -83,11 +77,6 @@ const CustomerDailySummary = ({ endpoint = '/api/customers/daily-summary', backT
     };
 
     const changeView = (value) => { setView(value); setPage(1); };
-    const isCredit = view === 'credit';
-    const isRecovery = view === 'recovery';
-    // A salesperson sees no per-customer ledger link (read-only; their ledger lives on the Customer Credit page).
-    const columns = (view ? 6 : 5) - (salesperson ? 1 : 0);
-
     const { rows, totals, total_outstanding: totalOutstanding, total_advance: totalAdvance, pagination } = summary;
 
     return (
@@ -104,52 +93,11 @@ const CustomerDailySummary = ({ endpoint = '/api/customers/daily-summary', backT
             </div>
 
             <PageHeader title="Daily Summary" subtitle={<>{date === today ? 'Today · ' : ''}{formatDateDisplay(date, { timeZone: 'UTC' })}</>}>
-                <div className="flex items-end gap-3">
-                    <div>
-                        <label htmlFor="summary-date" className="block text-xs font-semibold text-gray-600 uppercase tracking-wide">Date</label>
-                        <input
-                            id="summary-date"
-                            type="date"
-                            max={today}
-                            value={date}
-                            // An emptied picker would send no date; keep the last valid one instead. `max` is not
-                            // enforced by every browser (iPad Safari), so a future date becomes today here.
-                            onChange={(e) => {
-                                const value = e.target.value;
-                                if (!value) return;
-                                if (value > today) setNotification({ type: 'info', message: "Future dates can't be selected. Showing today instead." });
-                                setDate(value > today ? today : value);
-                                setPage(1);
-                            }}
-                            className="mt-1 block border border-gray-300 rounded-md shadow-sm p-2 text-sm bg-white"
-                        />
-                    </div>
-                    {date !== today && (
-                        <button type="button" onClick={() => { setDate(today); setPage(1); }}
-                            className="px-3 py-2 text-sm font-medium border border-gray-300 rounded-md text-gray-700 hover:bg-gray-50">
-                            Today
-                        </button>
-                    )}
-                </div>
+                <SummaryDate date={date} today={today} onChange={(value) => { setDate(value); setPage(1); }}
+                    onFutureDate={() => setNotification({ type: 'info', message: "Future dates can't be selected. Showing today instead." })} />
             </PageHeader>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <button type="button" aria-pressed={isCredit} onClick={() => changeView(isCredit ? '' : 'credit')}
-                    className={`text-left bg-white rounded-xl shadow-sm border p-4 md:p-6 hover:bg-red-50/40 ${isCredit ? 'border-red-500 ring-2 ring-red-200' : 'border-gray-200'}`}>
-                    <p className="text-sm font-medium text-gray-500">{labels.credit}</p>
-                    <p className="text-2xl md:text-3xl font-extrabold text-red-600 mt-1">{formatRupees(totals.credit_given)}</p>
-                </button>
-                <button type="button" aria-pressed={isRecovery} onClick={() => changeView(isRecovery ? '' : 'recovery')}
-                    className={`text-left bg-white rounded-xl shadow-sm border p-4 md:p-6 hover:bg-green-50/40 ${isRecovery ? 'border-green-500 ring-2 ring-green-200' : 'border-gray-200'}`}>
-                    <p className="text-sm font-medium text-gray-500">{labels.recovered}</p>
-                    <p className="text-2xl md:text-3xl font-extrabold text-green-600 mt-1">{formatRupees(totals.recovered)}</p>
-                </button>
-                <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4 md:p-6">
-                    <p className="text-sm font-medium text-gray-500">Total outstanding (all customers)</p>
-                    <p className="text-2xl md:text-3xl font-extrabold text-gray-900 mt-1">{formatRupees(totalOutstanding)}</p>
-                    {totalAdvance > 0 && <p className="text-sm font-semibold text-purple-600 mt-1">Advance held {formatRupees(totalAdvance)}</p>}
-                </div>
-            </div>
+            <SummaryCards labels={labels} totals={totals} totalOutstanding={totalOutstanding} totalAdvance={totalAdvance} view={view} onView={changeView} />
 
             <div className="flex gap-2" role="group" aria-label="Summary view">
                 {VIEWS.map(v => (
@@ -160,96 +108,7 @@ const CustomerDailySummary = ({ endpoint = '/api/customers/daily-summary', backT
                 ))}
             </div>
 
-            <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-x-auto">
-                <table className="min-w-full divide-y divide-gray-200">
-                    <thead className="bg-blue-50 border-b border-blue-100">
-                        <tr>
-                            <th className={HEAD}>Customer</th>
-                            {!isRecovery && <th className={HEAD}>{labels.credit}</th>}
-                            {!isCredit && <th className={HEAD}>{labels.recovered}</th>}
-                            {isCredit && <th className={HEAD}>Products</th>}
-                            {isRecovery && <th className={HEAD}>Mode</th>}
-                            {view && <th className={HEAD}>Added by</th>}
-                            <th className={HEAD}>{labels.owes}</th>
-                            {!salesperson && <th className="px-2 sm:px-4 py-3 text-center text-xs font-bold text-blue-800 uppercase tracking-wide align-bottom"><span className="sr-only sm:not-sr-only">Ledger</span></th>}
-                        </tr>
-                    </thead>
-                    <tbody className="divide-y divide-gray-200">
-                        {loading && (
-                            <tr><td colSpan={columns}><InlineLoader message="Loading summary…" /></td></tr>
-                        )}
-                        {!loading && rows.length === 0 && (
-                            <tr><td colSpan={columns} className="px-6 py-8 text-center text-gray-500">
-                                {isCredit ? 'No credit given on this day' : isRecovery ? 'No payments received on this day' : 'No credit given or payments received on this day'}
-                            </td></tr>
-                        )}
-                        {!loading && rows.map((r) => (
-                            <tr key={r.customer_id} className="hover:bg-gray-50">
-                                <td className="px-3 md:px-6 py-3 sm:py-4 text-xs sm:text-sm">
-                                    <div className="font-medium text-gray-900">{r.name}</div>
-                                    {r.mobile && <div className="text-[11px] sm:text-xs text-gray-500">{r.mobile}</div>}
-                                </td>
-                                {!isRecovery && (
-                                    <td className={`${CELL} ${r.credit_given > 0 ? 'font-semibold text-red-600' : 'text-gray-400'}`}>
-                                        {r.credit_given > 0 ? formatRupees(r.credit_given) : '—'}
-                                    </td>
-                                )}
-                                {!isCredit && (
-                                    <td className={`${CELL} ${r.recovered > 0 ? 'font-semibold text-green-600' : 'text-gray-400'}`}>
-                                        {r.recovered > 0 ? formatRupees(r.recovered) : '—'}
-                                    </td>
-                                )}
-                                {isCredit && (
-                                    <td className="px-3 md:px-6 py-3 sm:py-4 text-xs sm:text-sm">
-                                        {(r.products || []).length === 0 ? <span className="text-gray-400">—</span> : (
-                                            <div className="flex flex-wrap gap-1">
-                                                {r.products.map(p => (
-                                                    <span key={p.id} className="px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 text-[11px] sm:text-xs whitespace-nowrap">{formatProduct(p)}</span>
-                                                ))}
-                                            </div>
-                                        )}
-                                    </td>
-                                )}
-                                {isRecovery && (
-                                    <td className="px-3 md:px-6 py-3 sm:py-4 text-xs sm:text-sm text-gray-700 whitespace-nowrap">
-                                        {(r.payment_modes || []).map(m => MODE_LABELS[m] || m).join(', ') || '—'}
-                                    </td>
-                                )}
-                                {view && (
-                                    <td className="px-3 md:px-6 py-3 sm:py-4 text-xs sm:text-sm whitespace-nowrap">
-                                        {(r.added_by || []).length === 0 ? <span className="text-gray-400">—</span> : r.added_by.map(n => (
-                                            <span key={n} className="mr-1 px-2 py-0.5 rounded-full bg-purple-100 text-purple-800 text-[11px] sm:text-xs">{n}</span>
-                                        ))}
-                                    </td>
-                                )}
-                                <td className={`${CELL} font-semibold ${balanceTextClass(r.balance_owed)}`}>
-                                    {formatBalance(r.balance_owed)}
-                                </td>
-                                {!salesperson && <td className="px-2 sm:px-4 py-3 sm:py-4 text-center">
-                                    <Link to={`/customers/${r.customer_id}`} className="inline-flex text-blue-600 hover:text-blue-900"
-                                        title={`Open ledger for ${r.name}`} aria-label={`Open ledger for ${r.name}`}>
-                                        <BookOpen className="w-4 h-4 sm:w-5 sm:h-5" />
-                                    </Link>
-                                </td>}
-                            </tr>
-                        ))}
-                    </tbody>
-                    {!loading && rows.length > 0 && (
-                        <tfoot className="bg-gray-50 border-t-2 border-gray-200">
-                            <tr>
-                                <th scope="row" className="px-3 md:px-6 py-3 text-xs sm:text-sm font-bold text-gray-700">
-                                    Total ({pagination?.total ?? rows.length} {(pagination?.total ?? rows.length) === 1 ? 'customer' : 'customers'})
-                                </th>
-                                {!isRecovery && <td className={`${CELL} py-3 font-bold text-red-600`}>{formatRupees(totals.credit_given)}</td>}
-                                {!isCredit && <td className={`${CELL} py-3 font-bold text-green-600`}>{formatRupees(totals.recovered)}</td>}
-                                {view && <td colSpan="2" />}
-                                <td className={`${CELL} py-3 font-bold text-gray-900`}>{formatRupees(totals.balance_owed)}</td>
-                                {!salesperson && <td />}
-                            </tr>
-                        </tfoot>
-                    )}
-                </table>
-            </div>
+            <SummaryTable rows={rows} totals={totals} pagination={pagination} loading={loading} view={view} salesperson={salesperson} labels={labels} />
 
             {!loading && <Pagination pagination={pagination} onPageChange={setPage} noun="customers" />}
 
