@@ -409,3 +409,23 @@ describe('InventoryForm — layout editor (admin)', () => {
     expect(api.patch).not.toHaveBeenCalled();
   });
 });
+
+// Exact figures for each shift, so a change to how the sheet is added up cannot pass unnoticed.
+describe('InventoryForm — figures by shift', () => {
+  const saved = (flags) => [
+    row(1, { opening_stock: 10, stock_received: 5, stock_3pm_received: 2, route_return: 1, night_stock: 3, ...flags }),
+    row(2, { opening_stock: 4, stock_received: '2.5', night_stock: 1, ...flags }),
+    row(3, { night_stock: '', ...flags }),
+  ];
+
+  it.each([
+    ['Morning', morning, {}, ['14.00', '7.50', '21.50', '4.00', '17.50', '—', '₹765.00'], { amount: 765, profit: 175 }],
+    ['Midday', midday, { has_route_return: true }, ['14.00', '7.50', '2.00', '1.00', '24.50', '4.00', '20.50', '—', '₹915.00'], { amount: 915, profit: 205 }],
+    ['Evening', evening, { is_last_shift: true }, ['14.00', '7.50', '21.50', '4.00', '17.50', '—', '₹765.00'], { amount: 765, profit: 175 }],
+  ])('%s', async (_name, userShift, flags, totals, reported) => {
+    inventoryRows = saved(flags);
+    const { p } = await mount({ userShift });
+    expect(totalsCells().slice(1)).toEqual(totals);
+    expect(p.onTotalCalculated).toHaveBeenLastCalledWith(reported);
+  });
+});
