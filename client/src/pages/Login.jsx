@@ -4,7 +4,9 @@ import { useNavigate } from 'react-router-dom';
 import { AlertCircle } from 'lucide-react';
 import VersionTag from '../components/VersionTag';
 import PageLoader from '../components/PageLoader';
-import MfaManualKey from '../components/MfaManualKey';
+import BackupCodes from '../components/login/BackupCodes';
+import MfaStep from '../components/login/MfaStep';
+import CredentialsForm from '../components/login/CredentialsForm';
 
 const Login = () => {
     const [username, setUsername] = useState('');
@@ -141,116 +143,16 @@ const Login = () => {
                 )}
 
                 {step === 'backup' ? (
-                    <div className="space-y-4">
-                        <p className="text-sm font-semibold text-gray-800">MFA enabled — save your backup codes</p>
-                        <p className="text-sm text-gray-600">
-                            Each code works once if you lose access to your authenticator app. They will not be shown again.
-                        </p>
-                        <ul className="grid grid-cols-2 gap-2 font-mono text-sm bg-gray-50 border border-gray-200 rounded-lg p-3" aria-label="Backup codes">
-                            {backupCodes.map((c) => <li key={c}>{c}</li>)}
-                        </ul>
-                        <button
-                            type="button"
-                            onClick={() => { finishSetup(pendingSession); navigate('/'); }}
-                            className="w-full bg-gradient-to-r from-[#4A90E2] to-[#2C5282] text-white font-semibold py-3 rounded-lg"
-                        >
-                            I've saved my codes — continue
-                        </button>
-                    </div>
+                    <BackupCodes codes={backupCodes} onContinue={() => { finishSetup(pendingSession); navigate('/'); }} />
                 ) : step !== 'credentials' ? (
-                    <form onSubmit={handleMfaSubmit} className="space-y-6">
-                        {step === 'setup' ? (
-                            <div className="space-y-3 text-center">
-                                <p className="text-sm text-gray-600">
-                                    A super admin requires MFA on this account. Scan this QR code with an authenticator app, then enter the 6-digit code.
-                                </p>
-                                {enrollment?.qrCodeDataUrl && (
-                                    <img src={enrollment.qrCodeDataUrl} alt="MFA enrollment QR code" className="mx-auto w-44 h-44 border border-gray-200 rounded-lg" />
-                                )}
-                                <MfaManualKey otpauth={enrollment?.otpauth} />
-                            </div>
-                        ) : (
-                            <p className="text-sm text-gray-600 text-center">
-                                Enter the 6-digit code from your authenticator app, or a backup code.
-                            </p>
-                        )}
-                        <div>
-                            <label htmlFor="mfaCode" className="block text-sm font-medium text-gray-700 mb-1">
-                                {step === 'setup' ? '6-digit code' : 'Authentication code'}
-                            </label>
-                            <input
-                                id="mfaCode"
-                                type="text"
-                                inputMode={step === 'setup' ? 'numeric' : 'text'}
-                                autoComplete="one-time-code"
-                                autoFocus
-                                value={mfaCode}
-                                onChange={(e) => { setMfaCode(e.target.value); setError(''); }}
-                                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none tracking-widest"
-                                placeholder={step === 'setup' ? '123456' : '123456 or XXXXX-XXXXX'}
-                            />
-                        </div>
-                        <button
-                            type="submit"
-                            disabled={!mfaCode || mfaSubmitting}
-                            className="w-full bg-gradient-to-r from-[#4A90E2] to-[#2C5282] text-white font-semibold py-3 rounded-lg disabled:opacity-50"
-                        >
-                            {mfaSubmitting ? 'Verifying…' : step === 'setup' ? 'Enable MFA & Sign In' : 'Verify'}
-                        </button>
-                        <button type="button" onClick={backToCredentials} className="w-full text-sm text-gray-500 hover:text-gray-700">
-                            Back to sign in
-                        </button>
-                    </form>
+                    <MfaStep setup={step === 'setup'} enrollment={enrollment} code={mfaCode}
+                        onCodeChange={(value) => { setMfaCode(value); setError(''); }}
+                        submitting={mfaSubmitting} onSubmit={handleMfaSubmit} onBack={backToCredentials} />
                 ) : (
-                <form
-                    onSubmit={handleSubmit}
-                    className={`space-y-6 ${shake ? 'animate-[shake_0.5s_ease-in-out]' : ''}`}
-                    style={shake ? { animation: 'shake 0.5s ease-in-out' } : {}}
-                >
-                    <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-1">
-                            Username
-                        </label>
-                        <input
-                            type="text"
-                            value={username}
-                            onChange={(e) => { setUsername(e.target.value); setError(''); }}
-                            className={`w-full px-4 py-2 border rounded-lg focus:ring-2 outline-none transition-all ${
-                                error
-                                    ? 'border-red-400 focus:ring-red-400 focus:border-red-400 bg-red-50'
-                                    : 'border-gray-300 focus:ring-blue-500 focus:border-blue-500'
-                            }`}
-                            placeholder="Enter your username"
-                            required
-                        />
-                    </div>
-
-                    <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-1">
-                            Password
-                        </label>
-                        <input
-                            ref={passwordRef}
-                            type="password"
-                            value={password}
-                            onChange={(e) => { setPassword(e.target.value); setError(''); }}
-                            className={`w-full px-4 py-2 border rounded-lg focus:ring-2 outline-none transition-all ${
-                                error
-                                    ? 'border-red-400 focus:ring-red-400 focus:border-red-400 bg-red-50'
-                                    : 'border-gray-300 focus:ring-blue-500 focus:border-blue-500'
-                            }`}
-                            placeholder="Enter your password"
-                            required
-                        />
-                    </div>
-
-                    <button
-                        type="submit"
-                        className="w-full bg-gradient-to-r from-[#4A90E2] to-[#2C5282] hover:from-[#2C5282] hover:to-[#1a3a5c] text-white font-semibold py-3 rounded-lg transition-all shadow-lg hover:shadow-xl"
-                    >
-                        Sign In
-                    </button>
-                </form>
+                    <CredentialsForm username={username} password={password} hasError={Boolean(error)} shake={shake} passwordRef={passwordRef}
+                        onUsername={(value) => { setUsername(value); setError(''); }}
+                        onPassword={(value) => { setPassword(value); setError(''); }}
+                        onSubmit={handleSubmit} />
                 )}
 
                 <VersionTag className="text-center text-blue-100/80 mt-4" />
