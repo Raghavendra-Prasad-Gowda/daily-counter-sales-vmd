@@ -40,6 +40,14 @@ describe('SalesDailySummary', () => {
     expect(screen.queryByRole('link', { name: /View by salesperson/ })).not.toBeInTheDocument();
   });
 
+  it('labels the outstanding figure as the salesperson\'s own, not all customers', async () => {
+    mount();
+    await screen.findByText('A Anil');
+    expect(screen.getByText('Your outstanding')).toBeInTheDocument();
+    expect(screen.getByText('Unpaid from credit you gave')).toBeInTheDocument();
+    expect(screen.queryByText('Total outstanding (all customers)')).not.toBeInTheDocument();
+  });
+
   it('has no ledger column or links, and shows who added entries in the views', async () => {
     mount();
     await screen.findByText('A Anil');

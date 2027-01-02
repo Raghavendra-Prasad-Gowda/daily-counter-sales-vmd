@@ -302,6 +302,22 @@ test.describe('rate limit', () => {
   });
 });
 
+test.describe('GET /api/sales-credit/daily-summary outstanding', () => {
+  const sums = (pairs) => pairs.map(([customer_id, signed_amount]) => ({ customer_id, _sum: { signed_amount } }));
+
+  test('is the caller\'s own unpaid credit, capped at what each customer really owes, with no advance', async ({ request }) => {
+    const m = ctx.mockPrisma;
+    m.customerLedgerEntry.findMany.mockResolvedValue([]);
+    m.customerLedgerEntry.groupBy.mockImplementation(async ({ where }) => (where.created_by
+      // own net: 300 still owed; 500 mostly collected by someone else; only collections (negative)
+      ? sums([[1, 300], [2, 500], [3, -80]])
+      : sums([[1, 1000], [2, 120], [3, 900], [4, -70]])));
+    const body = await (await request.get('/api/sales-credit/daily-summary', { headers: asSales() })).json();
+    expect(body.total_outstanding).toBe(420); // 300 + min(500, 120) + 0
+    expect(body.total_advance).toBe(0);
+  });
+});
+
 test.describe('GET /api/sales-credit/report', () => {
   const entry = (id, type, amount, date, createdBy, extra = {}) => ({
     id, customer_id: 1, type, signed_amount: type === 'PAYMENT' ? -amount : amount, payment_mode: type === 'PAYMENT' ? 'CASH' : null, note: null,

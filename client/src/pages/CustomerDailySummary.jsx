@@ -141,7 +141,8 @@ const CustomerDailySummary = ({ endpoint = '/api/customers/daily-summary', backT
                     <p className="text-2xl md:text-3xl font-extrabold text-green-600 mt-1">{formatRupees(totals.recovered)}</p>
                 </button>
                 <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4 md:p-6">
-                    <p className="text-sm font-medium text-gray-500">Total outstanding (all customers)</p>
+                    <p className="text-sm font-medium text-gray-500">{salesperson ? 'Your outstanding' : 'Total outstanding (all customers)'}</p>
+                    {salesperson && <p className="text-xs text-gray-400">Unpaid from credit you gave</p>}
                     <p className="text-2xl md:text-3xl font-extrabold text-gray-900 mt-1">{formatRupees(totalOutstanding)}</p>
                     {totalAdvance > 0 && <p className="text-sm font-semibold text-purple-600 mt-1">Advance held {formatRupees(totalAdvance)}</p>}
                 </div>

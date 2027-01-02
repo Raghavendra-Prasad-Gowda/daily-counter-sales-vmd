@@ -119,6 +119,7 @@ t.describe('Credit summaries', () => {
     await expect(page).toHaveURL(/\/sales-credit\/daily-summary$/);
     const row = await rowAcrossPages(page, mine.name);
     await expect(row).toContainText('₹90.00');
+    await expect(page.getByText('Your outstanding')).toBeVisible();
     await expect(row.getByRole('link')).toHaveCount(0);
     expect(await (await rowAcrossPages(page, others.name)).count()).toBe(0);
   });

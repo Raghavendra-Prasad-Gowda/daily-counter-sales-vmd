@@ -211,6 +211,18 @@ test.describe('Salesperson daily summary', () => {
     expect((res.body.rows as any[]).some((r) => r.customer_id === theirs.id)).toBe(false);
   });
 
+  test("total outstanding counts only the salesperson's own unpaid credit", async ({ sales, admin, make }) => {
+    const total = async () => (await sales.get('/api/sales-credit/daily-summary')).body.total_outstanding as number;
+    const customer = await make.customer();
+    const before = await total();
+    await admin.post(`/api/customers/${customer.id}/entries`, { type: 'CREDIT_GIVEN', amount: 1000 });
+    expect(await total()).toBeCloseTo(before, 2);
+    await sales.post(url(customer.id), { type: 'CREDIT_GIVEN', amount: 40 });
+    await sales.post(url(customer.id), { type: 'PAYMENT', amount: 10, payment_mode: 'UPI' });
+    expect(await total()).toBeCloseTo(before + 30, 2);
+    expect((await sales.get('/api/sales-credit/daily-summary')).body.total_advance).toBe(0);
+  });
+
   test('views add products / payment modes, and the date rules match the admin summary', async ({ sales, make }) => {
     const customer = await make.customer();
     const product = await make.product();
