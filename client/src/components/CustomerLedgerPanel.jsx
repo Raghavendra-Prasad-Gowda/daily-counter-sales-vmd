@@ -1,43 +1,21 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import api from '../api/axios';
-import { Plus, Wallet, Pencil, Trash2 } from 'lucide-react';
+import { Plus, Wallet } from 'lucide-react';
 import Notification from './Notification';
-import InlineLoader from './InlineLoader';
 import ConfirmationModal from './ConfirmationModal';
-import ProductPicker from './ProductPicker';
 import LedgerFilters from './LedgerFilters';
-import { EMPTY_FILTERS, filtersToParams, countActiveFilters } from '../utils/ledgerFilters';
-import { formatRupees, PAYMENT_MODES } from '../utils/constants';
-import { balanceTextClass, formatBalance } from '../utils/balance';
-import { getIndiaDate, formatShortDate } from '../utils/dateUtils';
-import { fetchAllPages } from '../utils/fetchAllPages';
-import Modal from './Modal';
-import ModalActions from './ModalActions';
 import BusyOverlay from './BusyOverlay';
+import LedgerTable from './ledger/LedgerTable';
+import LedgerEntryModal from './ledger/LedgerEntryModal';
+import { EMPTY_FILTERS, filtersToParams, countActiveFilters } from '../utils/ledgerFilters';
+import { formatRupees } from '../utils/constants';
+import { balanceTextClass } from '../utils/balance';
+import { fetchAllPages } from '../utils/fetchAllPages';
 import { errorMessage } from '../utils/apiError';
-import { FIELD_CLASS } from '../utils/formStyles';
+import { ENTRY_TYPE_LABELS, toPayloadProducts, emptyEntryForm, formFromEntry, amountOwed, excessAmount, pickableProducts } from '../utils/ledgerEntry';
 
 const LEDGER_FETCH_SIZE = 100; // the server's largest page; the whole ledger is read in pages of this size and shown in one scrolling table
 const FILTER_DEBOUNCE_MS = 300;
-
-// Names used in the edit form's title ("Edit Credit") — the table column uses TYPE_LABELS below.
-// Picker rows -> API items; a blank quantity is simply left out (the quantity is optional).
-const toPayloadProducts = (items) => items.map(({ id, quantity }) => (
-    quantity === '' ? { product_id: id } : { product_id: id, quantity: Number(quantity) }
-));
-
-const EDIT_LABELS = {
-    OPENING: 'Opening Balance',
-    CREDIT_GIVEN: 'Credit',
-    PAYMENT: 'Payment',
-};
-
-const TYPE_LABELS = {
-    OPENING: 'Opening balance',
-    CREDIT_GIVEN: 'Credit given',
-    PAYMENT: 'Payment received',
-    REVERSAL: 'Reversal',
-};
 
 // The full ledger of one customer: balance, Record Payment / Add Credit, filters and history.
 // Used on its own page (/customers/:id) and inside the split view on /customers.
@@ -102,19 +80,13 @@ const CustomerLedgerPanel = ({ customerId: id, onChanged }) => {
 
     const openEntryModal = (type) => {
         setEditing(null);
-        setForm({ amount: '', entry_date: getIndiaDate(), payment_mode: 'CASH', note: '', products: [] });
+        setForm(emptyEntryForm());
         setEntryType(type);
     };
 
     const openEditModal = (entry) => {
         setEditing(entry);
-        setForm({
-            amount: String(entry.amount),
-            entry_date: entry.entry_date,
-            payment_mode: entry.payment_mode || 'CASH',
-            note: entry.note || '',
-            products: (entry.products || []).map(p => ({ id: p.id, quantity: p.quantity == null ? '' : String(p.quantity) })),
-        });
+        setForm(formFromEntry(entry));
         setEntryType(entry.type);
     };
 
@@ -140,7 +112,7 @@ const CustomerLedgerPanel = ({ customerId: id, onChanged }) => {
                 await api.put(`/api/customers/${id}/entries/${editing.id}`, changes);
                 closeEntryModal();
                 onChanged?.();
-                setNotification({ type: 'success', message: `${EDIT_LABELS[editing.type]} updated` });
+                setNotification({ type: 'success', message: `${editing.type === 'PAYMENT' ? 'Payment' : editing.type === 'OPENING' ? 'Opening Balance' : 'Credit'} updated` });
                 fetchLedger();
                 return;
             }
@@ -186,25 +158,17 @@ const CustomerLedgerPanel = ({ customerId: id, onChanged }) => {
         setConfirmation({
             isOpen: true,
             title: 'Delete Entry',
-            message: `Delete this ${TYPE_LABELS[entry.type].toLowerCase()} of ${formatRupees(entry.amount)}? The balance owed will go ${goesUp ? 'up' : 'down'} by ${formatRupees(entry.amount)}. This cannot be undone, but it is recorded in the audit log.`,
+            message: `Delete this ${ENTRY_TYPE_LABELS[entry.type].toLowerCase()} of ${formatRupees(entry.amount)}? The balance owed will go ${goesUp ? 'up' : 'down'} by ${formatRupees(entry.amount)}. This cannot be undone, but it is recorded in the audit log.`,
             action: () => deleteEntry(entry),
             isDanger: true
         });
     };
 
-    // Products already on the entry are always selectable, even if the product has been switched off since.
-    // The most a payment can be: everything owed (plus the payment's own amount while editing it).
-    // (Never below 0: a customer holding an advance owes nothing, so every rupee collected is excess.)
-    const fullPayment = entryType === 'PAYMENT' ? Math.max(0, editing ? Number((balance + editing.amount).toFixed(2)) : balance) : undefined;
+    const fullPayment = entryType === 'PAYMENT' ? amountOwed(balance, editing) : undefined;
     // Anything above that is excess: it is saved as an advance automatically (the form just says so).
-    const amountTyped = Number(form.amount);
-    // (Editing a payment without touching its amount adds no new excess, so nothing is announced or sent.)
-    const amountUnchanged = Boolean(editing) && amountTyped === editing.amount;
-    const excess = entryType === 'PAYMENT' && amountTyped > 0 && !amountUnchanged ? Number((amountTyped - fullPayment).toFixed(2)) : 0;
-    const pickerProducts = [...products, ...(editing?.products || []).filter(p => !products.some(x => x.id === p.id))];
+    const excess = entryType === 'PAYMENT' ? excessAmount(form.amount, fullPayment, editing) : 0;
 
     const canAdd = customer?.is_active;
-    const history = entries; // the server returns newest first
 
     return (
         <div className="space-y-6">
@@ -242,148 +206,13 @@ const CustomerLedgerPanel = ({ customerId: id, onChanged }) => {
             <LedgerFilters filters={filters} onChange={setFilters} options={filterOptions}
                 matching={entries.length} total={entriesTotal} />
 
-            <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-auto overscroll-contain max-h-[70vh]" aria-label="Ledger entries" tabIndex={0}>
-                <table className="min-w-full divide-y divide-gray-200">
-                    <thead className="bg-blue-50 border-b border-blue-100 sticky top-0 z-10">
-                        <tr>
-                            <th className="px-1.5 xl:px-4 py-3 text-xs xl:text-sm font-bold text-blue-800 uppercase tracking-wide">Date</th>
-                            <th className="px-1.5 xl:px-4 py-3 text-xs xl:text-sm font-bold text-blue-800 uppercase tracking-wide">Type</th>
-                            <th className="px-1.5 xl:px-4 py-3 text-xs xl:text-sm font-bold text-blue-800 uppercase tracking-wide">Products</th>
-                            <th className="px-1.5 xl:px-4 py-3 text-xs xl:text-sm font-bold text-blue-800 uppercase tracking-wide">Note</th>
-                            <th className="px-1.5 xl:px-4 py-3 text-xs xl:text-sm font-bold text-blue-800 uppercase tracking-wide">Added By</th>
-                            <th className="px-1.5 xl:px-4 py-3 text-xs xl:text-sm font-bold text-blue-800 uppercase tracking-wide">Amount</th>
-                            <th className="px-1.5 xl:px-4 py-3 text-xs xl:text-sm font-bold text-blue-800 uppercase tracking-wide">Balance</th>
-                            <th className="px-1.5 xl:px-4 py-3 text-center text-xs xl:text-sm font-bold text-blue-800 uppercase tracking-wide">Action</th>
-                        </tr>
-                    </thead>
-                    <tbody className="divide-y divide-gray-200">
-                        {loading && history.length === 0 && (
-                            <tr><td colSpan="8"><InlineLoader message="Loading ledger…" /></td></tr>
-                        )}
-                        {!loading && history.length === 0 && (
-                            <tr><td colSpan="8" className="px-6 py-8 text-center text-gray-500">{countActiveFilters(appliedFilters) > 0 ? 'No entries match these filters' : 'No entries yet'}</td></tr>
-                        )}
-                        {history.map((e) => (
-                            <tr key={e.id} className={e.is_reversed || e.type === 'REVERSAL' ? 'bg-gray-50 text-gray-400' : 'hover:bg-gray-50'}>
-                                <td className="px-1.5 xl:px-4 py-3 text-xs xl:text-sm whitespace-nowrap">{formatShortDate(e.entry_date)}</td>
-                                <td className="px-1.5 xl:px-4 py-3 text-xs xl:text-sm xl:whitespace-nowrap">
-                                    {TYPE_LABELS[e.type]}
-                                    {e.payment_mode && <span className="ml-1 text-xs text-gray-500">({e.payment_mode})</span>}
-                                    {e.is_reversed && <span className="ml-2 text-xs font-semibold text-amber-600">Reversed</span>}
-                                </td>
-                                <td className="px-1.5 xl:px-4 py-3 text-xs xl:text-sm">
-                                    {e.products?.length > 0 ? (
-                                        <div className="flex flex-col items-center gap-1 min-w-[5rem] xl:min-w-[8rem]">
-                                            {e.products.map(p => (
-                                                <span key={p.id} className="px-2 py-0.5 text-xs font-medium rounded-full bg-blue-100 text-blue-800 whitespace-nowrap">
-                                                    {p.name}{p.quantity != null && <span className="font-semibold"> × {p.quantity}{p.unit ? ` ${p.unit}` : ''}</span>}
-                                                </span>
-                                            ))}
-                                        </div>
-                                    ) : '—'}
-                                </td>
-                                <td className="px-1.5 xl:px-4 py-3 text-xs xl:text-sm whitespace-pre-wrap break-words max-w-[10rem] xl:max-w-xs">{e.note || '—'}</td>
-                                <td className="px-1.5 xl:px-4 py-3 text-xs xl:text-sm xl:whitespace-nowrap">
-                                    {e.created_by_name ? (
-                                        <span className="px-2 py-0.5 text-xs font-medium rounded-full bg-purple-100 text-purple-800">{e.created_by_name}</span>
-                                    ) : '—'}
-                                </td>
-                                <td className={`px-1.5 xl:px-4 py-3 text-xs xl:text-sm font-medium whitespace-nowrap ${e.signed_amount > 0 ? 'text-red-600' : 'text-green-600'}`}>
-                                    {e.signed_amount > 0 ? '+' : '−'}{formatRupees(e.amount)}
-                                </td>
-                                <td className={`px-1.5 xl:px-4 py-3 text-xs xl:text-sm font-semibold whitespace-nowrap ${e.running_balance < 0 ? 'text-purple-600' : ''}`}>{formatBalance(e.running_balance)}</td>
-                                <td className="px-1.5 xl:px-4 py-3 text-center">
-                                    {canAdd && !e.is_reversed && e.type !== 'REVERSAL' && (
-                                        <div className="flex items-center justify-center gap-3">
-                                            <button onClick={() => openEditModal(e)} className="text-blue-600 hover:text-blue-800" title="Edit entry" aria-label="Edit entry">
-                                                <Pencil className="w-4 h-4" />
-                                            </button>
-                                            <button onClick={() => handleDeleteClick(e)} className="text-red-600 hover:text-red-800" title="Delete entry" aria-label="Delete entry">
-                                                <Trash2 className="w-4 h-4" />
-                                            </button>
-                                        </div>
-                                    )}
-                                </td>
-                            </tr>
-                        ))}
-                    </tbody>
-                </table>
-            </div>
+            <LedgerTable entries={entries} loading={loading} filtered={countActiveFilters(appliedFilters) > 0}
+                canEdit={canAdd} onEdit={openEditModal} onDelete={handleDeleteClick} />
 
             {entryType && (
-                <Modal title={editing ? `Edit ${EDIT_LABELS[editing.type]}` : (entryType === 'PAYMENT' ? 'Record Payment' : 'Add Credit')} subtitle={entryType === 'PAYMENT' ? <>{balance > 0 ? `Currently owed: ${formatRupees(balance)}`
-                                    : balance < 0 ? `Advance held: ${formatRupees(-balance)}`
-                                        : 'Nothing is owed. Anything collected is kept as an advance.'}</> : null} onClose={closeEntryModal}>
-                    <form onSubmit={handleSubmit} className="space-y-4">
-                            <div>
-                                <label className="block text-sm font-medium text-gray-700">Amount (₹)</label>
-                                <input
-                                    type="number" min="0.01" step="0.01"
-                                    value={form.amount}
-                                    onChange={e => setForm({ ...form, amount: e.target.value })}
-                                    className={FIELD_CLASS}
-                                    required autoFocus
-                                />
-                                {entryType === 'PAYMENT' && fullPayment > 0 && (
-                                    <div className="mt-2 flex flex-wrap gap-2">
-                                        {[0.5, 0.75].map(share => (
-                                            <button key={share} type="button" onClick={() => setForm({ ...form, amount: String(Number((fullPayment * share).toFixed(2))) })}
-                                                className="px-3 py-1.5 text-sm font-semibold rounded-md border border-gray-300 text-gray-700 hover:bg-gray-50">
-                                                {share * 100}%
-                                            </button>
-                                        ))}
-                                        <button type="button" onClick={() => setForm({ ...form, amount: String(fullPayment) })}
-                                            className="px-3 py-1.5 text-sm font-semibold rounded-md border border-green-600 text-green-700 hover:bg-green-50">
-                                            Full amount {formatRupees(fullPayment)}
-                                        </button>
-                                    </div>
-                                )}
-                                {excess > 0 && (
-                                    <p className="mt-3 p-3 rounded-md border border-purple-200 bg-purple-50 text-sm font-medium text-purple-900" aria-live="polite">
-                                        {fullPayment > 0
-                                            ? `${formatRupees(excess)} is more than the ${formatRupees(fullPayment)} owed. The extra ${formatRupees(excess)} will be saved as advance.`
-                                            : `Nothing is owed. The whole ${formatRupees(excess)} will be saved as advance.`}
-                                    </p>
-                                )}
-                            </div>
-                            <div>
-                                <label className="block text-sm font-medium text-gray-700">Date</label>
-                                <input
-                                    type="date" max={getIndiaDate()}
-                                    value={form.entry_date}
-                                    onChange={e => setForm({ ...form, entry_date: e.target.value })}
-                                    className={FIELD_CLASS}
-                                    required
-                                />
-                            </div>
-                            {entryType === 'PAYMENT' && (
-                                <div>
-                                    <label className="block text-sm font-medium text-gray-700">Payment mode</label>
-                                    <select
-                                        value={form.payment_mode}
-                                        onChange={e => setForm({ ...form, payment_mode: e.target.value })}
-                                        className={FIELD_CLASS}
-                                    >
-                                        {PAYMENT_MODES.map(m => <option key={m.value} value={m.value}>{m.label}</option>)}
-                                    </select>
-                                </div>
-                            )}
-                            {entryType !== 'PAYMENT' && (
-                                <ProductPicker products={pickerProducts} value={form.products}
-                                    onChange={items => setForm({ ...form, products: items })} />
-                            )}
-                            <div>
-                                <label className="block text-sm font-medium text-gray-700">Note (optional)</label>
-                                <textarea
-                                    rows={5} maxLength={2000}
-                                    value={form.note}
-                                    onChange={e => setForm({ ...form, note: e.target.value })}
-                                    className={`${FIELD_CLASS} resize-y`}
-                                />
-                            </div>
-                            <ModalActions onCancel={closeEntryModal} disabled={submitting} />
-                        </form>
-                </Modal>
+                <LedgerEntryModal entryType={entryType} editing={editing} form={form} setForm={setForm} balance={balance}
+                    fullPayment={fullPayment} excess={excess} products={pickableProducts(products, editing)}
+                    submitting={submitting} onSubmit={handleSubmit} onClose={closeEntryModal} />
             )}
 
             {notification && (

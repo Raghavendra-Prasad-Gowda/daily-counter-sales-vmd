@@ -1,33 +1,24 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../api/axios';
-import { Plus, Search, Wallet, ListPlus, Pencil, Trash2, ChevronsLeft, ChevronsRight, Users, CalendarDays } from 'lucide-react';
+import { Plus, Wallet, ListPlus, Users, CalendarDays } from 'lucide-react';
 import Notification from '../components/Notification';
-import InlineLoader from '../components/InlineLoader';
 import ConfirmationModal from '../components/ConfirmationModal';
-import ProductPicker from '../components/ProductPicker';
-import { formatRupees, PAYMENT_MODES } from '../utils/constants';
-import { balanceTextClass, balanceAvatarClass, formatBalance } from '../utils/balance';
-import { formatShortDate, getIndiaDate } from '../utils/dateUtils';
+import PageHeader from '../components/PageHeader';
+import SalesCustomerList from '../components/customers/SalesCustomerList';
+import SalesLedgerTable from '../components/ledger/SalesLedgerTable';
+import SalesEntryModal from '../components/ledger/SalesEntryModal';
+import { formatRupees } from '../utils/constants';
+import { balanceTextClass, formatBalance } from '../utils/balance';
+import { getIndiaDate } from '../utils/dateUtils';
 import { useAuth } from '../context/AuthContext';
 import { fetchAllPages } from '../utils/fetchAllPages';
 import { readCreditLock } from '../utils/creditLock';
-import Modal from '../components/Modal';
-import ModalActions from '../components/ModalActions';
-import PageHeader from '../components/PageHeader';
 import { errorMessage } from '../utils/apiError';
-import { FIELD_CLASS } from '../utils/formStyles';
+import { ENTRY_TYPE_LABELS, toPayloadProducts, emptyEntryForm, formFromEntry, amountOwed, excessAmount, pickableProducts } from '../utils/ledgerEntry';
 
 const LIST_FETCH_SIZE = 100; // the server's largest page; the whole list is read in pages of this size and shown in one scrolling list
 const SEARCH_DEBOUNCE_MS = 300;
-const emptyForm = () => ({ amount: '', entry_date: getIndiaDate(), payment_mode: 'CASH', note: '', products: [] });
-
-const TYPE_LABELS = { OPENING: 'Opening balance', CREDIT_GIVEN: 'Credit given', PAYMENT: 'Payment received', REVERSAL: 'Reversal' };
-
-const toPayloadProducts = (items) => items.map(({ id, quantity }) => (
-    quantity === '' ? { product_id: id } : { product_id: id, quantity: Number(quantity) }
-));
-
 // Salesperson view of customer credit: find a customer, read the ledger, record a payment collected or a
 // credit given, and edit or delete their own entries where the server marks them `can_edit` (today's until
 // the shift is finalized, or a date an admin has unlocked); an edit may move an entry to another open date. There is no add-customer here. Entries default to today; the salesperson may pick an earlier date (never a future one). When today's credit is locked everything is read-only; a locked past date blocks saving too.
@@ -47,7 +38,7 @@ const SalesCredit = () => {
 
     const [products, setProducts] = useState([]);
     const [entryType, setEntryType] = useState(null); // 'PAYMENT' | 'CREDIT_GIVEN' | null
-    const [form, setForm] = useState(emptyForm);
+    const [form, setForm] = useState(emptyEntryForm);
     const [submitting, setSubmitting] = useState(false);
     const [editing, setEditing] = useState(null); // the own entry being edited, or null when adding
     const [deleting, setDeleting] = useState(null); // the own entry awaiting delete confirmation
@@ -124,27 +115,18 @@ const SalesCredit = () => {
 
     const openCustomer = (c) => { setSelected(c); setLedger(null); };
 
-    const openEntry = (type) => { if (creditLocked) return; setForm(emptyForm()); setEditing(null); setEntryType(type); };
+    const openEntry = (type) => { if (creditLocked) return; setForm(emptyEntryForm()); setEditing(null); setEntryType(type); };
     const openEdit = (e) => {
-        setForm({
-            amount: String(e.amount),
-            entry_date: e.entry_date,
-            payment_mode: e.payment_mode || 'CASH',
-            note: e.note || '',
-            products: (e.products || []).map(p => ({ id: p.id, quantity: p.quantity == null ? '' : String(p.quantity) })),
-        });
+        setForm(formFromEntry(e));
         setEditing(e);
         setEntryType(e.type);
     };
-    const closeEntry = () => { setEntryType(null); setEditing(null); setDateLocked(false); setForm(emptyForm()); };
+    const closeEntry = () => { setEntryType(null); setEditing(null); setDateLocked(false); setForm(emptyEntryForm()); };
 
     const balance = ledger?.balance ?? 0;
-    // While editing a payment, its own amount counts as still owed.
-    const owed = Math.max(editing && entryType === 'PAYMENT' ? Number((balance + editing.amount).toFixed(2)) : balance, 0);
+    const owed = amountOwed(balance, entryType === 'PAYMENT' ? editing : null);
     // Anything typed above what is owed is kept as an advance: shown to the salesperson and sent as allow_excess.
-    const typedAmount = Number(form.amount) || 0;
-    // (An edit that leaves the amount alone adds no new excess.)
-    const excess = entryType === 'PAYMENT' && typedAmount !== editing?.amount ? Math.max(Number((typedAmount - owed).toFixed(2)), 0) : 0;
+    const excess = entryType === 'PAYMENT' ? excessAmount(form.amount, owed, editing) : 0;
 
     const handleSubmit = async (e) => {
         e.preventDefault();
@@ -196,9 +178,7 @@ const SalesCredit = () => {
         fetchCustomers(search.trim());
     };
 
-    // Products already on the edited entry stay selectable even if switched off since.
-    const pickerProducts = [...products, ...(editing?.products || []).filter(p => !products.some(x => x.id === p.id))]
-        .map(p => ({ id: p.id, name: p.name, unit: p.unit }));
+    const pickerProducts = pickableProducts(products, editing).map(p => ({ id: p.id, name: p.name, unit: p.unit }));
 
     return (
         <div className="space-y-4">
@@ -222,59 +202,8 @@ const SalesCredit = () => {
             )}
 
             <div className="flex flex-row gap-2 sm:gap-4 items-start">
-                {/* Left: customer list — same side-by-side layout as the admin page. */}
-                <aside aria-label="Customers" className={`${listCollapsed ? 'w-12 sm:w-14' : 'w-[44%] sm:w-72 xl:w-96'} shrink-0 lg:sticky lg:top-4`}>
-                    {listCollapsed && (
-                        <button type="button" onClick={() => setListCollapsed(false)} title="Expand customer list" aria-label="Expand customer list"
-                            className="flex w-12 sm:w-14 min-h-[12rem] py-4 flex-col items-center justify-center gap-3 bg-slate-700 rounded-xl shadow-sm text-white hover:bg-slate-800">
-                            <ChevronsRight className="w-6 h-6" /><span className="text-[11px] font-semibold tracking-wide [writing-mode:vertical-rl]">Customers</span>
-                        </button>
-                    )}
-                    <div className={`${listCollapsed ? 'hidden' : 'flex'} bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden flex-col`}>
-                        <div className="p-2 sm:p-3 border-b border-gray-200">
-                            <div className="flex items-center gap-1 sm:gap-2">
-                                <div className="relative flex-1 min-w-0">
-                                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                                        <Search className="h-5 w-5 text-gray-400" aria-hidden="true" />
-                                    </div>
-                                    <input
-                                        type="search" value={search} onChange={e => setSearch(e.target.value)}
-                                        placeholder="Search customer by name" aria-label="Search customers"
-                                        className="block w-full pl-9 sm:pl-10 pr-2 sm:pr-3 py-2 text-sm sm:text-base border border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500"
-                                    />
-                                </div>
-                                <button type="button" onClick={() => setListCollapsed(true)} title="Collapse customer list" aria-label="Collapse customer list"
-                                    className="shrink-0 inline-flex items-center gap-1 px-2.5 py-2 rounded-lg bg-slate-700 text-white shadow-sm hover:bg-slate-800 disabled:opacity-50">
-                                    <ChevronsLeft className="w-5 h-5" /><span className="text-sm font-semibold">Hide</span>
-                                </button>
-                            </div>
-                        </div>
-                        <ul className="divide-y divide-gray-100 overflow-y-auto overscroll-contain min-h-[18rem] max-h-[70vh]" aria-label="Customer list">
-                            {listLoading && <li><InlineLoader message="Loading customers…" /></li>}
-                            {!listLoading && customers.length === 0 && (
-                                <li className="px-6 py-8 text-center text-gray-500">{search.trim() ? 'No customers match your search' : 'No customers yet'}</li>
-                            )}
-                            {customers.map(c => {
-                                const isOpen = selected?.id === c.id;
-                                return (
-                                    <li key={c.id}>
-                                        <button type="button" onClick={() => openCustomer(c)} aria-current={isOpen ? 'true' : undefined}
-                                            className={`w-full flex flex-col items-start sm:flex-row sm:items-center gap-1 sm:gap-3 px-2 sm:px-4 py-2 sm:py-3 text-left border-l-4 ${isOpen ? 'bg-blue-50 border-blue-600' : 'border-transparent hover:bg-gray-50'}`}>
-                                            <span aria-hidden="true" className={`shrink-0 w-9 h-9 rounded-full hidden sm:flex items-center justify-center text-xs font-bold ${balanceAvatarClass(c.balance)}`}>
-                                                {c.name.trim().slice(0, 2).toUpperCase()}
-                                            </span>
-                                            <span className="min-w-0 w-full sm:w-auto sm:flex-1">
-                                                <span className="block font-semibold text-gray-900 truncate">{c.name}</span>
-                                                {c.mobile && <span className="block text-xs sm:text-sm text-gray-500 truncate">{c.mobile}</span>}
-                                            </span>
-                                            <span className={`shrink-0 text-sm font-bold sm:text-right ${balanceTextClass(c.balance)}`}>{formatBalance(c.balance)}</span>
-                                        </button>
-                                    </li>
-                                );
-                            })}
-                        </ul>
-                    </div>
-                </aside>
+                <SalesCustomerList customers={customers} loading={listLoading} search={search} onSearch={setSearch}
+                    selectedId={selected?.id} onSelect={openCustomer} collapsed={listCollapsed} onCollapse={setListCollapsed} />
 
                 {/* Right: the open customer — balance, Record Payment / Add Credit and the read-only ledger. */}
                 <section aria-label="Customer ledger" className="min-w-0 flex-1">
@@ -314,122 +243,16 @@ const SalesCredit = () => {
                                 </button>
                             </div>
 
-                        <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-auto overscroll-contain max-h-[70vh]" aria-label="Ledger entries" tabIndex={0}>
-                            <table className="min-w-full divide-y divide-gray-200">
-                                <thead className="bg-blue-50 border-b border-blue-100 sticky top-0 z-10">
-                                    <tr>
-                                        {['Date', 'Type', 'Products', 'Note', 'Added By'].map(h => (
-                                            <th key={h} className="px-4 py-3 text-sm font-bold text-blue-800 uppercase tracking-wide">{h}</th>
-                                        ))}
-                                        <th className="px-4 py-3 text-sm font-bold text-blue-800 uppercase tracking-wide">Amount</th>
-                                        <th className="px-4 py-3 text-sm font-bold text-blue-800 uppercase tracking-wide">Balance</th>
-                                        <th className="px-4 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide">Action</th>
-                                    </tr>
-                                </thead>
-                                <tbody className="divide-y divide-gray-200">
-                                    {ledgerLoading && !ledger && <tr><td colSpan="8"><InlineLoader message="Loading ledger…" /></td></tr>}
-                                    {ledger && ledger.entries.length === 0 && (
-                                        <tr><td colSpan="8" className="px-6 py-8 text-center text-gray-500">No entries yet</td></tr>
-                                    )}
-                                    {ledger?.entries.map(e => (
-                                        <tr key={e.id} data-locked={!e.can_edit}
-                                            className={`${e.is_reversed || e.type === 'REVERSAL' ? 'bg-gray-50 text-gray-400' : ''} ${e.can_edit ? '' : 'font-bold [&_*]:font-bold'}`}>
-                                            <td className="px-4 py-3 text-sm whitespace-nowrap">{formatShortDate(e.entry_date)}</td>
-                                            <td className="px-4 py-3 text-sm whitespace-nowrap">
-                                                {TYPE_LABELS[e.type]}
-                                                {e.payment_mode && <span className="ml-1 text-xs text-gray-500">({e.payment_mode})</span>}
-                                            </td>
-                                            <td className="px-4 py-3 text-sm">
-                                                {e.products?.length > 0 ? e.products.map(p => (
-                                                    <span key={p.id} className="mr-1 px-2 py-0.5 text-xs font-medium rounded-full bg-blue-100 text-blue-800 whitespace-nowrap">
-                                                        {p.name}{p.quantity != null && ` × ${p.quantity}${p.unit ? ` ${p.unit}` : ''}`}
-                                                    </span>
-                                                )) : '—'}
-                                            </td>
-                                            <td className="px-4 py-3 text-sm whitespace-pre-wrap break-words max-w-xs">{e.note || '—'}</td>
-                                            <td className="px-4 py-3 text-sm whitespace-nowrap">{e.created_by_name || '—'}</td>
-                                            <td className={`px-4 py-3 text-sm font-medium whitespace-nowrap ${e.signed_amount > 0 ? 'text-red-600' : 'text-green-600'}`}>
-                                                {e.signed_amount > 0 ? '+' : '−'}{formatRupees(e.amount)}
-                                            </td>
-                                            <td className="px-4 py-3 text-sm font-semibold whitespace-nowrap">{formatBalance(e.running_balance)}</td>
-                                            <td className="px-4 py-3 text-center">
-                                                {e.can_edit && (
-                                                    <div className="flex items-center justify-center gap-3">
-                                                        <button type="button" onClick={() => openEdit(e)} className="text-blue-600 hover:text-blue-800" title="Edit entry" aria-label="Edit entry">
-                                                            <Pencil className="w-4 h-4" />
-                                                        </button>
-                                                        <button type="button" onClick={() => setDeleting(e)} className="text-red-600 hover:text-red-800" title="Delete entry" aria-label="Delete entry">
-                                                            <Trash2 className="w-4 h-4" />
-                                                        </button>
-                                                    </div>
-                                                )}
-                                            </td>
-                                        </tr>
-                                    ))}
-                                </tbody>
-                            </table>
-                        </div>
+                            <SalesLedgerTable ledger={ledger} loading={ledgerLoading} onEdit={openEdit} onDelete={setDeleting} />
                         </div>
                     )}
                 </section>
             </div>
 
             {entryType && (
-                <Modal title={editing ? (entryType === 'PAYMENT' ? 'Edit Payment' : 'Edit Credit') : (entryType === 'PAYMENT' ? 'Record Payment' : 'Add Credit')} subtitle={<>{selected.name}
-                            {entryType === 'PAYMENT' && ` — ${balance < 0 ? `advance held ${formatRupees(-balance)}` : owed > 0 ? `owes ${formatRupees(owed)}` : 'owes nothing'}`}</>} onClose={closeEntry}>
-                    <form onSubmit={handleSubmit} className="space-y-4">
-                            <div>
-                                <label htmlFor="sales-entry-date" className="block text-sm font-medium text-gray-700">Date</label>
-                                <input
-                                    id="sales-entry-date" type="date" max={getIndiaDate()}
-                                    value={form.entry_date} onChange={e => setForm({ ...form, entry_date: e.target.value })}
-                                    className={FIELD_CLASS} required
-                                />
-                                {dateLocked && (
-                                    <p role="alert" className="mt-1 text-sm font-medium text-red-700">This date is locked. Pick another date or contact admin.</p>
-                                )}
-                            </div>
-                            <div>
-                                <label className="block text-sm font-medium text-gray-700">Amount (₹)</label>
-                                <input
-                                    type="number" inputMode="decimal" min="0.01" step="0.01"
-                                    value={form.amount} onChange={e => setForm({ ...form, amount: e.target.value })}
-                                    className={FIELD_CLASS} required autoFocus
-                                />
-                                {entryType === 'PAYMENT' && owed > 0 && (
-                                    <button type="button" onClick={() => setForm({ ...form, amount: String(owed) })}
-                                        className="mt-2 px-3 py-1.5 text-sm font-semibold rounded-md border border-green-600 text-green-700 hover:bg-green-50">
-                                        Full amount {formatRupees(owed)}
-                                    </button>
-                                )}
-                            </div>
-                            {excess > 0 && (
-                                <p className="p-3 rounded-md border border-purple-200 bg-purple-50 text-sm font-medium text-purple-900" aria-live="polite">
-                                    {owed > 0
-                                        ? `${formatRupees(excess)} is more than the ${formatRupees(owed)} owed. The extra ${formatRupees(excess)} will be saved as advance.`
-                                        : `Nothing is owed. The whole ${formatRupees(excess)} will be saved as advance.`}
-                                </p>
-                            )}
-                            {entryType === 'PAYMENT' ? (
-                                <div>
-                                    <label className="block text-sm font-medium text-gray-700">Payment mode</label>
-                                    <select value={form.payment_mode} onChange={e => setForm({ ...form, payment_mode: e.target.value })}
-                                        className={FIELD_CLASS}>
-                                        {PAYMENT_MODES.map(m => <option key={m.value} value={m.value}>{m.label}</option>)}
-                                    </select>
-                                </div>
-                            ) : (
-                                <ProductPicker products={pickerProducts} value={form.products} onChange={items => setForm({ ...form, products: items })} />
-                            )}
-                            <div>
-                                <label className="block text-sm font-medium text-gray-700">Note (optional)</label>
-                                <textarea rows={3} maxLength={2000} value={form.note} onChange={e => setForm({ ...form, note: e.target.value })}
-                                    className={`${FIELD_CLASS} resize-y`} />
-                            </div>
-                            <p className="text-xs text-gray-500">{editing ? 'You can move it to another date that is open for you.' : 'You can edit or delete it while its date is open for you.'}</p>
-                            <ModalActions onCancel={closeEntry} disabled={submitting || dateLocked} />
-                        </form>
-                </Modal>
+                <SalesEntryModal customerName={selected.name} entryType={entryType} editing={editing} form={form} setForm={setForm}
+                    balance={balance} owed={owed} excess={excess} dateLocked={dateLocked} products={pickerProducts}
+                    submitting={submitting} onSubmit={handleSubmit} onClose={closeEntry} />
             )}
 
             <ConfirmationModal
@@ -437,7 +260,7 @@ const SalesCredit = () => {
                 onClose={() => setDeleting(null)}
                 onConfirm={() => handleDelete(deleting)}
                 title="Delete Entry"
-                message={deleting ? `Delete this ${TYPE_LABELS[deleting.type].toLowerCase()} of ${formatRupees(deleting.amount)}? This cannot be undone.` : ''}
+                message={deleting ? `Delete this ${ENTRY_TYPE_LABELS[deleting.type].toLowerCase()} of ${formatRupees(deleting.amount)}? This cannot be undone.` : ''}
                 isDanger
                 confirmText="Delete"
             />

@@ -9,9 +9,9 @@ import { formatBalance } from '../utils/balance';
 import { fetchAllPages } from '../utils/fetchAllPages';
 import { getIndiaDate, formatShortDate } from '../utils/dateUtils';
 import { errorMessage } from '../utils/apiError';
+import { ENTRY_TYPE_LABELS } from '../utils/ledgerEntry';
 
 const LIST_FETCH_SIZE = 100; // the server's largest page; the whole customer list is read in pages of this size
-const TYPE_LABELS = { OPENING: 'Opening balance', CREDIT_GIVEN: 'Credit given', PAYMENT: 'Payment received', REVERSAL: 'Reversal' };
 // Print classes keep all columns inside a portrait page (iPad prints portrait whatever @page asks for).
 const CELL = 'px-2 md:px-3 text-sm align-top print:px-1.5 print:text-[11px] print:leading-tight';
 const MONEY = `${CELL} py-2 print:py-1 whitespace-nowrap tabular-nums`;
@@ -30,7 +30,7 @@ const particulars = (e) => {
     // The money columns already say credit or received, so a line naming the type is needed only when it says more.
     const heading = e.type === 'CREDIT_GIVEN' && (products.length > 0 || e.note)
         ? ''
-        : [TYPE_LABELS[e.type] || e.type, e.payment_mode].filter(Boolean).join(' · ');
+        : [ENTRY_TYPE_LABELS[e.type] || e.type, e.payment_mode].filter(Boolean).join(' · ');
     return [
         ...(heading ? [{ key: 'type', text: heading, tone: 'font-medium' }] : []),
         ...products.map((p) => ({ key: `p${p.id}`, text: p.name, quantity: p.quantity != null ? `${p.quantity}${p.unit ? ` ${p.unit}` : ''}` : '' })),
