@@ -34,11 +34,11 @@ const ProductPicker = ({ products, value, onChange, label = 'Products (optional)
     const full = value.length >= MAX_PRODUCTS;
 
     const add = (product) => {
-        const items = [...value, { id: product.id, quantity: '1' }];
-        if (!term) { onChange(items); return; }
+        const next = [...value, { id: product.id, quantity: '1' }];
+        if (!term) { onChange(next); return; }
         // Found by searching: show it under its brand with the quantity selected, ready to type over. Rendered at once
         // so the focus still belongs to the tap (iPad only opens the keyboard then).
-        flushSync(() => { onChange(items); setBrand(groupOf(product)); setQuery(''); });
+        flushSync(() => { onChange(next); setBrand(groupOf(product)); setQuery(''); });
         const quantity = list.current.querySelector(`[data-product="${product.id}"] input`);
         quantity.focus();
         quantity.select();

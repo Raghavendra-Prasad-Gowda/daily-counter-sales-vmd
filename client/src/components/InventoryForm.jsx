@@ -256,9 +256,9 @@ const InventoryForm = ({
             onDirtyChange(false);
             setTimeout(() => setSuccess(''), 4000);
             if (onSave) onSave();
-        } catch (error) {
-            const isTimeout = error.code === 'ECONNABORTED' || error.message?.includes('timeout');
-            const rawMsg = (typeof error.response?.data === 'object' && error.response.data?.message) || '';
+        } catch (err) {
+            const isTimeout = err.code === 'ECONNABORTED' || err.message?.includes('timeout');
+            const rawMsg = (typeof err.response?.data === 'object' && err.response.data?.message) || '';
             setError(isTimeout
                 ? 'Server is waking up. Please wait a moment and try again.'
                 : (rawMsg || 'Failed to save entries. Please try again.'));
@@ -283,9 +283,9 @@ const InventoryForm = ({
             onDirtyChange(false);
             setTimeout(() => setSuccess(''), 6000);
             if (onSave) onSave();
-        } catch (error) {
-            const isTimeout = error.code === 'ECONNABORTED' || error.message?.includes('timeout');
-            const rawMsg = (typeof error.response?.data === 'object' && error.response.data?.message) || '';
+        } catch (err) {
+            const isTimeout = err.code === 'ECONNABORTED' || err.message?.includes('timeout');
+            const rawMsg = (typeof err.response?.data === 'object' && err.response.data?.message) || '';
             setError(isTimeout
                 ? 'Server is waking up. Please wait a moment and try again.'
                 : (rawMsg || 'Failed to finalize entries. Please try again.'));

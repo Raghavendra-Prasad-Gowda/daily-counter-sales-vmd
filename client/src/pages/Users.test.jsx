@@ -286,3 +286,14 @@ describe('Users — MFA', () => {
     expect(await screen.findByText('MFA is only available for admin accounts')).toBeInTheDocument();
   });
 });
+
+describe('Users — delete', () => {
+  it('shows the server message when the delete is refused', async () => {
+    api.delete.mockImplementation(() => rejected('Cannot delete user with records'));
+    mount();
+    await screen.findByText('ravi', { selector: 'td' });
+    fireEvent.click(within(rowOf('ravi')).getByTitle('Delete User'));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(await screen.findByText('Cannot delete user with records')).toBeInTheDocument();
+  });
+});

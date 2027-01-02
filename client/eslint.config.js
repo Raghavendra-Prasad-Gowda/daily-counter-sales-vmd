@@ -25,6 +25,8 @@ export default defineConfig([
     },
     rules: {
       'no-unused-vars': ['error', { varsIgnorePattern: '^[A-Z_]' }],
+      // A local that reuses an imported helper's name breaks the call above it (errorMessage = errorMessage(…)).
+      'no-shadow': ['error', { builtinGlobals: false }],
     },
   },
   {

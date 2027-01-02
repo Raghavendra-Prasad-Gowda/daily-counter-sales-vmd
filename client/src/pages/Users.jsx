@@ -190,8 +190,7 @@ const Users = () => {
             setNotification({ type: 'success', message: 'User deleted successfully' });
             fetchUsers();
         } catch (error) {
-            const errorMessage = errorMessage(error, 'Failed to delete user');
-            setNotification({ type: 'error', message: errorMessage });
+            setNotification({ type: 'error', message: errorMessage(error, 'Failed to delete user') });
         } finally {
             setConfirmation({ ...confirmation, isOpen: false });
             setSubmitting(false);
