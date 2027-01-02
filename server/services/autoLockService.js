@@ -46,8 +46,8 @@ const applyAutoLock = async (date, triggeredBy) => {
     // Noted for the alert: shifts nobody submitted before the day closed
     const unsubmitted = lockDay ? shifts.filter((s) => !rows.find((r) => r.shift_id === s.id)?.is_locked).map((s) => s.name) : [];
 
-    // Required here: inventory.controller imports this service.
-    const { propagateOpeningStockFromLastShift } = require('../controllers/inventory.controller');
+    // Required here so that tests can swap it out before the first auto-lock.
+    const { propagateOpeningStockFromLastShift } = require('./openingStockService');
 
     const lock = await auditedTransaction(async (tx) => {
         let result = dayLock;

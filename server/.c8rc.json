@@ -1,7 +1,7 @@
 {
   "all": true,
   "src": ["."],
-  "include": ["controllers/**", "middleware/**", "routes/**", "utils/**"],
+  "include": ["controllers/**", "services/**", "middleware/**", "routes/**", "utils/**"],
   "exclude": ["tests/**", "coverage/**", "**/*.spec.js"],
   "reporter": ["text", "lcov"],
   "check-coverage": true,
