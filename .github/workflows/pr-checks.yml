@@ -65,6 +65,23 @@ jobs:
       - run: npm ci
       - run: npm run lint
 
+  lint-server:
+    name: lint-server
+    if: github.base_ref != 'main' || github.head_ref != 'release/next'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+
   ui-build:
     name: build-client
     if: github.base_ref != 'main' || github.head_ref != 'release/next'

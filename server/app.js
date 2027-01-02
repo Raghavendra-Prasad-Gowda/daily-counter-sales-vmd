@@ -106,7 +106,7 @@ app.get('/health', async (req, res) => {
 });
 
 // Global Error Handler
-app.use((err, req, res, next) => {
+app.use((err, req, res, _next) => {
     // The error alert card reads the real cause, which the client is not told
     res.locals.errorMessage = err.message;
     res.locals.errorStack = err.stack;

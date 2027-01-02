@@ -28,6 +28,16 @@ export default defineConfig([
     },
   },
   {
+    // Size guard rails for application code: warnings, so they show the debt without failing CI.
+    files: ['src/**/*.{js,jsx}'],
+    ignores: ['src/test/**', 'src/**/*.test.{js,jsx}'],
+    rules: {
+      complexity: ['warn', 20],
+      'max-lines-per-function': ['warn', { max: 150, skipBlankLines: true, skipComments: true }],
+      'max-lines': ['warn', { max: 400, skipBlankLines: true, skipComments: true }],
+    },
+  },
+  {
     // Build config runs in Node (process.env for Vercel's commit SHA)
     files: ['vite.config.js'],
     languageOptions: { globals: { ...globals.node } },

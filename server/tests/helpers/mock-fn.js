@@ -8,7 +8,6 @@ function mockFn() {
   let _resolvedValue;
   let _rejectedError;
   let _impl;
-  let _hasValue = false;
   let _hasError = false;
 
   const fn = async (...args) => {
@@ -19,7 +18,6 @@ function mockFn() {
 
   fn.mockResolvedValue = (val) => {
     _resolvedValue = val;
-    _hasValue = true;
     _hasError = false;
     _impl = undefined;
     return fn;
@@ -28,14 +26,12 @@ function mockFn() {
   fn.mockRejectedValue = (err) => {
     _rejectedError = err;
     _hasError = true;
-    _hasValue = false;
     _impl = undefined;
     return fn;
   };
 
   fn.mockImplementation = (impl) => {
     _impl = impl;
-    _hasValue = false;
     _hasError = false;
     return fn;
   };
@@ -44,7 +40,6 @@ function mockFn() {
     _resolvedValue = undefined;
     _rejectedError = undefined;
     _impl = undefined;
-    _hasValue = false;
     _hasError = false;
   };
 

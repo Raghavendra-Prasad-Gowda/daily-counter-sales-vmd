@@ -66,7 +66,7 @@ async function main() {
     ];
 
     let displayOrder = {};
-    for (const [i, p] of products.entries()) {
+    for (const p of products) {
         // Upsert category
         const category = await prisma.category.upsert({
             where: { name: p.category },
