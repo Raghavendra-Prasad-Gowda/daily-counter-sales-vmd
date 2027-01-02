@@ -1,15 +1,15 @@
 import { useState, useEffect } from 'react';
 import api from '../api/axios';
-import { Plus, Edit2, Archive, Search } from 'lucide-react';
+import { Plus, Archive, Search } from 'lucide-react';
 import Notification from '../components/Notification';
 import ConfirmationModal from '../components/ConfirmationModal';
-import Modal from '../components/Modal';
-import ModalActions from '../components/ModalActions';
 import PageHeader from '../components/PageHeader';
 import BusyOverlay from '../components/BusyOverlay';
 import { errorMessage } from '../utils/apiError';
-import { FIELD_CLASS } from '../utils/formStyles';
 import TablePager from '../components/TablePager';
+import SearchBox from '../components/SearchBox';
+import CategoryTable from '../components/catalog/CategoryTable';
+import CategoryFormModal from '../components/catalog/CategoryFormModal';
 
 const Categories = () => {
     const [categories, setCategories] = useState([]);
@@ -139,100 +139,17 @@ const Categories = () => {
                 </button>
             </PageHeader>
 
-            {/* Search Bar */}
-            <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-4">
-                <div className="relative max-w-md">
-                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                        <Search className="h-5 w-5 text-gray-400" />
-                    </div>
-                    <input
-                        type="text"
-                        placeholder="Search by name..."
-                        value={searchTerm}
-                        onChange={(e) => setSearchTerm(e.target.value)}
-                        className="block w-full pl-10 pr-3 py-2 border border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500"
-                    />
-                </div>
-            </div>
+            <SearchBox value={searchTerm} onChange={setSearchTerm} placeholder="Search by name..." />
 
             {filteredCategories.length > 0 && (
                 <TablePager from={startIndex} to={endIndex} total={filteredCategories.length} page={currentPage} totalPages={totalPages} onPage={setCurrentPage} />
             )}
 
-            <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
-                <table className="min-w-full divide-y divide-gray-200">
-                    <thead className="bg-blue-50 border-b border-blue-100">
-                        <tr>
-                            <th className="px-6 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide">Name</th>
-                            <th className="px-6 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide">Description</th>
-                            <th className="px-6 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide">Products</th>
-                            <th className="px-6 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide">Status</th>
-                            <th className="px-6 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide">Actions</th>
-                        </tr>
-                    </thead>
-                    <tbody className="bg-white divide-y divide-gray-200">
-                        {paginatedCategories.map((category) => (
-                            <tr key={category.id} className="hover:bg-gray-50">
-                                <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900 text-center">{category.name}</td>
-                                <td className="px-6 py-4 text-sm text-gray-500 text-center">{category.description}</td>
-                                <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 text-center">{category._count?.products || 0}</td>
-                                <td className="px-6 py-4 whitespace-nowrap text-center">
-                                    <span className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${category.is_active ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'}`}>
-                                        {category.is_active ? 'Active' : 'Archived'}
-                                    </span>
-                                </td>
-                                <td className="px-6 py-4 whitespace-nowrap text-center text-sm font-medium">
-                                    <button onClick={() => handleEdit(category)} aria-label={`Edit ${category.name}`} className="text-blue-600 hover:text-blue-900 mr-4">
-                                        <Edit2 className="w-4 h-4" />
-                                    </button>
-                                    {category.is_active && (
-                                        <button onClick={() => handleDeleteClick(category)} aria-label={`Archive ${category.name}`} className="text-red-600 hover:text-red-900">
-                                            <Archive className="w-4 h-4" />
-                                        </button>
-                                    )}
-                                </td>
-                            </tr>
-                        ))}
-                    </tbody>
-                </table>
-            </div>
+            <CategoryTable categories={paginatedCategories} onEdit={handleEdit} onDelete={handleDeleteClick} />
 
             {isModalOpen && (
-                <Modal title={editingCategory ? 'Edit Category' : 'Add New Category'} onClose={() => setIsModalOpen(false)}>
-                    <form onSubmit={handleSubmit} className="space-y-4">
-                            <div>
-                                <label className="block text-sm font-medium text-gray-700">Name</label>
-                                <input
-                                    type="text"
-                                    value={formData.name}
-                                    onChange={e => setFormData({ ...formData, name: e.target.value })}
-                                    className={FIELD_CLASS}
-                                    required
-                                />
-                            </div>
-                            <div>
-                                <label className="block text-sm font-medium text-gray-700">Description</label>
-                                <textarea
-                                    value={formData.description}
-                                    onChange={e => setFormData({ ...formData, description: e.target.value })}
-                                    className={FIELD_CLASS}
-                                    rows="3"
-                                />
-                            </div>
-                            {editingCategory && (
-                                <div className="flex items-center">
-                                    <input
-                                        type="checkbox"
-                                        checked={formData.is_active}
-                                        onChange={e => setFormData({ ...formData, is_active: e.target.checked })}
-                                        className="h-4 w-4 text-blue-600 focus:ring-blue-500 border-gray-300 rounded"
-                                    />
-                                    <label className="ml-2 block text-sm text-gray-900">Active</label>
-                                </div>
-                            )}
-                            <ModalActions onCancel={() => setIsModalOpen(false)} disabled={submitting} />
-                        </form>
-                </Modal>
+                <CategoryFormModal editing={editingCategory} formData={formData} setFormData={setFormData}
+                    submitting={submitting} onSubmit={handleSubmit} onClose={() => setIsModalOpen(false)} />
             )}
 
             {notification && (

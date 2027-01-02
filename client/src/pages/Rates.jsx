@@ -1,21 +1,18 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import api from '../api/axios';
-import { Plus, Edit2, Trash2, Calendar, Search } from 'lucide-react';
+import { Plus, Search } from 'lucide-react';
 import Notification from '../components/Notification';
 import ConfirmationModal from '../components/ConfirmationModal';
-
 import { useAuth } from '../context/AuthContext';
-
-import { getIndiaDate, formatShortDate } from '../utils/dateUtils';
-import { formatAmount } from '../utils/sheetFormat';
-import Modal from '../components/Modal';
-import ModalActions from '../components/ModalActions';
+import { getIndiaDate } from '../utils/dateUtils';
 import PageHeader from '../components/PageHeader';
 import BusyOverlay from '../components/BusyOverlay';
 import { errorMessage } from '../utils/apiError';
-import { FIELD_CLASS } from '../utils/formStyles';
 import TablePager from '../components/TablePager';
 import { paginateGroups } from '../utils/paginateGroups';
+import SearchBox from '../components/SearchBox';
+import RateTable from '../components/catalog/RateTable';
+import RateFormModal from '../components/catalog/RateFormModal';
 
 const Rates = () => {
     const { user } = useAuth();
@@ -195,138 +192,17 @@ const Rates = () => {
                 )}
             </PageHeader>
 
-            {/* Search/Filter Bar */}
-            <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-4">
-                <div className="relative max-w-md">
-                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                        <Search className="h-5 w-5 text-gray-400" />
-                    </div>
-                    <input
-                        type="text"
-                        placeholder="Search by product name..."
-                        value={searchTerm}
-                        onChange={(e) => setSearchTerm(e.target.value)}
-                        className="block w-full pl-10 pr-3 py-2 border border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500"
-                    />
-                </div>
-            </div>
+            <SearchBox value={searchTerm} onChange={setSearchTerm} placeholder="Search by product name..." />
 
             {filteredRates.length > 0 && (
                 <TablePager from={startIndex} to={endIndex} total={filteredRates.length} page={currentPage} totalPages={totalPages} onPage={setCurrentPage} />
             )}
 
-            <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
-                <table className="min-w-full divide-y divide-gray-200">
-                    <thead className="bg-blue-50 border-b border-blue-100">
-                        <tr>
-                            <th className="px-6 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide">Product</th>
-                            {isAdmin && <th className="px-6 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide">Purchase Price</th>}
-                            <th className="px-6 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide">Selling Price</th>
-                            {isAdmin && <th className="px-6 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide">Profit</th>}
-                            <th className="px-6 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide">Effective Date</th>
-                            {isAdmin && <th className="px-6 py-3 text-center text-sm font-bold text-blue-800 uppercase tracking-wide">Actions</th>}
-                        </tr>
-                    </thead>
-                    <tbody className="bg-white divide-y divide-gray-200">
-                        {paginatedCategories.map(([category, categoryRates]) => (
-                            <React.Fragment key={category}>
-                                <tr className="bg-gray-100 border-l-4 border-blue-500">
-                                    <td colSpan={isAdmin ? 6 : 3} className="group-label px-6 py-2 text-sm font-bold text-gray-800 uppercase tracking-wide">
-                                        {category}
-                                    </td>
-                                </tr>
-                                {categoryRates.map((rate) => {
-                                    // Safety check: skip if product is missing
-                                    if (!rate.product) {
-                                        return null;
-                                    }
-                                    return (
-                                        <tr key={rate.id} className="hover:bg-gray-50">
-                                            <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900 text-center">{rate.product.name || 'Unknown Product'}</td>
-                                            {isAdmin && <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 text-center">{formatAmount(rate.purchase_price)}</td>}
-                                            <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 text-center">{formatAmount(rate.selling_price)}</td>
-                                            {isAdmin && <td className="px-6 py-4 whitespace-nowrap text-sm text-green-600 font-medium text-center">{formatAmount(rate.profit || 0)}</td>}
-                                            <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 text-center">
-                                                {formatShortDate(rate.effective_date)}
-                                                {rate.is_scheduled && <span className="ml-2 px-2 py-0.5 text-xs font-semibold rounded-full bg-amber-100 text-amber-800">Scheduled</span>}
-                                            </td>
-                                            {isAdmin && (
-                                                <td className="px-6 py-4 whitespace-nowrap text-center text-sm font-medium">
-                                                    <button onClick={() => handleEdit(rate)} aria-label={`Edit rate for ${rate.product.name}`} className="text-blue-600 hover:text-blue-900">
-                                                        <Edit2 className="w-4 h-4" />
-                                                    </button>
-                                                    <button onClick={() => handleDeleteClick(rate)} aria-label={`Delete rate for ${rate.product.name}`} className="text-red-600 hover:text-red-900 ml-4">
-                                                        <Trash2 className="w-4 h-4" />
-                                                    </button>
-                                                </td>
-                                            )}
-                                        </tr>
-                                    );
-                                })}
-                            </React.Fragment>
-                        ))}
-                    </tbody>
-                </table>
-            </div>
+            <RateTable groups={paginatedCategories} isAdmin={isAdmin} onEdit={handleEdit} onDelete={handleDeleteClick} />
 
             {isModalOpen && (
-                <Modal title={editingRate ? 'Edit Rate' : 'Add New Rate'} onClose={() => setIsModalOpen(false)}>
-                    <form onSubmit={handleSubmit} className="space-y-4">
-                            <div>
-                                <label className="block text-sm font-medium text-gray-700">Product</label>
-                                <select
-                                    value={formData.product_id}
-                                    onChange={e => setFormData({ ...formData, product_id: e.target.value })}
-                                    className={FIELD_CLASS}
-                                    disabled={!!editingRate}
-                                    required
-                                >
-                                    <option value="">Select Product</option>
-                                    {products.map(p => (
-                                        <option key={p.id} value={p.id}>{p.name}</option>
-                                    ))}
-                                </select>
-                            </div>
-                            <div>
-                                <label className="block text-sm font-medium text-gray-700">Purchase Price</label>
-                                <input
-                                    type="number"
-                                    step="0.01"
-                                    value={formData.purchase_price}
-                                    onChange={e => setFormData({ ...formData, purchase_price: e.target.value })}
-                                    className={FIELD_CLASS}
-                                    required
-                                />
-                            </div>
-                            <div>
-                                <label className="block text-sm font-medium text-gray-700">Selling Price</label>
-                                <input
-                                    type="number"
-                                    step="0.01"
-                                    value={formData.selling_price}
-                                    onChange={e => setFormData({ ...formData, selling_price: e.target.value })}
-                                    className={FIELD_CLASS}
-                                    required
-                                />
-                            </div>
-                            <div>
-                                <label className="block text-sm font-medium text-gray-700">Effective Date</label>
-                                <input
-                                    type="date"
-                                    value={formData.effective_date}
-                                    onChange={e => setFormData({ ...formData, effective_date: e.target.value })}
-                                    min={user?.isSuperAdmin ? undefined : getIndiaDate()}
-                                    max={editingRate?.is_scheduled ? undefined : getIndiaDate()}
-                                    className={FIELD_CLASS}
-                                    required
-                                />
-                                {!user?.isSuperAdmin && (
-                                    <p className="mt-1 text-xs text-gray-500">Only super admins can set past dates</p>
-                                )}
-                            </div>
-                            <ModalActions onCancel={() => setIsModalOpen(false)} disabled={submitting} />
-                        </form>
-                </Modal>
+                <RateFormModal editing={editingRate} formData={formData} setFormData={setFormData} products={products} isSuperAdmin={user?.isSuperAdmin}
+                    submitting={submitting} onSubmit={handleSubmit} onClose={() => setIsModalOpen(false)} />
             )}
 
             {notification && (
