@@ -1,68 +1,13 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import api from '../api/axios';
 import { useLatestRequest } from '../utils/useLatestRequest';
-import clsx from 'clsx';
-import {
-    Calendar, CheckCircle, Clock, AlertCircle, Users,
-    ChevronDown, ChevronRight, ChevronsDown, ChevronsUp
-} from 'lucide-react';
+import { Calendar, AlertCircle } from 'lucide-react';
 import { getIndiaDate } from '../utils/dateUtils';
-import { formatQty, formatAmount, formatFinalizedAt } from '../utils/sheetFormat';
 import PageHeader from '../components/PageHeader';
 import { errorMessage } from '../utils/apiError';
-
-// ─────────────────────────────────────────────────────────────────────────────
-// ShiftStatusBar
-// ─────────────────────────────────────────────────────────────────────────────
-const ShiftStatusBar = ({ shifts }) => {
-    if (!shifts || shifts.length === 0) return null;
-    return (
-        <div className="flex flex-wrap gap-3 p-4 bg-white rounded-xl border border-gray-200 shadow-sm">
-            {shifts.map((shift) => (
-                <div
-                    key={shift.shift_id}
-                    className={clsx(
-                        'flex items-center gap-3 px-4 py-3 rounded-xl border flex-1 min-w-[160px] md:min-w-[200px]',
-                        shift.is_finalized ? 'bg-green-50 border-green-200' : 'bg-amber-50 border-amber-200'
-                    )}
-                >
-                    <div className={clsx(
-                        'w-10 h-10 md:w-9 md:h-9 rounded-full flex items-center justify-center shrink-0',
-                        shift.is_finalized ? 'bg-green-100' : 'bg-amber-100'
-                    )}>
-                        {shift.is_finalized
-                            ? <CheckCircle className="w-5 h-5 text-green-600" />
-                            : <Clock className="w-5 h-5 text-amber-600" />}
-                    </div>
-                    <div className="min-w-0">
-                        <p className={clsx(
-                            'text-sm font-bold truncate',
-                            shift.is_finalized ? 'text-green-800' : 'text-amber-800'
-                        )}>
-                            {shift.shift_name}
-                        </p>
-                        {shift.user_names && shift.user_names.length > 0 && (
-                            <p className="text-xs text-gray-500 flex items-center gap-1 mt-0.5">
-                                <Users className="w-3 h-3" />
-                                {shift.user_names.join(', ')}
-                            </p>
-                        )}
-                        {shift.is_finalized ? (
-                            <p className="text-xs text-green-700 mt-0.5 flex items-center gap-1">
-                                <Clock className="w-3 h-3" />
-                                {formatFinalizedAt(shift.finalized_at)
-                                    ? `Finalized at ${formatFinalizedAt(shift.finalized_at)}`
-                                    : `Finalized by ${shift.finalized_by || 'system'}`}
-                            </p>
-                        ) : (
-                            <p className="text-xs text-amber-700 mt-0.5">Pending finalization</p>
-                        )}
-                    </div>
-                </div>
-            ))}
-        </div>
-    );
-};
+import ShiftStatusBar from '../components/aggregated/ShiftStatusBar';
+import DayTotals from '../components/aggregated/DayTotals';
+import SummaryTable from '../components/aggregated/SummaryTable';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Main component
@@ -149,9 +94,6 @@ const AggregatedInventory = () => {
     // All shifts must be finalized before showing remaining stock
     const allShiftsFinalized = shiftMeta.length > 0 && shiftMeta.every(s => s.is_finalized);
 
-    // Product + Total Stock Received + Sold + Remaining + Price + Sales + Profit
-    const colCount = 7;
-
     return (
         <div className="space-y-6">
             {/* ── Page header ─────────────────────────────────────────────── */}
@@ -189,32 +131,8 @@ const AggregatedInventory = () => {
             {/* ── Shift status bar ─────────────────────────────────────────── */}
             {!loading && shiftMeta.length > 0 && <ShiftStatusBar shifts={shiftMeta} />}
 
-            {/* ── Grand total summary card ──────────────────────────────────── */}
             {!loading && products.length > 0 && (
-                <div className="bg-gradient-to-r from-blue-700 to-blue-600 rounded-2xl p-6 text-white">
-                    <h3 className="text-base font-bold mb-4 uppercase tracking-wide">Day Grand Total</h3>
-                    {/* Row 1: Sales Person Figures */}
-                    <div className="flex flex-wrap gap-3 md:gap-4 mb-4">
-                        {shiftSalesList.map(shift => (
-                            <div key={shift.shift_id} className="bg-white/20 rounded-xl px-4 py-3 md:px-5 min-w-[140px] md:min-w-[150px]">
-                                <p className="text-sm text-blue-100 font-medium">{shift.shift_name}</p>
-                                <p className="text-xs text-blue-200 mb-1">{shift.user_names?.join(', ') || '—'}</p>
-                                <p className="text-xl font-bold">{formatAmount(shift.sales)}</p>
-                            </div>
-                        ))}
-                    </div>
-                    {/* Row 2: Total Sales and Profit */}
-                    <div className="flex flex-wrap gap-3 md:gap-4 pt-4 border-t border-white/20">
-                        <div className="bg-yellow-500 rounded-xl px-4 py-3 md:px-5 min-w-[140px] md:min-w-[150px]">
-                            <p className="text-sm text-yellow-100 font-medium">Total Sales</p>
-                            <p className="text-xl font-bold">{formatAmount(totalSales)}</p>
-                        </div>
-                        <div className="bg-green-600 rounded-xl px-4 py-3 md:px-5 min-w-[140px] md:min-w-[150px]">
-                            <p className="text-sm text-green-100 font-medium">Total Profit</p>
-                            <p className="text-xl font-bold">{formatAmount(totalProfit)}</p>
-                        </div>
-                    </div>
-                </div>
+                <DayTotals shifts={shiftSalesList} totalSales={totalSales} totalProfit={totalProfit} />
             )}
 
             {/* ── Main table ───────────────────────────────────────────────── */}
@@ -241,163 +159,11 @@ const AggregatedInventory = () => {
                 )}
 
                 {!loading && !error && products.length > 0 && (
-                    <>
-                        {/* Expand / Collapse toolbar — matches salesperson view */}
-                        <div className="flex gap-2 p-3 border-b border-gray-200 bg-gray-50">
-                            <button
-                                onClick={expandAll}
-                                className="flex items-center gap-2 px-4 py-2 md:py-2.5 bg-white text-gray-700 hover:bg-gray-100 rounded-lg text-sm font-medium border border-gray-200 touch-manipulation min-h-[44px]"
-                            >
-                                <ChevronsDown className="w-4 h-4" /> Expand All
-                            </button>
-                            <button
-                                onClick={collapseAll}
-                                className="flex items-center gap-2 px-4 py-2 md:py-2.5 bg-white text-gray-700 hover:bg-gray-100 rounded-lg text-sm font-medium border border-gray-200 touch-manipulation min-h-[44px]"
-                            >
-                                <ChevronsUp className="w-4 h-4" /> Collapse All
-                            </button>
-                        </div>
-
-                        <div className="overflow-x-auto overflow-y-auto max-h-[70vh]">
-                            <table className="min-w-full text-sm border-separate border-spacing-0">
-                                <thead className="sticky top-0 z-10">
-                                    <tr>
-                                        <th className="px-2 py-2 text-center font-bold text-blue-800 bg-blue-50 w-36 text-xs uppercase tracking-wide sticky left-0 z-30 border-b-2 border-r border-blue-200">
-                                            Product
-                                        </th>
-                                        <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">
-                                            Total Stock<br />Received
-                                        </th>
-                                        <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">
-                                            Sold<br />Qty
-                                        </th>
-                                        <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">
-                                            Remaining<br />Stock
-                                        </th>
-                                        <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">
-                                            Price<br />(₹)
-                                        </th>
-                                        <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 w-24 text-xs uppercase tracking-wide border-b-2 border-r border-blue-200">
-                                            Sales<br />(₹)
-                                        </th>
-                                        <th className="px-1 py-2 text-center font-bold text-blue-800 bg-blue-50 w-24 text-xs uppercase tracking-wide border-b-2 border-blue-200">
-                                            Profit<br />(₹)
-                                        </th>
-                                    </tr>
-                                </thead>
-
-                                <tbody className="bg-white">
-                                    {sortedCategories.map(([catName, catData]) => {
-                                        const isCollapsed = collapsedCategories[catName];
-                                        return (
-                                            <React.Fragment key={catName}>
-                                                {/* Category header row */}
-                                                <tr className="bg-gray-100 hover:bg-gray-200 scroll-mt-20">
-                                                    <td
-                                                        colSpan={colCount}
-                                                        className="px-4 py-3 text-sm font-bold text-gray-800 uppercase tracking-wide sticky left-0 border-l-4 border-blue-500 bg-gray-100 hover:bg-gray-200 border-b border-gray-200"
-                                                    >
-                                                        <div className="flex items-center justify-between">
-                                                            <div className="flex items-center gap-2">
-                                                                <button onClick={() => toggleCategory(catName)} className="p-1">
-                                                                    {isCollapsed
-                                                                        ? <ChevronRight className="w-5 h-5 text-blue-600" />
-                                                                        : <ChevronDown className="w-5 h-5 text-blue-600" />}
-                                                                </button>
-                                                                <span>{catName}</span>
-                                                                <span className="text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full font-normal normal-case ml-1">
-                                                                    {catData.products.length} items
-                                                                </span>
-                                                            </div>
-                                                            <div className="flex gap-3">
-                                                                <span className="text-xs bg-yellow-100 text-yellow-800 px-3 py-1 rounded-full font-semibold normal-case">
-                                                                    Sales: {formatAmount(catData.sales)}
-                                                                </span>
-                                                                <span className="text-xs bg-green-100 text-green-800 px-3 py-1 rounded-full font-semibold normal-case">
-                                                                    Profit: {formatAmount(catData.profit)}
-                                                                </span>
-                                                            </div>
-                                                        </div>
-                                                    </td>
-                                                </tr>
-
-                                                {/* Product rows — only when not collapsed */}
-                                                {!isCollapsed && catData.products.map((product) => {
-                                                    const sold = parseFloat(product.total_sold) || 0;
-                                                    return (
-                                                        <tr key={product.product_id} className="hover:bg-gray-50">
-                                                            <td className="px-2 py-2 text-sm font-medium text-gray-900 sticky left-0 bg-white z-[1] text-center border-b border-gray-200">
-                                                                <span className="block">{product.product_name}</span>
-                                                                {product.unit && <span className="block text-xs text-gray-500">{product.unit}</span>}
-                                                            </td>
-                                                            <td className="px-4 py-2 text-center text-sm text-gray-700 border-b border-gray-200">
-                                                                {formatQty(
-                                                                    (parseFloat(product.day_opening) || 0) +
-                                                                    (parseFloat(product.total_intake) || 0) +
-                                                                    (parseFloat(product.total_route_return) || 0)
-                                                                )}
-                                                            </td>
-                                                            <td className={clsx(
-                                                                'px-4 py-2 text-center text-sm font-bold bg-orange-50 border-b border-gray-200',
-                                                                sold < 0 ? 'text-red-600' : 'text-orange-700'
-                                                            )}>
-                                                                {formatQty(product.total_sold)}
-                                                            </td>
-                                                            <td className="px-4 py-2 text-center text-sm font-bold border-b border-gray-200">
-                                                                {allShiftsFinalized
-                                                                    ? <span className="text-teal-700 bg-teal-50 px-2 py-0.5 rounded">{formatQty(product.final_night_stock)}</span>
-                                                                    : <span className="text-amber-600 bg-amber-50 px-2 py-0.5 rounded text-xs">Pending</span>
-                                                                }
-                                                            </td>
-                                                            <td className="px-4 py-2 text-center text-sm font-bold text-gray-700 bg-purple-50 border-b border-gray-200">
-                                                                {formatQty(product.selling_price)}
-                                                            </td>
-                                                            <td className="px-4 py-2 text-center text-sm font-bold text-gray-900 bg-yellow-50 border-b border-gray-200 whitespace-nowrap">
-                                                                {formatAmount(product.total_sales)}
-                                                            </td>
-                                                            <td className="px-4 py-2 text-center text-sm font-bold text-green-700 bg-green-50 border-b border-gray-200 whitespace-nowrap">
-                                                                {formatAmount(product.total_profit)}
-                                                            </td>
-                                                        </tr>
-                                                    );
-                                                })}
-                                            </React.Fragment>
-                                        );
-                                    })}
-
-                                    {/* Grand Total Footer Row */}
-                                    {products.length > 0 && (
-                                        <tr className="bg-blue-800 border-t-2 border-blue-400">
-                                            <td className="px-2 py-2.5 text-center text-xs font-extrabold text-white uppercase tracking-widest sticky left-0 bg-blue-800 z-[1]">
-                                                TOTALS
-                                            </td>
-                                            <td className="px-4 py-2.5 text-center text-xs font-bold text-blue-100">
-                                                {totalStockReceived.toFixed(2)}
-                                            </td>
-                                            <td className="px-4 py-2.5 text-center text-xs font-bold text-orange-300">
-                                                {totalSoldQty.toFixed(2)}
-                                            </td>
-                                            <td className="px-4 py-2.5 text-center text-xs font-bold text-blue-100">
-                                                {allShiftsFinalized
-                                                    ? totalRemainingStock.toFixed(2)
-                                                    : <span className="text-amber-400 text-xs">Pending</span>
-                                                }
-                                            </td>
-                                            <td className="px-4 py-2.5 text-center text-xs font-bold text-blue-300">
-                                                —
-                                            </td>
-                                            <td className="px-4 py-2.5 text-center text-xs font-bold text-yellow-300 whitespace-nowrap">
-                                                {formatAmount(totalSales)}
-                                            </td>
-                                            <td className="px-4 py-2.5 text-center text-xs font-bold text-green-300 whitespace-nowrap">
-                                                {formatAmount(totalProfit)}
-                                            </td>
-                                        </tr>
-                                    )}
-                                </tbody>
-                            </table>
-                        </div>
-                    </>
+                    <SummaryTable categories={sortedCategories} collapsed={collapsedCategories} onToggle={toggleCategory}
+                        onExpandAll={expandAll} onCollapseAll={collapseAll} allFinalized={allShiftsFinalized} totals={{
+                            received: totalStockReceived, sold: totalSoldQty, remaining: totalRemainingStock,
+                            sales: totalSales, profit: totalProfit,
+                        }} />
                 )}
             </div>
         </div>
