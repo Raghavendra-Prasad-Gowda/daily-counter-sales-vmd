@@ -43,6 +43,66 @@ const getAllUsers = asyncHandler(async (req, res) => {
     res.status(200).json(users);
 });
 
+/** Which role and activation changes are refused. 'super_admin' is a request-level role (admin + flag). */
+const assertRoleChangeAllowed = (req, { id, target, requestedRole, isActive }) => {
+    const promoteToSuperAdmin = requestedRole === 'super_admin';
+    const demoteToAdmin = target.is_super_admin && requestedRole === 'admin';
+    const role = promoteToSuperAdmin ? 'admin' : requestedRole;
+
+    // A super admin can be demoted to admin (and only to admin), by another super admin.
+    // Not themselves (that could leave no super admin) and not the root super admin (named by
+    // ROOT_SUPER_ADMIN_USERNAME), which the startup seed would simply promote again.
+    if (target.is_super_admin && requestedRole === 'salesperson') {
+        throw new AppError('A super admin can only be changed to Admin. Change them to Admin first, then to Salesperson.', 400);
+    }
+    if (demoteToAdmin && id === req.user.id) {
+        throw new AppError('You cannot demote yourself. Ask another super admin to do it.', 400);
+    }
+    if (demoteToAdmin && target.username === process.env.ROOT_SUPER_ADMIN_USERNAME) {
+        throw new AppError('The root super admin account cannot be demoted.', 400);
+    }
+
+    // An active super admin must be changed to Admin before deactivation. That also protects the root
+    // super admin and the caller, who cannot be demoted.
+    const staysSuperAdmin = promoteToSuperAdmin || (target.is_super_admin && !demoteToAdmin);
+    if (isActive === false && target.is_active && staysSuperAdmin) {
+        throw new AppError('A super admin cannot be deactivated. Change them to Admin first.', 400);
+    }
+
+    // Role update permissions:
+    // - Only super admins can set role to 'admin' or 'super_admin'
+    // - Regular admins can only set role to 'salesperson'
+    if (role === 'admin' && !req.user.is_super_admin) {
+        throw new AppError('Only super admins can promote users to admin role', 403);
+    }
+    if (role && !req.user.is_super_admin && role !== 'salesperson') {
+        throw new AppError('You can only assign salesperson role', 403);
+    }
+};
+
+/** The audit record's before and after, noting the super admin flag only when it changes. */
+const userChange = (before, after, { demoteToAdmin, promoteToSuperAdmin }) => {
+    const fields = (user) => ({
+        username: user.username,
+        mobile: user.mobile,
+        role: user.role,
+        shift_id: user.shift_id,
+        is_active: user.is_active
+    });
+    return {
+        oldValues: {
+            ...fields(before),
+            ...(demoteToAdmin && { is_super_admin: true }),
+            ...(promoteToSuperAdmin && { is_super_admin: before.is_super_admin })
+        },
+        newValues: {
+            ...fields(after),
+            ...(demoteToAdmin && { is_super_admin: false }),
+            ...(promoteToSuperAdmin && { is_super_admin: true })
+        }
+    };
+};
+
 const updateUser = asyncHandler(async (req, res) => {
     const id = parseId(req.params.id, 'User ID');
 
@@ -65,36 +125,8 @@ const updateUser = asyncHandler(async (req, res) => {
         throw new AppError('You do not have permission to edit this user', 403);
     }
 
-    // A super admin can be demoted to admin (and only to admin), by another super admin.
-    // Not themselves (that could leave no super admin) and not the root super admin (named by
-    // ROOT_SUPER_ADMIN_USERNAME), which the startup seed would simply promote again.
     const demoteToAdmin = userToUpdate.is_super_admin && requestedRole === 'admin';
-    if (userToUpdate.is_super_admin && requestedRole === 'salesperson') {
-        throw new AppError('A super admin can only be changed to Admin. Change them to Admin first, then to Salesperson.', 400);
-    }
-    if (demoteToAdmin && id === req.user.id) {
-        throw new AppError('You cannot demote yourself. Ask another super admin to do it.', 400);
-    }
-    if (demoteToAdmin && userToUpdate.username === process.env.ROOT_SUPER_ADMIN_USERNAME) {
-        throw new AppError('The root super admin account cannot be demoted.', 400);
-    }
-
-    // An active super admin must be changed to Admin before deactivation. That also protects the root
-    // super admin and the caller, who cannot be demoted.
-    const staysSuperAdmin = promoteToSuperAdmin || (userToUpdate.is_super_admin && !demoteToAdmin);
-    if (is_active === false && userToUpdate.is_active && staysSuperAdmin) {
-        throw new AppError('A super admin cannot be deactivated. Change them to Admin first.', 400);
-    }
-
-    // Role update permissions:
-    // - Only super admins can set role to 'admin' or 'super_admin'
-    // - Regular admins can only set role to 'salesperson'
-    if (role === 'admin' && !req.user.is_super_admin) {
-        throw new AppError('Only super admins can promote users to admin role', 403);
-    }
-    if (role && !req.user.is_super_admin && role !== 'salesperson') {
-        throw new AppError('You can only assign salesperson role', 403);
-    }
+    assertRoleChangeAllowed(req, { id, target: userToUpdate, requestedRole, isActive: is_active });
 
     // Check if username already exists (if changing username)
     if (username) {
@@ -132,24 +164,7 @@ const updateUser = asyncHandler(async (req, res) => {
         action: AUDIT_ACTIONS.USER_UPDATED,
         tableName: 'users',
         recordId: id,
-        oldValues: {
-            username: userToUpdate.username,
-            mobile: userToUpdate.mobile,
-            role: userToUpdate.role,
-            shift_id: userToUpdate.shift_id,
-            is_active: userToUpdate.is_active,
-            ...(demoteToAdmin && { is_super_admin: true }),
-            ...(promoteToSuperAdmin && { is_super_admin: userToUpdate.is_super_admin })
-        },
-        newValues: {
-            username: updatedUser.username,
-            mobile: updatedUser.mobile,
-            role: updatedUser.role,
-            shift_id: updatedUser.shift_id,
-            is_active: updatedUser.is_active,
-            ...(demoteToAdmin && { is_super_admin: false }),
-            ...(promoteToSuperAdmin && { is_super_admin: true })
-        },
+        ...userChange(userToUpdate, updatedUser, { demoteToAdmin, promoteToSuperAdmin }),
         ipAddress: req.ip
     });
 

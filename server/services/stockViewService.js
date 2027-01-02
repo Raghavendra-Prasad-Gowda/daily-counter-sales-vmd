@@ -70,6 +70,15 @@ const handOver = ({ products, previous, closing, hasUsers, isFinalized }) => Obj
     return [p.id, closing[p.id] ? closing[p.id].night_stock : (previous[p.id] ?? 0)];
 }));
 
+// Opening is only known once the PREVIOUS shift is finalized. The first shift opens from the system row;
+// a previous shift with nobody assigned is passed through.
+const isOpeningKnown = (shift, { shifts, chainUsers, locks }) => {
+    if (shift.display_order === 1) return true;
+    const prevShift = shifts.find(s => s.display_order === shift.display_order - 1);
+    const prevHasUsers = prevShift ? (chainUsers[prevShift.id] || []).length > 0 : false;
+    return prevHasUsers ? (locks[prevShift.id]?.is_locked ?? false) : true;
+};
+
 /**
  * Walks the shifts in order, carrying each one's closing stock to the next.
  * `shownUsers` decides whose intake and sales are shown; `chainUsers` (always everyone) drives the hand-over, so
@@ -89,11 +98,7 @@ const shiftBreakdownsFor = async ({ date, shifts, products, locks, dayOpening, s
             ? await savedRows(date, everyoneIds)
             : rows;
 
-        // Opening is only known once the PREVIOUS shift is finalized. The first shift opens from the system row;
-        // a previous shift with nobody assigned is passed through.
-        const prevShift = shift.display_order > 1 ? shifts.find(s => s.display_order === shift.display_order - 1) : null;
-        const prevHasUsers = prevShift ? (chainUsers[prevShift.id] || []).length > 0 : false;
-        const openingKnown = shift.display_order === 1 || (prevHasUsers ? (locks[prevShift?.id]?.is_locked ?? false) : true);
+        const openingKnown = isOpeningKnown(shift, { shifts, chainUsers, locks });
 
         const lockInfo = locks[shift.id];
         breakdowns.push({

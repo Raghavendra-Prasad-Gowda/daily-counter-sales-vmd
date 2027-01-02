@@ -36,13 +36,8 @@ async function lookup(model, id, select) {
     }
 }
 
-/** The fields of one line, taken from the values the audit record already holds. Mobile numbers are never copied. */
-async function describe({ userId, action, tableName, recordId, oldValues, newValues, outcome }) {
-    const before = oldValues ?? {};
-    const after = newValues ?? {};
-    const both = { ...before, ...after };
-
-    const bySystem = userId === SYSTEM_USER_ID && BY_SYSTEM.has(action);
+/** The records a line names: who did it and what it was done to. */
+async function lookupNames({ userId, action, tableName, recordId, both, bySystem }) {
     const actor = bySystem ? undefined : await lookup('user', userId, { username: true, role: true });
 
     // A one-customer balance reset records the customer as the record itself
@@ -55,9 +50,60 @@ async function describe({ userId, action, tableName, recordId, oldValues, newVal
         lookup('user', accountId, { username: true, role: true }),
         lookup('shift', both.shift_id, { name: true })
     ]);
+    return { actor, customerId, productId, customer, product, account, shift };
+}
 
+/** The business date the change belongs to, and whether it reaches into a past day. */
+function dateFields(before, both) {
     const businessDate = dayOf(both.date ?? both.entry_date ?? both.effective_date);
     const previousDate = dayOf(before.entry_date ?? before.effective_date);
+    return {
+        ...(businessDate && { businessDate, pastDay: [businessDate, previousDate].some((d) => d && d < getIndiaDate()) }),
+        ...(previousDate && previousDate !== businessDate && { previousDate }),
+    };
+}
+
+/** Old and new amounts and prices, what changed, and the extras some actions carry. */
+function valueFields(before, after, changed) {
+    return {
+        oldAmount: before.amount,
+        newAmount: after.amount,
+        oldSellingPrice: before.selling_price,
+        newSellingPrice: after.selling_price,
+        oldCostPrice: before.purchase_price,
+        newCostPrice: after.purchase_price,
+        ...(changed.length && { changed: changed.join(', ') }),
+        ...(before.is_active === true && after.is_active === false && { deactivated: true }),
+        ...(after.keys_updated && { settings: after.keys_updated.join(', ') }),
+        reason: after.reason,
+        ...(after.excess_kept_as_advance && { excess: true }),
+        ...(after.unsubmitted_shifts?.length && { unsubmitted: after.unsubmitted_shifts.join(', ') }),
+    };
+}
+
+/** The names on a line, falling back to what the record itself carries when a row is gone. */
+function namedFields({ customerId, productId, customer, product, account, shift }, { tableName, before, after, both }) {
+    return {
+        customerId,
+        customer: customer?.name ?? (tableName === 'customers' ? both.name : undefined),
+        productId,
+        product: product?.name ?? (tableName === 'products' ? both.name : undefined),
+        account: account?.username ?? before.username ?? after.username ?? after.attempted_username,
+        accountRole: account?.role ?? after.role,
+        shift: shift?.name ?? after.shift_name,
+    };
+}
+
+/** The fields of one line, taken from the values the audit record already holds. Mobile numbers are never copied. */
+async function describe({ userId, action, tableName, recordId, oldValues, newValues, outcome }) {
+    const before = oldValues ?? {};
+    const after = newValues ?? {};
+    const both = { ...before, ...after };
+
+    const bySystem = userId === SYSTEM_USER_ID && BY_SYSTEM.has(action);
+    const names = await lookupNames({ userId, action, tableName, recordId, both, bySystem });
+    const { actor } = names;
+
     const changed = Object.keys(after).filter((key) => key in before && JSON.stringify(before[key]) !== JSON.stringify(after[key]));
 
     // Required here: auditLog imports this file.
@@ -72,29 +118,11 @@ async function describe({ userId, action, tableName, recordId, oldValues, newVal
         table: tableName,
         recordId: recordId ?? undefined,
         ...(outcome === 'FAILURE' && { outcome }),
-        ...(businessDate && { businessDate, pastDay: [businessDate, previousDate].some((d) => d && d < getIndiaDate()) }),
-        ...(previousDate && previousDate !== businessDate && { previousDate }),
-        customerId,
-        customer: customer?.name ?? (tableName === 'customers' ? both.name : undefined),
-        productId,
-        product: product?.name ?? (tableName === 'products' ? both.name : undefined),
-        account: account?.username ?? before.username ?? after.username ?? after.attempted_username,
-        accountRole: account?.role ?? after.role,
-        shift: shift?.name ?? after.shift_name,
+        ...dateFields(before, both),
+        ...namedFields(names, { tableName, before, after, both }),
         entryType: both.type && tableName === 'customer_ledger_entries' ? both.type : undefined,
         paymentMode: both.payment_mode ?? undefined,
-        oldAmount: before.amount,
-        newAmount: after.amount,
-        oldSellingPrice: before.selling_price,
-        newSellingPrice: after.selling_price,
-        oldCostPrice: before.purchase_price,
-        newCostPrice: after.purchase_price,
-        ...(changed.length && { changed: changed.join(', ') }),
-        ...(before.is_active === true && after.is_active === false && { deactivated: true }),
-        ...(after.keys_updated && { settings: after.keys_updated.join(', ') }),
-        reason: after.reason,
-        ...(after.excess_kept_as_advance && { excess: true }),
-        ...(after.unsubmitted_shifts?.length && { unsubmitted: after.unsubmitted_shifts.join(', ') }),
+        ...valueFields(before, after, changed),
         scope: after.scope,
         entriesDeleted: after.entries_deleted
     };
