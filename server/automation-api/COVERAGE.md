@@ -18,7 +18,7 @@ specs that have since been merged or deleted.
 |---|---|---|---|
 | `access-control` | ✅ | `access-control`, `access-control-more` | Every route in the API sits in a guard table here (admin / super admin / salesperson / any user), plus token handling. The mocked suite also fails when a route is added without a row; this one cannot see the route list of a deployed server |
 | `auth` | ✅ | `auth`, `auth-rules`, `smoke` | Sign-in shape, cookie, token claims, sign-in / sign-out audit, failed logins, inactive account. Login is limited to 20/hour, so there are few sign-in scenarios on purpose |
-| `accounts-flow` | ✅ | `accounts-rules`, `users`, `auth` | Profile, password change, app settings, user create / update / reset / delete rules, audit trail |
+| `accounts-flow` | ✅ | `accounts-rules`, `users`, `auth` | Profile, password change (old sessions end), app settings, user create / update / reset / delete rules, audit trail |
 | `auth-users` | ✅ | `accounts-rules`, `users` | Role matrix, super-admin protection, demotion (incl. live token re-check), delete protection, shift moves. Demoting the **root** super admin runs when `E2E_ROOT_SUPERADMIN_USERNAME` is set (the name is configuration of the target environment) and skips otherwise |
 | `users` | ✅ | `users`, `accounts-rules` | — |
 | `settings` / `settings-audit-locks` | ✅ | `accounts-rules`, `locks-rules`, `users` | Profile, password, app settings, audit rows, day lock / auto-lock rules. Auto-lock is time-dependent: the scenario skips itself before 1 AM India |

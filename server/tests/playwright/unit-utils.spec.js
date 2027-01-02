@@ -391,7 +391,15 @@ test.describe('auth middleware', () => {
     const out = await run({ cookies: { token: sign({ id: 5, role: 'admin' }) } });
     expect(out.nextCalled).toBe(false);
     expect(out.res.statusCode).toBe(401);
-    expect(asked).toEqual({ where: { id: 5, role: 'admin', is_active: true } });
+    expect(asked).toEqual({ where: { id: 5, role: 'admin', is_active: true, token_version: 0 } });
+  });
+
+  test('checks the version the token was signed with, so a password change ends it', async () => {
+    let asked;
+    ctx.mockPrisma.user.count.mockImplementation(async (args) => { asked = args; return 0; });
+    const out = await run({ cookies: { token: sign({ id: 5, role: 'salesperson', tv: 3 }) } });
+    expect(asked.where.token_version).toBe(3);
+    expect(out.res.statusCode).toBe(401);
   });
 
   test('accepts the Authorization Bearer header', async () => {

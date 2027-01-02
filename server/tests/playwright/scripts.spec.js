@@ -214,12 +214,21 @@ test.describe('seed-super-admin', () => {
   test('re-running updates the existing user (idempotent) and re-asserts super-admin flags', async () => {
     useFindUnique(async () => ({ id: 1 }));
     ctx.mockBcrypt.hash = async () => 'HASH2';
+    ctx.mockBcrypt.compare = async () => true; // the environment still holds the account's password
 
     await seed();
     expect(db.create.calls).toHaveLength(0);
     expect(db.update.calls.map((c) => c[0])).toEqual([
       { where: { username: 'root' }, data: { password_hash: 'HASH2', role: 'admin', is_super_admin: true, is_active: true } },
     ]);
+  });
+
+  test('a changed password in the environment ends the account\'s sessions', async () => {
+    useFindUnique(async () => ({ id: 1, password_hash: 'OLD' }));
+    ctx.mockBcrypt.compare = async () => false;
+
+    await seed();
+    expect(db.update.calls[0][0].data.token_version).toEqual({ increment: 1 });
   });
 
   for (const key of ['ROOT_SUPER_ADMIN_USERNAME', 'ROOT_SUPER_ADMIN_PASSWORD']) {

@@ -28,7 +28,12 @@ async function seedSuperAdmin() {
 
         const existing = await prisma.user.findUnique({ where: { username: ROOT_SUPER_ADMIN_USERNAME } });
         if (existing) {
-            await prisma.user.update({ where: { username: ROOT_SUPER_ADMIN_USERNAME }, data });
+            // A new password in the environment signs the account out everywhere; a plain restart does not
+            const samePassword = await bcrypt.compare(ROOT_SUPER_ADMIN_PASSWORD, existing.password_hash ?? '');
+            await prisma.user.update({
+                where: { username: ROOT_SUPER_ADMIN_USERNAME },
+                data: samePassword ? data : { ...data, token_version: { increment: 1 } }
+            });
             logger.info('✅ Super admin user updated (password synced to environment variable)');
         } else {
             await prisma.user.create({ data: { username: ROOT_SUPER_ADMIN_USERNAME, ...data } });

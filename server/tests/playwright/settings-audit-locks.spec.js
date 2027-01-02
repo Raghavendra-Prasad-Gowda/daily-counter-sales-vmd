@@ -62,6 +62,46 @@ test.describe('GET /api/audit-logs: date filters', () => {
   });
 });
 
+// ─── Passwords end sessions ───────────────────────────────────────────────────
+
+test.describe('a new password ends the account\'s other sessions', () => {
+  const versionOf = (token) => JSON.parse(Buffer.from(token.split('.')[1], 'base64url')).tv;
+  let update;
+  test.beforeEach(() => {
+    update = recorder(async ({ where }) => ({ id: where.id, role: 'admin', is_super_admin: true, token_version: 4 }));
+    ctx.mockPrisma.user.update.mockImplementation(update);
+    ctx.mockBcrypt.compare = async () => true;
+    ctx.mockBcrypt.hash = async () => 'NEW';
+  });
+
+  test('changing your own raises the version and hands this session a new token', async ({ request }) => {
+    ctx.mockPrisma.user.findUnique.mockResolvedValue({ id: 1, password_hash: 'OLD' });
+    const res = await request.post('/api/settings/change-password', {
+      ...as(makeAdminToken()), data: { currentPassword: 'old-password', newPassword: 'new-password' },
+    });
+    expect(res.status()).toBe(200);
+    expect(update.calls[0][0].data).toEqual({ password_hash: 'NEW', token_version: { increment: 1 } });
+    expect(versionOf((await res.json()).accessToken)).toBe(4);
+    expect(res.headers()['set-cookie']).toContain('token=');
+  });
+
+  test('resetting someone else\'s raises their version and returns no token', async ({ request }) => {
+    ctx.mockPrisma.user.findUnique.mockResolvedValue({ role: 'salesperson', is_super_admin: false });
+    const res = await request.post('/api/users/77/reset-password', { ...as(makeSuperAdminToken()), data: { password: 'new-password' } });
+    expect(res.status()).toBe(200);
+    expect(update.calls[0][0].data.token_version).toEqual({ increment: 1 });
+    expect((await res.json()).accessToken).toBeUndefined();
+  });
+
+  test('resetting your own keeps this session', async ({ request }) => {
+    const token = makeSuperAdminToken();
+    const own = JSON.parse(Buffer.from(token.split('.')[1], 'base64url')).id;
+    ctx.mockPrisma.user.findUnique.mockResolvedValue({ role: 'admin', is_super_admin: true });
+    const res = await request.post(`/api/users/${own}/reset-password`, { ...as(token), data: { password: 'new-password' } });
+    expect(versionOf((await res.json()).accessToken)).toBe(4);
+  });
+});
+
 // ─── Day lock / unlock ────────────────────────────────────────────────────────
 
 test.describe('Day lock endpoints', () => {

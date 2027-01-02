@@ -1,5 +1,8 @@
 import { test, expect } from '../src/fixtures';
 import { Common, field } from '../src/pages/common';
+import { Api } from '../src/api';
+import { signedInPage } from '../src/browser';
+import { removeSalesperson } from '../global-teardown';
 
 test.describe('Settings', () => {
   test('a salesperson sees their profile, cannot change the username, and updates their mobile number', async ({ salesPage, run }) => {
@@ -48,19 +51,37 @@ test.describe('Settings', () => {
     await expect(field(page, 'New Password')).toHaveValue('E2e-New-Pw-1');
   });
 
-  test('a salesperson changes their password with the right current password', async ({ salesPage, salesApi, run }) => {
-    const page = salesPage;
+  // A password change ends the account's sessions, so this uses its own salesperson, never the run's shared one.
+  test('a salesperson changes their password, stays signed in, and their other session ends', async ({ browser, adminApi, make, run, onCleanup }) => {
+    const username = make.name('pwd');
+    const password = `E2e-${run.runId}-Pw1`;
+    const shiftId = ((await adminApi.must('GET', '/api/shifts')) as any[])[0].id;
+    await adminApi.must('POST', '/api/auth/register', { username, password, role: 'salesperson', shift_id: shiftId });
+    const id = ((await adminApi.must('GET', '/api/users')) as any[]).find((u) => u.username === username).id;
+    onCleanup(() => removeSalesperson(run.admin!.token, id));
+    const login = await Api.login(username, password);
+    expect(login.status).toBe(200);
+    const { accessToken, ...user } = login.body;
+    const other = await Api.create(accessToken);
+    const { context, page } = await signedInPage(browser, { token: accessToken, user });
+    onCleanup(async () => {
+      await context.close();
+      await other.dispose();
+    });
+
     await page.goto('/settings');
     await page.getByRole('button', { name: 'Password' }).click();
-    const next = `${run.sales!.password}-2`;
-    await field(page, 'Current Password').fill(run.sales!.password);
+    const next = `${password}-2`;
+    await field(page, 'Current Password').fill(password);
     await field(page, 'New Password').fill(next);
     await field(page, 'Confirm New Password').fill(next);
     await page.getByRole('button', { name: 'Change Password' }).click();
     await new Common(page).expectSuccess('Password changed successfully!');
     await expect(field(page, 'Current Password')).toHaveValue('');
-    // Put it back so the run's credentials stay valid (checked by the server: wrong current password would be a 400).
-    await salesApi.must('POST', '/api/settings/change-password', { currentPassword: next, newPassword: run.sales!.password });
+
+    expect((await other.get('/api/settings/profile')).status).toBe(401);
+    await page.reload();
+    await expect(page.getByRole('main').getByText(username, { exact: true })).toBeVisible();
   });
 
   test('the Counter Layout tab is for admins; Security (MFA) only for super admins', async ({ salesPage, adminPage, superPage, run }) => {

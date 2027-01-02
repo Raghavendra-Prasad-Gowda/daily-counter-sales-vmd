@@ -10,8 +10,8 @@ const prisma = require('../lib/prisma');
  *   2. Authorization: Bearer <token>   ← fallback for API clients / mobile apps
  *   3. x-access-token header           ← legacy fallback
  *
- * A token lasts for hours, so every request re-checks it: an account that has been deactivated, deleted
- * or given another role since sign-in gets 401 and has to sign in again.
+ * A token lasts for hours, so every request re-checks it: an account that has been deactivated, deleted,
+ * given another role or given a new password since sign-in gets 401 and has to sign in again.
  *
  * Downstream middleware and controllers should ONLY use req.user:
  *   req.user.id            — database user ID
@@ -38,7 +38,9 @@ const verifyToken = (req, res, next) => {
         }
         let isSuperAdmin = decoded.isSuperAdmin || false;
         try {
-            const current = await prisma.user.count({ where: { id: decoded.id, role: decoded.role, is_active: true } });
+            const current = await prisma.user.count({
+                where: { id: decoded.id, role: decoded.role, is_active: true, token_version: decoded.tv ?? 0 }
+            });
             if (current === 0) {
                 return res.status(401).json({ message: 'Unauthorized!' });
             }

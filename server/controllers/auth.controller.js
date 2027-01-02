@@ -5,19 +5,11 @@ const prisma = require('../lib/prisma');
 const asyncHandler = require('../middleware/asyncHandler');
 const AppError = require('../utils/AppError');
 const { schemas, validate } = require('../utils/validate');
-const { JWT_EXPIRES_IN, BCRYPT_ROUNDS, SYSTEM_USER_ID, MFA_PENDING_EXPIRES_IN } = require('../utils/constants');
+const { BCRYPT_ROUNDS, SYSTEM_USER_ID, MFA_PENDING_EXPIRES_IN } = require('../utils/constants');
 const { createAuditLog, AUDIT_ACTIONS } = require('../utils/auditLog');
 const mfaService = require('../services/mfaService');
 const mfaCrypto = require('../utils/mfaCrypto');
-
-// Cookie is SameSite=None + Secure in production (cross-origin: Vercel → Render),
-// SameSite=Lax in development (same-host localhost).
-const cookieOptions = {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
-    sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax',
-    maxAge: JWT_EXPIRES_IN * 1000 // convert seconds → milliseconds
-};
+const { cookieOptions, issueSessionToken } = require('../utils/session');
 
 const register = asyncHandler(async (req, res) => {
     const data = validate(schemas.register, req, res);
@@ -106,18 +98,18 @@ const login = asyncHandler(async (req, res) => {
     // don't get a session yet — they get a short-lived pending token that only
     // the /mfa/* endpoints accept (verifyToken rejects it).
     if (user.role === 'admin' && user.mfa_enabled) {
-        return res.status(200).json({ mfaVerifyRequired: true, mfaToken: signPendingToken(user.id) });
+        return res.status(200).json({ mfaVerifyRequired: true, mfaToken: signPendingToken(user) });
     }
     if (user.role === 'admin' && user.mfa_required) {
-        return res.status(200).json({ mfaSetupRequired: true, mfaToken: signPendingToken(user.id) });
+        return res.status(200).json({ mfaSetupRequired: true, mfaToken: signPendingToken(user) });
     }
 
     await respondWithSession(req, res, user);
 });
 
 /** Short-lived token that proves the password step only; carries no `id`/`role`. */
-function signPendingToken(userId) {
-    return jwt.sign({ mfaUserId: userId, mfaPending: true }, process.env.JWT_SECRET, {
+function signPendingToken(user) {
+    return jwt.sign({ mfaUserId: user.id, mfaPending: true, tv: user.token_version ?? 0 }, process.env.JWT_SECRET, {
         expiresIn: MFA_PENDING_EXPIRES_IN
     });
 }
@@ -131,14 +123,8 @@ function signPendingToken(userId) {
 async function respondWithSession(req, res, user, extra = {}) {
     // For the request log: who signed in (there is no req.user yet).
     res.locals.signedIn = { id: user.id, role: user.role };
-    const token = jwt.sign(
-        { id: user.id, role: user.role, isSuperAdmin: user.is_super_admin },
-        process.env.JWT_SECRET,
-        { expiresIn: JWT_EXPIRES_IN }
-    );
-
-    // Set token as httpOnly cookie (defence-in-depth for browsers that honour it).
-    res.cookie('token', token, cookieOptions);
+    // Also sets the httpOnly cookie (defence-in-depth for browsers that honour it).
+    const token = issueSessionToken(res, user);
     // Readable by script on purpose: cookie-only callers echo it in X-CSRF-Token (middleware/csrf.middleware.js).
     res.cookie('csrfToken', crypto.randomBytes(32).toString('hex'), { ...cookieOptions, httpOnly: false });
 
@@ -193,7 +179,7 @@ async function resolvePendingUser(mfaToken) {
         where: { id: decoded.mfaUserId },
         include: { shift: true }
     });
-    if (!user || !user.is_active || user.role !== 'admin') {
+    if (!user || !user.is_active || user.role !== 'admin' || (decoded.tv ?? 0) !== (user.token_version ?? 0)) {
         throw new AppError('MFA session is no longer valid. Please log in again.', 401);
     }
     return user;

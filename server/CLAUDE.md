@@ -56,12 +56,12 @@ Extracts JWT from one of (priority order):
 2. `Authorization: Bearer <token>` header — primary method for API calls
 3. `x-access-token` header — legacy fallback
 
-Sets `req.user = { id, role, is_super_admin }` on success. **Every request re-checks the account in the database**: it must still exist, be active and have the role in the token (`prisma.user.count({ where: { id, role, is_active: true } })`), else 401, so deactivation or a role change takes effect at once. When the token claims `isSuperAdmin`, the flag is re-checked too, so a demoted super admin loses the rights immediately. A database error in either check is a 500, never a pass.
+Sets `req.user = { id, role, is_super_admin }` on success. **Every request re-checks the account in the database**: it must still exist, be active and have the role in the token (`prisma.user.count({ where: { id, role, is_active: true, token_version: tv } })`), else 401, so deactivation, a role change or a new password takes effect at once. `tv` is the account's `token_version` when the token was signed (missing = 0); change-password, reset-password and a changed `ROOT_SUPER_ADMIN_PASSWORD` raise it. The two endpoints return a fresh `accessToken` (and cookie) when you changed your own, via `utils/session.js`; a pending MFA token carries `tv` too. When the token claims `isSuperAdmin`, the flag is re-checked too, so a demoted super admin loses the rights immediately. A database error in either check is a 500, never a pass.
 
 | Failure Condition | HTTP Status | Message |
 |-------------------|:-----------:|---------|
 | No token present | 403 | "No token provided!" |
-| Invalid or expired token, or the account is gone, inactive or re-roled | 401 | "Unauthorized!" |
+| Invalid or expired token, or the account is gone, inactive, re-roled or has a new password | 401 | "Unauthorized!" |
 
 ### `isAdmin`
 Requires `req.user.role === 'admin'`. Returns 403 "Require Admin Role!" otherwise.

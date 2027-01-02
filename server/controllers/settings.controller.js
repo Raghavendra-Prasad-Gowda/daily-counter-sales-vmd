@@ -5,6 +5,7 @@ const AppError = require('../utils/AppError');
 const { schemas, validate } = require('../utils/validate');
 const { BCRYPT_ROUNDS, DB_TRANSACTION_TIMEOUT_MS } = require('../utils/constants');
 const { createAuditLog, AUDIT_ACTIONS } = require('../utils/auditLog');
+const { issueSessionToken } = require('../utils/session');
 
 // Get current user profile
 const getProfile = asyncHandler(async (req, res) => {
@@ -90,9 +91,10 @@ const changePassword = asyncHandler(async (req, res) => {
     }
 
     const hashedPassword = await bcrypt.hash(newPassword, BCRYPT_ROUNDS);
-    await prisma.user.update({
+    // Raising token_version ends every session of this account, this one included...
+    const updated = await prisma.user.update({
         where: { id: req.user.id },
-        data: { password_hash: hashedPassword }
+        data: { password_hash: hashedPassword, token_version: { increment: 1 } }
     });
 
     await createAuditLog({
@@ -103,7 +105,9 @@ const changePassword = asyncHandler(async (req, res) => {
         ipAddress: req.ip
     });
 
-    res.status(200).json({ message: 'Password changed successfully' });
+    // ...so the caller gets a new token and stays signed in.
+    const accessToken = issueSessionToken(res, updated);
+    res.status(200).json({ message: 'Password changed successfully', accessToken });
 });
 
 // Get app settings

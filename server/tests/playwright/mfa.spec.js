@@ -105,6 +105,13 @@ test.describe('pending MFA token', () => {
 // ─── POST /api/auth/mfa/verify ────────────────────────────────────────────────
 
 test.describe('POST /api/auth/mfa/verify', () => {
+  test('401 when the password changed after the password step', async ({ request }) => {
+    ctx.mockPrisma.user.findUnique.mockResolvedValue(baseUser({ mfa_enabled: true, token_version: 1 }));
+    const res = await request.post('/api/auth/mfa/verify', { data: { mfaToken: pendingToken(), code: '123456' } });
+    expect(res.status()).toBe(401);
+    expect((await res.json()).message).toContain('no longer valid');
+  });
+
   const enrolled = () => baseUser({ mfa_enabled: true, mfa_secret: mfaCrypto.encrypt(totpSecret), mfa_backup_codes: ['hash-a', 'hash-b'] });
 
   test('400 on missing fields', async ({ request }) => {

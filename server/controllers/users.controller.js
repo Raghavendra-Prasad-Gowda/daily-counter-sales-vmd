@@ -5,6 +5,7 @@ const AppError = require('../utils/AppError');
 const { schemas, validate, parseId } = require('../utils/validate');
 const { BCRYPT_ROUNDS } = require('../utils/constants');
 const { createAuditLog, AUDIT_ACTIONS } = require('../utils/auditLog');
+const { issueSessionToken } = require('../utils/session');
 
 // Admin and super admin accounts are managed by super admins only; a regular admin manages salespersons
 // (and may still act on their own account).
@@ -190,9 +191,10 @@ const resetPassword = asyncHandler(async (req, res) => {
 
     const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
 
-    await prisma.user.update({
+    // token_version signs the account out everywhere
+    const updated = await prisma.user.update({
         where: { id },
-        data: { password_hash: passwordHash }
+        data: { password_hash: passwordHash, token_version: { increment: 1 } }
     }).catch(error => {
         if (error.code === 'P2025') throw new AppError('User not found', 404);
         throw error;
@@ -206,7 +208,9 @@ const resetPassword = asyncHandler(async (req, res) => {
         ipAddress: req.ip
     });
 
-    res.status(200).json({ message: 'Password reset successfully' });
+    // Resetting your own password keeps this session: it gets a new token
+    const accessToken = id === req.user.id ? issueSessionToken(res, updated) : undefined;
+    res.status(200).json({ message: 'Password reset successfully', accessToken });
 });
 
 const deleteUser = asyncHandler(async (req, res) => {

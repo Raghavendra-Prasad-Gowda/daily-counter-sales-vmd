@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import api from '../api/axios';
+import { keepSession } from '../utils/session';
 import { MIN_PASSWORD_LENGTH } from '../utils/constants';
 import { getIndiaDate } from '../utils/dateUtils';
 import { User, Lock, Settings as SettingsIcon, Shield } from 'lucide-react';
@@ -127,10 +128,12 @@ const Settings = () => {
 
         setLoading(true);
         try {
-            await api.post('/api/settings/change-password', {
+            const res = await api.post('/api/settings/change-password', {
                 currentPassword: passwordData.currentPassword,
                 newPassword: passwordData.newPassword
             });
+            // The change ends every session; this one carries on with the new token
+            keepSession(res.data?.accessToken);
             setNotification({ type: 'success', message: 'Password changed successfully!' });
             setPasswordData({ currentPassword: '', newPassword: '', confirmPassword: '' });
             setTimeout(() => setNotification(null), 3000);

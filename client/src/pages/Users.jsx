@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import api from '../api/axios';
+import { keepSession } from '../utils/session';
 import { Plus, Search } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import Notification from '../components/Notification';
@@ -149,7 +150,8 @@ const Users = () => {
     const handleResetPassword = async (password) => {
         setSubmitting(true);
         try {
-            await api.post(`/api/users/${resetUserId}/reset-password`, { password });
+            const res = await api.post(`/api/users/${resetUserId}/reset-password`, { password });
+            keepSession(res.data?.accessToken); // sent only when you reset your own
             setResetUserId(null);
             setNotification({ type: 'success', message: 'Password reset successfully' });
         } catch (error) {

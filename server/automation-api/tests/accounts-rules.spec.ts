@@ -265,9 +265,20 @@ test.describe('Own profile, password and app settings', () => {
     const changed = await me.api.post('/api/settings/change-password', { currentPassword: me.password, newPassword: 'Another1234' });
     expect(changed.status).toBe(200);
     expect(changed.body.message).toBe('Password changed successfully');
+    // Every earlier session ends; the caller carries on with the token in the answer. The old token needs a client
+    // of its own: me.api has also been handed the new cookie.
+    const other = await Api.create(me.api.token);
+    expect((await other.get('/api/settings/profile')).status).toBe(401);
+    await other.dispose();
+    await me.api.dispose();
+    me.api = await Api.create(changed.body.accessToken);
+    expect((await me.api.get('/api/settings/profile')).status).toBe(200);
     // The old one no longer proves anything; the new one does.
     expect((await me.api.post('/api/settings/change-password', { currentPassword: me.password, newPassword: 'Third12345' })).status).toBe(400);
-    expect((await me.api.post('/api/settings/change-password', { currentPassword: 'Another1234', newPassword: 'Third12345' })).status).toBe(200);
+    const again = await me.api.post('/api/settings/change-password', { currentPassword: 'Another1234', newPassword: 'Third12345' });
+    expect(again.status).toBe(200);
+    await me.api.dispose();
+    me.api = await Api.create(again.body.accessToken);
     me.password = 'Third12345';
   });
 
